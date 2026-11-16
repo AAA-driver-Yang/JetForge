@@ -596,15 +596,23 @@ namespace JetForge.Diagnostics
                                  Mathf.Abs(vBig.Pitch - vJet.Pitch) > 0.02f) ? "True" : "False",
                                 vJet.Roar > vBig.Roar ? "True" : "False"));
 
-                            // 叶尖超音速：0.95 起算，1.40 满值 2.9 倍
-                            Log(string.Format("  叶尖激波：M0.90 {0:F2}×｜M1.05 {1:F2}×｜M1.25 {2:F2}×｜M1.40 {3:F2}×",
-                                JetForgeSound.ShockGain(0.90), JetForgeSound.ShockGain(1.05),
-                                JetForgeSound.ShockGain(1.25), JetForgeSound.ShockGain(1.40)));
-                            Log(string.Format("  断言：亚音速不轰鸣 {0}｜超音速轰鸣单调变强 {1}｜满值超过两倍 {2}",
-                                JetForgeSound.ShockGain(0.90) <= 1.001f ? "True" : "False",
-                                (JetForgeSound.ShockGain(1.05) < JetForgeSound.ShockGain(1.25) &&
-                                 JetForgeSound.ShockGain(1.25) < JetForgeSound.ShockGain(1.40)) ? "True" : "False",
-                                JetForgeSound.ShockGain(1.40) > 2.0f ? "True" : "False"));
+                            // 叶尖激波：**相对设计点**。设计点本来就顶在叶尖马赫上限上，
+                            // 拿绝对值判"超音速"等于把设计点当成超速点——那是上一版的错。
+                            const double mdA = 1.30;   // 一台 1990s 后的风扇：设计叶尖 M1.30
+                            const double mdB = 0.90;   // 一台老式亚音速风扇
+                            Log(string.Format("  叶尖激波（设计 M{0:F2}）：100% {1:F2}×｜110% {2:F2}×｜115% {3:F2}×｜125% {4:F2}×",
+                                mdA,
+                                JetForgeSound.ShockGain(mdA, mdA),
+                                JetForgeSound.ShockGain(mdA * 1.10, mdA),
+                                JetForgeSound.ShockGain(mdA * 1.15, mdA),
+                                JetForgeSound.ShockGain(mdA * 1.25, mdA)));
+                            Log(string.Format("  叶尖激波（设计 M{0:F2}）：100% {1:F2}×｜110% {2:F2}×",
+                                mdB, JetForgeSound.ShockGain(mdB, mdB), JetForgeSound.ShockGain(mdB * 1.10, mdB)));
+                            Log(string.Format("  断言：设计点不超 {0:F2} 倍 {1}｜超速才涨 {2}｜亚音速机设计点 1.00 倍 {3}",
+                                1.30f,
+                                JetForgeSound.ShockGain(mdA, mdA) <= 1.30f ? "True" : "False",
+                                JetForgeSound.ShockGain(mdA * 1.15, mdA) > JetForgeSound.ShockGain(mdA, mdA) ? "True" : "False",
+                                Math.Abs(JetForgeSound.ShockGain(mdB, mdB) - 1f) < 0.001f ? "True" : "False"));
                         }
                     }
                     catch (Exception e) { Log("音效段异常: " + e.Message); }
@@ -878,6 +886,69 @@ namespace JetForge.Diagnostics
                 Log(string.Format("  出口系数 收到底/全开 = {0:F3} / {1:F3}", f0, f1));
             }
             catch (Exception e) { Log("花瓣几何异常: " + e); }
+
+            // 逐级编辑：每一级自己的叶尖直径与 ψ；热浪只能按核心喷口定，与大涵道无关
+            try
+            {
+                Log("逐级编辑与热浪：");
+                double oprBase = Cycle.SolveDesignPoint(design).Opr;
+
+                EngineDesignData same = design.Clone();
+                same.Hpc.SyncStages();
+                for (int i = 0; i < same.Hpc.Stages; i++) same.Hpc.StageTip[i] = same.Hpc.TipDiameter;
+                double oprSame = Cycle.SolveDesignPoint(same).Opr;
+
+                EngineDesignData taper = design.Clone();
+                taper.Hpc.SyncStages();
+                for (int i = 0; i < taper.Hpc.Stages; i++)
+                {
+                    double f = taper.Hpc.Stages <= 1 ? 0.0 : (double)i / (taper.Hpc.Stages - 1);
+                    taper.Hpc.StageTip[i] = taper.Hpc.TipDiameter * (1.0 - 0.28 * f);
+                }
+                double oprTaper = Cycle.SolveDesignPoint(taper).Opr;
+
+                Log(string.Format("  压气机逐级（HPC {0} 级，叶尖 {1:F2} m）：基准 OPR {2:F3}｜全填缺省 {3:F3}｜收口 0.72 {4:F3}（{5:+0.0;-0.0}%）",
+                    design.Hpc.Stages, design.Hpc.TipDiameter, oprBase, oprSame, oprTaper,
+                    (oprTaper / oprBase - 1.0) * 100.0));
+                Log(string.Format("  断言：全同不改老结果 {0}｜收口让压比下降 {1}",
+                    Math.Abs(oprSame - oprBase) < 1e-9 ? "True" : "False",
+                    oprTaper < oprBase - 0.05 ? "True" : "False"));
+
+                // 网格：逐级直径必须体现在涡轮环上，否则只是"后台算了个数"
+                Mesh uni = JetForgeMeshBuilder.Build(design);
+                Mesh tpd = JetForgeMeshBuilder.Build(taper);
+                Log(string.Format("  网格：均匀 {0} 三角｜逐级 {1} 三角｜绕序反向 {2}",
+                    uni.triangles.Length / 3, tpd.triangles.Length / 3,
+                    JetForgeMeshBuilder.CountReversed(tpd)));
+
+                // 热浪：半径必须跟核心喷口走，跟涵道比无关
+                EngineDesignData high = design.Clone();
+                high.OverrideBpr = 6.0;
+                float rCore = JetForgeMeshBuilder.NozzleExitRadius(design);
+                float rCoreHigh = JetForgeMeshBuilder.NozzleExitRadius(high);
+                Log(string.Format("  热浪：核心喷口 {0:F3} m → 热浪半径 {1:F3} m（×{2:F2}）｜高涵道机核心喷口 {3:F3} m",
+                    rCore, rCore * (float)JetForgeWaterfall.HazeRadiusFactor,
+                    JetForgeWaterfall.HazeRadiusFactor, rCoreHigh));
+                Log(string.Format("  断言：热浪比喷口细 {0}｜不按外涵放大 {1}",
+                    rCore * (float)JetForgeWaterfall.HazeRadiusFactor < rCore ? "True" : "False",
+                    Math.Abs(rCoreHigh - rCore) < 0.02f ? "True" : "False"));
+            }
+            catch (Exception e) { Log("逐级编辑异常: " + e.Message); }
+
+            // 慢车口径：玩家设多少，油门 0 就该给多少
+            try
+            {
+                EngineDesignData idl = design.Clone();
+                idl.IdleThrustFrac = 0.12;
+                DesignConstants ci = OffDesign.DeriveDesignConstants(idl);
+                OffDesignResult i0 = OffDesign.Solve(idl, 0.0, 0.0, 0.0, 0.0, ci, 40);
+                OffDesignResult i1 = OffDesign.Solve(idl, 0.0, 0.0, 1.0, 0.0, ci, 40);
+                double frac = i1.Ok && i1.NetThrust > 1.0 ? i0.NetThrust / i1.NetThrust : 0.0;
+                Log(string.Format("  慢车设定 12%：实得 {0:P1}｜T4 {1:F0} K｜N2 {2:F1}%｜推力 {3:F2} kN",
+                    frac, ci.T4Idle, i0.N2Pct, i0.NetThrust / 1000.0));
+                Log(string.Format("  断言：慢车按玩家设定兑现 {0}", Math.Abs(frac - 0.12) < 0.03 ? "True" : "False"));
+            }
+            catch (Exception e) { Log("慢车口径异常: " + e.Message); }
 
             // 三轴逐台涡轮：IPT 不能只是摆设，中低转速最容易露馅
             try

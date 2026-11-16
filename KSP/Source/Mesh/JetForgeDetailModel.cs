@@ -87,6 +87,13 @@ namespace JetForge
                 float y = yFront + pitch * (i + 0.5f);
                 // 往后一级，叶尖矮一点、轮毂粗一点：压比越高压气机越"瘦"，通流面积是缩的。
                 float rTip = rTip0 * (1f - 0.10f * t);
+                // 玩家逐级填过直径就以他的为准：那套数字是"这台机器每级多粗"的
+                // 全部信息，外面再用缺省的 0.90 收口等于把他填的盖掉一半。
+                if (spec.HasStageEdit())
+                {
+                    float ratio = (float)(spec.TipOf(i) / Math.Max(1e-6, spec.TipDiameter));
+                    rTip = rTip0 * Mathf.Clamp(ratio, 0.45f, 1.35f);
+                }
                 float rHub = rHub0 * (1f + 0.16f * t);
                 float chord = Mathf.Clamp(Mathf.Abs(pitch) * 0.62f, 0.006f, 0.05f);
 
@@ -123,6 +130,13 @@ namespace JetForge
             for (int i = 0; i < rowsN; i++)
             {
                 float y = yc + pitch * ((rowsN - 1) * 0.5f - i);
+                if (spec.HasStageEdit())
+                {
+                    float ratio = (float)(spec.TipOf(i) / Math.Max(1e-6, spec.TipDiameter));
+                    rTip = Mathf.Max((float)(spec.TipDiameter * 0.5), m.RCore * 0.45f)
+                           * Mathf.Clamp(ratio, 0.55f, 1.40f);
+                    rHub = rTip * Mathf.Clamp((float)spec.HubTipRatio, 0.25f, 0.85f);
+                }
                 // 涡轮叶片弯得比压气机厉害：一个是把气流拧着加速，一个是被气流拧着转。
                 AddBladeRow(acc, y, rHub, rTip, blades, chord, 0.55f, SubHot, flip, 0.0f);
                 rows++;

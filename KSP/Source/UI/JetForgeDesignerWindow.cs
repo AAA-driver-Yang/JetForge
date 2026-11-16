@@ -25,6 +25,8 @@ namespace JetForge.UI
 
         private ModuleJetForgeEngine _target;
         private EngineDesignData _edit;
+        /// <summary>逐级编辑面板展开着没有。一条共用，切页不丢。</summary>
+        private bool _showStages;
         private CycleResult _preview;
         private CheckReport _report;
 
@@ -545,6 +547,24 @@ namespace JetForge.UI
             GUILayout.Space(2f);
             GUILayout.Label(string.Format("涵道比（由几何推出）：{0:F2}", _edit.BypassRatio()));
             if (Slider("涵道比覆盖（0=自动）", ref _edit.OverrideBpr, 0.0f, 12.0f, "F2", "", true)) { }
+
+            // 慢车：这是燃油调节器的设计选择，不是热力学算出来的。
+            // 真机落在满油门推力的 6~8%，但老式大涵道机能做到 15% 以上，
+            // 高性能机又能压到 4%——所以它必须是可调的。
+            GUILayout.Space(4f);
+            GUILayout.Label("<b>慢车</b>");
+            if (Slider("慢车推力占满油门", ref _edit.IdleThrustFrac, 0.0f, 0.40f, "P1", "", true)) { }
+            if (_edit.IdleThrustFrac <= 0.0005)
+            {
+                if (Slider("慢车 N2 目标", ref _edit.IdleN2Pct, 0.30f, 0.95f, "P0", "", true)) { }
+                GUILayout.Label("  按 N2 定：真机慢车 N2 在 55~65%。");
+            }
+            else
+            {
+                GUILayout.Label("  按推力定：真机 6~8%；填 0 改成按 N2 定。");
+            }
+            GUILayout.Label("  慢车 T4 由核在标定设计常数时反解，飞行里油门 0 就是它。" +
+                            "改这里会连同慢车转速、慢车油耗一起变。");
         }
 
         private void DrawFan()
@@ -588,6 +608,58 @@ namespace JetForge.UI
             Slider("  轮毂/叶尖比", ref c.HubTipRatio, 0.3f, 0.92f, "F2", "", true);
             Slider("  载荷系数 ×", ref c.PsiScale, 0.3f, 1.6f, "F2", "", true);
             c.Shaft = (int)SliderI("  挂在第几轴", c.Shaft, 1, _edit.ShaftCount);
+            DrawCompStages(c);
+        }
+
+        /// <summary>
+        /// 逐级编辑：每一级自己的叶尖直径与载荷系数。
+        ///
+        /// 为什么值得做：真机的压气机流道是**收敛**的（气流越压越窄），一台九级机
+        /// 从第一级到最后一级叶尖能缩掉三成；这里以前只有一个叶尖直径，等于把九级
+        /// 画成一样粗。改了以后求解器逐级算压比与温升，网格也逐级画环。
+        /// </summary>
+        private void DrawCompStages(CompressorSpec c)
+        {
+            if (c.Stages <= 0) return;
+            c.SyncStages();
+            GUILayout.BeginHorizontal();
+            _showStages = GUILayout.Toggle(_showStages, "  逐级编辑", GUILayout.Width(90f));
+            if (GUILayout.Button("按收敛填满", GUILayout.Width(90f)))
+            {
+                // 轴流：叶尖从大到小（0.72 倍收口）；离心：一级一个叶轮，几乎不收。
+                double taper = c.Kind == CompressorKind.Centrifugal ? 0.94 : 0.72;
+                for (int i = 0; i < c.Stages; i++)
+                {
+                    double f = c.Stages <= 1 ? 1.0 : (double)i / (c.Stages - 1);
+                    c.StageTip[i] = c.TipDiameter * (1.0 + (taper - 1.0) * f);
+                    c.StagePsi[i] = 0.0;
+                }
+                Recompute();
+            }
+            if (GUILayout.Button("清空", GUILayout.Width(60f)))
+            {
+                c.StageTip.Clear();
+                c.StagePsi.Clear();
+                c.SyncStages();
+                Recompute();
+            }
+            GUILayout.EndHorizontal();
+            if (!_showStages) return;
+            for (int i = 0; i < c.Stages; i++)
+            {
+                double tip = c.StageTip[i] > 0.0 ? c.StageTip[i] : c.TipDiameter;
+                if (Slider("  第 " + (i + 1) + " 级叶尖", ref tip, 0.05f, 1.60f, "F3", " m", false))
+                {
+                    c.StageTip[i] = tip;
+                    Recompute();
+                }
+                double psi = c.StagePsi[i] > 0.0 ? c.StagePsi[i] : c.PsiScale;
+                if (Slider("  第 " + (i + 1) + " 级载荷 ×", ref psi, 0.20f, 1.60f, "F3", "", false))
+                {
+                    c.StagePsi[i] = psi;
+                    Recompute();
+                }
+            }
         }
 
         private void DrawTurbines()
@@ -608,6 +680,50 @@ namespace JetForge.UI
             Slider("  轮毂/叶尖比", ref t.HubTipRatio, 0.45f, 0.92f, "F2", "", true);
             Slider("  载荷系数 ×", ref t.PsiScale, 0.3f, 1.6f, "F2", "", true);
             t.Shaft = (int)SliderI("  驱动第几轴", t.Shaft, 1, _edit.ShaftCount);
+            DrawTurbStages(t);
+        }
+
+        /// <summary>涡轮流道反过来是**外扩**的（越往后气流体积越大），缺省按 1.12 倍铺开。</summary>
+        private void DrawTurbStages(TurbineSpec t)
+        {
+            if (t.Stages <= 0) return;
+            t.SyncStages();
+            GUILayout.BeginHorizontal();
+            _showStages = GUILayout.Toggle(_showStages, "  逐级编辑", GUILayout.Width(90f));
+            if (GUILayout.Button("按外扩填满", GUILayout.Width(90f)))
+            {
+                for (int i = 0; i < t.Stages; i++)
+                {
+                    double f = t.Stages <= 1 ? 0.0 : (double)i / (t.Stages - 1);
+                    t.StageTip[i] = t.TipDiameter * (1.0 + 0.12 * f);
+                    t.StagePsi[i] = 0.0;
+                }
+                Recompute();
+            }
+            if (GUILayout.Button("清空", GUILayout.Width(60f)))
+            {
+                t.StageTip.Clear();
+                t.StagePsi.Clear();
+                t.SyncStages();
+                Recompute();
+            }
+            GUILayout.EndHorizontal();
+            if (!_showStages) return;
+            for (int i = 0; i < t.Stages; i++)
+            {
+                double tip = t.StageTip[i] > 0.0 ? t.StageTip[i] : t.TipDiameter;
+                if (Slider("  第 " + (i + 1) + " 级叶尖", ref tip, 0.05f, 1.60f, "F3", " m", false))
+                {
+                    t.StageTip[i] = tip;
+                    Recompute();
+                }
+                double psi = t.StagePsi[i] > 0.0 ? t.StagePsi[i] : t.PsiScale;
+                if (Slider("  第 " + (i + 1) + " 级载荷 ×", ref psi, 0.20f, 1.60f, "F3", "", false))
+                {
+                    t.StagePsi[i] = psi;
+                    Recompute();
+                }
+            }
         }
 
         private static readonly string[] BurnerNames = { "罐式 can", "罐环式 cannular", "环形 annular", "短环形 short_annular" };

@@ -894,23 +894,29 @@ namespace JetForge
         {
             if (d == null) return;
             if (d.Hpt != null && d.Hpt.Stages > 0)
-                AddTurbineRow(into, m, Mathf.Lerp(m.YCoreStart, m.YAb, 0.74f), d.Hpt.Stages, 1.045f, 0.019f);
+                AddTurbineRow(into, m, Mathf.Lerp(m.YCoreStart, m.YAb, 0.74f), d.Hpt, 1.045f, 0.019f);
             if (m.HasIpt && d.Ipt != null && d.Ipt.Stages > 0)
-                AddTurbineRow(into, m, Mathf.Lerp(m.YCoreStart, m.YAb, 0.84f), d.Ipt.Stages, 1.065f, 0.017f);
+                AddTurbineRow(into, m, Mathf.Lerp(m.YCoreStart, m.YAb, 0.84f), d.Ipt, 1.065f, 0.017f);
             if (d.Lpt != null && d.Lpt.Stages > 0)
-                AddTurbineRow(into, m, Mathf.Lerp(m.YCoreStart, m.YAb, 0.93f), d.Lpt.Stages, 1.095f, 0.021f);
+                AddTurbineRow(into, m, Mathf.Lerp(m.YCoreStart, m.YAb, 0.93f), d.Lpt, 1.095f, 0.021f);
         }
 
-        private static void AddTurbineRow(List<Profile> into, Dims m, float yCenter, int stages, float bump, float half)
+        private static void AddTurbineRow(List<Profile> into, Dims m, float yCenter, TurbineSpec spec,
+                                          float bump, float half)
         {
-            int n = Mathf.Clamp(stages, 1, 4);
+            int n = Mathf.Clamp(spec.Stages, 1, 4);
             float pitch = half * 2.35f;
             float y0 = yCenter + pitch * (n - 1) * 0.5f;
             for (int i = 0; i < n; i++)
             {
                 float y = y0 - pitch * i;
+                // 逐级直径：玩家填了就以他的为准（相对部件缺省直径的比值），
+                // 没填时比值恒为 1，与上一版逐位相同。
+                float ratio = spec.HasStageEdit()
+                    ? (float)(spec.TipOf(i) / Math.Max(1e-6, spec.TipDiameter)) : 1f;
+                ratio = Mathf.Clamp(ratio, 0.70f, 1.35f);
                 float rBase = m.RCore * 0.99f;
-                float rTop = m.RCore * bump * (n > 1 ? 1f : 1.02f);
+                float rTop = m.RCore * bump * (n > 1 ? 1f : 1.02f) * ratio;
                 Profile p = new Profile();
                 p.Add(y + half, rBase);
                 p.Add(y + half * 0.45f, rTop);
@@ -1172,21 +1178,24 @@ namespace JetForge
             int lpc = d.Lpc != null && d.Lpc.Kind == CompressorKind.Centrifugal ? d.Lpc.Stages : 0;
             int hpc = d.Hpc != null && d.Hpc.Kind == CompressorKind.Centrifugal ? d.Hpc.Stages : 0;
             if (lpc <= 0 && hpc <= 0) return;
-            if (lpc > 0) AddDiskRow(into, m, Mathf.Lerp(m.YCoreStart, m.YOut, 0.18f), lpc);
-            if (hpc > 0) AddDiskRow(into, m, Mathf.Lerp(m.YCoreStart, m.YOut, 0.34f), hpc);
+            if (lpc > 0) AddDiskRow(into, m, Mathf.Lerp(m.YCoreStart, m.YOut, 0.18f), d.Lpc);
+            if (hpc > 0) AddDiskRow(into, m, Mathf.Lerp(m.YCoreStart, m.YOut, 0.34f), d.Hpc);
         }
 
-        private static void AddDiskRow(List<Profile> into, Dims m, float yCenter, int stages)
+        private static void AddDiskRow(List<Profile> into, Dims m, float yCenter, CompressorSpec spec)
         {
-            int n = Mathf.Clamp(stages, 1, 4);
+            int n = Mathf.Clamp(spec.Stages, 1, 4);
             float half = m.L * 0.026f;
             float pitch = half * 2.4f;
             float y0 = yCenter + pitch * (n - 1) * 0.5f;
             for (int i = 0; i < n; i++)
             {
                 float y = y0 - pitch * i;
+                float ratio = spec.HasStageEdit()
+                    ? (float)(spec.TipOf(i) / Math.Max(1e-6, spec.TipDiameter)) : 1f;
+                ratio = Mathf.Clamp(ratio, 0.70f, 1.35f);
                 float r0 = m.RCore * 0.99f;
-                float r1 = m.RCore * (n > 1 ? 1.13f : 1.16f);
+                float r1 = m.RCore * (n > 1 ? 1.13f : 1.16f) * ratio;
                 Profile p = new Profile();
                 p.Add(y + half, r0);
                 p.Add(y + half * 0.55f, r1);

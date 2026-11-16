@@ -270,7 +270,11 @@ namespace JetForge.Core
             double ncDesign = InvertSpeed(d, corePrDesign, T0Sl, c.RpmDesign);
             c.NcDesign = ncDesign > 0.05 ? ncDesign : 1.0;
 
-            c.T4Idle = CalibrateIdle(d, c, 0.60, 0.08);
+            // 慢车点由玩家在界面里定：要么给"推力占满油门多少"，要么给"N2 落在几成"。
+            // 以前这里是写死的 0.08 / 0.60，玩家想做成慢车就有一大截推力的老机也调不了。
+            double idleFrac = Math.Max(0.0, Math.Min(0.40, d.IdleThrustFrac));
+            double idleN2 = Math.Max(0.30, Math.Min(0.95, d.IdleN2Pct));
+            c.T4Idle = CalibrateIdle(d, c, idleN2, idleFrac);
 
             if (d.ShaftCount >= 3 || d.Ipt.Stages > 0)
                 c.Warnings.Add("三轴非设计点：各轴共用一个转速比例（缺少压气机特性线时，"
@@ -350,13 +354,14 @@ namespace JetForge.Core
                 eta = CompressorPhysics.OffDesignEta(eta, speedFrac);
                 if (spec.Stages <= 0) continue;
                 double rpm; rpmDesign.TryGetValue(spec.Shaft, out rpm);
-                double u = Cycle.TipSpeed(spec.TipDiameter, rpm * speedFrac);
-                if (u <= 0.0) continue;
-                double psi = tech.CompressorPsi * spec.PsiScale * CompressorPhysics.PsiFactor(spec.Kind);
+                // 逐级：每级自己的叶尖直径与 ψ（空表时与"全机一个直径"完全等价）
                 for (int i = 0; i < spec.Stages; i++)
                 {
-                    pt *= Cycle.StagePi(u, tt, eta, psi);
-                    tt += Cycle.StageDTComp(u, tt, psi);
+                    double ui = Cycle.TipSpeed(spec.TipOf(i), rpm * speedFrac);
+                    if (ui <= 0.0) continue;
+                    double psii = tech.CompressorPsi * spec.PsiOf(i) * CompressorPhysics.PsiFactor(spec.Kind);
+                    pt *= Cycle.StagePi(ui, tt, eta, psii);
+                    tt += Cycle.StageDTComp(ui, tt, psii);
                 }
             }
             return pt;
@@ -1028,11 +1033,11 @@ namespace JetForge.Core
         {
             double best = 0.0;
             if (d.HasFan && d.Fan.Shaft == shaft) best = Math.Max(best, Cycle.TipSpeed(d.Fan.Diameter, rpm));
-            if (d.Lpc.Stages > 0 && d.Lpc.Shaft == shaft) best = Math.Max(best, Cycle.TipSpeed(d.Lpc.TipDiameter, rpm));
-            if (d.Hpc.Stages > 0 && d.Hpc.Shaft == shaft) best = Math.Max(best, Cycle.TipSpeed(d.Hpc.TipDiameter, rpm));
-            if (d.Hpt.Stages > 0 && d.Hpt.Shaft == shaft) best = Math.Max(best, Cycle.TipSpeed(d.Hpt.TipDiameter, rpm));
-            if (d.Ipt.Stages > 0 && d.Ipt.Shaft == shaft) best = Math.Max(best, Cycle.TipSpeed(d.Ipt.TipDiameter, rpm));
-            if (d.Lpt.Stages > 0 && d.Lpt.Shaft == shaft) best = Math.Max(best, Cycle.TipSpeed(d.Lpt.TipDiameter, rpm));
+            if (d.Lpc.Stages > 0 && d.Lpc.Shaft == shaft) best = Math.Max(best, Cycle.TipSpeed(d.Lpc.MaxTip(), rpm));
+            if (d.Hpc.Stages > 0 && d.Hpc.Shaft == shaft) best = Math.Max(best, Cycle.TipSpeed(d.Hpc.MaxTip(), rpm));
+            if (d.Hpt.Stages > 0 && d.Hpt.Shaft == shaft) best = Math.Max(best, Cycle.TipSpeed(d.Hpt.MaxTip(), rpm));
+            if (d.Ipt.Stages > 0 && d.Ipt.Shaft == shaft) best = Math.Max(best, Cycle.TipSpeed(d.Ipt.MaxTip(), rpm));
+            if (d.Lpt.Stages > 0 && d.Lpt.Shaft == shaft) best = Math.Max(best, Cycle.TipSpeed(d.Lpt.MaxTip(), rpm));
             return best;
         }
 
@@ -1119,13 +1124,13 @@ namespace JetForge.Core
             consts.RpmDesign.TryGetValue(spec.Shaft, out rpmD);
             double rpm = rpmD;
             if (res.Rpm != null && res.Rpm.ContainsKey(spec.Shaft)) rpm = res.Rpm[spec.Shaft];
-            double u = Cycle.TipSpeed(spec.TipDiameter, rpm);
+            double u = Cycle.TipSpeed(spec.MaxTip(), rpm);
 
             double eta = etaPol;
-            if (spec.TipDiameter > 0.0 && u > 0.0)
+            if (spec.MaxTip() > 0.0 && u > 0.0)
             {
                 ScaleInfo si;
-                eta = Cycle.ScaleEta(spec.TipDiameter, spec.HubTipRatio, u, Math.Max(tIn, 120.0),
+                eta = Cycle.ScaleEta(spec.MaxTip(), spec.HubTipRatio, u, Math.Max(tIn, 120.0),
                     Math.Max(res.P5, 1000.0), etaPol, tech, 1.40, out si);
             }
             if (!(eta > 0.05)) eta = etaPol;

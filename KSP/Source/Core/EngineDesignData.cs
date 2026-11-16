@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace JetForge.Core
 {
@@ -75,7 +76,61 @@ namespace JetForge.Core
         /// <summary>压气机形式。离心级靠叶轮做功，每级压比高得多，但通流面积小、级数上不去。</summary>
         public CompressorKind Kind = CompressorKind.Axial;
 
-        public CompressorSpec Clone() { return (CompressorSpec)MemberwiseClone(); }
+        /// <summary>
+        /// 逐级叶尖直径（m），下标 0 起。空表 = 全用 <see cref="TipDiameter"/>，
+        /// 某一项 &lt;= 0 = 这一级也用缺省值。
+        ///
+        /// 为什么允许逐级不同：真机的流道是**收敛**的——气流被压一次体积就小一次，
+        /// 每级都得更细一圈，否则叶片顶上就顶到机匣外面去了。以前一台机器只有一个
+        /// 叶尖直径，等于假设所有级的轮盘一样大，那只有第一级是对的。
+        /// </summary>
+        public List<double> StageTip = new List<double>();
+
+        /// <summary>逐级 ψ 倍率（0 = 用 <see cref="PsiScale"/>）。前面的级负荷低、后面高，是分级设计的常态。</summary>
+        public List<double> StagePsi = new List<double>();
+
+        public double TipOf(int stage)
+        {
+            if (stage >= 0 && stage < StageTip.Count && StageTip[stage] > 0.0) return StageTip[stage];
+            return TipDiameter;
+        }
+
+        public double PsiOf(int stage)
+        {
+            if (stage >= 0 && stage < StagePsi.Count && StagePsi[stage] > 0.0) return StagePsi[stage];
+            return PsiScale;
+        }
+
+        /// <summary>该部件里最大的叶尖直径——轴转速由它锁在叶尖马赫上限上。</summary>
+        public double MaxTip()
+        {
+            double m = TipDiameter;
+            for (int i = 0; i < StageTip.Count; i++)
+                if (StageTip[i] > m) m = StageTip[i];
+            return m;
+        }
+
+        public bool HasStageEdit()
+        {
+            return (StageTip.Count > 0) || (StagePsi.Count > 0);
+        }
+
+        /// <summary>逐级表跟级数对齐：级数加了补缺省，减了截断。改级数时要调。</summary>
+        public void SyncStages()
+        {
+            while (StageTip.Count < Stages) StageTip.Add(0.0);
+            while (StageTip.Count > Stages) StageTip.RemoveAt(StageTip.Count - 1);
+            while (StagePsi.Count < Stages) StagePsi.Add(0.0);
+            while (StagePsi.Count > Stages) StagePsi.RemoveAt(StagePsi.Count - 1);
+        }
+
+        public CompressorSpec Clone()
+        {
+            CompressorSpec c = (CompressorSpec)MemberwiseClone();
+            c.StageTip = new List<double>(StageTip);
+            c.StagePsi = new List<double>(StagePsi);
+            return c;
+        }
     }
 
     public class TurbineSpec
@@ -87,7 +142,53 @@ namespace JetForge.Core
         public int Shaft = 1;
         public double HubTipRatio = 0.75;
 
-        public TurbineSpec Clone() { return (TurbineSpec)MemberwiseClone(); }
+        /// <summary>逐级叶尖直径（m），空表 = 全用 <see cref="TipDiameter"/>。涡轮流道也是外扩的。</summary>
+        public List<double> StageTip = new List<double>();
+
+        /// <summary>逐级 ψ 倍率（0 = 用 <see cref="PsiScale"/>）。</summary>
+        public List<double> StagePsi = new List<double>();
+
+        public double TipOf(int stage)
+        {
+            if (stage >= 0 && stage < StageTip.Count && StageTip[stage] > 0.0) return StageTip[stage];
+            return TipDiameter;
+        }
+
+        public double PsiOf(int stage)
+        {
+            if (stage >= 0 && stage < StagePsi.Count && StagePsi[stage] > 0.0) return StagePsi[stage];
+            return PsiScale;
+        }
+
+        public double MaxTip()
+        {
+            double m = TipDiameter;
+            for (int i = 0; i < StageTip.Count; i++)
+                if (StageTip[i] > m) m = StageTip[i];
+            return m;
+        }
+
+        public bool HasStageEdit()
+        {
+            return (StageTip.Count > 0) || (StagePsi.Count > 0);
+        }
+
+        public void SyncStages()
+        {
+            while (StageTip.Count < Stages) StageTip.Add(0.0);
+            while (StageTip.Count > Stages) StageTip.RemoveAt(StageTip.Count - 1);
+            while (StagePsi.Count < Stages) StagePsi.Add(0.0);
+            while (StagePsi.Count > Stages) StagePsi.RemoveAt(StagePsi.Count - 1);
+        }
+
+        public TurbineSpec Clone()
+        {
+            TurbineSpec t = (TurbineSpec)MemberwiseClone();
+            t.StageTip = new List<double>(StageTip);
+            t.StagePsi = new List<double>(StagePsi);
+            return t;
+        }
+
         public bool IsPresent { get { return Stages > 0; } }
     }
 
@@ -230,6 +331,18 @@ namespace JetForge.Core
         /// <summary>（已停用）曾经用来"装了 RSE 也不让位"。现在音效不再给 RSE 让位，
         /// 三层永远自己放，这个开关没有意义了；字段留着只为读旧存档不报错。</summary>
         public bool ForceOwnBaseSound = false;
+
+        /// <summary>
+        /// 慢车推力占满油门的比例（0~0.40）。0 = 不按推力定，改用 <see cref="IdleN2Pct"/>。
+        ///
+        /// 慢车不是热力学算出来的，是燃油调节器的一个**设计选择**：既能稳住燃烧、
+        /// 又能快速加速。真机落在 6~8%。以前这里写死 0.08，玩家想做成"慢车就有 20%
+        /// 推力"的老式大涵道（或者反过来做成慢车只有 3% 的高压比机）都调不了。
+        /// </summary>
+        public double IdleThrustFrac = 0.08;
+
+        /// <summary>慢车 N2 目标（0.30~0.95）。只在 <see cref="IdleThrustFrac"/> 为 0 时生效。</summary>
+        public double IdleN2Pct = 0.60;
 
         public TechLevel Tech { get { return TechLevel.Get(TechName); } }
 

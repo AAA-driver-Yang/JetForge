@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 
 namespace JetForge.Core
 {
@@ -31,6 +33,8 @@ namespace JetForge.Core
             node.SetValue("control", ((int)Control).ToString(), true);
             node.SetValue("detail", ((int)Detail).ToString(), true);
             node.SetValue("soundGain", F(SoundGain), true);
+            node.SetValue("idleThrustFrac", F(IdleThrustFrac), true);
+            node.SetValue("idleN2Pct", F(IdleN2Pct), true);
             node.SetValue("forceOwnBase", ForceOwnBaseSound ? "1" : "0", true);
 
             ConfigNode fan = node.AddNode("FAN");
@@ -74,6 +78,33 @@ namespace JetForge.Core
             inl.SetValue("bleed", F(isp.BleedFrac), true);
         }
 
+        /// <summary>逐级表存成逗号串（空表存空串）。分隔符用逗号而不是空格：ConfigNode 的值按空格切。</summary>
+        private static string JoinList(List<double> v)
+        {
+            if (v == null || v.Count == 0) return "";
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < v.Count; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append(v[i].ToString("F6", CultureInfo.InvariantCulture));
+            }
+            return sb.ToString();
+        }
+
+        private static List<double> SplitList(string text)
+        {
+            List<double> o = new List<double>();
+            if (string.IsNullOrEmpty(text)) return o;
+            string[] parts = text.Split(',');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                double v;
+                if (double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out v))
+                    o.Add(v);
+            }
+            return o;
+        }
+
         private static string F(double v)
         {
             return v.ToString("F6", CultureInfo.InvariantCulture);
@@ -89,6 +120,8 @@ namespace JetForge.Core
             n.SetValue("shaft", c.Shaft.ToString(), true);
             n.SetValue("hubTip", F(c.HubTipRatio), true);
             n.SetValue("kind", c.Kind.ToString(), true);
+            n.SetValue("stageTip", JoinList(c.StageTip), true);
+            n.SetValue("stagePsi", JoinList(c.StagePsi), true);
         }
 
         private static void SaveTurb(ConfigNode node, string tag, TurbineSpec t)
@@ -100,6 +133,8 @@ namespace JetForge.Core
             n.SetValue("psiScale", F(t.PsiScale), true);
             n.SetValue("shaft", t.Shaft.ToString(), true);
             n.SetValue("hubTip", F(t.HubTipRatio), true);
+            n.SetValue("stageTip", JoinList(t.StageTip), true);
+            n.SetValue("stagePsi", JoinList(t.StagePsi), true);
         }
 
         public static EngineDesignData Load(ConfigNode node)
@@ -123,6 +158,8 @@ namespace JetForge.Core
             d.Control = (ControlKind)(int)GetD(node, "control", 0.0);
             d.Detail = DetailSpec.Parse((int)GetD(node, "detail", 1.0));
             d.SoundGain = GetD(node, "soundGain", 1.0);
+            d.IdleThrustFrac = GetD(node, "idleThrustFrac", 0.08);
+            d.IdleN2Pct = GetD(node, "idleN2Pct", 0.60);
             d.ForceOwnBaseSound = GetD(node, "forceOwnBase", 0.0) > 0.5;
 
             ConfigNode fan = node.GetNode("FAN");
@@ -189,7 +226,9 @@ namespace JetForge.Core
                 PsiScale = GetD(n, "psiScale", 1.0),
                 Shaft = (int)GetD(n, "shaft", 1),
                 HubTipRatio = GetD(n, "hubTip", 0.75),
-                Kind = ParseKind(n.GetValue("kind"), def.Kind)
+                Kind = ParseKind(n.GetValue("kind"), def.Kind),
+                StageTip = SplitList(n.GetValue("stageTip")),
+                StagePsi = SplitList(n.GetValue("stagePsi"))
             };
         }
 
@@ -210,7 +249,9 @@ namespace JetForge.Core
                 TipDiameter = GetD(n, "tipDiameter", def.TipDiameter),
                 PsiScale = GetD(n, "psiScale", 1.0),
                 Shaft = (int)GetD(n, "shaft", 1),
-                HubTipRatio = GetD(n, "hubTip", 0.75)
+                HubTipRatio = GetD(n, "hubTip", 0.75),
+                StageTip = SplitList(n.GetValue("stageTip")),
+                StagePsi = SplitList(n.GetValue("stagePsi"))
             };
         }
 

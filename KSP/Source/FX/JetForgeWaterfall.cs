@@ -109,6 +109,15 @@ namespace JetForge.FX
         public const double PlumeRadiusFactor = 0.88;
 
         /// <summary>
+        /// 热浪外缘相对**核心喷口**出口半径的倍数。真机的热浪是喷口外缘内侧那一圈
+        /// 上升的热气，比喷口略细；它跟外涵风扇直径无关。
+        /// </summary>
+        public const double HazeRadiusFactor = 0.90;
+
+        /// <summary>热浪模板缩放（模板里折射柱半径 authored 0.6 单位）。自检要读。</summary>
+        public double HazeScale = 1.0;
+
+        /// <summary>
         /// 喷口半径 → 模板缩放。
         ///
         /// **上一版这里错得离谱**：按"半径 × 6.5 / × 10"给三个轴，等于把模板里
@@ -389,19 +398,28 @@ namespace JetForge.FX
                 ScaleR = PlumeScale(rDry);
                 ScaleRWet = PlumeScale(rWet);
                 if (ScaleR <= 0.0) return;
+
+                // 热浪按核心喷口出口半径定，与大涵道比无关：模板里折射柱的半径是
+                // 0.6 个模板单位，所以缩放取 hazeR / 0.6 就让它的外缘落在这个半径上。
+                double rCoreExit = JetForgeMeshBuilder.NozzleExitRadius(d);
+                double hazeR = rCoreExit * HazeRadiusFactor;
+                double hazeScale = hazeR > 0.001 ? hazeR / 0.6 : ScaleR;
+                HazeScale = hazeScale;
                 // 三轴一致。原版也是三轴一致的——单独拉长某一轴会把圆柱拉成一块板。
                 bool ok = false;
                 for (int i = 0; i < ClassCount; i++)
                 {
                     if (_mods[i] == null) continue;
                     double s = IsWetClass((PlumeClass)i) ? ScaleRWet : ScaleR;
-                    ok |= ApplyOffsets(_mods[i], new Vector3((float)s, (float)s, (float)s), false);
+                    ok |= ApplyOffsets(_mods[i], new Vector3((float)s, (float)s, (float)s),
+                                       new Vector3((float)HazeScale, (float)HazeScale, (float)HazeScale), false);
                 }
                 // FX 还没初始化时写不进去，下一帧再来（Waterfall 在 Start 里才建效果）
                 _scaleApplied = ok;
                 if (ok) _scaleOpen = _openFrac;
-                Note = string.Format("干喷口 {0:F2} m / 加力出口 {1:F2} m｜模板缩放 {2:F2} / {3:F2}（花瓣开度 {4:P0}）",
-                    rDry, rWet, ScaleR, ScaleRWet, _openFrac);
+                Note = string.Format("干喷口 {0:F2} m / 加力出口 {1:F2} m｜模板缩放 {2:F2} / {3:F2}"
+                    + "｜热浪半径 {4:F2} m（缩放 {5:F2}，按核心喷口×{6:F2}）",
+                    rDry, rWet, ScaleR, ScaleRWet, rCoreExit * HazeRadiusFactor, HazeScale, HazeRadiusFactor);
             }
             catch (Exception e) { Note = "缩放失败：" + e.Message; }
         }
@@ -856,12 +874,26 @@ namespace JetForge.FX
         /// </summary>
         private static bool ApplyOffsets(PartModule mod, Vector3 s, bool zeroPosition)
         {
+            return ApplyOffsets(mod, s, s, zeroPosition);
+        }
+
+        /// <summary>
+        /// 同上，但给热浪（refraction）单独一套缩放。
+        ///
+        /// 为什么必须分开：羽流图是"尾焰多粗"，热浪是"空气被烤得多烫"，两者不是一回事。
+        /// 上一版整套一个缩放，于是大涵道机干态把热浪按**外涵出口**放大——玩家看到的是
+        /// 一圈比短舱还粗的抖动柱，位置和直径都不对。热浪只属于核心那股热气，
+        /// 直径应当**略小于核心喷口**，跟外面套了几层风扇没有关系。
+        /// </summary>
+        private static bool ApplyOffsets(PartModule mod, Vector3 s, Vector3 hazeS, bool zeroPosition)
+        {
             bool wrote = false;
             foreach (object fx in FxList(mod))
             {
                 try
                 {
                     Type t = fx.GetType();
+                    Vector3 scale = FxName(fx) == "refraction" ? hazeS : s;
                     Vector3 pos = Vector3.zero, rot = Vector3.zero;
                     PropertyInfo pp = t.GetProperty("TemplatePositionOffset", BindingFlags.Instance | BindingFlags.Public);
                     if (pp != null) pos = (Vector3)pp.GetValue(fx, null);
@@ -873,13 +905,13 @@ namespace JetForge.FX
                         new Type[] { typeof(Vector3), typeof(Vector3), typeof(Vector3) }, null);
                     if (ap != null)
                     {
-                        ap.Invoke(fx, new object[] { pos, rot, s });
+                        ap.Invoke(fx, new object[] { pos, rot, scale });
                         wrote = true;
                         continue;
                     }
                     PropertyInfo ps = t.GetProperty("TemplateScaleOffset", BindingFlags.Instance | BindingFlags.Public);
                     if (ps == null || !ps.CanWrite) continue;
-                    ps.SetValue(fx, s, null);
+                    ps.SetValue(fx, scale, null);
                     wrote = true;
                 }
                 catch { }

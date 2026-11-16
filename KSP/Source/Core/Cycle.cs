@@ -158,11 +158,11 @@ namespace JetForge.Core
             };
 
             if (d.HasFan) add(d.Fan.Shaft, d.Fan.Diameter, tech.MaxTipMachFan);
-            if (d.Lpc.Stages > 0) add(d.Lpc.Shaft, d.Lpc.TipDiameter, tech.MaxTipMachComp);
-            if (d.Hpc.Stages > 0) add(d.Hpc.Shaft, d.Hpc.TipDiameter, tech.MaxTipMachComp);
-            if (d.Hpt.Stages > 0) add(d.Hpt.Shaft, d.Hpt.TipDiameter, tech.MaxTipMachTurb);
-            if (d.Ipt.Stages > 0) add(d.Ipt.Shaft, d.Ipt.TipDiameter, tech.MaxTipMachTurb);
-            if (d.Lpt.Stages > 0) add(d.Lpt.Shaft, d.Lpt.TipDiameter, tech.MaxTipMachTurb);
+            if (d.Lpc.Stages > 0) add(d.Lpc.Shaft, d.Lpc.MaxTip(), tech.MaxTipMachComp);
+            if (d.Hpc.Stages > 0) add(d.Hpc.Shaft, d.Hpc.MaxTip(), tech.MaxTipMachComp);
+            if (d.Hpt.Stages > 0) add(d.Hpt.Shaft, d.Hpt.MaxTip(), tech.MaxTipMachTurb);
+            if (d.Ipt.Stages > 0) add(d.Ipt.Shaft, d.Ipt.MaxTip(), tech.MaxTipMachTurb);
+            if (d.Lpt.Stages > 0) add(d.Lpt.Shaft, d.Lpt.MaxTip(), tech.MaxTipMachTurb);
 
             Dictionary<int, double> outv = new Dictionary<int, double>();
             foreach (KeyValuePair<int, List<double>> kv in lim)
@@ -294,8 +294,8 @@ namespace JetForge.Core
         private static double DiameterOn(EngineDesignData d, int shaft)
         {
             double m = 0.0;
-            if (d.Lpc.Stages > 0 && d.Lpc.Shaft == shaft) m = Math.Max(m, d.Lpc.TipDiameter);
-            if (d.Hpc.Stages > 0 && d.Hpc.Shaft == shaft) m = Math.Max(m, d.Hpc.TipDiameter);
+            if (d.Lpc.Stages > 0 && d.Lpc.Shaft == shaft) m = Math.Max(m, d.Lpc.MaxTip());
+            if (d.Hpc.Stages > 0 && d.Hpc.Shaft == shaft) m = Math.Max(m, d.Hpc.MaxTip());
             return m;
         }
 
@@ -359,17 +359,19 @@ namespace JetForge.Core
             if (d.Lpc.Stages > 0)
             {
                 double r; rpm.TryGetValue(d.Lpc.Shaft, out r);
-                double uL = TipSpeed(d.Lpc.TipDiameter, r);
+                double uL = TipSpeed(d.Lpc.MaxTip(), r);
                 ScaleInfo si;
-                etaLpc = ScaleEta(d.Lpc.TipDiameter, d.Lpc.HubTipRatio, uL, tt, pt,
+                etaLpc = ScaleEta(d.Lpc.MaxTip(), d.Lpc.HubTipRatio, uL, tt, pt,
                                   tech.LpcEtaPol + CompressorPhysics.EtaDelta(d.Lpc.Kind), tech, 0.55, out si);
                 if (si != null) res.Scale["LPC"] = si;
             }
             for (int i = 0; i < d.Lpc.Stages; i++)
             {
                 double r; rpm.TryGetValue(d.Lpc.Shaft, out r);
-                double u = TipSpeed(d.Lpc.TipDiameter, r);
-                double psi = tech.CompressorPsi * d.Lpc.PsiScale * CompressorPhysics.PsiFactor(d.Lpc.Kind);
+                // 逐级：每一级有自己的叶尖直径与 ψ。空表时 TipOf/PsiOf 返回部件缺省值，
+                // 结果与"全机一个直径"的旧算法逐位相同。
+                double u = TipSpeed(d.Lpc.TipOf(i), r);
+                double psi = tech.CompressorPsi * d.Lpc.PsiOf(i) * CompressorPhysics.PsiFactor(d.Lpc.Kind);
                 double piS = StagePi(u, tt, etaLpc, psi);
                 double tIn = tt;
                 tt = tIn + StageDTComp(u, tIn, psi);
@@ -382,17 +384,17 @@ namespace JetForge.Core
             if (d.Hpc.Stages > 0)
             {
                 double r; rpm.TryGetValue(d.Hpc.Shaft, out r);
-                double uH = TipSpeed(d.Hpc.TipDiameter, r);
+                double uH = TipSpeed(d.Hpc.MaxTip(), r);
                 ScaleInfo si;
-                etaHpc = ScaleEta(d.Hpc.TipDiameter, d.Hpc.HubTipRatio, uH, tt, pt,
+                etaHpc = ScaleEta(d.Hpc.MaxTip(), d.Hpc.HubTipRatio, uH, tt, pt,
                                   tech.HpcEtaPol + CompressorPhysics.EtaDelta(d.Hpc.Kind), tech, 0.55, out si);
                 if (si != null) res.Scale["HPC"] = si;
             }
             for (int i = 0; i < d.Hpc.Stages; i++)
             {
                 double r; rpm.TryGetValue(d.Hpc.Shaft, out r);
-                double u = TipSpeed(d.Hpc.TipDiameter, r);
-                double psi = tech.CompressorPsi * d.Hpc.PsiScale * CompressorPhysics.PsiFactor(d.Hpc.Kind);
+                double u = TipSpeed(d.Hpc.TipOf(i), r);
+                double psi = tech.CompressorPsi * d.Hpc.PsiOf(i) * CompressorPhysics.PsiFactor(d.Hpc.Kind);
                 double piS = StagePi(u, tt, etaHpc, psi);
                 double tIn = tt;
                 tt = tIn + StageDTComp(u, tIn, psi);
@@ -619,14 +621,20 @@ namespace JetForge.Core
         {
             if (spec.Stages <= 0) return;
             double r; rpm.TryGetValue(spec.Shaft, out r);
-            double u = TipSpeed(spec.TipDiameter, r);
+            double u = TipSpeed(spec.MaxTip(), r);
             double etaT = name == "LPT" ? tech.LptEtaPol : tech.HptEtaPol;
             ScaleInfo si;
-            etaT = ScaleEta(spec.TipDiameter, spec.HubTipRatio, u, tCur, pCur, etaT, tech, 1.40, out si);
+            etaT = ScaleEta(spec.MaxTip(), spec.HubTipRatio, u, tCur, pCur, etaT, tech, 1.40, out si);
             if (si != null) res.Scale[name] = si;
 
-            double dTStage = TurbineDT(u, etaT, tech.TurbinePsi * spec.PsiScale);
-            double maxDT = spec.Stages * dTStage;
+            // 逐级容量：每级的叶尖速度与 ψ 各自算一遍温降，加起来才是这台涡轮能吃掉多少。
+            // 级数只约束"能不能吃掉轴功要求的温降"，不设独立功上限——这一点没变。
+            double maxDT = 0.0;
+            for (int i = 0; i < spec.Stages; i++)
+            {
+                double ui = TipSpeed(spec.TipOf(i), r);
+                maxDT += TurbineDT(ui, etaT, tech.TurbinePsi * spec.PsiOf(i));
+            }
             double mTurb = mdotCore * (1.0 + farCur);
             double wDem = need.ContainsKey(spec.Shaft) ? need[spec.Shaft] : 0.0;
             double dTNeed = wDem / Math.Max(mTurb * Gas.Cp(tCur), 1e-9);

@@ -284,6 +284,13 @@ namespace JetForge.Test
             RunControlCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 47 段 逐级编辑：每一级自己的叶尖直径与载荷 ==");
+            RunStageEditCases(d);
+            Console.WriteLine();
+            Console.WriteLine("== 第 48 段 慢车由玩家定：给推力占比，还是给 N2 ==");
+            RunConfigurableIdleCases(d);
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -1757,6 +1764,15 @@ namespace JetForge.Test
                 {
                     f.SetValue(o, TechLevel.Get("1990s") ?? f.GetValue(o));
                 }
+                else if (ft == typeof(List<double>))
+                {
+                    // 逐级表（叶尖直径/载荷）：填两个互不相同的值再往返，长度错、串位都能看出来
+                    List<double> l = new List<double>();
+                    l.Add(0.5 + seed * 0.01);
+                    l.Add(0.7 + seed * 0.01);
+                    seed++;
+                    f.SetValue(o, l);
+                }
                 else if (ft.IsClass && !ft.IsAbstract && ft.Namespace == "JetForge.Core")
                 {
                     object sub = f.GetValue(o);
@@ -1785,6 +1801,15 @@ namespace JetForge.Test
                     string na = va == null ? null : ((TechLevel)va).Name;
                     string nb = vb == null ? null : ((TechLevel)vb).Name;
                     if (na != nb) miss.Add(p + " " + na + " → " + nb);
+                }
+                else if (ft == typeof(List<double>))
+                {
+                    // 引用比较一定不等（往返之后是两个实例），要按元素比
+                    List<double> la = va as List<double>, lb = vb as List<double>;
+                    if (la == null || lb == null) { if (la != lb) miss.Add(p + " null"); continue; }
+                    if (la.Count != lb.Count) { miss.Add(p + " 长度 " + la.Count + " → " + lb.Count); continue; }
+                    for (int i = 0; i < la.Count; i++)
+                        if (Math.Abs(la[i] - lb[i]) > 2e-6) miss.Add(p + "[" + i + "] " + la[i] + " → " + lb[i]);
                 }
                 else if (ft.IsClass && ft.Namespace == "JetForge.Core")
                 {
@@ -4428,6 +4453,138 @@ namespace JetForge.Test
                 gotS, gotK, okBad);
             _fails += Expect("按路径写进去、读得回", okW && okW2 && Math.Abs(gotS - 11) < 1e-9 && gotK == IntakeKind.Cone, true);
             _fails += Expect("错路径明确失败", okBad, false);
+        }
+
+        /// <summary>
+        /// 逐级编辑：每一级自己的叶尖直径与 ψ 必须真的进到循环里，而且
+        /// **全部填成同一个值时结果必须与"全机一个直径"逐位相同**——否则不是
+        /// 逐级功能生效了，是我把老算法改坏了，两种错看起来都像"数字变了"。
+        /// </summary>
+        private static void RunStageEditCases(EngineDesignData d)
+        {
+            double oprBase = Cycle.SolveDesignPoint(d).Opr;
+            Console.WriteLine("  基准 OPR {0:F3}（HPC {1} 级 / 叶尖 {2:F2} m）", oprBase, d.Hpc.Stages, d.Hpc.TipDiameter);
+            if (d.Hpc.Stages < 2)
+            {
+                Console.WriteLine("    这台预设的高压压气机级数不足两级，跳过逐级对照");
+                return;
+            }
+
+            // 1) 全填成缺省值 → 必须与基准一模一样
+            EngineDesignData same = d.Clone();
+            same.Hpc.SyncStages();
+            for (int i = 0; i < same.Hpc.Stages; i++) same.Hpc.StageTip[i] = same.Hpc.TipDiameter;
+            double oprSame = Cycle.SolveDesignPoint(same).Opr;
+            Console.WriteLine("  逐级全填缺省：OPR {0:F3}（与基准差 {1:E2}）", oprSame, Math.Abs(oprSame - oprBase));
+            _fails += Expect("逐级全同 = 单一叶尖（不改变老结果）", Math.Abs(oprSame - oprBase) < 1e-9, true);
+
+            // 2) 流道收敛：最后一级只有第一级的 0.72 → 后面几级线速度低，压比必须掉
+            EngineDesignData tap = d.Clone();
+            tap.Hpc.SyncStages();
+            for (int i = 0; i < tap.Hpc.Stages; i++)
+            {
+                double f = (double)i / (tap.Hpc.Stages - 1);
+                tap.Hpc.StageTip[i] = tap.Hpc.TipDiameter * (1.0 - 0.28 * f);
+            }
+            double oprTap = Cycle.SolveDesignPoint(tap).Opr;
+            Console.WriteLine("  收缩流道 1.00→0.72：OPR {0:F3}（{1:+0.0;-0.0}%）", oprTap, (oprTap / oprBase - 1.0) * 100.0);
+            _fails += Expect("叶尖收缩 → 压比下降", oprTap < oprBase - 0.05, true);
+
+            // 3) 逐级载荷：最后两级 ψ 抬到 1.4 → 压比必须涨
+            EngineDesignData hot = d.Clone();
+            hot.Hpc.SyncStages();
+            for (int i = hot.Hpc.Stages - 2; i < hot.Hpc.Stages; i++) hot.Hpc.StagePsi[i] = 1.40;
+            double oprHot = Cycle.SolveDesignPoint(hot).Opr;
+            Console.WriteLine("  末两级 ψ=1.40：OPR {0:F3}（{1:+0.0;-0.0}%）", oprHot, (oprHot / oprBase - 1.0) * 100.0);
+            _fails += Expect("末两级载荷提高 → 压比上升", oprHot > oprBase + 0.02, true);
+
+            // 4) 涡轮逐级：容量按"每级各自的叶尖速度"累加，不是"最大直径 × 级数"
+            EngineDesignData tt = d.Clone();
+            tt.Lpt.SyncStages();
+            double capBase, capTap;
+            TurbineCapacity(d.Lpt, out capBase);
+            for (int i = 0; i < tt.Lpt.Stages; i++)
+            {
+                double f = tt.Lpt.Stages <= 1 ? 0.0 : (double)i / (tt.Lpt.Stages - 1);
+                tt.Lpt.StageTip[i] = tt.Lpt.TipDiameter * (1.0 - 0.35 * f);
+            }
+            TurbineCapacity(tt.Lpt, out capTap);
+            Console.WriteLine("  LPT 容量：均匀 {0:F1} K｜前大后小 {1:F1} K（{2:+0.0;-0.0}%）",
+                capBase, capTap, (capTap / Math.Max(1e-9, capBase) - 1.0) * 100.0);
+            _fails += Expect("涡轮逐级容量按级累加（不是按最大直径）", capTap < capBase - 1.0, true);
+
+            // 5) 越界与缺项：项数为 0 / 负数 / 短表都不能抛
+            EngineDesignData edge = d.Clone();
+            edge.Hpc.StageTip.Clear();
+            edge.Hpc.StageTip.Add(0.0);
+            edge.Hpc.StagePsi.Clear();
+            bool okEdge = true;
+            try
+            {
+                CycleResult r = Cycle.SolveDesignPoint(edge);
+                okEdge = r != null;
+                edge.Hpc.StageTip.Clear();
+                edge.Hpc.StageTip.Add(-1.0);
+                Cycle.SolveDesignPoint(edge);
+            }
+            catch (Exception)
+            {
+                okEdge = false;
+            }
+            _fails += Expect("短表/零值/负值退回缺省而不抛", okEdge, true);
+        }
+
+        /// <summary>
+        /// 一台涡轮在给定轴转速下能吃掉多少温降：每级各自的叶尖速度与 ψ 累加。
+        /// 与 Cycle.SolveTurbine 里那段是同一个式子，这里只用来做对照量。
+        /// </summary>
+        private static void TurbineCapacity(TurbineSpec spec, out double total)
+        {
+            total = 0.0;
+            double a = Math.Sqrt(1.4 * 287.05 * 1200.0);
+            // 轴转速由**最大**叶尖锁在叶尖马赫 0.9 上（与 Cycle 里的转速锁同一条），
+            // 然后每一级按自己的直径算线速度。把每级都当成"刚好顶到马赫上限"
+            // 会让直径差异凭空消失——那正是第一版这条断言判 False 的原因。
+            double rpm = 0.90 * a * 60.0 / (Math.PI * Math.Max(1e-6, spec.MaxTip()));
+            for (int i = 0; i < spec.Stages; i++)
+            {
+                double u = Math.PI * spec.TipOf(i) * rpm / 60.0;
+                total += Cycle.TurbineDT(u, 0.90, 1.30 * spec.PsiOf(i));
+            }
+        }
+
+        /// <summary>
+        /// 慢车口径由玩家定：给"推力占满油门多少"就按推力，给 0 就按 N2。
+        /// 这条以前是写死的 0.08 —— 慢车不是热力学必然，是燃油调节器的设计选择。
+        /// </summary>
+        private static void RunConfigurableIdleCases(EngineDesignData d)
+        {
+            foreach (double frac in new[] { 0.04, 0.12, 0.22 })
+            {
+                EngineDesignData x = d.Clone();
+                x.IdleThrustFrac = frac;
+                DesignConstants c = OffDesign.DeriveDesignConstants(x);
+                OffDesignResult idle = OffDesign.Solve(x, 0.0, 0.0, 0.0, 0.0, c, 40);
+                OffDesignResult full = OffDesign.Solve(x, 0.0, 0.0, 1.0, 0.0, c, 40);
+                double got = full.Ok && full.NetThrust > 1.0 ? idle.NetThrust / full.NetThrust : 0.0;
+                Console.WriteLine("  慢车口径 {0:P0}：实得 {1:P1}｜T4 慢车 {2:F0} K｜N2 {3:F1}%",
+                    frac, got, c.T4Idle, idle.N2Pct);
+                if (got > frac + 0.015)
+                    Console.WriteLine("    （目标太低：这台机器能自持的最低推力就在 {0:P1}，二分停在可自持的下沿）", got);
+                // 目标够得着时按目标；够不着时停在能自持的最低点——两种都算对，
+                // 但"比目标还低"永远不对：再低就熄火了。
+                _fails += Expect("慢车推力占比不低过设定、不高过一截",
+                    got >= frac - 0.010 && got <= frac + 0.050, true);
+            }
+
+            // 靠 N2 定：推力占比清零，慢车 N2 应该落在设定值附近
+            EngineDesignData n = d.Clone();
+            n.IdleThrustFrac = 0.0;
+            n.IdleN2Pct = 0.72;
+            DesignConstants cn = OffDesign.DeriveDesignConstants(n);
+            OffDesignResult idleN = OffDesign.Solve(n, 0.0, 0.0, 0.0, 0.0, cn, 40);
+            Console.WriteLine("  按 N2 定 72%：实得 N2 {0:F1}%｜T4 {1:F0} K", idleN.N2Pct, cn.T4Idle);
+            _fails += Expect("慢车 N2 跟设定一致", Math.Abs(idleN.N2Pct - 72.0) < 4.0, true);
         }
     }
 }

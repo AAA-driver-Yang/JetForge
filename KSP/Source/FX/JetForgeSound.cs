@@ -168,12 +168,34 @@ namespace JetForge.FX
         /// 真机上这是"激波从叶尖拖出来"的宽带噪声，频率成分很宽、听起来像撕裂，
         /// 不是简单把音量推大——所以同时降音高（见 Update 里的 -12%）。
         /// </summary>
+        /// <summary>
+        /// 相对**设计点**的超音速增益。上一版这里拿的是"技术等级允许的叶尖马赫上限"，
+        /// 而设计点本来就顶在这个上限上（风机被锁在马赫上限），于是任何一台 1990s
+        /// 之后的机器一踩满油门就白拿 2.6 倍音量——玩家说"叶尖超音速的声音太大"，
+        /// 说的就是这个：**它把设计点当成了超速点**。
+        ///
+        /// 现在：设计点 = 1.0（顶多带一点点激波底噪），超过设计之后才涨，
+        /// 0.12 马赫一个台阶，涨到 1.85 倍封顶。
+        /// </summary>
+        public static float ShockGain(double tipMach, double designTipMach)
+        {
+            if (designTipMach <= 0.2) designTipMach = 1.0;
+            double over = (tipMach - designTipMach) / 0.12;
+            if (over < 0.0) over = 0.0;
+            if (over > 3.0) over = 3.0;
+            double excess = 1.0 + 0.55 * Math.Pow(over, 1.4);
+            // 设计点自己就在音速以上的机器，本来就更"撕裂"一点——但那是一条平底，
+            // 不是每踩一次油门就往上翻一倍。
+            double baseShock = designTipMach > 1.05
+                ? 1.0 + 0.22 * Math.Min(1.0, (designTipMach - 1.05) / 0.30) : 1.0;
+            double g = baseShock * excess;
+            return (float)Math.Min(g, 1.85);
+        }
+
+        /// <summary>不知道设计马赫时的兜底（老代码/自检用）。</summary>
         public static float ShockGain(double tipMach)
         {
-            double s = (tipMach - 0.95) / 0.45;
-            if (s <= 0.0) return 1f;
-            if (s > 1.0) s = 1.0;
-            return 1f + 1.9f * (float)Math.Pow(s, 1.35);
+            return ShockGain(tipMach, 1.0);
         }
 
         /// <summary>某层吃多少"超音速增益"：宽带层全吃，窄带层只吃三成。</summary>
@@ -202,7 +224,7 @@ namespace JetForge.FX
                 "音高 {0:F2}｜增益 {1:F2}｜高频 {2:F2}｜宽带 {3:F2}｜出口 {4:F2} m｜核心级数 {5}｜" +
                 "叶尖马赫 100%={6:F2} 115%={7:F2}｜轰鸣倍率 {8:F2} → {9:F2}",
                 v.Pitch, v.Gain, v.Whine, v.Roar, v.NozzleR, v.CoreStages,
-                m100, m115, ShockGain(m100), ShockGain(m115));
+                m100, m115, ShockGain(m100, v.TipMach), ShockGain(m115, v.TipMach));
         }
 
         private sealed class Layer
@@ -792,7 +814,7 @@ namespace JetForge.FX
             // 叶尖马赫 = 设计点限制 × 换算转速。0.95 以上叶尖开始拖激波，
             // 那声音不是"大一点"，是宽带撕裂声（所以下面同时把音高往下压 12%）。
             float tipMach = _voice.TipMach * sp;
-            float shock = ShockGain(tipMach);
+            float shock = ShockGain(tipMach, _voice.TipMach);
             float shockN = Mathf.Clamp01((shock - 1f) / 1.9f);
             // RSE 的音层是 Start() 之后才建齐的，头几帧拿不到，得一直重试到灌进去
             // 让位要每帧复核：Attach 发生在 EnsureReady，那时 RSE_Engines 多半还没 Start，
