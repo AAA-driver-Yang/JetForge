@@ -12,7 +12,13 @@ namespace JetForge.Core
         /// <summary>点火了但熄火保护触发。</summary>
         Flameout,
         /// <summary>点着、有进气，但这一状态烧不出推力（风车/停车）。</summary>
-        NotSustaining
+        NotSustaining,
+        /// <summary>
+        /// 燃烧已经停了，但转子还在带着惯性往下溜。
+        /// 真机停车不是断电：N2 从满转速掉到风车要好几秒到十几秒，
+        /// 这期间油门推到底也不会重新点着（没有火），只能重新点火。
+        /// </summary>
+        Coasting
     }
 
     /// <summary>一帧的结算结果。模块只负责把它写进 KSP 的字段里。</summary>
@@ -49,6 +55,12 @@ namespace JetForge.Core
         public FuelBridge Bridge;
 
         public bool Running { get { return Mode == FlightMode.Running; } }
+
+        /// <summary>这一帧是不是"火已经灭了、转子还在转"。</summary>
+        public bool Coasting { get { return Mode == FlightMode.Coasting; } }
+
+        /// <summary>转子转速（0~1，按换算转速比例）。停车时它往下掉，不是一下变 0。</summary>
+        public double Spool;
     }
 
     /// <summary>
@@ -112,14 +124,57 @@ namespace JetForge.Core
 
             // ② 熄火/未点火：风车。转子的起点是"被气流吹着转的那几成转速"，
             // 不是 0——这就是真机空中点火的 N2 为什么不是 0。地面上 v=0，风车转速也就接近 0。
+            //
+            // 但**转速不能一下跳到风车值**：火苗灭了以后转子带着惯性继续转，
+            // 满转速掉到风车要好几十秒（真机十几个秒到一分钟，看转子惯量）。
+            // 以前这里直接把 spool 赋成风车转速、推力瞬间归零，玩家听到的是"啪一下没了"，
+            // 看到的是转速表瞬间归零——那不是停车，那是断电。
+            // 现在按转子的减速规律一帧一帧往下溜：油门推到底也没用（火已灭），
+            // 要重新起飞只能重新点火。
             if (!ignited || flameout)
             {
-                r.Mode = ignited ? FlightMode.Flameout : FlightMode.NotIgnited;
                 r.Windmill = Windmill.Compute(null, alt, mach, frontArea);
-                spool = r.Windmill.Valid ? r.Windmill.SpoolStart : 0.0;
-                spoolInit = true;
+                double coastSpool = r.Windmill.Valid ? r.Windmill.SpoolStart : 0.0;
+                if (!spoolInit)
+                {
+                    spool = Math.Max(spool, coastSpool);
+                    spoolInit = true;
+                }
+                // 减速的下限是风车转速：气流还能吹着它转，不会比"被吹着"更慢。
+                //
+                // 时间常数不能直接用 tauDown（收油门用的那个，0.83 s 量级）：
+                // 收油门是"少给油、火还在烧"，停车是"火没了、只剩惯性和风阻"，
+                // 后者慢得多——真机从满转速掉到风车要十几秒。按 tauDown 算，
+                // 一秒掉到 33%，玩家看到的还是"啪一下没了"。
+                double tauCoast = Math.Max(2.5, Math.Max(tauUp, 0.5) * 3.0);
+                spool = Spool.Step(spool, coastSpool, dt, tauCoast, tauCoast);
+                if (spool < coastSpool) spool = coastSpool;
+
+                bool coasting = spool > coastSpool + 0.01;
+                r.Mode = coasting ? FlightMode.Coasting
+                                  : (ignited ? FlightMode.Flameout : FlightMode.NotIgnited);
                 r.Throttle = spool;
+                r.Spool = spool;
                 r.Bridge = StockBridge.Compute(0.0, 0.0, r.Command);
+                r.ThrustN = 0.0;
+                r.FuelTps = 0.0;
+                r.Sfc = 0.0;
+                // 表针还要跟着转：没有它，玩家眼里的转速是"瞬间归零"，
+                // 而这正是我们说"停车不要太突然"时最该动的那根指针。
+                // 只是拿解算器在同一转速上取一次数，推力与油耗不用（火已经灭了）。
+                if (sampler != null)
+                {
+                    PerformanceGrid.Sample cs = sampler.Sample(spool, alt, mach, 0.0);
+                    if (cs.Valid)
+                    {
+                        r.Sample = cs;
+                        r.N1 = cs.N1; r.N2 = cs.N2; r.N3 = cs.N3;
+                        r.MassFlow = cs.MassFlow;
+                        // 燃烧停了，排温跟着掉；留一点残热，别让 EGT 立刻归零。
+                        r.Egt = cs.Egt * 0.45;
+                        r.T7 = cs.Egt * 0.30;
+                    }
+                }
                 return r;
             }
 
@@ -136,6 +191,7 @@ namespace JetForge.Core
                 ? spoolLaw.Step(spool, r.Command, dt)
                 : Spool.Step(spool, r.Command, dt, tauUp, tauDown);
             r.Throttle = spool;
+            r.Spool = spool;
 
             // ④ 问一次循环。谁被问、是查表还是现算，这一层不管：
             // 加了加力就先推进瞬态拿到 0~1 的比例，再带着这个比例去问。

@@ -742,6 +742,11 @@ namespace JetForge.KSP
                 bool alive = EngineIgnited && !flameout && thrustN > 1.0;
                 _waterfall.SetPlumeLayers(HasAfterburner(), alive && throttle > 0.04);
                 AfterburnerPlumeTick(abFrac, throttle, s.T7);
+                // 喘振的视觉：真机回火是"砰、砰"地一闪一闪，不是整体变亮。
+                // Phase 是累计秒数，除以拍长才是 0~1 的位相。
+                double bangPeriod = Math.Max(0.05, JetForge.Core.Surge.BangPeriod);
+                _waterfall.SetSurge(_surge.Active, _surge.Phase / bangPeriod,
+                                    _surge.Active ? Math.Min(1.0, 0.55 + 0.45 * _surge.PeakRisk) : 0.0);
                 // 颜色跟排气温度、亮度跟推力：Waterfall 只认"干/加力谁亮"，火色是我们写进材质的。
                 // 参考推力取设计点：满油门时正好 1.0，慢车就暗下去。
                 _waterfall.SetVisualState(s.T7 > 1.0 ? s.T7 : DpT5(), thrustN, DpThrust());
@@ -1263,6 +1268,34 @@ namespace JetForge.KSP
                 finalThrust = 0f;
                 resultingThrust = 0f;
                 readThrust = 0f;
+
+                // 惯性停车：火灭了，转子还带着劲往下溜。这一段不能"啪一下清零"——
+                // 真机从满转速掉到风车要十几秒，这期间仪表在动、声音在往下沉、
+                // 而油门推到底也没用（没有火），只能重新点火。
+                if (r.Coasting)
+                {
+                    ApplyWindmillDrag();
+                    _surge.Reset();
+                    _lastThrottleSurge = -1.0;
+                    readSurge = "已停车";
+                    readN1 = (float)_lagN1.Step(r.N1, spoolDt, 0.30);
+                    readN2 = (float)_lagN2.Step(r.N2, spoolDt, 0.30);
+                    readN3 = (float)_lagN3.Step(r.N3, spoolDt, 0.30);
+                    readEgt = (float)_lagEgt.Step(r.Egt, spoolDt, 0.60);
+                    readMassFlow = (float)_lagMdot.Step(r.MassFlow, spoolDt, 0.30);
+                    readFuelFlow = 0f;
+                    readSfc = 0f;
+                    readWindmill = r.Windmill.Valid && r.Windmill.DragN > 1.0
+                        ? string.Format("{0:F2} kN（风车 N2 {1:F0}%）", r.Windmill.DragN / 1000.0, r.Windmill.N2Pct)
+                        : "";
+                    ApplyStockBridge(0.0, 0.0, r.Command);
+                    // 声音跟着转子走：音量随转速平方往下掉，而不是切掉。
+                    UpdateSound(r.Spool, r.Spool, 0.0, false, alt);
+                    UpdatePlume(0.0, 0.0, r.Sample, 0.0);
+                    SetState(string.Format("停车惯性：转速 {0:F0}%（在掉）｜油门推不回来了，要重新点火",
+                        Math.Max(readN2, readN1)));
+                    return;
+                }
 
                 if (r.Mode != FlightMode.NotSustaining)
                 {

@@ -1019,6 +1019,87 @@ namespace JetForge.Diagnostics
             }
             catch (Exception e) { Log("慢车口径异常: " + e.Message); }
 
+            // 音量跟转速走：0 转几乎没声、满转 1.0，且窄带层的地面静止分量不再是"一大坨"
+            try
+            {
+                float a0 = JetForgeSound.SpoolWeight(0.0);
+                float a60 = JetForgeSound.SpoolWeight(0.60);
+                float a100 = JetForgeSound.SpoolWeight(1.0);
+                int bigIdx = JetForgeSound.IndexOf("big180");
+                float v0, p0, v1, p1;
+                JetForgeSound.LayerAt(bigIdx, 0f, 0f, 0.0, out v0, out p0);
+                JetForgeSound.LayerAt(bigIdx, 1f, 0f, 1.0, out v1, out p1);
+                Log(string.Format("  音量权重：0 转 {0:F3}｜60% 转 {1:F3}｜满转 {2:F3}", a0, a60, a100));
+                Log(string.Format("  宽带层：x=0 处 {0:F3}｜满油门 {1:F3}", v0, v1));
+                Log(string.Format("  断言：0 转几乎没声 {0}｜满转到底 {1}｜单调 {2}｜慢车明显更轻 {3}｜静止不再是一坨 {4}",
+                    a0 < 0.08f ? "True" : "False",
+                    a100 > 0.98f ? "True" : "False",
+                    (a0 < a60 && a60 < a100) ? "True" : "False",
+                    a60 < 0.45f ? "True" : "False",
+                    v0 < 0.06f ? "True" : "False"));
+            }
+            catch (Exception e) { Log("音量权重异常: " + e.Message); }
+
+            // 喘振闪烁：纯函数，一拍 0.22 s 里前段起亮、中段衰减、后段灭
+            try
+            {
+                float f0 = JetForgeWaterfall.Flicker(0.10, 1.0);
+                float f1 = JetForgeWaterfall.Flicker(0.36, 1.0);
+                float f2 = JetForgeWaterfall.Flicker(0.60, 1.0);
+                float f3 = JetForgeWaterfall.Flicker(0.85, 1.0);
+                float fh = JetForgeWaterfall.Flicker(0.10, 0.5);   // 同一相位、强度减半：应恰好是一半
+                Log(string.Format("  喘振闪烁：相位 0.10/0.36/0.60/0.85 → {0:F2}/{1:F2}/{2:F2}/{3:F2}｜强度减半 {4:F2}",
+                    f0, f1, f2, f3, fh));
+                Log(string.Format("  断言：起亮 {0}｜峰在最前 {1}｜中段衰减 {2}｜后段归零 {3}｜强度可调 {4}",
+                    f0 > 0.15f ? "True" : "False",
+                    f1 > f0 ? "True" : "False",
+                    f2 < f1 ? "True" : "False",
+                    f3 <= 0.001f ? "True" : "False",
+                    Math.Abs(fh - f0 * 0.5f) < 0.02f ? "True" : "False"));
+            }
+            catch (Exception e) { Log("喘振闪烁异常: " + e.Message); }
+
+            // 停车惰转：关车那一刻不该"啪一下归零"，转速往下溜，油门推不回来
+            try
+            {
+                DesignConstants cd = OffDesign.DeriveDesignConstants(design);
+                if (!cd.Ok) Log("  停车惰转：设计常数不成立，跳过");
+                else
+                {
+                    RealtimeSampler rs = new RealtimeSampler(design, cd, 40);
+                    double spool = 1.0; bool init = true;
+                    double area = design.InletDiameter * design.InletDiameter * 0.25 * Math.PI;
+                    double[] marks = new double[] { 0.02, 1.0, 3.0, 20.0, 40.0 };
+                    double acc = 0.0; int k = 0; double prev = 1.0; bool mono = true;
+                    double at1 = 0.0, at3 = 0.0, at40 = 0.0; bool lastRun = true; double maxThrust = 0.0;
+                    while (k < marks.Length)
+                    {
+                        FlightStepResult rf = FlightStep.Compute(rs, 1.0, 0.05, 0.0, 0.0,
+                            false, true, true, true, ref spool, ref init, 1.5, 0.8, area, 0.06);
+                        acc += 0.05;
+                        if (spool > prev + 1e-6) mono = false;
+                        prev = spool;
+                        if (rf.ThrustN > maxThrust) maxThrust = rf.ThrustN;
+                        lastRun = rf.Running;
+                        if (acc >= marks[k] - 1e-9)
+                        {
+                            if (k == 1) at1 = spool;
+                            if (k == 2) at3 = spool;
+                            if (k == 4) at40 = spool;
+                            k++;
+                        }
+                    }
+                    Log(string.Format("  停车惰转：1 s {0:P0}｜3 s {1:P0}｜40 s {2:P0}｜末帧还在转 {3}｜峰值推力 {4:F2} kN",
+                        at1, at3, at40, lastRun ? "True" : "False", maxThrust / 1000.0));
+                    Log(string.Format("  断言：一帧不归零 {0}｜单调往下 {1}｜40 s 后≤10% {2}｜油门推不回来 {3}",
+                        at1 > 0.5 ? "True" : "False",
+                        mono ? "True" : "False",
+                        at40 <= 0.10 ? "True" : "False",
+                        maxThrust < 1.0 ? "True" : "False"));
+                }
+            }
+            catch (Exception e) { Log("停车惰转异常: " + e.Message); }
+
             // 三轴逐台涡轮：IPT 不能只是摆设，中低转速最容易露馅
             try
             {

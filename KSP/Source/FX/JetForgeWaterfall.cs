@@ -734,6 +734,40 @@ namespace JetForge.FX
         /// 我们乘上去会一帧乘一次，最后爆掉。要更亮就抬颜色本身——这几个羽流
         /// 材质是加法混合，颜色值大于 1 就是更亮（HDR），不需要改 shader。
         /// </summary>
+        /// <summary>
+        /// 喘振的视觉：真实喘振是燃烧室里"砰、砰"地回火，尾焰不是变亮，
+        /// 是**一亮一暗地闪**，而且每次闪的那一下颜色发白发橙（没烧完的油在喷口外接着烧）。
+        /// 所以这里只给三个数：在不在喘、闪到第几拍了、这一拍的强度。
+        /// </summary>
+        public void SetSurge(bool active, double phase01, double strength)
+        {
+            bool changed = active != _surgeOn;
+            _surgeOn = active;
+            _surgePhase = active ? (float)(phase01 - Math.Floor(phase01)) : 0f;
+            _surgeStrength = active ? (float)Clamp01(strength) : 0f;
+            if (changed) _visT7 = -1.0;   // 刚进/刚出喘振，下一帧必须重画
+        }
+
+        /// <summary>
+        /// 一拍里的闪烁系数（纯函数，自检直接验）：0 = 平稳，1 = 砰的那一下最亮。
+        /// 前 45% 起亮、45~70% 衰减、之后为空——拍长与占空比取自 Surge 的同一套比例。
+        /// </summary>
+        public static float Flicker(double phase01, double strength)
+        {
+            float p = (float)(phase01 - Math.Floor(phase01));
+            float v;
+            if (p < 0.45f) v = p / 0.45f;
+            else if (p < 0.70f) v = 1f - (p - 0.45f) / 0.25f;
+            else v = 0f;
+            return Mathf.Clamp01(v) * (float)Clamp01(strength);
+        }
+
+        private float SurgeFlicker()
+        {
+            if (!_surgeOn) return 0f;
+            return Flicker(_surgePhase, _surgeStrength);
+        }
+
         public void SetVisualState(double t7, double thrustN, double refThrustN)
         {
             if (!Attached) return;
@@ -742,10 +776,22 @@ namespace JetForge.FX
             float glow, t;
             Colors(t7, thrustN, refThrustN, out s0, out e0, out glow, out t);
 
-            // 温度差 8 K、亮度差 2% 以内不必重写（每帧写材质是白烧）。
-            if (Math.Abs(t7 - _visT7) < 8.0 && Math.Abs(glow - _visGlow) < 0.02) return;
+            // 喘振：亮度按拍子闪，颜色往白热/橙推。
+            // "闪"比"整体变亮"更像回火——玩家看到的是断续的火，不是一根更粗的火。
+            float flick = SurgeFlicker();
+            if (flick > 0.001f)
+            {
+                glow *= 1f + 1.35f * flick;
+                s0 = Color.Lerp(s0, new Color(1.00f, 0.97f, 0.90f), 0.60f * flick);
+                e0 = Color.Lerp(e0, new Color(1.00f, 0.52f, 0.18f), 0.60f * flick);
+            }
+
+            // 温度差 8 K、亮度差 2%、闪动差 4% 以内不必重写（每帧写材质是白烧）。
+            if (Math.Abs(t7 - _visT7) < 8.0 && Math.Abs(glow - _visGlow) < 0.02
+                && Math.Abs(flick - _visFlick) < 0.04) return;
             _visT7 = t7;
             _visGlow = glow;
+            _visFlick = flick;
 
             int n = 0;
             for (int i = 0; i < _mods.Length; i++)
@@ -800,6 +846,10 @@ namespace JetForge.FX
 
         private double _visT7 = -1.0;
         private float _visGlow = -1f;
+        private float _visFlick = -1f;
+        private bool _surgeOn;
+        private float _surgePhase;
+        private float _surgeStrength;
         private int _visWritten;
         private string _visNote = "还没着色";
 

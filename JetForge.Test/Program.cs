@@ -28,6 +28,7 @@ namespace JetForge.Test
         {
             Console.OutputEncoding = System.Text.Encoding.UTF8;
             if (Environment.GetEnvironmentVariable("JF_PROBE") == "idle") { IdleProbe.Run(); return; }
+            if (Environment.GetEnvironmentVariable("JF_PROBE") == "audit") { AuditProbe.Run(); return; }
             EngineDesignData d = new EngineDesignData();   // 默认就是 JF-1（Python 的 Demo 2-spool）
 
             Console.WriteLine("=== 1. 设计点（对比 Python jetforge.py） ===");
@@ -294,6 +295,10 @@ namespace JetForge.Test
             Console.WriteLine();
             Console.WriteLine("== 第 49 段 慢车档烧不住就熄火：判定只看油门到底 + 这一档给不出 ==");
             RunIdleStarveCases(d);
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 50 段 停车不是断电：转子往下溜，油门推不回来 ==");
+            RunCoastCases(d, c);
 
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
@@ -4576,6 +4581,58 @@ namespace JetForge.Test
         ///   ② 设 12% 的机器，油门到底不能误判
         ///   ③ 同一台 2% 的机器，油门推到 40% 不该判熄火（推杆就得能活）
         /// </summary>
+        /// <summary>
+        /// 第 50 段：停车以后转子要一直往下溜，而不是瞬间归零；
+        /// 这期间油门推到底也点不着（没有火，只有重新点火才行）。
+        /// </summary>
+        private static void RunCoastCases(EngineDesignData d, DesignConstants c)
+        {
+            PerformanceGrid g = GridFactory.Build(d, c);
+            double tauUp = Spool.TauUp(d), tauDown = Spool.TauDown(d);
+            double area = 1.086;
+            double dt = 0.02;
+
+            // 先在地面跑满油门，把转子带到设计转速
+            double spool = 0.0;
+            bool init = false;
+            for (int i = 0; i < 600; i++)
+                FlightStep.Compute(g, 1.0, dt, 0.0, 0.0, true, false, true, true,
+                    ref spool, ref init, tauUp, tauDown, area, 0.0527);
+            double spoolCut = spool;
+
+            // 关车（火灭了），但油门到底一直推着——真机上这不会让发动机重新转起来
+            FlightStepResult first = default(FlightStepResult);
+            FlightStepResult last = default(FlightStepResult);
+            double prev = spool;
+            bool mono = true;
+            double atOne = -1.0, atThree = -1.0;
+            int coastingFrames = 0;
+            for (int i = 0; i < 2000; i++)     // 40 s
+            {
+                FlightStepResult r = FlightStep.Compute(g, 1.0, dt, 0.0, 0.0, false, false, true, true,
+                    ref spool, ref init, tauUp, tauDown, area, 0.0527);
+                if (i == 0) first = r;
+                last = r;
+                if (spool > prev + 1e-9) mono = false;
+                prev = spool;
+                if (r.Coasting) coastingFrames++;
+                if (atOne < 0.0 && i * dt >= 1.0) atOne = spool;
+                if (atThree < 0.0 && i * dt >= 3.0) atThree = spool;
+            }
+
+            Console.WriteLine("    关车瞬间转速 {0:P0} → 0.02 s 后 {1:P0}｜1 s {2:P0}｜3 s {3:P0}｜40 s {4:P0}",
+                spoolCut, first.Spool, atOne, atThree, spool);
+            Console.WriteLine("    停车惯性持续 {0:F1} s（{1} 帧）｜末帧模式 {2}｜推力 {3:F2} kN",
+                coastingFrames * dt, coastingFrames, last.Mode, last.ThrustN / 1000.0);
+
+            Expect("一帧之内转速不会归零（停车不是断电）", first.Spool > spoolCut * 0.9, true);
+            Expect("满油门推 40 s 也不会重新转起来", last.Mode != FlightMode.Running, true);
+            Expect("停车期间推力始终是 0", last.ThrustN == 0.0, true);
+            Expect("转速一路单调往下", mono, true);
+            Expect("40 s 后掉到风车档附近（≤10%）", spool <= 0.10, true);
+            Expect("确实经过了「惯性停车」这段（不是直接跳到熄火）", coastingFrames > 20, true);
+        }
+
         private static void RunIdleStarveCases(EngineDesignData d)
         {
             EngineDesignData lean = d.Clone();

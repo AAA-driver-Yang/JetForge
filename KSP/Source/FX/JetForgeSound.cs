@@ -47,7 +47,7 @@ namespace JetForge.FX
             var list = new List<Spec>();
             // 尾喷/外涵的宽带气流声：油门一推先起来的就是它
             list.Add(Mk("JetForge/Sounds/jf_air", "air", false, 1.00f, 0.55f, false, false,
-                Keys(0f, 0.10f, 0.35f, 0.52f, 0.75f, 0.92f, 1f, 1.00f), Keys(0f, 0.76f, 1f, 1.04f)));
+                Keys(0f, 0.03f, 0.35f, 0.52f, 0.75f, 0.92f, 1f, 1.00f), Keys(0f, 0.76f, 1f, 1.04f)));
             list.Add(Mk("JetForge/Sounds/jf_air2", "air2", false, 0.60f, 0.40f, false, false,
                 Keys(0f, 0f, 0.25f, 0.50f, 0.70f, 0.82f, 1f, 0.88f), Keys(0f, 0.84f, 1f, 1.16f)));
             // 共振层是"呜——"的主体，音高跨 4 倍，转速一变就听得出在变调
@@ -57,11 +57,11 @@ namespace JetForge.FX
             list.Add(Mk("JetForge/Sounds/jf_res50", "res50", true, 1.20f, 0.55f, false, false,
                 Keys(0f, 0f, 0.50f, 0.92f, 1f, 0.55f), Keys(0f, 0.50f, 1f, 1.30f)));
             list.Add(Mk("JetForge/Sounds/jf_big180", "big180", true, 0.80f, 0.45f, false, false,
-                Keys(0f, 0.30f, 0.10f, 0.62f, 0.50f, 0.62f, 1f, 0.30f),
+                Keys(0f, 0.02f, 0.10f, 0.34f, 0.50f, 0.62f, 1f, 0.30f),
                 Keys(0f, 0.35f, 0.5f, 0.90f, 1f, 1.90f)));
             // 2.1 kHz 那一层是"细"的来源：窄带高音，要有一定转速才出来
             list.Add(Mk("JetForge/Sounds/jf_whine", "whine", true, 0.30f, 0.30f, false, false,
-                Keys(0f, 0.04f, 0.35f, 0.34f, 0.75f, 0.55f, 1f, 0.60f),
+                Keys(0f, 0.00f, 0.35f, 0.34f, 0.75f, 0.55f, 1f, 0.60f),
                 Keys(0f, 0.30f, 0.5f, 0.62f, 1f, 0.95f)));
             // 风扇层只在大涵道机器上出现
             list.Add(Mk("JetForge/Sounds/jf_fan", "fan", false, 0.24f, 0.90f, true, false,
@@ -787,6 +787,17 @@ namespace JetForge.FX
             return sb.ToString();
         }
 
+        /// <summary>
+        /// 转速权重（纯函数，自检直接验）：0 转几乎没声、满转 1.0。
+        /// 喷流噪声声功率约按速度 8 次方走，换算到音量用 2.4 次方已经算保守
+        /// （再陡就会"慢车像根本没开车"，玩家分不清是关车还是在慢车）。
+        /// </summary>
+        public static float SpoolWeight(double spoolFrac)
+        {
+            float sp = Mathf.Clamp((float)spoolFrac, 0f, 1f);
+            return 0.06f + 0.94f * Mathf.Pow(sp, 2.4f);
+        }
+
         /// <summary>音层名（自检按名字找，避免依赖数组下标）。</summary>
         public static int IndexOf(string name)
         {
@@ -810,7 +821,16 @@ namespace JetForge.FX
             float thr = Mathf.Clamp01((float)throttle);
             float sp = Mathf.Clamp01((float)spool);
             float ab = Mathf.Clamp01((float)abFrac);
-            if (!running) { thr = 0f; ab = 0f; }
+            // 火灭了不等于没声音：转子还在带着劲往下溜，风车声、气流声都在。
+            // 以前这里把 thr 直接置 0，宽带层立刻哑，听感上是"啪一下关机"；
+            // 现在让横轴跟着转速走——声音自己跟着掉，掉到风车才停。
+            if (!running) { thr = sp; ab = 0f; }
+
+            // 响度跟转速走，而且**不是线性的**：真机慢车（N2 60%）比满油门轻得多，
+            // 不是"小 40%"，是听感上小一大截。喷流噪声的声功率约按速度 8 次方走，
+            // 换算到音量上用 2.4 次方已经算保守（再猛就会"慢车像没开车"）。
+            // 地面静止时的气动噪声本来就小，但没有它整台机器像是"贴着耳朵"。
+            float staticAir = SpoolWeight(sp);
 
             // 空气吸收：海平面几乎不切，10 km 砍掉一半高频，20 km 只剩窄带
             float dens = 1.225f;
@@ -874,7 +894,8 @@ namespace JetForge.FX
                     LayerAt(i, L.X, ab, sp, out v, out p);
                     L.Src.pitch = Mathf.Clamp(p * _voice.Pitch * (1f - 0.12f * shockN), 0.35f, 2.8f);
                     float sh = 1f + (shock - 1f) * ShockShare(s.Name);
-                    target = v * _gain * _size * _voice.Gain * RoleGain(s.Name, _voice) * sh * 0.42f * duck;
+                    target = v * _gain * _size * _voice.Gain * RoleGain(s.Name, _voice) * sh
+                             * 0.42f * duck * staticAir;
                     // 风扇层的响度跟着"风扇直径 × 涵道比"连续变，不再是开/关两态：
                     // 2.6 m 的大涵道和 1.2 m 的小涡扇，风扇声本来就差一截。
                     if (s.Name == "fan") target *= Mathf.Clamp(_voice.Fan, 0f, 1.3f);
