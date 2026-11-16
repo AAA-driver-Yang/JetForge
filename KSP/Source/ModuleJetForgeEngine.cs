@@ -135,6 +135,8 @@ namespace JetForge.KSP
         private Defects.Risk _risk;
         private string _riskSig = "";
         private bool _riskReady;
+        /// <summary>判据不成立时的推力降额（1 = 无惩罚）。缺陷有后果，但不把推力写成 0。</summary>
+        private double _designDerate = 1.0;
 
         private PerformanceGrid.Sample _sample;
 
@@ -391,8 +393,11 @@ namespace JetForge.KSP
             {
                 LastReport = EvaluateReport();
                 // 装进 VAB 就先说清楚它到底行不行，别等玩家推上发射台才发现推力是 0。
+                // 判据不成立不再等于"飞不了"：说清楚降额多少，让玩家自己决定要不要硬上。
                 string why = FirstError();
-                SetState(!string.IsNullOrEmpty(why) ? "设计不成立：" + why
+                double derate = Defects.DesignDerate(LastReport);
+                SetState(!string.IsNullOrEmpty(why)
+                        ? string.Format("设计不成立：{0}（推力 ×{1:F2}，仍可点火试飞）", why, derate)
                         : (DesignOk() ? "正常" : "此状态烧不出推力（风车/停车）"));
             }
         }
@@ -705,7 +710,11 @@ namespace JetForge.KSP
             {
                 // 没加力的机器只留热浪：喷流层（plume/shock/core）全部关掉。
                 // 它们由马赫驱动，不是由我们灌的油门控制器驱动，所以强度灌 0 也关不干净。
-                _waterfall.SetPlumeLayers(HasAfterburner());
+                //
+                // 热浪自己还有一道闸：它是"喷口里那股热气的折射"，关车以后就该没有。
+                // 以前它被无条件留着，于是玩家关掉发动机还能看见一根在抖的柱子。
+                bool alive = EngineIgnited && !flameout && thrustN > 1.0;
+                _waterfall.SetPlumeLayers(HasAfterburner(), alive && throttle > 0.04);
                 AfterburnerPlumeTick(abFrac, throttle, s.T7);
                 // 颜色跟排气温度、亮度跟推力：Waterfall 只认"干/加力谁亮"，火色是我们写进材质的。
                 // 参考推力取设计点：满油门时正好 1.0，慢车就暗下去。
@@ -923,6 +932,19 @@ namespace JetForge.KSP
             return rep.Ok;
         }
 
+        /// <summary>
+        /// 循环本身闭不闭合（不看判据）。
+        ///
+        /// 这两个问题的答案要分开：循环不闭合是"算不出这台机器的工况"，
+        /// 判据不成立是"算得出来，但这台机器有毛病"。前者只能停，后者该降额照飞。
+        /// 以前合成一个布尔，于是配错一个参数的机器连点火都试不了。
+        /// </summary>
+        public bool SolverOk()
+        {
+            return UseSimple ? (SimplePoint != null && SimplePoint.Ok)
+                             : (DesignPoint != null && DesignPoint.Ok);
+        }
+
         public double DpThrust() { return UseSimple ? (SimplePoint != null ? SimplePoint.Thrust : 0.0) : (DesignPoint != null ? DesignPoint.Thrust : 0.0); }
 
         /// <summary>
@@ -1108,6 +1130,11 @@ namespace JetForge.KSP
             // 搬到 Core 是为了它能整段进命令行回归——这条链路以前只有实飞才能验。
             EngineDesignData spoolD = _plumeDesign ?? Design;
 
+            // 判据不成立不再等于"这台机器不存在"：降额照飞，状态栏一直骂。
+            // 玩家要的是"缺陷有后果"，不是"一按点火就零推力"——后者连试飞都试不了，
+            // 也就没法判断到底是哪个参数配坏了。
+            _designDerate = JetForge.Core.Defects.DesignDerate(LastReport);
+
             // 加速快慢由"涡轮剩余功率"决定，不再按直径拍一个时间常数。
             // 功率取上一帧解出来的值：这一帧的解算要先知道转速，转速要先知道功率差——
             // 一帧的滞后，30 Hz 下 33 ms，肉眼看不出来。
@@ -1137,7 +1164,7 @@ namespace JetForge.KSP
 
             FlightStepResult r = FlightStep.Compute(
                 Sampler, thrCtl, spoolDt, alt, mach,
-                EngineIgnited, flameout, DesignOk(),
+                EngineIgnited, flameout, SolverOk(),
                 UseSimple ? SimplePoint.SelfSustaining : DesignPoint.SelfSustaining,
                 ref _spoolThr, ref _spoolInit,
                 tauUpNow, tauDownNow,
@@ -1222,7 +1249,21 @@ namespace JetForge.KSP
             // 放在查表之后、桥接之前——推力与油耗必须是同一套数，否则 SFC 会自相矛盾。
             double t4Lim = (Design != null && Design.Tech != null) ? Design.Tech.T4Limit : 1200.0;
             double far = s.MassFlow > 1e-6 ? (r.FuelTps * 1000.0) / s.MassFlow : 0.0;
-            Defects.Step(CurrentRisk(), _defect, spoolDt, thr, s.Egt, t4Lim, far, alt);
+            // 过载也算进去：大幅机动（回杆、拉起）是"用坏了"的一条独立路径，
+            // 与判据无关——一台判据全绿的好机器，连续 12 g 回杆也一样会断。
+            double gNow = 0.0;
+            try { gNow = vessel != null ? vessel.geeForce : 0.0; } catch (Exception) { }
+            Defects.Step(CurrentRisk(), _defect, spoolDt, thr, s.Egt, t4Lim, far, alt, gNow, _surge.Active);
+
+            // 判据不成立：降额，不是断电。油耗不变、推力打折 → SFC 跟着涨，
+            // 玩家在面板上看到的是"这机器能飞，但亏"。
+            if (_designDerate < 0.999 && thrustN > 1.0)
+            {
+                double fuelKgD = thrustN * r.Sfc / 3600.0;
+                thrustN *= _designDerate;
+                r.Sfc = thrustN > 1.0 ? fuelKgD * 3600.0 / thrustN : 0.0;
+                r.FuelTps = fuelKgD / 1000.0;
+            }
 
             if (_defect.ThrustScale != 1.0 || _defect.FuelScale != 1.0)
             {
@@ -1235,6 +1276,13 @@ namespace JetForge.KSP
             {
                 // 贫油熄火：真的把原版的 flameout 打开，玩家得自己重新点火。
                 flameout = true;
+            }
+            if (_defect.Failed)
+            {
+                // 故障与熄火不是一回事：熄火能重点，故障这一趟到头了。
+                // 仍然走 flameout 字段——原版据此把推力清零，这是唯一该清零的场合。
+                flameout = true;
+                SetState("故障：" + _defect.FailNote);
             }
             readDefect = Defects.Describe(_risk, _defect);
             readDamage = (float)(_defect.Damage * 100.0);

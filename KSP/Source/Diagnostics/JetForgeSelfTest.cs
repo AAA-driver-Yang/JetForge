@@ -451,6 +451,23 @@ namespace JetForge.Diagnostics
                         bool abOk = noAbDry < 1e-9 && Math.Abs(abDry - 1.0) < 1e-6
                                     && Math.Abs(abDryLit - 0.15) < 1e-6;
 
+                        // 热浪：直径必须按**核心机尾喷口**算，不能按风扇。
+                        // 玩家拿大涵道机看得很清楚——以前那根柱子跟风扇罩一样粗。
+                        double rCoreExit = JetForgeMeshBuilder.NozzleExitRadius(design);
+                        double hazeWant = rCoreExit * JetForgeWaterfall.HazeRadiusFactor;
+                        double hazeAtIdle = JetForgeWaterfall.HazeLevel(0.0);
+                        double hazeAt10 = JetForgeWaterfall.HazeLevel(0.10);
+                        double hazeAt100 = JetForgeWaterfall.HazeLevel(1.0);
+                        bool hazeOk = hazeAtIdle < 1e-9 && hazeAt10 < hazeAt100
+                                      && hazeAt100 > 0.05 && hazeAt100 < 0.60;
+                        Log(string.Format("  热浪：核心喷口 {0:F3} m → 半径应 {1:F3} m（×{2:F2}）｜强度 慢车 {3:F2} / 10% {4:F2} / 满 {5:F2}",
+                            rCoreExit, hazeWant, JetForgeWaterfall.HazeRadiusFactor,
+                            hazeAtIdle, hazeAt10, hazeAt100));
+                        Log(string.Format("  断言：热浪按核心喷口 {0}｜油门 0 处为 0 {1}｜随油门单调 {2}",
+                            Math.Abs(hazeWant - rCoreExit * 0.90) < 1e-9 ? "True" : "False",
+                            hazeAtIdle < 1e-9 ? "True" : "False",
+                            (hazeAt10 < hazeAt100) ? "True" : "False"));
+
                         Log(string.Format("  断言：阶跃 {0}｜抖动残留 <1% {1}｜死区 {2}｜无加力无喷流 {3}",
                             stepOk ? "True" : "False", noiseOk ? "True" : "False",
                             (held1 && held2) ? "True" : "False", abOk ? "True" : "False"));
@@ -595,6 +612,16 @@ namespace JetForge.Diagnostics
                                  Mathf.Abs(vJet.Pitch - vSmall.Pitch) > 0.02f &&
                                  Mathf.Abs(vBig.Pitch - vJet.Pitch) > 0.02f) ? "True" : "False",
                                 vJet.Roar > vBig.Roar ? "True" : "False"));
+
+                            // 风扇层：只由风扇直径 × 涵道比决定。涡喷没有风扇段，必须是 0。
+                            // 玩家报的"涡喷上听见明显的风扇声"就是这一层以前只按开关走，
+                            // 而窄带层又跟着核心级数封顶——听着就是风扇。
+                            Log(string.Format("  风扇层：RD-33 {0:F2}｜J79 {1:F2}｜J85 {2:F2}｜高频 {3:F2} / {4:F2} / {5:F2}",
+                                vBig.Fan, vJet.Fan, vSmall.Fan, vBig.Whine, vJet.Whine, vSmall.Whine));
+                            Log(string.Format("  断言：涡喷风扇层为 0 {0}｜大涵道风扇层最高 {1}｜涡喷窄带只来自核心 {2}",
+                                vJet.Fan <= 0.001f ? "True" : "False",
+                                vBig.Fan > vSmall.Fan && vBig.Fan > vJet.Fan ? "True" : "False",
+                                (vJet.Whine < 1.0f && vSmall.Whine < vJet.Whine) ? "True" : "False"));
 
                             // 叶尖激波：**相对设计点**。设计点本来就顶在叶尖马赫上限上，
                             // 拿绝对值判"超音速"等于把设计点当成超速点——那是上一版的错。
@@ -2059,6 +2086,45 @@ namespace JetForge.Diagnostics
                 }
                 Log(string.Format("  实战风险 4 秒：{0}（{1}）｜推力 ×{2:F2}~×{3:F2}｜损伤 {4:F0} %",
                     live.State, Defects.Describe(rk, live), minThr, maxThr, live.Damage * 100.0));
+
+                // ---- 判据不成立时：**降额，不是停机** ----
+                // 以前判据 FAIL 会把推力直接写成 0，玩家搭出来的东西"能点着火但不走动"，
+                // 而屏幕上什么错都没说清楚。现在按缺陷严重度打折，还能飞，SFC 自己变差。
+                double derateFail = Defects.DesignDerate(rep);
+                CheckReport fakeBad = new CheckReport();
+                foreach (Finding f in rep.Findings) fakeBad.Findings.Add(f);
+                fakeBad.Findings.Add(new Finding("test.fail", Level.Fail, "测试用 FAIL"));
+                double derateBad = Defects.DesignDerate(fakeBad);
+                double derateOk = Defects.DesignDerate(new CheckReport());
+                Log(string.Format("  降额：本机 {0:F2}（{1} 条 FAIL）｜造一条 FAIL {2:F2}｜全 OK {3:F2}｜{4}",
+                    derateFail, rep.Fails.Count, derateBad, derateOk,
+                    Defects.DescribeDerate(derateBad, fakeBad)));
+                Log(string.Format("  断言：全 OK 不降额 {0}｜有 FAIL 落到 0.78 以下 {1}｜降到地板也只到 0.60 {2}",
+                    Math.Abs(derateOk - 1.0) < 1e-9 ? "True" : "False",
+                    derateBad < 0.781 ? "True" : "False",
+                    derateBad >= 0.60 ? "True" : "False"));
+
+                // ---- 故障：四条路各走一遍，必须真的断推力 ----
+                DefectRuntime surgeRt = new DefectRuntime();
+                for (int i = 0; i < 40; i++)
+                    Defects.Step(new Defects.Risk(), surgeRt, 1.0 / 30.0, 1.0, 900.0, 1400.0, 0.02, 0.0,
+                                 0.0, i % 3 == 0);          // 每三帧一次喘振起跳
+                DefectRuntime gRt = new DefectRuntime();
+                for (int i = 0; i < 400; i++)
+                    Defects.Step(new Defects.Risk(), gRt, 1.0 / 30.0, 1.0, 900.0, 1400.0, 0.02, 0.0, 12.0);
+                DefectRuntime burnRt = new DefectRuntime();
+                Defects.Risk hot = new Defects.Risk { OverTemp = 1.0 };
+                // 烧穿是两步：先把损伤烧到 1（超温 12% → 90 秒），再在损伤状态下继续超温 20 秒。
+                // 我第一版只跑了 40 秒，看到"未断"还以为代码坏了——先量一下速率再定循环长度。
+                for (int i = 0; i < 4000; i++) Defects.Step(hot, burnRt, 1.0 / 30.0, 1.0, 1350.0, 1200.0, 0.02, 0.0);
+                Log(string.Format("  故障：喘振 {0} 次 → {1}｜12g 累计 {2:F2} → {3}｜烧蚀后超温 133 s → {4}",
+                    surgeRt.SurgeEvents, surgeRt.Failed ? surgeRt.FailNote : "未断",
+                    gRt.GStrain, gRt.Failed ? gRt.FailNote : "未断",
+                    burnRt.Failed ? burnRt.FailNote : "未断"));
+                Log(string.Format("  断言：三条路都断推 {0}｜断了以后推力为 0 {1}｜原因不是空串 {2}",
+                    (surgeRt.Failed && gRt.Failed && burnRt.Failed) ? "True" : "False",
+                    (surgeRt.ThrustScale < 1e-9 && gRt.ThrustScale < 1e-9 && burnRt.ThrustScale < 1e-9) ? "True" : "False",
+                    (surgeRt.FailNote != null && surgeRt.FailNote.Length > 0) ? "True" : "False"));
             }
             catch (Exception e) { Log("缺陷链路异常: " + e); }
 

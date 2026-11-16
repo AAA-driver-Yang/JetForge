@@ -99,13 +99,20 @@ namespace JetForge.FX
             public float Gain;       // 整机增益倍率
             public float Whine;      // 高频窄带权重（叶片通过频率那一类）
             public float Roar;       // 宽带低频权重（喷流噪声）
+            /// <summary>
+            /// 风扇层权重（0 = 这台机器没有风扇，1 = 参考大涵道）。
+            /// 只由风扇直径与涵道比决定。涡喷的风扇段不存在，这一层必须是 0——
+            /// 玩家在涡喷上听见"明显的风扇声"，就是因为它以前只按"是不是高涵道"开关，
+            /// 而窄带层（whine）又跟着核心级数一路涨到封顶，听着就像一台风扇。
+            /// </summary>
+            public float Fan;
             public float TipMach;    // 设计点叶尖马赫（后面乘换算转速就是当前叶尖马赫）
             public float NozzleR;
             public int CoreStages;
 
             public static Voice Default()
             {
-                return new Voice { Pitch = 1f, Gain = 1f, Whine = 1f, Roar = 1f, TipMach = 1.0f, NozzleR = 0.35f, CoreStages = 9 };
+                return new Voice { Pitch = 1f, Gain = 1f, Whine = 1f, Roar = 1f, Fan = 0f, TipMach = 1.0f, NozzleR = 0.35f, CoreStages = 9 };
             }
         }
 
@@ -133,20 +140,30 @@ namespace JetForge.FX
             float area = Mathf.PI * v.NozzleR * v.NozzleR;
             v.Gain = Mathf.Clamp(Mathf.Sqrt(area / areaRef), 0.45f, 1.75f);
 
-            // 高频成分：压气机级数越多、单级压比越高，窄带高频越重
+            // 风扇层权重：只认风扇直径与涵道比。涡喷没有风扇段，这一层必须是 0，
+            // 否则一台按 17 级核心走的涡喷会整出"风扇声"——那不是它的声音。
+            float fanR = 0f;
+            double bpr = 0.0;
+            try
+            {
+                if (d.HasFan) fanR = Mathf.Max(0.05f, (float)(d.Fan.Diameter * 0.5));
+                bpr = d.BypassRatio();
+            }
+            catch (Exception) { }
+            v.Fan = fanR <= 0.001f ? 0f
+                : Mathf.Clamp((fanR / 0.5f) * Mathf.Clamp((float)(bpr / 3.0), 0.10f, 1.50f), 0f, 1.60f);
+
+            // 高频成分：压气机级数越多，窄带高频越重；但**风扇占比越小，这一层越该收敛**。
+            // 上一版只按级数涨、封顶 1.70，于是一台 17 级涡喷拿到满值——玩家听着就是风扇，
+            // 因为风扇声与压气机啸叫在中高频本来就分不开，只能靠这一条把它压回去。
             int core = 0;
             try { core = d.Lpc.Stages + d.Hpc.Stages; } catch (Exception) { }
             v.CoreStages = core;
-            v.Whine = Mathf.Clamp(0.55f + 0.075f * core, 0.55f, 1.70f);
+            v.Whine = Mathf.Clamp((0.55f + 0.055f * core) * (0.62f + 0.38f * Mathf.Min(1f, v.Fan)), 0.40f, 1.45f);
 
             // 宽带成分：涡喷的喷流是裸的，涡扇有一圈冷流包着，听着闷而低
-            try
-            {
-                double bpr = d.BypassRatio();
-                if (d.Kind == EngineKind.Turbojet) v.Roar = 1.30f;
-                else v.Roar = Mathf.Clamp((float)(1.05 - 0.12 * bpr), 0.62f, 1.15f);
-            }
-            catch (Exception) { }
+            if (d.Kind == EngineKind.Turbojet) v.Roar = 1.30f;
+            else v.Roar = Mathf.Clamp((float)(1.05 - 0.12 * bpr), 0.62f, 1.15f);
 
             // 设计点叶尖马赫：设计时就是把该轴锁在技术等级给的马赫上限上
             try
@@ -221,9 +238,9 @@ namespace JetForge.FX
             float m100 = v.TipMach;
             float m115 = v.TipMach * 1.15f;
             return string.Format(
-                "音高 {0:F2}｜增益 {1:F2}｜高频 {2:F2}｜宽带 {3:F2}｜出口 {4:F2} m｜核心级数 {5}｜" +
-                "叶尖马赫 100%={6:F2} 115%={7:F2}｜轰鸣倍率 {8:F2} → {9:F2}",
-                v.Pitch, v.Gain, v.Whine, v.Roar, v.NozzleR, v.CoreStages,
+                "音高 {0:F2}｜增益 {1:F2}｜高频 {2:F2}｜宽带 {3:F2}｜风扇 {4:F2}｜出口 {5:F2} m｜核心级数 {6}｜" +
+                "叶尖马赫 100%={7:F2} 115%={8:F2}｜轰鸣倍率 {9:F2} → {10:F2}",
+                v.Pitch, v.Gain, v.Whine, v.Roar, v.Fan, v.NozzleR, v.CoreStages,
                 m100, m115, ShockGain(m100, v.TipMach), ShockGain(m115, v.TipMach));
         }
 
@@ -841,6 +858,10 @@ namespace JetForge.FX
                 float duck = s.OnlyAfterburner ? _duckAb : _duckDry;
 
                 bool dark = (s.OnlyHighBypass && !_highBypass) || (s.OnlyAfterburner && !(running && ab > 0.01f));
+                // 风扇层：涡喷上这一层必须是死的。它以前只按"是不是高涵道"开关，
+                // 而涡喷在 `_highBypass` 判定里本来就不该举旗——真正的漏子是下面的
+                // 窄带层在涡喷上封顶，听着像风扇。两层一起收，才是"涡喷没有风扇声"。
+                if (s.Name == "fan" && _voice.Fan <= 0.02f) dark = true;
                 float target = 0f;
                 if (!dark)
                 {
@@ -854,6 +875,9 @@ namespace JetForge.FX
                     L.Src.pitch = Mathf.Clamp(p * _voice.Pitch * (1f - 0.12f * shockN), 0.35f, 2.8f);
                     float sh = 1f + (shock - 1f) * ShockShare(s.Name);
                     target = v * _gain * _size * _voice.Gain * RoleGain(s.Name, _voice) * sh * 0.42f * duck;
+                    // 风扇层的响度跟着"风扇直径 × 涵道比"连续变，不再是开/关两态：
+                    // 2.6 m 的大涵道和 1.2 m 的小涡扇，风扇声本来就差一截。
+                    if (s.Name == "fan") target *= Mathf.Clamp(_voice.Fan, 0f, 1.3f);
                 }
                 else if (s.OnlyAfterburner)
                 {

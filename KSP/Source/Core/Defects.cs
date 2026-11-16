@@ -36,11 +36,36 @@ namespace JetForge.Core
         /// <summary>是否处于喘振中。</summary>
         public bool Surging;
 
+        // ---------- 故障：不是降额，是彻底坏了 ----------
+        // 玩家要的是"缺陷会有后果"，但"后果"不等于"一设计就推力为零"。
+        // 所以分成两层：判据不成立 → 降额照飞（还带有警告）；
+        // 用坏了 / 拉爆了 → 才算故障，这台机器这一趟就到这儿了。
+
+        /// <summary>已经彻底故障（这一趟不可恢复，回编辑器重造才算修）。</summary>
+        public bool Failed;
+        /// <summary>故障原因那一句话。</summary>
+        public string FailNote = "";
+        /// <summary>累计喘振次数（每起一次算一次）。</summary>
+        public int SurgeEvents;
+        /// <summary>累计过载应变量（g·s，超过 9 g 的部分才计）。</summary>
+        public double GStrain;
+        /// <summary>峰值过载（g），给状态栏与日志。</summary>
+        public double GPeak;
+        /// <summary>烧穿之后还在继续超温的累计秒数。</summary>
+        public double BurnSeconds;
+        /// <summary>超速累计秒数。</summary>
+        public double SpeedSeconds;
+        /// <summary>上一帧是否在喘振。数的是「起了几次」，不是「喘了多久」。</summary>
+        internal bool WasSurging;
+
         public void Reset()
         {
             Damage = 0.0; SurgeTimer = 0.0; SurgePhase = 0.0;
             JustBlownOut = false; ThrustScale = 1.0; FuelScale = 1.0;
             State = "正常"; Cause = ""; Surging = false;
+            Failed = false; FailNote = ""; SurgeEvents = 0;
+            GStrain = 0.0; GPeak = 0.0; BurnSeconds = 0.0; SpeedSeconds = 0.0;
+            WasSurging = false;
         }
     }
 
@@ -58,6 +83,57 @@ namespace JetForge.Core
         public const double DamageSeconds = 90.0;
         /// <summary>烧蚀后的永久降额。</summary>
         public const double BurntDerate = 0.85;
+
+        // ---------- 故障门槛（都是"能看见征兆之后才坏"，不做随机） ----------
+
+        /// <summary>累计多少次喘振算叶片疲劳断裂（真机几十次以内就会掉块）。</summary>
+        public const int FailSurgeEvents = 6;
+        /// <summary>超过这个过载才开始累积应变（g）。</summary>
+        public const double GBreak = 9.0;
+        /// <summary>应变累计到这个值（g·s）算轴承过载断裂。</summary>
+        public const double GBreakStrain = 1.2;
+        /// <summary>烧穿之后继续超温多少秒算叶片烧穿报废。</summary>
+        public const double BurnFailSeconds = 20.0;
+        /// <summary>持续超速多少秒算叶盘爆裂。</summary>
+        public const double SpeedFailSeconds = 25.0;
+
+        /// <summary>
+        /// 判据不成立时给多少推力。
+        ///
+        /// 以前这里直接是"推力 = 0"（FlightMode.NotSustaining），玩家配出一台
+        /// 判据 FAIL 的机器，点火后一点劲都没有，只能回编辑器——那不是缺陷的后果，
+        /// 那是"这台发动机不存在"。所以改成降额：能飞，但明显亏，而且状态栏一直在骂。
+        ///
+        /// 0.78 是"能起飞但爬不上去"的量级；再往下就接近不能飞了，那时该由故障层接手。
+        /// </summary>
+        public const double DerateFail = 0.78;
+        /// <summary>只有 WARN 时的降额（踩线，能用但不宽裕）。</summary>
+        public const double DerateWarn = 0.94;
+
+        /// <summary>根据判据报告算这一帧的推力降额。没有报告就按 1.0（还没评估过）。</summary>
+        public static double DesignDerate(CheckReport rep)
+        {
+            if (rep == null) return 1.0;
+            if (rep.Fails != null && rep.Fails.Count > 0)
+            {
+                // 越多条 FAIL 越差，但地板压在 0.60：再低就该由故障层出手了。
+                double d = DerateFail - 0.05 * Math.Min(3, rep.Fails.Count - 1);
+                return d < 0.60 ? 0.60 : d;
+            }
+            if (rep.Warns != null && rep.Warns.Count > 0) return DerateWarn;
+            return 1.0;
+        }
+
+        public static string DescribeDerate(double derate, CheckReport rep)
+        {
+            if (rep == null) return "判据未评估";
+            string worst = "";
+            if (rep.Fails != null && rep.Fails.Count > 0) worst = rep.Fails[0].Message;
+            else if (rep.Warns != null && rep.Warns.Count > 0) worst = rep.Warns[0].Message;
+            if (worst.Length == 0) return string.Format("判据通过｜推力 ×{0:F2}", derate);
+            return string.Format("判据{0}｜推力 ×{1:F2}｜{2}",
+                (rep.Fails != null && rep.Fails.Count > 0) ? "不成立（仍可运转）" : "有警告", derate, worst);
+        }
 
         /// <summary>把判据列表折成一个"风险档案"：哪一类缺陷、有多严重（0~1）。</summary>
         public sealed class Risk
@@ -119,10 +195,14 @@ namespace JetForge.Core
 
         /// <summary>
         /// 推进一步。dt ≤ 0 当作"初始化"，只算静态度、不推进计时。
+        ///
+        /// gLoad / surging 有默认值：老调用点（回归、自检里的单点探针）不用改，
+        /// 它们本来也不关心过载与喘振计数。
         /// </summary>
         public static void Step(Risk risk, DefectRuntime rt, double dt,
                                 double throttle, double t4, double t4Limit,
-                                double far, double alt)
+                                double far, double alt,
+                                double gLoad = 0.0, bool surging = false)
         {
             if (rt == null) return;
             rt.JustBlownOut = false;
@@ -131,6 +211,16 @@ namespace JetForge.Core
             rt.Surging = false;
             rt.Cause = "";
             rt.State = "正常";
+
+            // 已经坏了就不再重算：故障是"这一趟到底了"，不是每帧重新判一次。
+            // 每帧重判会让状态栏在"故障"和"正常"之间闪，玩家以为能修好。
+            if (rt.Failed)
+            {
+                rt.ThrustScale = 0.0;
+                rt.FuelScale = 0.0;
+                rt.State = "故障：" + rt.FailNote;
+                return;
+            }
 
             if (risk == null) return;
 
@@ -224,14 +314,51 @@ namespace JetForge.Core
                     rt.Cause = risk.SpeedCause;
                 }
             }
+
+            // ⑥ 故障：把"用坏了"和"设计不好"分开。
+            //    上面那几条都是可恢复的（降额、喘振、熄火能重点），这里一旦成立就到底了。
+            //    全部用累计量判定，没有随机——玩家能学会"别这么飞"。
+            double sdt = Math.Max(dt, 0.0);
+            if (surging && !rt.WasSurging) rt.SurgeEvents++;
+            rt.WasSurging = surging;
+
+            if (gLoad > rt.GPeak) rt.GPeak = gLoad;
+            if (gLoad > GBreak) rt.GStrain += (gLoad - GBreak) * sdt;
+
+            if (rt.Damage >= 1.0 && t4Limit > 0.0 && t4 > t4Limit) rt.BurnSeconds += sdt;
+            if (risk.Overspeed > 0.50) rt.SpeedSeconds += sdt;
+
+            string fail = null;
+            if (rt.SurgeEvents >= FailSurgeEvents)
+                fail = string.Format("压气机叶片疲劳断裂（累计 {0} 次喘振）", rt.SurgeEvents);
+            else if (rt.BurnSeconds >= BurnFailSeconds)
+                fail = string.Format("涡轮叶片烧穿（烧蚀后仍超温 {0:F0} 秒）", rt.BurnSeconds);
+            else if (rt.GStrain >= GBreakStrain)
+                fail = string.Format("转子轴承过载断裂（{0:F1} g 累计应变）", rt.GStrain);
+            else if (rt.SpeedSeconds >= SpeedFailSeconds)
+                fail = string.Format("叶盘超速爆裂（持续 {0:F0} 秒）", rt.SpeedSeconds);
+
+            if (fail != null)
+            {
+                rt.Failed = true;
+                rt.FailNote = fail;
+                rt.ThrustScale = 0.0;
+                rt.FuelScale = 0.0;
+                rt.Cause = fail;
+                rt.State = "故障：" + fail;
+            }
         }
 
         /// <summary>给状态栏和日志用的一句话。</summary>
         public static string Describe(Risk risk, DefectRuntime rt)
         {
             if (rt == null) return "缺陷：未评估";
+            if (rt.Failed)
+                return string.Format("故障：{0}｜推力已断｜损伤 {1:P0}", rt.FailNote, rt.Damage);
             string s = string.Format("缺陷：{0}｜推力 ×{1:F2}｜油耗 ×{2:F2}｜损伤 {3:P0}",
                 rt.State, rt.ThrustScale, rt.FuelScale, rt.Damage);
+            if (rt.SurgeEvents > 0) s += string.Format("｜喘振 {0} 次", rt.SurgeEvents);
+            if (rt.GPeak > GBreak) s += string.Format("｜峰值 {0:F1} g（应变 {1:F2}）", rt.GPeak, rt.GStrain);
             if (rt.Cause.Length > 0) s += "｜起因：" + rt.Cause;
             return s;
         }
