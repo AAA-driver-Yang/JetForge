@@ -10,6 +10,30 @@ namespace JetForge.Core
     public class TechLevel
     {
         public string Name = "1970s";
+
+        /// <summary>
+        /// 这个技术档位对应的年代（从 <see cref="Name"/> 里的数字抓，如 "1970s" → 1970）。
+        ///
+        /// 单独开一个属性而不是让调用方各自解析字符串：故障门槛要按"这机器是哪一年的"
+        /// 算抗造程度，年代本来就是这个档位的属性。
+        /// </summary>
+        public double Year
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(Name)) return 1960.0;
+                int i = 0;
+                while (i < Name.Length && (Name[i] < '0' || Name[i] > '9')) i++;
+                int start = i;
+                while (i < Name.Length && Name[i] >= '0' && Name[i] <= '9') i++;
+                if (i <= start) return 1960.0;
+                double y;
+                if (!double.TryParse(Name.Substring(start, i - start), out y)) return 1960.0;
+                if (y < 100.0) y += 1900.0;      // "60s" 这种两位数按 19xx 补
+                return y;
+            }
+        }
+
         public double FanEtaPol = 0.88;
         public double LpcEtaPol = 0.89;
         public double HpcEtaPol = 0.90;

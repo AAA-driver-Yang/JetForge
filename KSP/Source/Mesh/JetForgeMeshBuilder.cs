@@ -160,7 +160,8 @@ namespace JetForge
             // 大涵道干态的羽流是外涵那股冷气流，跟核心喷管的花瓣没有关系。
             if (!ab && m.HighBypass) return r;
             float petal = PetalExitFactor(openFrac, NozzleExitR(m, d));
-            return Mathf.Min(r, r * petal * 0.96f);
+            // 0.94 而不是 0.96：花瓣之间的缝里也能看到一点羽流，玩家捡的就是这条缝。
+            return Mathf.Min(r, r * petal * 0.94f);
         }
 
         /// <summary>进气唇口内缘半径（正面看进去，这是第一个会挡住叶尖的东西）。</summary>
@@ -226,45 +227,88 @@ namespace JetForge
         {
             if (d.Nozzle == NozzleKind.Converging) return;
             float rExit = NozzleExitR(m, d);
-            // 上一版是 14 片、外翻到 1.16 倍、跨 0.06L，看起来像被撕开的铁皮。
-            // 黑豹那种可调喷管其实是紧贴出口唇的一圈短叶片，外翻量很小：
-            // 叶片要"看得出是叶片"，但不能比喷口还宽——观感差就差在这 0.11 倍上。
+            // 铰链环在出口唇前一点：真机叶片是挂在环形作动环上的，不是从唇口"长"出来的。
             float y0 = m.YOut + m.L * 0.030f;
             float r0 = rExit * 0.975f;
-            // 铰接式：叶片是一块刚性板绕出口唇转，不是被"拉长"。
-            // 上一版直接改出口半径 r1，叶片长度跟着变，收放时像在伸缩；
-            // 真机叶片半径固定、只改倾角，所以这里改成"长度恒定、倾角在 -24°~+10° 之间转"。
-            // 几何只有一个来源：Core.NozzleVisual。羽流的让位量也算在同一套数上，
-            // 改倾角范围不会再出现"网格开了、羽流还卡在旧直径"。
             float len = (float)Core.NozzleVisual.PetalLength(rExit);
             float tilt = (float)(Core.NozzleVisual.TiltOf(openFrac) * Math.PI / 180.0);
             float y1 = y0 - len * Mathf.Cos(tilt);
             float r1 = r0 + len * Mathf.Sin(tilt);
             float step = Mathf.PI * 2f / PetalCount;
             float halfArc = step * 0.43f;          // 留缝，才看得出是一片一片的
+            // 叶片要**有厚度**。上一版是一片零厚度的四边形，双面网格一开，从侧面看就是
+            // 一张纸——玩家说的"像被撕开的铁皮"就是这个。真叶片是 2~4 mm 的耐热合金板，
+            // 按喷口尺度取 1.8% 出口半径（0.26 m 的喷口 → 4.7 mm）。
+            float thick = Mathf.Max(0.002f, rExit * 0.018f);
+            // 三个轴向站：铰链、中段、梢部。中段微鼓，叶片才有弧度（直板看着像刀片）。
+            const int Stations = 3;
             for (int i = 0; i < PetalCount; i++)
             {
                 float a = step * i;
                 float a0 = a - halfArc, a1 = a + halfArc;
-                Vector3 p00 = RingPoint(y0, r0, a0), p01 = RingPoint(y0, r0, a1);
-                Vector3 p11 = RingPoint(y1, r1, a1), p10 = RingPoint(y1, r1, a0);
-                Vector3 nrm = new Vector3(Mathf.Cos(a), -0.10f, Mathf.Sin(a)).normalized;
-                // 矢量偏转：整圈叶片跟着一起倒，不是每片各转各的
-                if (Mathf.Abs(pitchDeg) > 0.01f || Mathf.Abs(yawDeg) > 0.01f)
+                Vector3[] outer = new Vector3[Stations * 2];
+                Vector3[] inner = new Vector3[Stations * 2];
+                Vector3[] nOut = new Vector3[Stations * 2];
+                for (int s = 0; s < Stations; s++)
                 {
-                    p00 = GimbalPoint(p00, y0, pitchDeg, yawDeg);
-                    p01 = GimbalPoint(p01, y0, pitchDeg, yawDeg);
-                    p10 = GimbalPoint(p10, y0, pitchDeg, yawDeg);
-                    p11 = GimbalPoint(p11, y0, pitchDeg, yawDeg);
-                    nrm = GimbalDir(nrm, pitchDeg, yawDeg);
+                    float t = s / (float)(Stations - 1);
+                    float bulge = 1f + 0.012f * Mathf.Sin(t * Mathf.PI);   // 中段 1.2% 外鼓
+                    float ys = Mathf.Lerp(y0, y1, t);
+                    float rs = Mathf.Lerp(r0, r1, t) * bulge;
+                    Vector3 pA = RingPoint(ys, rs, a0);
+                    Vector3 pB = RingPoint(ys, rs, a1);
+                    Vector3 nrm = new Vector3(Mathf.Cos(a), -0.10f, Mathf.Sin(a)).normalized;
+                    if (Mathf.Abs(pitchDeg) > 0.01f || Mathf.Abs(yawDeg) > 0.01f)
+                    {
+                        pA = GimbalPoint(pA, y0, pitchDeg, yawDeg);
+                        pB = GimbalPoint(pB, y0, pitchDeg, yawDeg);
+                        nrm = GimbalDir(nrm, pitchDeg, yawDeg);
+                    }
+                    outer[s * 2] = pA; outer[s * 2 + 1] = pB;
+                    nOut[s * 2] = nrm; nOut[s * 2 + 1] = nrm;
+                    Vector3 inw = -nrm;
+                    inner[s * 2] = pA + inw * thick;
+                    inner[s * 2 + 1] = pB + inw * thick;
                 }
-                float u0 = a0 * r0 / UvWorldSize, u1 = a1 * r0 / UvWorldSize;
-                float v0 = y0 / UvWorldSize, v1 = y1 / UvWorldSize;
-                acc.AddQuad(p00, p01, p11, p10,
-                            nrm, nrm, nrm, nrm,
-                            new Vector2(u0, v0), new Vector2(u1, v0),
-                            new Vector2(u1, v1), new Vector2(u0, v1),
-                            SubHot, flip);
+                // UV：周向按弧长、轴向按 t，跟着世界尺寸走（0.5 m 一张，与其它部件一致）
+                for (int s = 0; s < Stations - 1; s++)
+                {
+                    float ts = s / (float)(Stations - 1), tn = (s + 1) / (float)(Stations - 1);
+                    Vector2 uv00 = new Vector2(a0 * r0 / UvWorldSize, Mathf.Lerp(y0, y1, ts) / UvWorldSize);
+                    Vector2 uv01 = new Vector2(a1 * r0 / UvWorldSize, Mathf.Lerp(y0, y1, ts) / UvWorldSize);
+                    Vector2 uv11 = new Vector2(a1 * r0 / UvWorldSize, Mathf.Lerp(y0, y1, tn) / UvWorldSize);
+                    Vector2 uv10 = new Vector2(a0 * r0 / UvWorldSize, Mathf.Lerp(y0, y1, tn) / UvWorldSize);
+                    // 外表面
+                    acc.AddQuad(outer[s * 2], outer[s * 2 + 1], outer[(s + 1) * 2 + 1], outer[(s + 1) * 2],
+                                nOut[s * 2], nOut[s * 2 + 1], nOut[(s + 1) * 2 + 1], nOut[(s + 1) * 2],
+                                uv00, uv01, uv11, uv10, SubHot, flip);
+                    // 内表面（法线朝里）
+                    Vector3 in0 = -nOut[s * 2], in1 = -nOut[s * 2 + 1];
+                    Vector3 in2 = -nOut[(s + 1) * 2 + 1], in3 = -nOut[(s + 1) * 2];
+                    acc.AddQuad(inner[(s + 1) * 2], inner[(s + 1) * 2 + 1], inner[s * 2 + 1], inner[s * 2],
+                                in3, in2, in1, in0, uv10, uv11, uv01, uv00, SubHot, flip);
+                }
+                // 两条侧边 + 梢部封口：把两层连起来，侧后方看过去才是一块板
+                for (int s = 0; s < Stations - 1; s++)
+                {
+                    for (int edge = 0; edge < 2; edge++)
+                    {
+                        int e = s * 2 + edge, f = (s + 1) * 2 + edge;
+                        Vector3 side = edge == 0
+                            ? new Vector3(-Mathf.Sin(a0), 0f, Mathf.Cos(a0))
+                            : new Vector3(Mathf.Sin(a1), 0f, -Mathf.Cos(a1));
+                        acc.AddQuad(outer[e], inner[e], inner[f], outer[f],
+                                    side, side, side, side,
+                                    new Vector2(0f, 0f), new Vector2(1f, 0f),
+                                    new Vector2(1f, 1f), new Vector2(0f, 1f), SubHot, flip);
+                    }
+                }
+                int tip = (Stations - 1) * 2;
+                Vector3 tipN = new Vector3(Mathf.Cos(a) * Mathf.Cos(tilt), -Mathf.Sin(tilt), Mathf.Sin(a) * Mathf.Cos(tilt)).normalized;
+                acc.AddQuad(outer[tip], outer[tip + 1], inner[tip + 1], inner[tip],
+                            tipN, tipN, tipN, tipN,
+                            new Vector2(0f, 0f), new Vector2(1f, 0f),
+                            new Vector2(1f, 1f), new Vector2(0f, 1f), SubHot, flip);
             }
         }
 
@@ -819,6 +863,27 @@ namespace JetForge
             }
         }
 
+        /// <summary>
+        /// 喷口外套环：机匣收向喷管那一圈外翻的唇。
+        ///
+        /// 参考原版 J-404"黑豹"的尾巴：喷管不是直接从机匣上"长出来"的，
+        /// 中间有一圈明显的翻边，花瓣/作动筒都从这个环里伸出去。
+        /// 没有它，机匣到喷管是一段没有交代的收缩面，玩家看到的"穿模"
+        /// 有很大一部分其实是这里缺了一圈边界。
+        /// </summary>
+        private static Profile NozzleShroudProfile(Dims m, EngineDesignData d)
+        {
+            Profile p = new Profile();
+            float rRoot = m.HasAb ? m.RNoz * 1.05f : m.RCore * 1.00f;
+            float yStart = m.YNoz;
+            p.Add(yStart + m.L * 0.030f, rRoot * 1.005f);
+            p.Add(yStart + m.L * 0.012f, rRoot * 1.055f);
+            p.Add(yStart - m.L * 0.004f, rRoot * 1.085f);   // 外翻唇
+            p.Add(yStart - m.L * 0.010f, rRoot * 1.075f);   // 唇口厚度
+            p.Add(yStart - m.L * 0.002f, rRoot * 1.030f);   // 折回来压在机匣上
+            return p;
+        }
+
         /// <summary>尾喷管：收敛锥 + 喷口外翻唇边；收扩喷管会先缩到喉道再扩出去。</summary>
         private static Profile NozzleProfile(Dims m, EngineDesignData d)
         {
@@ -1243,6 +1308,7 @@ namespace JetForge
                 AddAbFlameHolders(holders, m, d);
                 foreach (Profile hp in holders) list.Add(Single("稳焰环", hp, SubHot, false, flip));
             }
+            list.Add(Single("喷口外套", NozzleShroudProfile(m, d), SubHot, false, flip));
             list.Add(Single("尾喷管", NozzleProfile(m, d), SubHot, false, flip));
             list.Add(Single("喷管内壁", NozzleInnerProfile(m, d), SubInner, true, flip));
             list.Add(Single("排气锥", TailConeProfile(m, d), SubHot, false, flip));
@@ -1396,6 +1462,7 @@ namespace JetForge
                 }
             }
             // 喷管外壁、内壁、排气锥都算热端——它们直接看着燃气
+            AddGroup(groups, names, subs, "喷口外套", SubHot, NozzleShroudProfile(m, d));
             AddGroup(groups, names, subs, "尾喷管", SubHot, NozzleProfile(m, d));
             AddGroup(groups, names, subs, "喷管内壁", SubInner, NozzleInnerProfile(m, d));
             AddGroup(groups, names, subs, "排气锥", SubHot, TailConeProfile(m, d));

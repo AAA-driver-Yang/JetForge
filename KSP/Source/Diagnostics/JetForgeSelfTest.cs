@@ -464,7 +464,7 @@ namespace JetForge.Diagnostics
                             rCoreExit, hazeWant, JetForgeWaterfall.HazeRadiusFactor,
                             hazeAtIdle, hazeAt10, hazeAt100));
                         Log(string.Format("  断言：热浪按核心喷口 {0}｜油门 0 处为 0 {1}｜随油门单调 {2}",
-                            Math.Abs(hazeWant - rCoreExit * 0.90) < 1e-9 ? "True" : "False",
+                            Math.Abs(hazeWant - rCoreExit * JetForgeWaterfall.HazeRadiusFactor) < 1e-9 ? "True" : "False",
                             hazeAtIdle < 1e-9 ? "True" : "False",
                             (hazeAt10 < hazeAt100) ? "True" : "False"));
 
@@ -753,34 +753,39 @@ namespace JetForge.Diagnostics
 
             // 矢量喷口：偏转方向与力矩方向必须自洽
             // 这里验的是"力偏了、力矩轴对不对"，不是"能不能偏"。
-            // 抄正负号的做法在这台机器上会被倒装打脸，所以倒装要单独测一遍。
+            //
+            // 坐标系按真实装机摆：forward = +Z、up = +Y、right = +X；喷口在机尾 r = (0,0,-1.5)，
+            // 推力朝 +Z。抬头指令（pitch=+1）的**物理结果**必须是"机尾被往下压"，
+            // 也就是侧向力的 Y 分量为负——这一条以前没验，结果正负号一直是反的。
             try
             {
-                Vec3 up = new Vec3(0.0, 1.0, 0.0);
-                Vec3 pAx = new Vec3(1.0, 0.0, 0.0);
-                Vec3 yAx = new Vec3(0.0, 0.0, 1.0);
-                Vec3 rTail = new Vec3(0.0, -1.5, 0.0);
-                Vec3 rNose = new Vec3(0.0, 1.5, 0.0);
+                Vec3 fwd = new Vec3(0.0, 0.0, 1.0);
+                Vec3 pAx = new Vec3(1.0, 0.0, 0.0);   // right
+                Vec3 yAx = new Vec3(0.0, 1.0, 0.0);   // up
+                Vec3 rTail = new Vec3(0.0, 0.0, -1.5);
+                Vec3 rFront = new Vec3(0.0, 0.0, 1.5);   // 倒装：喷口朝前
                 double aP, aY, aI;
-                Vec3 dP = ThrustVector.Direction(up, rTail, pAx, yAx, 1.0, 0.0, 15.0, out aP);
-                Vec3 dY = ThrustVector.Direction(up, rTail, pAx, yAx, 0.0, 1.0, 15.0, out aY);
-                Vec3 dI = ThrustVector.Direction(up, rNose, pAx, yAx, 1.0, 0.0, 15.0, out aI);
-                double txP = Vec3.Cross(rTail, dP).X;
-                double tzY = Vec3.Cross(rTail, dY).Z;
-                double txI = Vec3.Cross(rNose, dI).X;
-                Log(string.Format("矢量：俯仰偏 {0:F1}° 推力 {1}｜轴向 {2:F4}｜力矩 X {3:F3}",
-                    aP, dP.ToString(), Vec3.Dot(dP, up), txP));
-                Log(string.Format("  偏航偏 {0:F1}° 力矩 Z {1:F3}｜倒装偏 {2:F1}° 力矩 X {3:F3}（换向不换轴）",
-                    aY, tzY, aI, txI));
+                Vec3 dP = ThrustVector.Direction(fwd, rTail, pAx, yAx, 1.0, 0.0, 15.0, out aP);
+                Vec3 dY = ThrustVector.Direction(fwd, rTail, pAx, yAx, 0.0, 1.0, 15.0, out aY);
+                Vec3 dI = ThrustVector.Direction(fwd, rFront, pAx, yAx, 1.0, 0.0, 15.0, out aI);
+                Vec3 tP = Vec3.Cross(rTail, dP);
+                Vec3 tY = Vec3.Cross(rTail, dY);
+                Vec3 tI = Vec3.Cross(rFront, dI);
+                // 机尾被往下压 = 抬头；机尾被往左推 = 右偏
+                bool pitchOk = dP.Y < -0.05;
+                bool yawOk = dY.X < -0.05;
+                bool mountOk = dI.Y > 0.05;      // 倒装时是"机头被往上抬"
+                Log(string.Format("矢量：抬头指令 → 侧向 {0}（机尾下压={1}）｜右偏指令 → 侧向 {2}（机尾左推={3}）",
+                    dP.ToString(), pitchOk ? "True" : "False", dY.ToString(), yawOk ? "True" : "False"));
+                Log(string.Format("  力矩：俯仰 {0}（应沿 -right）｜偏航 {1}（应沿 +up）｜倒装 {2}",
+                    tP.ToString(), tY.ToString(), tI.ToString()));
                 bool okVec = Math.Abs(aP - 15.0) < 0.05
-                             && Math.Abs(Vec3.Dot(dP, up) - Math.Cos(15.0 * Math.PI / 180.0)) < 0.002
-                             && txP > 0.0 && tzY > 0.0 && txI > 0.0
-                             && dI.Z * dP.Z < 0.0;
-                Log(string.Format("  断言：偏角=最大角 {0}｜轴向=cos15° {1}｜三条力矩同号 {2}｜倒装换向 {3}",
+                             && Math.Abs(Vec3.Dot(dP, fwd) - Math.Cos(15.0 * Math.PI / 180.0)) < 0.002
+                             && pitchOk && yawOk && mountOk;
+                Log(string.Format("  断言：偏角=最大角 {0}｜轴向=cos15° {1}｜抬头指令压机尾 {2}｜倒装不反 {3}",
                     Math.Abs(aP - 15.0) < 0.05 ? "True" : "False",
-                    Math.Abs(Vec3.Dot(dP, up) - Math.Cos(15.0 * Math.PI / 180.0)) < 0.002 ? "True" : "False",
-                    (txP > 0.0 && tzY > 0.0 && txI > 0.0) ? "True" : "False",
-                    dI.Z * dP.Z < 0.0 ? "True" : "False"));
+                    Math.Abs(Vec3.Dot(dP, fwd) - Math.Cos(15.0 * Math.PI / 180.0)) < 0.002 ? "True" : "False",
+                    pitchOk ? "True" : "False", mountOk ? "True" : "False"));
                 Log(string.Format("  判据：矢量+收敛喷管 {0}｜可变喷管+矢量 {1}",
                     FirstNozzleFinding(new EngineDesignData(), NozzleKind.Converging, true),
                     FirstNozzleFinding(new EngineDesignData(), NozzleKind.Variable, true)));
@@ -974,6 +979,28 @@ namespace JetForge.Diagnostics
                 Log(string.Format("  慢车设定 12%：实得 {0:P1}｜T4 {1:F0} K｜N2 {2:F1}%｜推力 {3:F2} kN",
                     frac, ci.T4Idle, i0.N2Pct, i0.NetThrust / 1000.0));
                 Log(string.Format("  断言：慢车按玩家设定兑现 {0}", Math.Abs(frac - 0.12) < 0.03 ? "True" : "False"));
+
+                // 慢车设得太低 → 油气比掉到贫油下限以下 → 这一档根本烧不住。
+                // 以前 CalibrateIdle 会替玩家兜底（停在能自持的下沿），玩家设 2% 也照样转；
+                // 现在要如实说"这团火在这儿灭了"，与 Flyout 的手感一致。
+                EngineDesignData starve = design.Clone();
+                starve.IdleThrustFrac = 0.02;
+                DesignConstants cs = OffDesign.DeriveDesignConstants(starve);
+                Log(string.Format("  慢车设 2%：油气比 {0:F4}（贫油下限 {1:F4}）｜夹到能给的最低档 {2}｜烧得住 {3}",
+                    cs.IdleFar, cs.LeanFar, cs.IdleClamped ? "True" : "False",
+                    cs.IdleSustainable ? "True" : "False"));
+                Log(string.Format("  断言：12% 烧得住 {0}｜2% 判成烧不住 {1}｜只有 2% 被夹到给不出的档 {2}",
+                    ci.IdleSustainable ? "True" : "False",
+                    cs.IdleSustainable ? "False" : "True",
+                    (cs.IdleClamped && !ci.IdleClamped) ? "True" : "False"));
+
+                // 可燃窗口：贫油 0.005、富油按设计点拉开 1.9 倍（地板 0.040）。
+                // 这三个数把"喷油量 ↔ 进气量 ↔ 状态"连成一条线，界面上有读数。
+                Log(string.Format("  可燃窗口：贫油 {0:F4}｜富油 {1:F4}｜慢车油气比 {2:F4}",
+                    ci.LeanFar, ci.RichFar, ci.IdleFar));
+                Log(string.Format("  断言：富油线高于贫油线 {0}｜慢车落在窗口内 {1}",
+                    ci.RichFar > ci.LeanFar * 3.0 ? "True" : "False",
+                    (ci.IdleFar > ci.LeanFar && ci.IdleFar < ci.RichFar) ? "True" : "False"));
             }
             catch (Exception e) { Log("慢车口径异常: " + e.Message); }
 
@@ -2125,6 +2152,32 @@ namespace JetForge.Diagnostics
                     (surgeRt.Failed && gRt.Failed && burnRt.Failed) ? "True" : "False",
                     (surgeRt.ThrustScale < 1e-9 && gRt.ThrustScale < 1e-9 && burnRt.ThrustScale < 1e-9) ? "True" : "False",
                     (surgeRt.FailNote != null && surgeRt.FailNote.Length > 0) ? "True" : "False"));
+
+                // ---- 门槛由设计推，不是写死 ----
+                // 同一套断法，差机器应该更早坏。这里造一台"级负荷紧、裕度小"的机器，
+                // 判据给它的风险更高，门槛必须全面更严；好机器则落在合理区间里。
+                EngineDesignData rough = design.Clone();
+                rough.Hpc.Stages = (int)Math.Max(4, Math.Round(design.Hpc.Stages * 0.55));
+                rough.Hpc.TipDiameter = design.Hpc.TipDiameter * 0.86;
+                rough.Fan.Diameter = design.Fan.Diameter * 0.90;
+                CheckReport roughRep = Criteria.Evaluate(rough, Criteria.ViewOf(Cycle.SolveDesignPoint(rough)),
+                                                         null, Gas.P0, 0.0);
+                FailureLimits goodLim = Defects.For(design, rep);
+                FailureLimits roughLim = Defects.For(rough, roughRep);
+                DefectRuntime roughRt = new DefectRuntime();
+                Defects.Configure(roughRt, roughLim);
+                Log(string.Format("  故障门槛（按设计推）：本机 {0}", goodLim.Basis));
+                Log(string.Format("  差机器（HPC {0} 级 × {1:F2} m）：{2}",
+                    rough.Hpc.Stages, rough.Hpc.TipDiameter, roughLim.Basis));
+                Log(string.Format("  断言：好机器门槛不比差机器松 {0}｜门槛都落在 3~13 次 / 6.5~12 g {1}",
+                    (goodLim.SurgeEvents >= roughLim.SurgeEvents && goodLim.GBreak >= roughLim.GBreak - 1e-9) ? "True" : "False",
+                    (goodLim.SurgeEvents >= 3 && goodLim.SurgeEvents <= 13
+                     && goodLim.GBreak >= 6.5 - 1e-9 && goodLim.GBreak <= 12.0 + 1e-9) ? "True" : "False"));
+                // 同样 12 g 猛拉：差机器更早断
+                for (int i = 0; i < 400 && !roughRt.Failed; i++)
+                    Defects.Step(new Defects.Risk(), roughRt, 1.0 / 30.0, 1.0, 900.0, 1400.0, 0.02, 0.0, 12.0);
+                Log(string.Format("  同样 12 g：差机器 {0}", roughRt.Failed ? roughRt.FailNote : "未断"));
+                Log(string.Format("  断言：差机器先断 {0}", roughRt.Failed ? "True" : "False"));
             }
             catch (Exception e) { Log("缺陷链路异常: " + e); }
 

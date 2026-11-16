@@ -101,8 +101,17 @@ namespace JetForge.Core
             // 指令超过 1 时按合向量截断，不要出现"斜着推比正着推偏得多"
             if (mag > 1.0) { pitch /= mag; yaw /= mag; mag = 1.0; }
 
-            // 想要的力矩方向：俯仰绕 right，偏航绕 up
-            Vec3 tau = (pitchAxis.Normalized * pitch + yawAxis.Normalized * yaw).Normalized;
+            // 想要的力矩方向。
+            //
+            // **俯仰要带负号**：KSP 里 `ctrlState.pitch` 为正 = 抬头（按 S）。而 Unity
+            // 绕机体系 +X（right）正转是把机头压下去（`Quaternion.Euler(+θ,0,0)` 让
+            // forward 转向 -up）。所以"抬头"对应的力矩是 **-right**。
+            // 第一版这里写的是 `pitchAxis * pitch`，玩家报的"矢量喷口控制方向反了"
+            // 就是它——力偏了、花瓣也偏了，但整机往反方向转。
+            //
+            // 偏航不带负号：`ctrlState.yaw` 为正 = 右偏，绕 +up 正转让 forward 转向 +right，
+            // 正好是右偏。两轴不对称这件事记在这里，别再"统一乘个 -1"。
+            Vec3 tau = (pitchAxis.Normalized * (-pitch) + yawAxis.Normalized * yaw).Normalized;
             if (tau.Length < 0.5)
             {
                 angleDeg = 0.0;

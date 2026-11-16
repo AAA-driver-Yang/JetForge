@@ -90,6 +90,30 @@ namespace JetForge.Core
         public double T4Max = 1500.0;
         public double T4Idle = 1100.0;
         /// <summary>
+        /// 慢车工况的油气比。**低于 <see cref="LeanFar"/> 就是贫油：真机会熄火，不是"推力小一点"。**
+        ///
+        /// 玩家可以自己设慢车推力占比（`IdleThrustFrac`），设得太低时二分还是会给出一个
+        /// T4，但那团火在物理上根本维不住——Flyout 就是在这儿熄火的。我们以前只会
+        /// "尽量给到能自持的最低值"，等于替玩家兜了底，反而不符合他要的手感。
+        /// </summary>
+        public double IdleFar = 0.02;
+        /// <summary>贫油熄火下限（油气比）。真机燃烧室在 0.004~0.005 附近就吹熄了。</summary>
+        public double LeanFar = 0.0050;
+        /// <summary>
+        /// 富油上限（油气比）。超过它火焰会拖到涡轮里继续烧——不是立刻熄火，
+        /// 而是把热损伤往上推。设计点正常运行时离这条线还远得很，它专门抓"玩家把喷油调疯了"。
+        /// </summary>
+        public double RichFar = 0.040;
+        /// <summary>慢车这一档到底烧不烧得住。</summary>
+        public bool IdleSustainable = true;
+        /// <summary>
+        /// 玩家要的慢车比这台机器能给的最低档还低——校准只好停在能自持的下沿。
+        ///
+        /// 这不是"调到极限"，是"这一档根本不存在"：真机推到那一带，火就吹了。
+        /// 我们以前把结果悄悄夹回来，玩家看到的是"设 2% 也照样转"，与 Flyout 的手感相反。
+        /// </summary>
+        public bool IdleClamped = false;
+        /// <summary>
         /// 燃烧室总压恢复系数（含火焰筒形状的影响），由设计点的焚烧器配置反算。
         ///
         /// 为什么不能继续用 <c>tech.BurnerDpRatio</c>：那只是"这一代技术的典型值"。
@@ -275,6 +299,36 @@ namespace JetForge.Core
             double idleFrac = Math.Max(0.0, Math.Min(0.40, d.IdleThrustFrac));
             double idleN2 = Math.Max(0.30, Math.Min(0.95, d.IdleN2Pct));
             c.T4Idle = CalibrateIdle(d, c, idleN2, idleFrac);
+
+            // 慢车烧不烧得住：拿反解出来的那一点 T4 真跑一遍，看油气比。
+            // 这一步不能省——T4 是"温度目标"，油气比才是"这团火有没有得烧"。
+            {
+                OffDesignResult idle = Solve(d, 0.0, 0.0, 0.0, 0.0, c, 30, c.T4Idle, 0.0);
+                // 慢车时核心机流量才是分母：FuelFlow 是整台（含涵道）的油，别拿总流量去除。
+                // 单位别乘 1000：FuelFlow 已经是 kg/s（SFC = FuelFlow*3600/N 的写法就是这么定的），
+                // 第一版乘了个 1000，慢车油气比算成 10.7，富油线跟着飞到 42。
+                c.IdleFar = idle.Ok && idle.MdotCore > 1e-6
+                    ? idle.FuelFlow / idle.MdotCore
+                    : (idle.Ok ? idle.Far : 0.0);
+                c.IdleSustainable = !(idle.Ok && c.IdleFar > 0.0 && c.IdleFar < c.LeanFar);
+
+                // 玩家要的比能给的低：校准停在"能自持的下沿"，那不是他要的那一档。
+                // 真到那一档火留不住——如实标出来，模块据此在油门到底时熄火。
+                // 分母要拿**满油门净推力**，而 `r` 是设计点的循环解（CycleResult，没有净推力），
+                // 所以这里多跑一次满油门——设计期一次 0.2 ms，换来"到底能不能给到"这件事有据可依。
+                // t4Override 必须给 -1（"用求解器的"），给 0 会被当成"目标温度 0 K"。
+                OffDesignResult full = Solve(d, 0.0, 0.0, 1.0, 0.0, c, 30, -1.0, 0.0);
+                double got = full.Ok && full.NetThrust > 1.0 ? idle.NetThrust / full.NetThrust : 0.0;
+                c.IdleClamped = idleFrac > 0.005 && got > idleFrac + 0.012;
+                if (c.IdleClamped) c.IdleSustainable = false;
+            }
+
+            // 富油上限按设计点油气比拉开 1.9 倍（真机富油吹熄也在正常工作点之上一个身位），
+            // 但地板 0.040：设计点烧得很稀的机器不该因此"一推油门就富油"。
+            {
+                double designFar = r.MdotCore > 1e-6 ? r.FuelFlow / r.MdotCore : 0.0;
+                c.RichFar = Math.Max(0.040, designFar * 1.9);
+            }
 
             if (d.ShaftCount >= 3 || d.Ipt.Stages > 0)
                 c.Warnings.Add("三轴非设计点：各轴共用一个转速比例（缺少压气机特性线时，"

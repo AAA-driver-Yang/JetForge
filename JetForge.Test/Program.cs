@@ -533,22 +533,23 @@ namespace JetForge.Test
                 Math.Sqrt(Math.Max(0.0, 1.0 - Vec3.Dot(dPitch, up) * Vec3.Dot(dPitch, up))), tauPitch.X));
             _fails += Expect("偏转角 = 最大偏转角", Math.Abs(ang - 15.0) < 0.05, true);
             _fails += Expect("轴向分量 = cos15°", Math.Abs(Vec3.Dot(dPitch, up) - Math.Cos(15.0 * Math.PI / 180.0)) < 0.002, true);
-            _fails += Expect("力矩方向与俯仰指令同号", tauPitch.X > 0.0, true);
+            // KSP 约定：`ctrlState.pitch` 为正 = 抬头。Unity 里绕机体系 +X 正转让机头往下压，
+            // 所以"抬头"的力矩必须是 -X。玩家报的"矢量喷口控制方向反了"就是这么来的。
+            _fails += Expect("抬头指令 → 力矩沿 -X（KSP 约定）", tauPitch.X < 0.0, true);
 
             Vec3 dYaw = ThrustVector.Direction(up, rTail, pAxis, yAxis, 0.0, 1.0, 15.0, out ang);
             Vec3 tauYaw = Vec3.Cross(rTail, dYaw);
             Console.WriteLine(string.Format("  偏航满指令：偏 {0:F2}°｜力矩 Z {1:F3}", ang, tauYaw.Z));
             _fails += Expect("偏航力矩同号", tauYaw.Z > 0.0, true);
 
-            // 倒装：发动机装在质心上方（r 反号）。同一句"抬头"指令，
-            // 要产生的力矩仍是 +X——变的是气流往哪边掰，不是它绕哪根轴转。
-            // （第一版这条断言写的是"力矩反号"，错了：那样指令就变成"往下压"了。）
+            // 倒装：发动机装在质心另一侧（r 反号）。同一句"抬头"指令，
+            // 力矩仍要沿 -X——变的是气流往哪边掰，不是它绕哪根轴转。
             Vec3 rNose = new Vec3(0.0, 1.5, 0.0);
             Vec3 dInv = ThrustVector.Direction(up, rNose, pAxis, yAxis, 1.0, 0.0, 15.0, out ang);
             Vec3 tauInv = Vec3.Cross(rNose, dInv);
-            Console.WriteLine(string.Format("  倒装同一指令：偏 {0:F2}°｜推力 {1}｜力矩 X {2:F3}（应同号）",
+            Console.WriteLine(string.Format("  倒装同一指令：偏 {0:F2}°｜推力 {1}｜力矩 X {2:F3}（应同为 -X）",
                 ang, dInv.ToString(), tauInv.X));
-            _fails += Expect("倒装时力矩仍同号", tauInv.X > 0.0, true);
+            _fails += Expect("倒装时力矩轴不变、方向同号", tauInv.X < 0.0, true);
             _fails += Expect("倒装时侧向分量反号", dInv.Z * dPitch.Z < 0.0, true);
 
             // 零指令 / 最大角为零：一动不动
@@ -4100,15 +4101,18 @@ namespace JetForge.Test
             var rtHot = new DefectRuntime();
             var riskHot = new Defects.Risk { OverTemp = 0.6, TempCause = "涡轮前温度超限" };
             double burnSeconds = -1.0;
+            double thrustAtBurn = 1.0;
             for (double t = 0.0; t < 200.0; t += 0.5)
             {
                 Defects.Step(riskHot, rtHot, 0.5, 1.0, 1500.0 * 1.12, 1500.0, 0.02, 3000.0);
-                if (burnSeconds < 0.0 && rtHot.Damage >= 1.0) burnSeconds = t;
+                if (burnSeconds < 0.0 && rtHot.Damage >= 1.0) { burnSeconds = t; thrustAtBurn = rtHot.ThrustScale; }
             }
             Console.WriteLine("  超温 12%：{0:F1} 秒烧穿｜终态「{1}」｜推力 ×{2:F2}｜损伤 {3:P0}",
                 burnSeconds, rtHot.State, rtHot.ThrustScale, rtHot.Damage);
             _fails += Expect("超温 12% 约 90 秒烧穿", Math.Abs(burnSeconds - Defects.DamageSeconds) < 12.0, true);
-            _fails += Expect("烧穿后永久降额", Math.Abs(rtHot.ThrustScale - Defects.BurntDerate) < 1e-6, true);
+            // 烧穿那一刻是"永久降额 0.85"；再继续超温 20 秒才是叶片烧穿报废（推力归零）。
+            _fails += Expect("烧穿后永久降额", Math.Abs(thrustAtBurn - Defects.BurntDerate) < 1e-6, true);
+            _fails += Expect("烧穿仍超温 20 秒后彻底报废", rtHot.Failed && rtHot.ThrustScale < 1e-9, true);
             _fails += Expect("烧穿后状态说清楚", rtHot.State.Contains("烧蚀") || rtHot.State.Contains("降额"), true);
 
             // 超温 3% 不该那么快烧穿（这是"能扛一会儿"的地方）

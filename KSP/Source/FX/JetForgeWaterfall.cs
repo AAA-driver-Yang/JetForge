@@ -105,14 +105,18 @@ namespace JetForge.FX
         /// 火焰把喷管那圈花瓣整个包住，还能看到羽流的圆柱面从喷管外壁里穿出来。
         /// 真机的加力火焰根部是从喷管**内**出来的，比出口直径细一圈。
         /// 0.88 是让外缘退到唇口内侧的值；三轴仍然一致（缩半径，不是只缩某一轴）。
+        /// 又收到 0.84：玩家说"缩小一点，略微存在穿模"——0.88 还有一点点压住花瓣边缘，
+        /// 从正后方看能看到羽流圆柱面从花瓣缝里露出来。0.84 对应出口半径的 84%，
+        /// 真机加力火焰根部大约就是这个量级（火焰是被喷口"挤"出来的，不是贴着壁面走）。
         /// </summary>
-        public const double PlumeRadiusFactor = 0.88;
+        public const double PlumeRadiusFactor = 0.84;
 
         /// <summary>
         /// 热浪外缘相对**核心喷口**出口半径的倍数。真机的热浪是喷口外缘内侧那一圈
         /// 上升的热气，比喷口略细；它跟外涵风扇直径无关。
+        /// 实测玩家还在报穿模，从 0.90 收到 0.85。
         /// </summary>
-        public const double HazeRadiusFactor = 0.90;
+        public const double HazeRadiusFactor = 0.85;
 
         /// <summary>
         /// 折射柱在模板里 authored 的半径（模板单位）。**干湿两套不一样**：

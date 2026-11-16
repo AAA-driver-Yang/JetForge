@@ -58,6 +58,12 @@ namespace JetForge.Core
         /// <summary>上一帧是否在喘振。数的是「起了几次」，不是「喘了多久」。</summary>
         internal bool WasSurging;
 
+        /// <summary>
+        /// 这台机器的故障门槛。**不再写死**：一台设计裕度大、年代新的机器
+        /// 该比一台勉强成立的老机器更耐造。由 <see cref="Defects.For"/> 按设计与判据推。
+        /// </summary>
+        public FailureLimits Limits = FailureLimits.Default;
+
         public void Reset()
         {
             Damage = 0.0; SurgeTimer = 0.0; SurgePhase = 0.0;
@@ -66,6 +72,43 @@ namespace JetForge.Core
             Failed = false; FailNote = ""; SurgeEvents = 0;
             GStrain = 0.0; GPeak = 0.0; BurnSeconds = 0.0; SpeedSeconds = 0.0;
             WasSurging = false;
+        }
+    }
+
+    /// <summary>
+    /// 故障门槛。四个数一起给，因为它们的量级来自同一件事：这台机器的"结实程度"。
+    ///
+    /// 为什么不能写死：玩家报的是"故障层限制不要特别死板，也应该由发动机设计进行判定"。
+    /// 一台裕度全满、1990 年代的机器，和一台勉强成立的老机器，同样猛推十次不该一样下场。
+    /// </summary>
+    public struct FailureLimits
+    {
+        /// <summary>累计多少次喘振算叶片疲劳断裂。</summary>
+        public int SurgeEvents;
+        /// <summary>超过这个过载才开始累积应变（g）。</summary>
+        public double GBreak;
+        /// <summary>应变累计到这个值（g·s）算轴承过载断裂。</summary>
+        public double GBreakStrain;
+        /// <summary>烧穿之后继续超温多少秒算叶片报废。</summary>
+        public double BurnSeconds;
+        /// <summary>持续超速多少秒算叶盘爆裂。</summary>
+        public double SpeedSeconds;
+        /// <summary>这套门槛是怎么来的，一行字。</summary>
+        public string Basis;
+
+        public static FailureLimits Default
+        {
+            get
+            {
+                FailureLimits f = new FailureLimits();
+                f.SurgeEvents = 6;
+                f.GBreak = 9.0;
+                f.GBreakStrain = 1.2;
+                f.BurnSeconds = 20.0;
+                f.SpeedSeconds = 25.0;
+                f.Basis = "缺省门槛";
+                return f;
+            }
         }
     }
 
@@ -199,6 +242,52 @@ namespace JetForge.Core
         /// gLoad / surging 有默认值：老调用点（回归、自检里的单点探针）不用改，
         /// 它们本来也不关心过载与喘振计数。
         /// </summary>
+        /// <summary>
+        /// 按这台机器的设计与判据推故障门槛。
+        ///
+        /// 两个输入：①判据风险（喘振裕度、超温、超速各有多紧）——裕度紧的机器，
+        /// 同样一次猛推就先坏；②年代——晚期的机器有余量、也有更好的材料与轴承。
+        /// 结果落在：喘振 3~13 次、过载门槛 6.5~12 g、烧穿 8~40 s、超速 10~50 s。
+        ///
+        /// 这不是"调参"，是把原来那四个写死的数换成"从设计里量出来的数"：
+        /// 玩家把裕度做厚、把年代往上调，他就真的更抗造——而不是恰好都一样。
+        /// </summary>
+        public static FailureLimits For(EngineDesignData d, CheckReport rep)
+        {
+            double robust = 1.0;
+            if (rep != null)
+            {
+                Risk rk = Read(rep.Findings);
+                robust = 1.0 - Math.Max(rk.Surge, Math.Max(rk.OverTemp, rk.Overspeed));
+            }
+            if (robust < 0.0) robust = 0.0;
+            if (robust > 1.0) robust = 1.0;
+            // 年代红利最多 0.35：再新的机器也不会因为年代新就不怕 15 g。
+            double years = d != null && d.Tech != null ? (d.Tech.Year - 1950.0) / 50.0 : 0.5;
+            if (years < 0.0) years = 0.0;
+            if (years > 1.0) years = 1.0;
+            double q = 0.70 * robust + 0.30 * years;
+            if (q < 0.0) q = 0.0;
+            if (q > 1.0) q = 1.0;
+
+            FailureLimits f = new FailureLimits();
+            f.SurgeEvents = (int)Math.Round(3.0 + 10.0 * q);
+            f.GBreak = 6.5 + 5.5 * q;
+            f.GBreakStrain = f.GBreak * 0.15;
+            f.BurnSeconds = 8.0 + 32.0 * q;
+            f.SpeedSeconds = 10.0 + 40.0 * q;
+            f.Basis = string.Format("裕度 {0:P0}｜年代 {1:F0} → 喘振 {2} 次、过载 {3:F1} g、烧穿 {4:F0} s、超速 {5:F0} s",
+                                    robust, d != null && d.Tech != null ? d.Tech.Year : 1960.0,
+                                    f.SurgeEvents, f.GBreak, f.BurnSeconds, f.SpeedSeconds);
+            return f;
+        }
+
+        /// <summary>把门槛交给运行时（模块在 EnsureReady 里调一次，设计变了就再调）。</summary>
+        public static void Configure(DefectRuntime rt, FailureLimits limits)
+        {
+            if (rt != null) rt.Limits = limits;
+        }
+
         public static void Step(Risk risk, DefectRuntime rt, double dt,
                                 double throttle, double t4, double t4Limit,
                                 double far, double alt,
@@ -322,20 +411,22 @@ namespace JetForge.Core
             if (surging && !rt.WasSurging) rt.SurgeEvents++;
             rt.WasSurging = surging;
 
+            FailureLimits lim = rt.Limits;
+
             if (gLoad > rt.GPeak) rt.GPeak = gLoad;
-            if (gLoad > GBreak) rt.GStrain += (gLoad - GBreak) * sdt;
+            if (gLoad > lim.GBreak) rt.GStrain += (gLoad - lim.GBreak) * sdt;
 
             if (rt.Damage >= 1.0 && t4Limit > 0.0 && t4 > t4Limit) rt.BurnSeconds += sdt;
             if (risk.Overspeed > 0.50) rt.SpeedSeconds += sdt;
 
             string fail = null;
-            if (rt.SurgeEvents >= FailSurgeEvents)
+            if (rt.SurgeEvents >= lim.SurgeEvents)
                 fail = string.Format("压气机叶片疲劳断裂（累计 {0} 次喘振）", rt.SurgeEvents);
-            else if (rt.BurnSeconds >= BurnFailSeconds)
+            else if (rt.BurnSeconds >= lim.BurnSeconds)
                 fail = string.Format("涡轮叶片烧穿（烧蚀后仍超温 {0:F0} 秒）", rt.BurnSeconds);
-            else if (rt.GStrain >= GBreakStrain)
+            else if (rt.GStrain >= lim.GBreakStrain)
                 fail = string.Format("转子轴承过载断裂（{0:F1} g 累计应变）", rt.GStrain);
-            else if (rt.SpeedSeconds >= SpeedFailSeconds)
+            else if (rt.SpeedSeconds >= lim.SpeedSeconds)
                 fail = string.Format("叶盘超速爆裂（持续 {0:F0} 秒）", rt.SpeedSeconds);
 
             if (fail != null)

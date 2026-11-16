@@ -106,6 +106,16 @@ namespace JetForge.KSP
         [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "缺陷")]
         public string readDefect = "";
 
+        /// <summary>
+        /// 燃烧室油气比与它的可燃窗口。
+        ///
+        /// 玩家问"喷油量到底怎么影响状态"，光给推力不够——油气比是把喷油量、
+        /// 进气量、当前工况连成一条线的那一个数：低了吹熄、高了富油熄火、
+        /// 中间才是火焰待得住的地方。这行就是那条线的刻度。
+        /// </summary>
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "油气比")]
+        public string readMix = "";
+
         /// <summary>热端累计损伤 0~1（1 = 涡轮烧蚀，永久降额 15%）。</summary>
         [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "热损伤", guiUnits = "%", guiFormat = "F0")]
         public float readDamage;
@@ -1184,6 +1194,23 @@ namespace JetForge.KSP
             _windmill = r.Windmill;
             _abFrac = r.AbFrac;
 
+            // 慢车喷油过低 → 真的熄火（Flyout 的手感）。
+            //
+            // 玩家把"慢车推力占比"调得很低时，二分还是会给他一个 T4——那是"温度目标"，
+            // 不是"这团火还在不在"。油气比低于 LeanFar（≈0.005）时燃烧室就是吹熄了。
+            // 以前我们在 CalibrateIdle 里替他兜底（停在能自持的下沿），等于把这条
+            // 物理后果藏了起来：玩家以为"设 2% 就能 2%"，其实那台机器根本转不住。
+            if (Consts != null && !Consts.IdleSustainable && EngineIgnited && !flameout
+                && currentThrottle < 0.03f && r.Running)
+            {
+                flameout = true;
+                SetState(Consts.IdleClamped
+                    ? string.Format("慢车熄火：设定 {0:P0} 这一档这台机器给不出来（能稳住的最低档比它高），油门到底火就留不住",
+                                    Design.IdleThrustFrac)
+                    : string.Format("慢车熄火：油气比 {0:F4} 低于贫油下限 {1:F4}（把慢车推力占比调高）",
+                                    Consts.IdleFar, Consts.LeanFar));
+            }
+
             // 音效跟物理量走：油门定"有没有气"、N2 定啸叫音调、加力比例多加一层轰鸣。
             // 这里不再直接出声——出声的那一下挪到读数之后，用抹平过的值（见下面 UpdateSound 那段）。
 
@@ -1254,6 +1281,29 @@ namespace JetForge.KSP
             double gNow = 0.0;
             try { gNow = vessel != null ? vessel.geeForce : 0.0; } catch (Exception) { }
             Defects.Step(CurrentRisk(), _defect, spoolDt, thr, s.Egt, t4Lim, far, alt, gNow, _surge.Active);
+
+            // 喷油量 ↔ 进气量 ↔ 状态：油气比是这三件事的共同刻度。
+            // 低了吹熄（火焰站不住），高了富油（烧不完、冒黑烟、涡轮挨烤）。
+            if (Consts != null && s.MassFlow > 1e-6)
+            {
+                readMix = string.Format("{0:F4}｜贫油 {1:F4} 富油 {2:F3}",
+                                        far, Consts.LeanFar, Consts.RichFar);
+                bool idleBand = currentThrottle < 0.05f;
+                if (!_defect.Failed && !flameout && EngineIgnited
+                    && far > 0.0 && far < Consts.LeanFar && !idleBand)
+                {
+                    // 空中贫油熄火：不是慢车那一档的"设定太低"，是这一手油门配这点进气量
+                    // 根本留不住火。给玩家留一句能照着改的话。
+                    flameout = true;
+                    SetState(string.Format("贫油熄火：油气比 {0:F4} 低于下限 {1:F4}（进气 {2:F1} kg/s，喷油 {3:F4} kg/s）",
+                        far, Consts.LeanFar, s.MassFlow, r.FuelTps));
+                }
+                else if (!_defect.Failed && !flameout && EngineIgnited && far > Consts.RichFar)
+                {
+                    // 富油不立刻熄火，但火焰出了燃烧室还在烧——这一步交给热损伤去收拾。
+                    _defect.Damage = Math.Min(1.0, _defect.Damage + spoolDt * 0.02);
+                }
+            }
 
             // 判据不成立：降额，不是断电。油耗不变、推力打折 → SFC 跟着涨，
             // 玩家在面板上看到的是"这机器能飞，但亏"。
@@ -1582,6 +1632,8 @@ namespace JetForge.KSP
             SimpleConsts = null;
             EnsureReady();
             LastReport = EvaluateReport();
+            // 故障门槛从设计与判据里量出来（不再写死四个数）。设计改了就在这条路上重算。
+            Defects.Configure(_defect, Defects.For(Design, LastReport));
         }
 
         [KSPAction("发动机设计器")]
@@ -1635,6 +1687,9 @@ namespace JetForge.KSP
             RefreshMass();
             // 外形重建了，喷口位置与口径也跟着变，尾焰挂点必须一起重建。
             AttachPlume();
+            // 设计与判据变了，故障门槛跟着重算：玩家改完裕度，抗造程度也该变。
+            LastReport = EvaluateReport();
+            Defects.Configure(_defect, Defects.For(Design, LastReport));
 
             if (propagate && !string.IsNullOrEmpty(before)) PropagateDesign(before, Design);
         }
