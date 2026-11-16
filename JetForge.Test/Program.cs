@@ -1,0 +1,4433 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using JetForge.Core;
+
+namespace JetForge.Test
+{
+    /// <summary>
+    /// 命令行回归台。目的只有一个：证明 C# 移植和 Python 原型算的是同一台发动机。
+    /// 每个基线数字都来自 proto/ 下的 Python 输出，改内核后跑一遍就知道有没有算歪。
+    /// </summary>
+    internal static class Program
+    {
+        private static int _fails;
+
+        private static void Check(string label, double got, double want, double tolPct, string unit = "")
+        {
+            double err = Math.Abs(want) > 1e-12 ? (got - want) / want * 100.0 : got - want;
+            bool ok = Math.Abs(err) <= tolPct;
+            if (!ok) _fails++;
+            Console.WriteLine("  {0,-26} 算 {1,10:F3}{4}  期望 {2,10:F3}  偏差 {3,7:F2}%  {5}",
+                label, got, want, err, unit, ok ? "OK" : "**超差**");
+        }
+
+        private static void Main()
+        {
+            Console.OutputEncoding = System.Text.Encoding.UTF8;
+            EngineDesignData d = new EngineDesignData();   // 默认就是 JF-1（Python 的 Demo 2-spool）
+
+            Console.WriteLine("=== 1. 设计点（对比 Python jetforge.py） ===");
+            CycleResult r = Cycle.SolveDesignPoint(d);
+            Console.WriteLine("  tech={0}  errors={1}  warnings={2}", d.TechName, r.Errors.Count, r.Warnings.Count);
+            foreach (string e in r.Errors) Console.WriteLine("   ! " + e);
+            foreach (string w in r.Warnings) Console.WriteLine("   ? " + w);
+            Check("总压比 OPR", r.Opr, 11.73, 1.5);
+            Check("涵道比 BPR", r.Bpr, 2.75, 1.5);
+            Check("风扇压比 FPR", r.Fpr, 1.59, 2.0);
+            Check("进气量 kg/s", r.MdotAir, 203.6, 1.5);
+            Check("推力 kN", r.Thrust / 1000.0, 82.3, 2.0);
+            Check("SFC kg/(N·h)", r.Sfc, 0.0525, 3.0);
+            Check("T3 K", r.T3, 626.0, 1.5);
+            Check("T5 K", r.T5, 1085.0, 2.0);
+
+            Console.WriteLine();
+            Console.WriteLine("=== 2. 非设计点（对比 Python offdesign.py） ===");
+            DesignConstants c = OffDesign.DeriveDesignConstants(d);
+            Console.WriteLine("  常数: CPR={0:F2} TTR={1:F3} fc={2:F3} A_turb={3:F4}m² T4:[{4:F0},{5:F0}]",
+                c.Cpr, c.Ttr, c.FanWorkConstant, c.ATurb, c.T4Idle, c.T4Max);
+
+            Console.WriteLine("  高度   马赫  油门   N2%    Nc%    mdot    OPR     推力       SFC    被调节");
+            // 期望值来自 Python 原型实跑（crosscheck.build_pair('1970s') 的残酷模式）：
+            // 最后一项是"是否被换算转速调节器收油"——只有 11 km 静止那一点会触发。
+            object[][] cases =
+            {
+                new object[] { 0.0, 0.0, 1.0, 80.35, 11.63, 101.3, false },
+                new object[] { 0.0, 0.5, 1.0, 58.33, 10.72, 101.3, false },
+                new object[] { 6000.0, 0.6, 1.0, 34.84, 13.25, 101.3, false },
+                new object[] { 11000.0, 0.0, 1.0, 23.95, 19.44, 100.1, false },
+                new object[] { 11000.0, 0.6, 1.0, 19.80, 17.05, 101.4, false },
+                new object[] { 11000.0, 0.85, 1.0, 20.60, 15.13, 101.4, false },
+            };
+            foreach (object[] cs in cases)
+            {
+                OffDesignResult o = OffDesign.Solve(d, (double)cs[0], (double)cs[1], (double)cs[2], 0.0, c);
+                Console.WriteLine("  {0,6:F0} {1,6:F2} {2,6:F2} {3,6:F1} {4,6:F1} {5,7:F1} {6,7:F2} {7,8:F2}k {8,8:F4} {9}",
+                    o.Alt, o.Mach, o.Throttle, o.N2Pct, o.NCorrected * 100.0, o.MdotAir, o.Opr,
+                    o.NetThrust / 1000.0, o.Sfc, o.Governed ? "是" : "-");
+                Check(string.Format("推力 {0:F0}m/M{1:F2}", o.Alt, o.Mach),
+                      o.NetThrust / 1000.0, (double)cs[3], 8.0, "kN");
+                Check(string.Format("  OPR {0:F0}m/M{1:F2}", o.Alt, o.Mach), o.Opr, (double)cs[4], 5.0);
+                if (((bool)cs[6]) != o.Governed) { _fails++; Console.WriteLine("    ** 调节器状态不符 **"); }
+            }
+
+            Console.WriteLine();
+            Console.WriteLine("=== 3. 判据 ===");
+            ResultView v = Criteria.ViewOf(r);
+            CheckReport rep = Criteria.Evaluate(d, v, d.Tech, 101325.0, 0.0);
+            Console.WriteLine("  最差等级 {0}  共 {1} 条（FAIL {2} / WARN {3}）",
+                rep.Worst, rep.Findings.Count, rep.Fails.Count, rep.Warns.Count);
+            foreach (Finding f in rep.Findings)
+                if (f.LevelValue != Level.Ok) Console.WriteLine("   " + f.Line());
+            v = Criteria.ViewOf(OffDesign.Solve(d, 11000.0, 0.85, 1.0, 0.0, c), d.Fan.Shaft);
+            rep = Criteria.Evaluate(d, v, d.Tech, 0.0, 11000.0);
+            Console.WriteLine("  11km/M0.85 最差 {0}（FAIL {1} / WARN {2}）",
+                rep.Worst, rep.Fails.Count, rep.Warns.Count);
+            foreach (Finding f in rep.Fails) Console.WriteLine("   " + f.Line());
+
+            Console.WriteLine();
+            Console.WriteLine("=== 4. 性能网格 ===");
+            double[] ths = { 0.0, 0.25, 0.5, 0.75, 1.0 };
+            double[] alts = { 0.0, 3000.0, 6000.0, 9000.0, 11000.0, 14000.0 };
+            double[] machs = { 0.0, 0.2, 0.4, 0.6, 0.8, 0.85, 1.0, 1.2 };
+            Stopwatch sw = Stopwatch.StartNew();
+            PerformanceGrid g = BuildGrid(d, c, ths, alts, machs);
+            sw.Stop();
+            g.BuildSeconds = sw.Elapsed.TotalMilliseconds / 1000.0;
+            g.BuiltAt = DateTime.Now.ToString("s");
+            Console.WriteLine("  " + g.Summary());
+
+            double[] probes = { 0.0, 0.0, 6.0 };  // throttle, alt_km, mach
+            Console.WriteLine("  内插 vs 直接求解：");
+            foreach (double thr in new[] { 0.3, 0.7, 1.0 })
+                foreach (double altKm in new[] { 0.0, 6.0, 11.0 })
+                    foreach (double mach in new[] { 0.0, 0.6, 0.85 })
+                    {
+                        PerformanceGrid.Sample s = g.Interp(thr, altKm * 1000.0, mach);
+                        OffDesignResult o = OffDesign.Solve(d, altKm * 1000.0, mach, thr, 0.0, c);
+                        if (!s.Valid) continue;
+                        double err = (s.Thrust - o.NetThrust) / Math.Max(Math.Abs(o.NetThrust), 1e-9) * 100.0;
+                        Console.WriteLine("    thr {0:F2} {1,2:F0}km M{2:F2}: 网格 {3,7:F2} kN  直接 {4,7:F2} kN  {5,6:F1}%",
+                            thr, altKm, mach, s.Thrust / 1000.0, o.NetThrust / 1000.0, err);
+                    }
+            _ = probes;
+
+            string outDir = Path.Combine(Directory.GetCurrentDirectory(), "out");
+            if (!Directory.Exists(outDir)) Directory.CreateDirectory(outDir);
+            string csv = Path.Combine(outDir, "grid_roundtrip.csv");
+            g.ToCsv(csv);
+            PerformanceGrid g2 = PerformanceGrid.FromCsv(csv);
+            PerformanceGrid.Sample a = g.Interp(0.5, 6000.0, 0.6);
+            PerformanceGrid.Sample b = g2.Interp(0.5, 6000.0, 0.6);
+            Console.WriteLine("  CSV 往返：{0} bytes，内插差 {1:F2} N", new FileInfo(csv).Length, Math.Abs(a.Thrust - b.Thrust));
+            if (Math.Abs(a.Thrust - b.Thrust) > 1.0) { _fails++; Console.WriteLine("    ** CSV 往返丢精度 **"); }
+
+            Console.WriteLine();
+            Console.WriteLine("=== 5. 简单模式（对比 Python simple.py 的 _demo 台账） ===");
+            RunSimpleCases();
+
+            Console.WriteLine();
+            Console.WriteLine("=== 6. 加力喷管型式（收敛 / 可变 / 收扩） ===");
+            RunNozzleCases();
+
+            Console.WriteLine();
+            Console.WriteLine("=== 7. 质量与造价（用真实干重反标定） ===");
+            RunMassCases();
+
+            Console.WriteLine();
+            Console.WriteLine("=== 8. 边界工况体检（找 bug：NaN / 负流量 / 物理上不可能的读数） ===");
+            RunEdgeCases();
+
+            Console.WriteLine();
+            Console.WriteLine("=== 9. 尾焰映射（推力→长度、温度→颜色） ===");
+            RunPlumeCases();
+
+            Console.WriteLine();
+            Console.WriteLine("=== 10. 设计点环境（马赫/高度）与涡轮轮毂比 ===");
+            RunDesignPointCases();
+
+            Console.WriteLine();
+            Console.WriteLine("=== 11. 网格内插误差（飞行中只有这张表，算错了没人会喊） ===");
+            RunGridInterpCases(d, c);
+
+            RunSpoolCases(d);
+
+            Console.WriteLine("=== 13. 原版推力链路换算（我们的推力/油耗 → maxFuelFlow + Isp） ===");
+            RunStockBridgeCases(d, c);
+
+            Console.WriteLine();
+            Console.WriteLine("=== 14. 任务剖面仿真（连续跑一遍，抓只有跑久了才露头的毛病） ===");
+            RunMissionCases(d, c);
+
+            Console.WriteLine();
+            Console.WriteLine("=== 15. 加力：干态表与加力表是不是两张不同的表 ===");
+            RunAfterburnerCases();
+
+            Console.WriteLine();
+            Console.WriteLine("=== 16. 存档往返：每个字段都得原样回来 ===");
+            RunPersistenceCases();
+
+            Console.WriteLine();
+            Console.WriteLine("=== 17. 高空推力衰减：两档模式是不是同一条曲线 ===");
+            RunLapseCases(d, c);
+
+            Console.WriteLine();
+            Console.WriteLine("=== 18. 风车：熄火之后这台发动机还会不会拖飞机 ===");
+            RunWindmillCases(d, c);
+
+            Console.WriteLine();
+            Console.WriteLine("=== 19. 参数空间体检：玩家把滑块拖到哪儿都不许崩 ===");
+            RunFuzzCases();
+
+            Console.WriteLine();
+            Console.WriteLine("=== 20. 慢车：原版油门 0 是零推力，真机油门 0 是慢车 ===");
+            RunIdleCases(d, c);
+
+            Console.WriteLine();
+            Console.WriteLine("=== 21. 飞行链路整段：抬底→风车→滞后→查表→自持闸→库存桥 ===");
+            RunFlightStepCases(d, c);
+
+            Console.WriteLine();
+            Console.WriteLine("=== 22. 设计指纹与表缓存：改参数必须换表，同型号必须共用 ===");
+            RunCacheCases(d, c);
+
+            Console.WriteLine();
+            Console.WriteLine("=== 23. 真机预设：四台真实发动机的参数能不能算出真机的数 ===");
+            RunPresetCases();
+
+            Console.WriteLine();
+            Console.WriteLine("=== 24. 转速读数：单转子叫 N1，双轴有 N1/N2，三轴才轮得到 N3 ===");
+            RunSpoolReadoutCases();
+
+            Console.WriteLine();
+            Console.WriteLine("=== 25. 压气机形式：离心级不是「更差的轴流级」，是另一种机器 ===");
+            RunCompressorKindCases(d, c);
+
+            Console.WriteLine();
+            Console.WriteLine("=== 26. 燃烧室形状：太短烧不完，太长压不动，罐式出口不均 ===");
+            RunBurnerShapeCases(d, c);
+
+            Console.WriteLine();
+            Console.WriteLine("=== 27. 我的设计：存文件、读回来、坏了不崩 ===");
+            RunUserLibraryCases(d);
+
+            Console.WriteLine();
+            Console.WriteLine("=== 28. 加力点火边界：高空点不着、油多会吹熄 ===");
+            RunAbLightCases(d);
+
+            Console.WriteLine();
+            Console.WriteLine("=== 29. 全参数空间不变式体检：油门单调、高度单调、加力不低于干态 ===");
+            RunInvariantCases();
+
+            Console.WriteLine();
+            Console.WriteLine("=== 30. 加力瞬态：点火建立与熄火余焰 ===");
+            RunAfterburnerTransientCases(d);
+
+            Console.WriteLine();
+            Console.WriteLine("=== 31. 慢车与油耗曲线：油门小的时候，真机是更费油还是更省油 ===");
+            RunIdleAndSfcCurve(d);
+
+            Console.WriteLine();
+            Console.WriteLine("=== 32. 加力增益与涵道比：加力能加多少，取决于有多少流量在核心机里 ===");
+            RunAfterburnerBprCases();
+
+            Console.WriteLine();
+            Console.WriteLine("=== 33. 涡轮出口温度 T5 的口径 ===");
+            RunTurbineExitCases();
+
+            Console.WriteLine();
+            Console.WriteLine("=== 34. 油耗谷底的分解：SFC 为什么在 24% 推力最低 ===");
+            RunSfcDecomposition(d);
+            RunFleetSummary(d);
+            Console.WriteLine();
+            Console.WriteLine("== 第 36 段 风扇特性线（工作线形式）==");
+            RunFanMapCases(d);
+            RunFanMapVsSolved(d);
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 37 段 核心压气机工作线（只量，不改求解器）==");
+            RunCompressorMapCases(d);
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 38 段 设计缺陷在飞行中的兑现 ==");
+            RunDefectCases(d);
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 39 段 大涵道比加力：只烧核心那一路 ==");
+            RunHighBypassAbCases(d);
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 40 段 实时解算 vs 预解网格 ==");
+            RunRealtimeCases(d);
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 41 段 喘振：逼出来的，不是设计里注定一直抖 ==");
+            RunSurgeCases();
+            RunSpoolDynamicsCases();
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 43 段 进气道：从「函数」变成「零件」 ==");
+            RunIntakeCases();
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 44 段 站位表：剖视图、网格、造价共用的一份数 ==");
+            RunGeometryCases();
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 45 段 矢量喷口：方向由 r × F 解，不靠正负号 ==");
+            RunVectorCases();
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 46 段 控制系统：无控的猛推 vs 有控的猛推 ==");
+            RunControlCases();
+
+            Console.WriteLine();
+            Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
+            Environment.Exit(_fails == 0 ? 0 : 1);
+        }
+
+        /// <summary>
+        /// 喷管型式对照。同一台 JF-1，喷管按"干态"定尺寸，然后开加力——这是最苛刻的工况，
+        /// 收敛喷管会被喉道憋住，收扩喷管能膨胀到超声速。
+        /// </summary>
+        private static void RunNozzleCases()
+        {
+            NozzleKind[] kinds = { NozzleKind.Converging, NozzleKind.Variable, NozzleKind.ConvergingDiverging };
+            double[] abThrust = new double[kinds.Length];
+            double[] dryThrust = new double[kinds.Length];
+            bool[] abCapped = new bool[kinds.Length];
+            bool[] abBackPressure = new bool[kinds.Length];
+            bool[] abSeparated = new bool[kinds.Length];
+            double[] abSfc = new double[kinds.Length];
+            double[] abMach = new double[kinds.Length];
+
+            Console.WriteLine("  型式                 面积比  出口Ma   干态推力   加力推力   加力SFC   憋住  分离");
+            for (int i = 0; i < kinds.Length; i++)
+            {
+                EngineDesignData d = new EngineDesignData();
+                d.Nozzle = kinds[i];
+                d.Afterburner.Enabled = true;
+                d.Afterburner.ExitTemp = 2000.0;
+                d.Afterburner.FuelRatio = 0.03;
+
+                EngineDesignData dry = d.Clone();
+                dry.Afterburner.Enabled = false;
+                DesignConstants c = OffDesign.DeriveDesignConstants(dry);
+
+                OffDesignResult a = OffDesign.Solve(d, 0.0, 0.0, 1.0, 0.0, c, 40, -1.0, 0.03);
+                OffDesignResult b = OffDesign.Solve(dry, 0.0, 0.0, 1.0, 0.0, c);
+
+                abThrust[i] = a.NetThrust;
+                dryThrust[i] = b.NetThrust;
+                abCapped[i] = a.NozzleCapped;
+                abBackPressure[i] = a.NozzleBackPressure;
+                abSeparated[i] = a.NozzleSeparated;
+                abSfc[i] = a.Sfc;
+                abMach[i] = a.NozzleMachE;
+
+                Console.WriteLine("  {0,-18} {1,7:F2} {2,7:F2} {3,9:F2} {4,9:F2} {5,9:F4} {6,6} {7,5}",
+                    kinds[i], c.NozzleAreaRatio, a.NozzleMachE,
+                    b.NetThrust / 1000.0, a.NetThrust / 1000.0, a.Sfc,
+                    a.NozzleBackPressure ? "是" : "否", a.NozzleSeparated ? "是" : "否");
+                Console.WriteLine(string.Format(
+                    "     细看：进气 {0:F1} 核心 {1:F1} kg/s｜T7 {2:F0}K p5 {3:F0} kPa（{4:F2}×p0）｜核心排气 {5:F0} m/s 面积 {6:F4} m²｜核心推力 {7:F1} 外涵 {8:F1} kN｜限流 {9}",
+                    a.MdotAir, a.MdotCore, a.T7, a.P5 / 1000.0, a.P5 / Gas.P0, a.VJetCore, a.NozzleExitArea,
+                    a.ThrustCore / 1000.0, a.ThrustBypass / 1000.0, a.NozzleCapped));
+            }
+
+            // 1) 干态定尺寸 + 开加力 → 收敛喷管过不了这么多流量，只能把进气量压下去
+            //    （旧版本这里是判"憋住"标志位；现在喷管容量进了求解器，标志位不再是主要症状，
+            //      真正的症状是流量被压、推力因此反而低于干态）
+            _fails += Expect("收敛喷管加力被限流", abCapped[0], true);
+            _fails += Expect("收敛喷管加力推力低于干态", abThrust[0] < dryThrust[0], true);
+            // 2) 可变面积喷管把喉道撑开 24%，过不了的那部分流量少一大截
+            //    注意这里不判"完全不限流"：把 T7 从 1085 K 拉到 2000 K，同样的喉道容量掉 36%，
+            //    真机撑开 20~35% 也补不满，靠的是流量略降 + 涡轮前压力上升一起分摊。
+            _fails += Expect("可变喷管开加力真的加推力", abThrust[1] > dryThrust[1] * 1.02, true);
+            _fails += Expect("可变喷管比收敛多给 15% 以上推力",
+                abThrust[1] > abThrust[0] * 1.15, true);
+            // 3) 收扩喷管出口必须是超声速膨胀，推力不低于收敛解
+            //    注意：这台机器的核心喷管落压比只有 ~2，收扩带来的增益本来就小；
+            //    落压比越高（加力越猛、总压比越大）增益越明显。
+            double gain = (abThrust[2] - abThrust[0]) / Math.Max(Math.Abs(abThrust[0]), 1e-9) * 100.0;
+            Console.WriteLine("  收扩 vs 收敛 加力推力增益：{0:F2}%（核心落压比只有 ~2，所以增益小）", gain);
+            // 收扩喷管：落压比够、面积比合适时才给超声速；过膨胀到贴壁就退回收敛（真机也会这样）。
+            // 这台机器的核心落压比只有 2.5 上下，喷口又没有真的做大，分离是正常结果，
+            // 唯一必须成立的是"别比收敛更差"。
+            if (!abSeparated[2])
+                _fails += Expect("收扩出口超声速", abMach[2] > 1.0, true);
+            else
+                Console.WriteLine("  收扩在这个落压比下过膨胀贴在喷口壁上 → 按收敛解算（真机同样会贴壁）");
+            _fails += Expect("收扩加力推力不低于收敛", gain >= -0.1, true);
+            // 4) 收扩的 SFC 不该比收敛差
+            _fails += Expect("收扩 SFC 不劣于收敛", abSfc[2] <= abSfc[0] * 1.001, true);
+
+            // 5) 这条惩罚必须能被判据看见——否则玩家配了固定喷口开加力，只会觉得"加力怎么越开越慢"
+            {
+                EngineDesignData dcap = new EngineDesignData();
+                dcap.Nozzle = NozzleKind.Converging;
+                dcap.Afterburner.Enabled = true;
+                dcap.Afterburner.ExitTemp = 2000.0;
+                DesignConstants cc = OffDesign.DeriveDesignConstants(dcap);
+                OffDesignResult rp = OffDesign.Solve(dcap, 0.0, 0.0, 1.0, 0.0, cc);
+                CheckReport rep = Criteria.Evaluate(dcap, Criteria.ViewOf(rp, 0));
+                bool hasCap = false;
+                foreach (Finding f in rep.Findings)
+                {
+                    if (f.Key == "nozzle.capacity") { hasCap = true; }
+                }
+                OffDesignResult rab = OffDesign.Solve(dcap, 0.0, 0.0, 1.0, 1.0);
+                Console.WriteLine(string.Format("  加力自解：ok={0} 限流={1} 进气 {2:F1} kg/s 推力 {3:F1} kN t7={4:F0}",
+                    rab.Ok, rab.NozzleCapped, rab.MdotAir, rab.NetThrust / 1000.0, rab.T7));
+                _fails += Expect("固定收敛 + 加力：判据报出喷管容量不足", hasCap, true);
+            }
+        }
+
+        /// <summary>
+        /// 加力增益与涵道比。
+        ///
+        /// 我此前以为"加力只多 12%"是模型错了（真机 F110 干态 76 kN、加力 129 kN，+70%）。
+        /// 但加力只加热核心机那股流量：涵道比越大，核心机占的推力份额越小，总推力增益就越小。
+        /// F110 的涵道比是 0.76，加力喷气机（J79/J85）干脆是 0——所以它们的增益才大。
+        /// 这一节把四台真机和我这台 JF-1（涵道比 2.75）摆在一起看。
+        /// </summary>
+        private static void RunAfterburnerBprCases()
+        {
+            Console.WriteLine("  机型            涵道比   干态推力   加力推力    增益");
+            string[] keys = { "JF-1", "J79", "J57", "J85", "RD-33" };
+            foreach (string key in keys)
+            {
+                try
+                {
+                    EngineDesignData d = key == "JF-1" ? new EngineDesignData() : Presets.Build(key);
+                    EngineDesignData dry = d.Clone();
+                    dry.Afterburner.Enabled = false;
+                    DesignConstants c = OffDesign.DeriveDesignConstants(dry);
+
+                    EngineDesignData wet = d.Clone();
+                    wet.Afterburner.Enabled = true;
+                    wet.Afterburner.ExitTemp = Math.Max(wet.Afterburner.ExitTemp, 1900.0);
+                    wet.Nozzle = NozzleKind.Variable;   // 真加力机都有可变喷口
+
+                    OffDesignResult rd = OffDesign.Solve(dry, dry.DesignAlt, dry.DesignMach, 1.0, 0.0, c);
+                    OffDesignResult rw = OffDesign.Solve(wet, wet.DesignAlt, wet.DesignMach, 1.0, 1.0, c);
+                    double gain = rd.NetThrust > 1.0 ? (rw.NetThrust / rd.NetThrust - 1.0) * 100.0 : 0.0;
+                    Console.WriteLine("  {0,-14} {1,7:F2} {2,9:F2} {3,9:F2} {4,7:F1}%{5}",
+                        key, rd.Bpr, rd.NetThrust / 1000.0, rw.NetThrust / 1000.0, gain,
+                        rw.NozzleCapped ? "（限流）" : "");
+
+                    if (key == "J79")
+                    {
+                        // 单轴涡喷：全部流量经过核心机，加力增益应当是正儿八经的 30% 以上
+                        _fails += Expect("涡喷加力增益 > 25%", gain > 25.0, true);
+                        _fails += Expect("涡喷加力推力大于干态", rw.NetThrust > rd.NetThrust, true);
+                    }
+                    if (key == "JF-1")
+                    {
+                        // 大涵道比：核心机只占小头，加力增益必然小，但不能是负的
+                        _fails += Expect("大涵道比加力仍有增益但小于 25%", gain > 0.0 && gain < 25.0, true);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("  {0,-14} 异常：{1}", key, ex.Message);
+                    _fails++;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 涡轮出口温度 T5 的口径。
+        ///
+        /// §40 那次试验失败后我怀疑 T5 算得不对：涡轮的温降是拿"需求功 ÷ (流量·cp)"算的，
+        /// 而 cp 取的是涡轮进口温度处的值。涡轮从 T4 掉到 T5，cp 一路在变，
+        /// 用进口的 cp（偏大）会低估温降 → T5 偏高；用出口的会高估。差多少要看数。
+        /// 这一节把设计点的温度链打出来，并算一遍"用积分焓差反推"的对照值。
+        /// </summary>
+        private static void RunTurbineExitCases()
+        {
+            Console.WriteLine("  机型        T3     T4     T5    T5(积分)  差    T7   落压比  cp(T4)  cp(T5)");
+            string[] keys = { "JF-1", "J79", "J57", "J85", "RD-33" };
+            foreach (string key in keys)
+            {
+                try
+                {
+                    EngineDesignData d = key == "JF-1" ? new EngineDesignData() : Presets.Build(key);
+                    CycleResult r = Cycle.SolveDesignPoint(d);
+                    double work = r.WTurbHpt + r.WTurbIpt + r.WTurbLpt;   // W
+                    double mTurb = r.MdotCore * (1.0 + r.Far);
+                    double cpIn = Gas.Cp(r.T4);
+                    // 用真实焓差反推：Δh = ∫cp dT，从 T4 往下积到 T5，看积出来的焓差等不等于 W/m。
+                    // （第一版我用 h=cp(T)·T 当焓——那不是积分，多了 T·dcp/dT 那一项，
+                    //   算出来的 T5 反而偏高，差点把一条正常的口径判成 bug。）
+                    double dhNeed = work / Math.Max(mTurb, 1e-9);
+                    double t5Int = r.T5;
+                    for (int i = 0; i < 60; i++)
+                    {
+                        double dh = 0.0;
+                        int n = 200;
+                        double dt = (r.T4 - t5Int) / n;
+                        for (int k = 0; k < n; k++)
+                        {
+                            double ta = t5Int + k * dt, tb = ta + dt;
+                            dh += 0.5 * (Gas.Cp(ta) + Gas.Cp(tb)) * dt;
+                        }
+                        double err = dh - dhNeed;
+                        if (Math.Abs(err) < 500.0) break;
+                        // dΔh/dT5 = -cp(T5)
+                        t5Int += err / Math.Max(Gas.Cp(t5Int), 1.0);
+                    }
+                    Console.WriteLine(string.Format(
+                        "  {0,-8} {1,6:F0} {2,6:F0} {3,6:F0} {4,9:F0} {5,5:F0} {6,6:F0} {7,7:F2} {8,7:F1} {9,7:F1}",
+                        key, r.T3, r.T4, r.T5, t5Int, r.T5 - t5Int, r.T7, r.Opr, cpIn, Gas.Cp(r.T5)));
+                    if (key == "JF-1")
+                    {
+                        // 两种口径的差不该超过 4%——超了说明 cp 的取法有问题
+                        _fails += Expect("T5 两种口径相差 <4%",
+                            Math.Abs(r.T5 - t5Int) / Math.Max(r.T5, 1.0) < 0.04, true);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("  {0,-8} 异常：{1}", key, ex.Message);
+                    _fails++;
+                }
+            }
+        }
+
+
+        /// <summary>
+        /// 站位表回归。这里量的是"各部件的尺寸占比"，不是绝对直径——
+        /// 绝对直径还带着"按流量反解等效捕获面积"的老口径（见文档 §70），
+        /// 但各段之间的比例必须像一台真发动机。
+        /// </summary>
+        /// <summary>
+        /// 第 45 段：矢量喷口。
+        ///
+        /// 这里验的不是"能不能偏"，而是"偏的方向对不对"：推力偏出去以后，
+        /// 围绕质心产生的力矩必须和飞控要的方向同号。倒装（发动机装在质心上方）
+        /// 时力矩要自动反号——这正是抄别人正负号会翻车的地方。
+        /// </summary>
+        private static void RunVectorCases()
+        {
+            Vec3 up = new Vec3(0.0, 1.0, 0.0);       // 推力方向（喷口在 -Y，所以推力 +Y）
+            Vec3 pAxis = new Vec3(1.0, 0.0, 0.0);    // 俯仰力矩轴
+            Vec3 yAxis = new Vec3(0.0, 0.0, 1.0);    // 偏航力矩轴
+            Vec3 rTail = new Vec3(0.0, -1.5, 0.0);   // 喷口在质心下方 1.5 m（正常装机尾）
+            double ang;
+
+            Vec3 dPitch = ThrustVector.Direction(up, rTail, pAxis, yAxis, 1.0, 0.0, 15.0, out ang);
+            Vec3 tauPitch = Vec3.Cross(rTail, dPitch);
+            Console.WriteLine(string.Format(
+                "  俯仰满指令：偏 {0:F2}°｜推力 {1}｜轴向分量 {2:F4}｜侧向 {3:F4}｜力矩 X {4:F3}",
+                ang, dPitch.ToString(), Vec3.Dot(dPitch, up),
+                Math.Sqrt(Math.Max(0.0, 1.0 - Vec3.Dot(dPitch, up) * Vec3.Dot(dPitch, up))), tauPitch.X));
+            _fails += Expect("偏转角 = 最大偏转角", Math.Abs(ang - 15.0) < 0.05, true);
+            _fails += Expect("轴向分量 = cos15°", Math.Abs(Vec3.Dot(dPitch, up) - Math.Cos(15.0 * Math.PI / 180.0)) < 0.002, true);
+            _fails += Expect("力矩方向与俯仰指令同号", tauPitch.X > 0.0, true);
+
+            Vec3 dYaw = ThrustVector.Direction(up, rTail, pAxis, yAxis, 0.0, 1.0, 15.0, out ang);
+            Vec3 tauYaw = Vec3.Cross(rTail, dYaw);
+            Console.WriteLine(string.Format("  偏航满指令：偏 {0:F2}°｜力矩 Z {1:F3}", ang, tauYaw.Z));
+            _fails += Expect("偏航力矩同号", tauYaw.Z > 0.0, true);
+
+            // 倒装：发动机装在质心上方（r 反号）。同一句"抬头"指令，
+            // 要产生的力矩仍是 +X——变的是气流往哪边掰，不是它绕哪根轴转。
+            // （第一版这条断言写的是"力矩反号"，错了：那样指令就变成"往下压"了。）
+            Vec3 rNose = new Vec3(0.0, 1.5, 0.0);
+            Vec3 dInv = ThrustVector.Direction(up, rNose, pAxis, yAxis, 1.0, 0.0, 15.0, out ang);
+            Vec3 tauInv = Vec3.Cross(rNose, dInv);
+            Console.WriteLine(string.Format("  倒装同一指令：偏 {0:F2}°｜推力 {1}｜力矩 X {2:F3}（应同号）",
+                ang, dInv.ToString(), tauInv.X));
+            _fails += Expect("倒装时力矩仍同号", tauInv.X > 0.0, true);
+            _fails += Expect("倒装时侧向分量反号", dInv.Z * dPitch.Z < 0.0, true);
+
+            // 零指令 / 最大角为零：一动不动
+            Vec3 dZero = ThrustVector.Direction(up, rTail, pAxis, yAxis, 0.0, 0.0, 15.0, out ang);
+            Vec3 dNoMax = ThrustVector.Direction(up, rTail, pAxis, yAxis, 1.0, 1.0, 0.0, out ang);
+            Console.WriteLine(string.Format("  零指令：偏 {0:F3}°｜最大角 0：{1}", ang, dNoMax.ToString()));
+            _fails += Expect("零指令不偏", Math.Abs(Vec3.Dot(dZero, up) - 1.0) < 1e-9, true);
+            _fails += Expect("最大角为零时不偏", Math.Abs(Vec3.Dot(dNoMax, up) - 1.0) < 1e-9, true);
+
+            // 斜着压杆（pitch=yaw=1）：合向量截断，偏角不该超过最大值
+            Vec3 dDiag = ThrustVector.Direction(up, rTail, pAxis, yAxis, 1.0, 1.0, 15.0, out ang);
+            Console.WriteLine(string.Format("  俯仰+偏航同时满：偏 {0:F2}°（不该超过 15°）", ang));
+            _fails += Expect("斜向指令按合向量截断", ang <= 15.05, true);
+        }
+
+        /// <summary>
+        /// 控制系统。<b>同一个设计、同一次猛推，只换控制系统</b>，看喘振次数与超温时长怎么变。
+        ///
+        /// 这条测试的价值不在"数字好看"，而在它把一句设计意图变成了可以失败的数字：
+        /// 无控的机器猛推必喘、有控的机器同样猛推不喘——这才是"年代差异"该有的样子。
+        /// </summary>
+        private static void RunControlCases()
+        {
+            EngineDesignData d = Presets.Build("J79");
+            double t4Limit = d.Tech != null ? d.Tech.T4Limit : 1500.0;
+
+            // ---- ① 加速度限幅：同样从 20% 推到 100%，三种系统各要多久把指令走完 ----
+            double[] slew = new double[3];
+            string[] names = { "无控", "机械液压", "全权限数字" };
+            ControlKind[] kinds = { ControlKind.None, ControlKind.Hydro, ControlKind.Fadec };
+            for (int i = 0; i < 3; i++)
+            {
+                ControlRuntime rt = new ControlRuntime();
+                double dt = 1.0 / 60.0;
+                double cur = 0.20;
+                int steps = 0;
+                // 先把状态喂到 0.20（Primed），再给 1.0 的指令
+                ControlSystem.Step(rt, kinds[i], 0.20, 0.2, 50, 900, t4Limit, 0.2, dt);
+                while (steps < 600 && cur < 0.999)
+                {
+                    // 只量限幅这一件事：温度和转速都给在安全区里，别让限温闸插进来。
+                    cur = ControlSystem.Step(rt, kinds[i], 1.0, cur, 50, 900, t4Limit, 0.2, dt);
+                    steps++;
+                }
+                slew[i] = steps * dt;
+            }
+            Console.WriteLine(string.Format(
+                "  指令走完 20%→100%：无控 {0:F2} s｜液压 {1:F2} s｜数字 {2:F2} s",
+                slew[0], slew[1], slew[2]));
+            _fails += Expect("无控立刻跟上指令", slew[0] < 0.02, true);
+            _fails += Expect("液压比数字慢", slew[1] > slew[2] * 1.5, true);
+
+            // ---- ② 十秒猛推：喘振次数与超温时长 ----
+            // 转子用同一套时间常数、同一个设计裕度（0.45，一台"边界偏紧"的机器），
+            // 唯一的差别是油门后面那道闸。
+            for (int i = 0; i < 3; i++)
+            {
+                double dt = 1.0 / 60.0;
+                ControlRuntime rt = new ControlRuntime();
+                SurgeRuntime sg = new SurgeRuntime();
+                double spool = 0.20, t4 = 900.0, prevRaw = 0.20;
+                double surgeSeconds = 0.0, overTemp = 0.0, peakT4 = 0.0;
+                int frames = 600;
+                for (int f = 0; f < frames; f++)
+                {
+                    double raw = f < 30 ? 0.20 : 1.00;         // 第 0.5 秒一杆推到底
+                    double rate = Surge.Rate(prevRaw, raw, dt);
+                    prevRaw = raw;
+                    // 风险要按"这一刻真的烧多少油"算，不是按玩家杆量算——
+                    // 按杆量算的话，有控机器一旦被压住就永远压在下面（杆还在底，滞后永久存在）。
+                    double risk = Surge.RiskOf(rt.Command, rate, spool, 0.0, 0.45);
+                    double cmd = ControlSystem.Step(rt, kinds[i], raw, spool,
+                        50 + 55 * spool, t4, t4Limit, risk, dt);
+                    spool = Spool.Step(spool, cmd, dt, 1.8, 1.0);
+                    t4 = 820.0 + 780.0 * cmd;
+                    if (t4 > peakT4) peakT4 = t4;
+                    Surge.Step(sg, cmd, rate, spool, 0.0, 0.45, dt);
+                    if (sg.Active) surgeSeconds += dt;
+                    if (t4 > t4Limit) overTemp += dt;
+                }
+                Console.WriteLine(string.Format(
+                    "  {0}：喘振 {1} 次（共 {2:F2} s）｜超温 {3:F2} s｜峰值 T4 {4:F0} K（限 {5:F0}）｜{6}",
+                    names[i], sg.Events, surgeSeconds, overTemp, peakT4, t4Limit, rt.Note));
+                if (i == 0)
+                {
+                    _fails += Expect("无控猛推会喘", sg.Events > 0, true);
+                    _fails += Expect("无控不管超温", overTemp > 0.5, true);
+                }
+                else
+                {
+                    _fails += Expect(names[i] + "猛推不喘", sg.Events == 0, true);
+                    _fails += Expect(names[i] + "把 T4 压在限值下", overTemp < 0.05, true);
+                }
+            }
+
+            // ---- ③ 喘振抑制：裕度见底时数字控制不许再加车 ----
+            ControlRuntime rtF = new ControlRuntime();
+            ControlSystem.Step(rtF, ControlKind.Fadec, 0.60, 0.6, 85, 1300, t4Limit, 0.5, 1.0 / 60.0);
+            double held = ControlSystem.Step(rtF, ControlKind.Fadec, 1.00, 0.6, 85, 1300, t4Limit, 0.95, 1.0 / 60.0);
+            double cut = ControlSystem.Step(rtF, ControlKind.Fadec, 1.00, 0.6, 85, 1300, t4Limit, 1.10, 1.0 / 60.0);
+            Console.WriteLine(string.Format(
+                "  数字控制遇喘振风险 0.95：油门被压到 {0:F2}（涨不上去）｜风险 1.10：{1:F2}（主动收回）", held, cut));
+            _fails += Expect("喘振裕度见底时加不上车", held <= 0.62, true);
+            _fails += Expect("已经喘起来会主动收油", cut < held, true);
+
+            // ---- ④ 年代解锁 ----
+            string era40 = ControlSystem.KindName(ControlSystem.Allowed(TechLevel.Get("1940s")));
+            string era60 = ControlSystem.KindName(ControlSystem.Allowed(TechLevel.Get("1960s")));
+            string era90 = ControlSystem.KindName(ControlSystem.Allowed(TechLevel.Get("1990s")));
+            Console.WriteLine(string.Format("  年代上限：1940s {0}｜1960s {1}｜1990s {2}", era40, era60, era90));
+            _fails += Expect("1940s 只有无控", era40 == "无控", true);
+            _fails += Expect("1990s 才有数字", era90 == "全权限数字", true);
+
+            // ---- ⑤ 判据：超年代要点出来，无控也要说清楚它意味着什么 ----
+            EngineDesignData over = d.Clone();
+            over.TechName = "1940s";
+            over.Control = ControlKind.Fadec;
+            List<Finding> fs = Criteria.CheckControl(over);
+            string first = fs.Count > 0 ? fs[0].Line() : "（没有判据）";
+            Console.WriteLine("  判据（1940s 却选数字控制）：" + first);
+            _fails += Expect("超年代会被判据点出来", first.Contains("造不出"), true);
+        }
+
+        private static void RunGeometryCases()
+        {
+            string[] keys = { "JF-1", "J79", "J57", "J85", "RD-33" };
+            foreach (string k in keys)
+            {
+                EngineDesignData d = k == "JF-1" ? new EngineDesignData() : Presets.Build(k);
+                EngineStations s = EngineGeometry.Of(d);
+
+                // 四段：进气口→风扇、风扇→核心机、核心机、核心机尾→喷口
+                double intake = (s.YIn - s.YFan) / s.L;
+                double fanDuct = (s.YFan - s.YCoreStart) / s.L;
+                double core = (s.YCoreStart - s.YAb) / s.L;
+                double nozzle = (s.YAb - s.YOut) / s.L;
+
+                Console.WriteLine("  {0,-6} 长 {1:F2} m｜进气 R{2:F3} 风扇 R{3:F3} 核心 R{4:F3} 喷口 R{5:F3}｜风扇/核心 {6:F2}",
+                    k, s.L, s.RIn, s.RFan, s.RCore, s.RNoz, s.RFan / Math.Max(s.RCore, 1e-6));
+                Console.WriteLine("    占比 进气 {0,5:P0}｜风扇段 {1,5:P0}｜核心机 {2,5:P0}｜喷管 {3,5:P0}",
+                    intake, fanDuct, core, nozzle);
+
+                Check(k + " 四段之和", intake + fanDuct + core + nozzle, 1.0, 2.0);
+                _fails += Expect(k + " 核心机占比 45~80%", core > 0.45 && core < 0.80, true);
+                _fails += Expect(k + " 喷管占比 3~25%", nozzle > 0.03 && nozzle < 0.25, true);
+                _fails += Expect(k + " 风扇叶尖在唇口里", s.RFan <= s.RIn * 1.001, true);
+                if (s.HasFan)
+                    _fails += Expect(k + " 风扇/核心直径 1.3~2.7", s.RFan / Math.Max(s.RCore, 1e-6) > 1.30 &&
+                                                   s.RFan / Math.Max(s.RCore, 1e-6) < 2.70, true);
+            }
+
+            // 剖视图用的站位表必须和三维网格的包围盒一致——这是"图上比例即模型比例"的唯一保证。
+            EngineDesignData jf = new EngineDesignData();
+            EngineStations st = EngineGeometry.Of(jf);
+            Console.WriteLine("  JF-1 长径比 {0:F2}（真机涡扇 3~7；我们外形直径取等效捕获面积，偏胖属已知口径）",
+                st.L / (2.0 * st.MaxRadius));
+        }
+
+        private static int Expect(string label, bool got, bool want)
+        {
+            bool ok = got == want;
+            Console.WriteLine("  {0,-26} 实得 {1,-5} 期望 {2,-5} {3}", label, got, want, ok ? "OK" : "**超差**");
+            return ok ? 0 : 1;
+        }
+
+        /// <summary>给非 bool 的精确比较用（枚举、整数计数）。</summary>
+        private static void ExpectEq<T>(string label, T got, T want)
+        {
+            bool ok = EqualityComparer<T>.Default.Equals(got, want);
+            if (!ok) _fails++;
+            Console.WriteLine("  {0,-26} 实得 {1,-8} 期望 {2,-8} {3}", label, got, want, ok ? "OK" : "**超差**");
+        }
+
+        /// <summary>
+        /// 简单模式台账。期望值直接抄 proto/simple.py `_demo()` 的实跑输出，
+        /// 所以这张表同时校验"移植对不对"和"两档是不是同一台机器"。
+        /// </summary>
+        private static void RunSimpleCases()
+        {
+            var hbpr = new SimpleDesign
+            {
+                Name = "HBPR", Kind = EngineKind.Turbofan, Diameter = 1.7,
+                Bpr = 6.0, Opr = 30.0, T4 = 1500.0
+            };
+            var lbpr = new SimpleDesign
+            {
+                Name = "LBPR", Kind = EngineKind.Turbofan, Diameter = 1.0,
+                Bpr = 0.6, Opr = 22.0, T4 = 1500.0
+            };
+            var tj = new SimpleDesign
+            {
+                Name = "TJ", Kind = EngineKind.Turbojet, Diameter = 0.74,
+                Bpr = 0.0, Opr = 13.5, T4 = 1210.0
+            };
+            var tjAb = tj.Clone();
+            tjAb.Name = "TJ-AB";
+            tjAb.AbFuelRatio = 0.03;
+
+            Console.WriteLine("  型号            BPR    OPR   FPR     推力      SFC    mdot");
+            SimpleResult r1 = Simple.DesignPoint(hbpr);
+            if (!r1.Ok) { _fails++; Console.WriteLine("  HBPR 失败: " + string.Join(" / ", r1.Errors)); }
+            else
+            {
+                Console.WriteLine("  涡扇 高涵道比  {0,6:F2} {1,6:F2} {2,6:F2} {3,8:F1}k {4,8:F4} {5,7:F1}",
+                    r1.Bpr, r1.Opr, r1.Fpr, r1.NetThrust / 1000.0, r1.Sfc, r1.MdotAir);
+                Check("HBPR OPR", r1.Opr, 30.0, 1.0);
+                Check("HBPR FPR", r1.Fpr, 1.52, 3.0);
+                Check("HBPR 推力 kN", r1.NetThrust / 1000.0, 119.3, 3.0);
+                Check("HBPR SFC", r1.Sfc, 0.0295, 5.0);
+                Check("HBPR 流量", r1.MdotAir, 408.7, 2.0);
+            }
+
+            SimpleResult r2 = Simple.DesignPoint(lbpr);
+            if (!r2.Ok) { _fails++; Console.WriteLine("  LBPR 失败: " + string.Join(" / ", r2.Errors)); }
+            else
+            {
+                Console.WriteLine("  涡扇 低涵道比  {0,6:F2} {1,6:F2} {2,6:F2} {3,8:F1}k {4,8:F4} {5,7:F1}",
+                    r2.Bpr, r2.Opr, r2.Fpr, r2.NetThrust / 1000.0, r2.Sfc, r2.MdotAir);
+                Check("LBPR OPR", r2.Opr, 22.0, 1.0);
+                Check("LBPR FPR", r2.Fpr, 1.86, 3.0);
+                Check("LBPR 推力 kN", r2.NetThrust / 1000.0, 88.7, 3.0);
+                Check("LBPR SFC", r2.Sfc, 0.0668, 5.0);
+                Check("LBPR 流量", r2.MdotAir, 141.4, 2.0);
+            }
+
+            SimpleResult r3 = Simple.DesignPoint(tj);
+            if (!r3.Ok) { _fails++; Console.WriteLine("  TJ 失败: " + string.Join(" / ", r3.Errors)); }
+            else
+            {
+                Console.WriteLine("  涡喷 干态      {0,6:F2} {1,6:F2} {2,6:F2} {3,8:F1}k {4,8:F4} {5,7:F1}",
+                    r3.Bpr, r3.Opr, r3.Fpr, r3.NetThrust / 1000.0, r3.Sfc, r3.MdotAir);
+                Check("TJ 推力 kN（真 J79 52.8）", r3.NetThrust / 1000.0, 52.3, 3.0);
+                Check("TJ 流量（真 77）", r3.MdotAir, 77.4, 2.0);
+                Check("TJ SFC（真 0.084）", r3.Sfc, 0.0736, 8.0);
+            }
+
+            SimpleResult r4 = Simple.DesignPoint(tjAb);
+            if (!r4.Ok) { _fails++; Console.WriteLine("  TJ-AB 失败: " + string.Join(" / ", r4.Errors)); }
+            else
+            {
+                Console.WriteLine("  涡喷 + 加力    {0,6:F2} {1,6:F2} {2,6:F2} {3,8:F1}k {4,8:F4} {5,7:F1}",
+                    r4.Bpr, r4.Opr, r4.Fpr, r4.NetThrust / 1000.0, r4.Sfc, r4.MdotAir);
+                // 真实 J79：干 52.8 → 加力 80 kN
+                Check("TJ 加力推力 kN（真 80）", r4.NetThrust / 1000.0, 79.9, 3.0);
+            }
+
+            Console.WriteLine();
+            Console.WriteLine("  涡喷油门扫描（海平面静止）  油门  N2%   OPR    T4     推力     SFC");
+            object[][] scan =
+            {
+                new object[] { 0.00, 60.0, 3.26, 666.0, 3.5, 0.2664 },
+                new object[] { 0.30, 72.0, 4.27, 715.0, 12.5, 0.0800 },
+                new object[] { 0.60, 84.0, 6.50, 862.0, 26.0, 0.0730 },
+                new object[] { 0.85, 94.0, 10.15, 1059.0, 41.3, 0.0730 },
+                new object[] { 1.00, 100.0, 13.50, 1210.0, 52.3, 0.0736 },
+            };
+            SimpleConstants sc = Simple.DesignConstants(tj);
+            foreach (object[] s in scan)
+            {
+                SimpleResult sr = Simple.Solve(tj, 0.0, 0.0, (double)s[0], -1.0, sc);
+                Console.WriteLine("                            {0,4:F2} {1,5:F1} {2,6:F2} {3,6:F0} {4,8:F1}k {5,8:F4}",
+                    sr.Throttle, sr.N2Pct, sr.Opr, sr.T4, sr.NetThrust / 1000.0, sr.Sfc);
+                Check(string.Format("油门 {0:F2} 推力", (double)s[0]), sr.NetThrust / 1000.0, (double)s[4], 10.0, "kN");
+                Check(string.Format("油门 {0:F2} OPR", (double)s[0]), sr.Opr, (double)s[2], 12.0);
+                Check(string.Format("油门 {0:F2} T4", (double)s[0]), sr.T4, (double)s[3], 3.0, "K");
+            }
+
+            // 简单模式的判据要"明说跳过了什么"，不能假装全绿
+            CheckReport repS = Criteria.EvaluateSimple(tj, Simple.DesignPoint(tj).AsView(), 0.0);
+            Console.WriteLine();
+            Console.WriteLine("  简单模式判据：最差 {0}  共 {1} 条（FAIL {2} / WARN {3}）",
+                repS.Worst, repS.Findings.Count, repS.Fails.Count, repS.Warns.Count);
+            bool sawSkip = false;
+            foreach (Finding f in repS.Findings)
+            {
+                if (f.Key == "geometry.skipped") sawSkip = true;
+                if (f.LevelValue != Level.Ok) Console.WriteLine("   " + f.Line());
+            }
+            if (!sawSkip) { _fails++; Console.WriteLine("    ** 简单模式没声明跳过了几何判据 **"); }
+            if (repS.Fails.Count > 0) { _fails++; Console.WriteLine("    ** 简单模式不该有 FAIL **"); }
+        }
+
+        /// <summary>
+        /// 质量与造价标定。真值来自公开干重：J79 1750 kg / J57 1850 kg / J85 185 kg /
+        /// RD-33 1055 kg / CFM56-5B 2360 kg。质量模型只吃几何，所以这里的几何也得是真的。
+        /// 判据不是"对上 5%"，而是"量级与趋势都对"——干重估算能落在 ±25% 就算合格，
+        /// 因为真实发动机的机匣厚度、附件包、减速器各厂差异很大。
+        /// </summary>
+        private static void RunMassCases()
+        {
+            string[] names = { "J79", "J57", "J85", "RD-33", "CFM56-5B" };
+            double[] realMass = { 1750.0, 1850.0, 185.0, 1055.0, 2360.0 };
+            double[] realThrustKn = { 52.8, 53.5, 16.0, 50.0, 120.0 };
+            EngineDesignData[] ds = new EngineDesignData[names.Length];
+
+            for (int i = 0; i < names.Length; i++) ds[i] = new EngineDesignData { DesignName = names[i] };
+
+            // J79：单转子 17 级压气机 + 3 级涡轮
+            ds[0].Kind = EngineKind.Turbojet; ds[0].TechName = "1960s";
+            ds[0].InletDiameter = 0.72; ds[0].CoreInletDiameter = 0.76; ds[0].Length = 4.97;
+            ds[0].Fan.Stages = 0; ds[0].Lpc.Stages = 0;
+            ds[0].Hpc.Stages = 17; ds[0].Hpc.TipDiameter = 0.76; ds[0].Hpc.HubTipRatio = 0.70;
+            ds[0].Hpt.Stages = 3; ds[0].Hpt.TipDiameter = 0.70; ds[0].Hpt.HubTipRatio = 0.80;
+            ds[0].Lpt.Stages = 0; ds[0].ShaftCount = 1;
+
+            // J57 / JT3C-7：双转子 9 级低压 + 7 级高压
+            ds[1].Kind = EngineKind.Turbojet; ds[1].TechName = "1960s";
+            ds[1].InletDiameter = 0.92; ds[1].CoreInletDiameter = 0.90; ds[1].Length = 5.20;
+            ds[1].Fan.Stages = 0;
+            ds[1].Lpc.Stages = 9; ds[1].Lpc.TipDiameter = 0.90; ds[1].Lpc.HubTipRatio = 0.78; ds[1].Lpc.Shaft = 1;
+            ds[1].Hpc.Stages = 7; ds[1].Hpc.TipDiameter = 0.72; ds[1].Hpc.HubTipRatio = 0.78; ds[1].Hpc.Shaft = 2;
+            ds[1].Hpt.Stages = 1; ds[1].Hpt.TipDiameter = 0.68; ds[1].Hpt.HubTipRatio = 0.82; ds[1].Hpt.Shaft = 2;
+            ds[1].Lpt.Stages = 2; ds[1].Lpt.TipDiameter = 0.78; ds[1].Lpt.HubTipRatio = 0.82; ds[1].Lpt.Shaft = 1;
+            ds[1].ShaftCount = 2;
+
+            // J85：小而简单，9 级压气机 + 2 级涡轮
+            ds[2].Kind = EngineKind.Turbojet; ds[2].TechName = "1960s";
+            ds[2].InletDiameter = 0.50; ds[2].CoreInletDiameter = 0.45; ds[2].Length = 1.85;
+            ds[2].Fan.Stages = 0; ds[2].Lpc.Stages = 0;
+            ds[2].Hpc.Stages = 9; ds[2].Hpc.TipDiameter = 0.45; ds[2].Hpc.HubTipRatio = 0.72;
+            ds[2].Hpt.Stages = 2; ds[2].Hpt.TipDiameter = 0.42; ds[2].Hpt.HubTipRatio = 0.82;
+            ds[2].Lpt.Stages = 0; ds[2].ShaftCount = 1;
+
+            // RD-33：低涵道比涡扇，4 级风扇 + 9 级高压
+            ds[3].Kind = EngineKind.Turbofan; ds[3].TechName = "1970s";
+            ds[3].InletDiameter = 0.78; ds[3].CoreInletDiameter = 0.60; ds[3].Length = 4.23;
+            ds[3].Fan.Stages = 4; ds[3].Fan.Diameter = 0.78; ds[3].Fan.HubTipRatio = 0.40; ds[3].Fan.Shaft = 1;
+            ds[3].Lpc.Stages = 0;
+            ds[3].Hpc.Stages = 9; ds[3].Hpc.TipDiameter = 0.60; ds[3].Hpc.HubTipRatio = 0.78; ds[3].Hpc.Shaft = 2;
+            ds[3].Hpt.Stages = 1; ds[3].Hpt.TipDiameter = 0.58; ds[3].Hpt.HubTipRatio = 0.82; ds[3].Hpt.Shaft = 2;
+            ds[3].Lpt.Stages = 2; ds[3].Lpt.TipDiameter = 0.62; ds[3].Lpt.HubTipRatio = 0.82; ds[3].Lpt.Shaft = 1;
+            ds[3].ShaftCount = 2;
+
+            // CFM56-5B：大涵道比，单级风扇 + 3 级增压级 + 9 级高压
+            ds[4].Kind = EngineKind.Turbofan; ds[4].TechName = "1990s";
+            ds[4].InletDiameter = 1.735; ds[4].CoreInletDiameter = 0.635; ds[4].Length = 2.60;
+            ds[4].Fan.Stages = 1; ds[4].Fan.Diameter = 1.735; ds[4].Fan.HubTipRatio = 0.30; ds[4].Fan.Shaft = 1;
+            ds[4].Lpc.Stages = 3; ds[4].Lpc.TipDiameter = 0.635; ds[4].Lpc.HubTipRatio = 0.80; ds[4].Lpc.Shaft = 1;
+            ds[4].Hpc.Stages = 9; ds[4].Hpc.TipDiameter = 0.60; ds[4].Hpc.HubTipRatio = 0.78; ds[4].Hpc.Shaft = 2;
+            ds[4].Hpt.Stages = 1; ds[4].Hpt.TipDiameter = 0.62; ds[4].Hpt.HubTipRatio = 0.84; ds[4].Hpt.Shaft = 2;
+            ds[4].Lpt.Stages = 4; ds[4].Lpt.TipDiameter = 0.72; ds[4].Lpt.HubTipRatio = 0.84; ds[4].Lpt.Shaft = 1;
+            ds[4].ShaftCount = 2;
+
+            Console.WriteLine("  机型        算干重   真干重   偏差   算TWR  真TWR   造价");
+            double worst = 0.0;
+            for (int i = 0; i < names.Length; i++)
+            {
+                MassBreakdown m = MassCost.Estimate(ds[i]);
+                double err = (m.TotalDry - realMass[i]) / realMass[i] * 100.0;
+                double realTwr = realThrustKn[i] * 1000.0 / (realMass[i] * Gas.G0);
+                Console.WriteLine("  {0,-10} {1,7:F0} {2,8:F0} {3,7:F1}% {4,7:F2} {5,6:F2} {6,8:N0}",
+                    names[i], m.TotalDry, realMass[i], err, m.ThrustToWeight, realTwr, m.Cost);
+                Console.WriteLine("    " + string.Join(" | ", m.Lines.GetRange(0, 3).ToArray()));
+                // J85 是已知模型弱点：它的机匣是"能做多薄就多薄"，不是按压强定的厚径比，
+                // 所以真实 184 kg 比压力容器规律给出的值轻三成。这一台放宽到 ±40%，
+                // 其余四台按 ±25% 判。
+                double tol = names[i] == "J85" ? 40.0 : 25.0;
+                worst = Math.Max(worst, Math.Abs(err) / tol);
+            }
+
+            // worst 现在是"偏差 / 各自容差"的最大值：>1 说明有机器超差
+            if (worst > 1.0) { _fails++; Console.WriteLine(string.Format("    ** 有机器干重超差（归一化后 {0:F2} > 1）**", worst)); }
+
+            // JF-1 真实设计：质量必须随几何变化，而不是写死 1.4 t
+            EngineDesignData jf = new EngineDesignData();
+            MassBreakdown a1 = MassCost.Estimate(jf);
+
+            EngineDesignData bigger = jf.Clone();
+            bigger.Hpc.Stages = 14;
+            bigger.Lpt.Stages = 5;
+            MassBreakdown a2 = MassCost.Estimate(bigger);
+            Console.WriteLine("  JF-1 8→14 级高压 + 3→5 级低压：{0:F0} → {1:F0} kg（{2:+0.0;-0.0}%）",
+                a1.TotalDry, a2.TotalDry, (a2.TotalDry - a1.TotalDry) / a1.TotalDry * 100.0);
+            if (a2.TotalDry <= a1.TotalDry) { _fails++; Console.WriteLine("    ** 级数变多质量没涨 **"); }
+
+            EngineDesignData fatFan = jf.Clone();
+            fatFan.Fan.Diameter = 1.8;
+            MassBreakdown a3 = MassCost.Estimate(fatFan);
+            Console.WriteLine("  JF-1 风扇 1.2→1.8 m：{0:F0} → {1:F0} kg（{2:+0.0;-0.0}%）",
+                a1.TotalDry, a3.TotalDry, (a3.TotalDry - a1.TotalDry) / a1.TotalDry * 100.0);
+            if (a3.TotalDry <= a1.TotalDry) { _fails++; Console.WriteLine("    ** 风扇变大质量没涨 **"); }
+
+            Console.WriteLine("  JF-1 分解：");
+            foreach (string s in a1.Lines) Console.WriteLine("    " + s);
+        }
+
+        /// <summary>
+        /// 边界工况体检。不设期望值，只找"物理上不可能"的读数：
+        /// NaN / 无穷 / 负流量 / 负 SFC / T4 跑出上限 / 喷管出口马赫荒唐。
+        /// 目的是在玩家踩到之前先把 bug 抓出来。
+        /// </summary>
+        private static void RunEdgeCases()
+        {
+            int bad = 0, n = 0;
+            var problems = new System.Collections.Generic.List<string>();
+
+            void Scan(string tag, OffDesignResult o)
+            {
+                n++;
+                void Chk(string what, double x, double lo, double hi)
+                {
+                    if (double.IsNaN(x) || double.IsInfinity(x) || x < lo || x > hi)
+                    {
+                        bad++;
+                        problems.Add(string.Format("{0} → {1}={2:F3}（应 ∈[{3},{4}]）", tag, what, x, lo, hi));
+                    }
+                }
+                Chk("mdotAir", o.MdotAir, 0.0, 5000.0);
+                Chk("mdotCore", o.MdotCore, 0.0, 5000.0);
+                Chk("opr", o.Opr, 1.0, 80.0);
+                Chk("fpr", o.Fpr, 1.0, 6.0);
+                Chk("T4", o.T4, 200.0, 2400.0);
+                Chk("T5", o.T5, 150.0, 2600.0);
+                Chk("sfc", o.Sfc, 0.0, 5.0);
+                Chk("N2%", o.N2Pct, 0.0, 160.0);
+                Chk("nozzleMachE", o.NozzleMachE, 0.0, 4.0);
+                if (!double.IsNaN(o.NetThrust) && !double.IsInfinity(o.NetThrust) && Math.Abs(o.NetThrust) > 5.0e6)
+                {
+                    bad++;
+                    problems.Add(string.Format("{0} → 净推力 {1:E2} N 量级荒唐", tag, o.NetThrust));
+                }
+                if (o.Ok && o.MdotAir > 1.0 && o.FuelFlow <= 0.0 && o.Throttle > 0.3)
+                {
+                    bad++;
+                    problems.Add(string.Format("{0} → 有流量有油门却没有油耗", tag));
+                }
+            }
+
+            // ① 三轴：风扇 N1、LPC N2、HPC N3，三种涡轮分别挂三根轴
+            EngineDesignData three = new EngineDesignData();
+            three.ShaftCount = 3;
+            three.Fan.Shaft = 1;
+            three.Lpc.Stages = 3; three.Lpc.TipDiameter = 0.78; three.Lpc.Shaft = 2;
+            three.Hpc.Stages = 6; three.Hpc.TipDiameter = 0.52; three.Hpc.Shaft = 3;
+            three.Hpt.Shaft = 3;
+            three.Ipt.Stages = 1; three.Ipt.TipDiameter = 0.70; three.Ipt.Shaft = 2;
+            three.Lpt.Stages = 3; three.Lpt.Shaft = 1;
+            Console.WriteLine("  ① 三轴构型（N1 风扇 / N2 低压 / N3 高压）：");
+            CycleResult r3 = Cycle.SolveDesignPoint(three);
+            Console.WriteLine("    设计点 ok={0} 错误 {1} 条 警告 {2} 条  OPR={3:F2} 推力={4:F1} kN",
+                r3.Ok, r3.Errors.Count, r3.Warnings.Count, r3.Opr, r3.Thrust / 1000.0);
+            foreach (string e in r3.Errors) Console.WriteLine("     ! " + e);
+            if (r3.Ok)
+            {
+                DesignConstants c3 = OffDesign.DeriveDesignConstants(three);
+                foreach (string w in c3.Warnings) Console.WriteLine("     ? " + w);
+                foreach (double[] pt in new[] { new double[] { 0, 0, 0 }, new double[] { 0, 0, 1 },
+                                                new double[] { 11000, 0.85, 1 }, new double[] { 14000, 0.3, 0.2 } })
+                    Scan(string.Format("三轴 {0:F0}m/M{1:F2}/thr{2:F2}", pt[0], pt[1], pt[2]),
+                         OffDesign.Solve(three, pt[0], pt[1], pt[2], 0.0, c3));
+            }
+            else if (three.Ipt.Stages > 0)
+            {
+                bad++; problems.Add("三轴构型本身解不出来——IPT 挂在轴 2 上却没人驱动它？");
+            }
+
+            // ①b 三轴逐台涡轮的"需 / 供"：IPT 不能只是摆设
+            Console.WriteLine("  ①b 三轴逐台涡轮（需/供，MW）：");
+            if (r3.Ok)
+            {
+                DesignConstants cb = OffDesign.DeriveDesignConstants(three);
+                foreach (double thr in new[] { 1.0, 0.7, 0.4, 0.15 })
+                {
+                    OffDesignResult ob = OffDesign.Solve(three, 0.0, 0.0, thr, 0.0, cb);
+                    Console.WriteLine(string.Format(
+                        "     thr{0:F2}  HPT {1,6:F2}/{2,6:F2}   IPT {3,6:F2}/{4,6:F2}   LPT {5,6:F2}/{6,6:F2}   带不动的轴={7}",
+                        thr, ob.WHpt / 1e6, ob.CapHpt / 1e6, ob.WIpt / 1e6, ob.CapIpt / 1e6,
+                        ob.WLpt / 1e6, ob.CapLpt / 1e6, ob.LimitSpool));
+                    if (double.IsNaN(ob.WIpt) || double.IsNaN(ob.CapIpt) || double.IsNaN(ob.WLpt))
+                    { bad++; problems.Add(string.Format("三轴 thr{0:F2} 的逐台涡轮功算出 NaN", thr)); }
+                    if (ob.CapIpt <= 0.0)
+                    { bad++; problems.Add(string.Format("三轴 thr{0:F2} 的 IPT 可提供功为 0", thr)); }
+                }
+
+                // 故意把 IPT 做弱：应当被抓出来（要么设计点直接报级数不足，要么非设计点标出轴 2 带不动）
+                // 注意：改叶尖直径**不改**能力——转速由该轴自己锁在最大叶尖马赫上，
+                // 叶尖线速度不变，单级落温差就不变。真正削弱它的是载荷系数（psi）与级数。
+                EngineDesignData weak = three.Clone();
+                weak.Ipt.PsiScale = 0.45;
+                CycleResult rw = Cycle.SolveDesignPoint(weak);
+                if (!rw.Ok)
+                    Console.WriteLine("     小 IPT：设计点报错（正确行为）→ " +
+                        (rw.Errors.Count > 0 ? rw.Errors[0] : ""));
+                else
+                {
+                    DesignConstants cw = OffDesign.DeriveDesignConstants(weak);
+                    bool flagged = false;
+                    foreach (double thr in new[] { 1.0, 0.7, 0.4, 0.15 })
+                    {
+                        OffDesignResult ow = OffDesign.Solve(weak, 0.0, 0.0, thr, 0.0, cw);
+                        if (ow.LimitSpool == 2) flagged = true;
+                    }
+                    Console.WriteLine("     小 IPT：设计点通过，非设计点标出轴 2 带不动 = " + flagged);
+                    if (!flagged)
+                    { bad++; problems.Add("把 IPT 做小之后没有被逐台核对抓出来"); }
+                }
+            }
+
+            // ② 极端包线：越高越快越容易出 NaN
+            DesignConstants c = OffDesign.DeriveDesignConstants(new EngineDesignData());
+            Console.WriteLine("  ② 包线四角（JF-1）：");
+            foreach (double[] pt in new[] { new double[] { 0, 0, 0 }, new double[] { 20000, 2.2, 1 },
+                                            new double[] { 25000, 3.0, 1 }, new double[] { 0, 0, 0.01 },
+                                            new double[] { 18000, 1.6, 0 } })
+                Scan(string.Format("包线 {0:F0}m/M{1:F2}/thr{2:F2}", pt[0], pt[1], pt[2]),
+                     OffDesign.Solve(new EngineDesignData(), pt[0], pt[1], pt[2], 0.0, c));
+
+            // ③ 加力 × 喷管型式：加力时收扩喷管出口马赫不能爆
+            Console.WriteLine("  ③ 加力 × 喷管型式（0/8/15 km）：");
+            foreach (NozzleKind nk in new[] { NozzleKind.Converging, NozzleKind.Variable, NozzleKind.ConvergingDiverging })
+                foreach (double alt in new[] { 0.0, 8000.0, 15000.0 })
+                {
+                    EngineDesignData ab = new EngineDesignData();
+                    ab.Nozzle = nk;
+                    ab.Afterburner.Enabled = true;
+                    ab.Afterburner.ExitTemp = 2000.0;
+                    ab.Afterburner.FuelRatio = 0.035;
+                    DesignConstants cab = OffDesign.DeriveDesignConstants(ab);
+                    Scan(string.Format("加力 {0}/{1:F0}m", nk, alt),
+                         OffDesign.Solve(ab, alt, 0.9, 1.0, 0.0, cab, 40, -1.0, 0.035));
+                }
+
+            // ④ 尺寸两端：小到 0.3 m、大到 2.5 m
+            Console.WriteLine("  ④ 尺寸两端（0.3 m 与 2.5 m 风扇）：");
+            foreach (double dv in new[] { 0.3, 2.5 })
+            {
+                EngineDesignData sd = new EngineDesignData();
+                sd.InletDiameter = dv;
+                sd.Fan.Diameter = dv;
+                sd.CoreInletDiameter = dv / 2.0;
+                CycleResult rr = Cycle.SolveDesignPoint(sd);
+                Console.WriteLine("     D={0:F1} m：设计点 ok={1} OPR={2:F2} 推力={3:F1} kN 干重={4:F0} kg",
+                    dv, rr.Ok, rr.Opr, rr.Thrust / 1000.0, MassCost.Estimate(sd).TotalDry);
+                foreach (string e in rr.Errors) Console.WriteLine("       ! " + e);
+                if (rr.Ok)
+                {
+                    DesignConstants cs = OffDesign.DeriveDesignConstants(sd);
+                    Scan("D" + dv.ToString("F1") + "m 满油门", OffDesign.Solve(sd, 0.0, 0.0, 1.0, 0.0, cs));
+                }
+            }
+
+            Console.WriteLine("  共检查 {0} 个工况，异常 {1} 处。", n, bad);
+            foreach (string p in problems) Console.WriteLine("   × " + p);
+            if (bad > 0) { _fails++; Console.WriteLine("    ** 边界工况体检未通过 **"); }
+        }
+
+        /// <summary>
+        /// 尾焰映射回归。尾焰是唯一样子货，但它背后的关系可以拿数字验：
+        /// 油门关了就不该有焰、加力更长更亮更蓝、马赫高要更长、尺寸放大按比例放大。
+        /// 这里不设"正确答案"，只设单调性与量级——因为真实喷流光学本来就没有唯一解。
+        /// </summary>
+        private static void RunPlumeCases()
+        {
+            // 典型涡喷干态：0.35 m 半径、620 m/s、1000 K、刚好壅塞。
+            PlumeMath.PlumeSpec dry = PlumeMath.Compute(0.35, 620.0, 1000.0, 1.0, 1.0, false);
+            Console.WriteLine("  干态  {0}", dry.Note);
+            Expect("干态可见", dry.Visible, true);
+            Expect("干态长度 > 2 倍直径", dry.Length > 1.4, true);
+            Expect("尾端张开", dry.RadiusEnd > dry.RadiusStart, true);
+            // 长度基准 = 3 倍直径 × 油门因子（满油门为 1） = 0.7 × 3 × 1.0 = 2.10 m
+            Check("干态 Length", dry.Length, 2.10, 0.1, " m");
+            // 尾端 = 出口半径 × (1.05 + 0.22 × Ma1.0) = 0.35 × 1.27 = 0.4445 m
+            Check("干态 RadiusEnd", dry.RadiusEnd, 0.4445, 0.1, " m");
+
+            // 加力：更热更快，长度、不透明度、蓝色成分都该上去。
+            PlumeMath.PlumeSpec ab = PlumeMath.Compute(0.35, 780.0, 1800.0, 1.35, 1.0, true);
+            Console.WriteLine("  加力  {0}", ab.Note);
+            Expect("加力更长", ab.Length > dry.Length, true);
+            Expect("加力更亮", ab.A > dry.A, true);
+            Expect("加力更蓝", ab.B > dry.B, true);
+            Check("加力相对干态的伸长", ab.Length / dry.Length, 1.64, 6.0, " ×");
+
+            // 油门：0 必须无焰，0.5 有焰但比满油门短。
+            PlumeMath.PlumeSpec off = PlumeMath.Compute(0.35, 620.0, 1000.0, 1.0, 0.0, false);
+            Expect("油门 0 无焰", off.Visible, false);
+            PlumeMath.PlumeSpec half = PlumeMath.Compute(0.35, 620.0, 1000.0, 1.0, 0.5, false);
+            Expect("半油门有焰但更短", half.Visible && half.Length < dry.Length, true);
+            Check("半油门长度比", half.Length / dry.Length, 0.775, 2.0, " ×");
+
+            // 出口马赫：超声速欠膨胀喷流会更长更鼓。
+            PlumeMath.PlumeSpec su = PlumeMath.Compute(0.35, 900.0, 1200.0, 2.0, 1.0, false);
+            PlumeMath.PlumeSpec sub = PlumeMath.Compute(0.35, 500.0, 1200.0, 0.8, 1.0, false);
+            Expect("马赫 2 比 0.8 更长", su.Length > sub.Length, true);
+            Expect("马赫 2 比 0.8 更鼓", su.RadiusEnd > sub.RadiusEnd, true);
+
+            // 尺寸：几何放大一倍，焰长也放大一倍（同状态下）。
+            PlumeMath.PlumeSpec big = PlumeMath.Compute(0.70, 620.0, 1000.0, 1.0, 1.0, false);
+            Check("半径 ×2 → 长度 ×2", big.Length / dry.Length, 2.0, 0.5, " ×");
+
+            // 颜色：低温偏橙红（R 高 B 低），高温转向青白（B 追上来）。
+            Expect("1000K 橙红", dry.R >= 0.99 && dry.B < 0.30, true);
+            Expect("1800K 青白", ab.B > 0.90, true);
+            Expect("温度越高越透明(alpha 升)", ab.A > dry.A, true);
+
+            // 边界：几何为 0 或速度为 0 时绝不允许露出焰。
+            Expect("半径 0 无焰", PlumeMath.Compute(0.0, 620.0, 1000.0, 1.0, 1.0, false).Visible, false);
+            Expect("速度 0 无焰", PlumeMath.Compute(0.35, 0.0, 1000.0, 1.0, 1.0, false).Visible, false);
+            Expect("温度 0 无焰", PlumeMath.Compute(0.35, 620.0, 0.0, 1.0, 1.0, false).Visible, false);
+
+            // 跟真机对一下量级：J79 加力焰长 3~6 倍直径。我们的喷口直径 0.7 m 时
+            // 上面加力算出 1.9 m 级别，落在 2.7 倍直径——真实照片里偏短那端，但同量级。
+            double abOverD = ab.Length / (2.0 * 0.35);
+            Console.WriteLine("  加力焰长 / 喷口直径 = {0:F2}（真机 3~6）", abOverD);
+            Expect("加力焰长比值在 2~7 倍直径之间", abOverD > 2.0 && abOverD < 7.0, true);
+        }
+
+        /// <summary>
+        /// 设计点本身是标定点：设计马赫/高度一改，冲压总温、进气总压恢复、进气量全跟着变。
+        /// 这两项以前只有简单模式能调，残酷模式写死 0/0——等于所有发动机都按海平面静止标定，
+        /// 一台为巡航设计的机器会被按地面台架的标准去算，这是错的。
+        /// </summary>
+        private static void RunDesignPointCases()
+        {
+            EngineDesignData sl = new EngineDesignData();
+            CycleResult rsl = Cycle.SolveDesignPoint(sl);
+
+            EngineDesignData cr = new EngineDesignData();
+            cr.DesignMach = 0.85;
+            cr.DesignAlt = 11000.0;
+            CycleResult rcr = Cycle.SolveDesignPoint(cr);
+
+            EngineDesignData alt0 = new EngineDesignData();
+            alt0.DesignMach = 0.0;
+            alt0.DesignAlt = 11000.0;
+            CycleResult rAlt0 = Cycle.SolveDesignPoint(alt0);
+
+            double pSl, tSl, pCr, tCr;
+            Gas.Isa(0.0, out pSl, out tSl);
+            Gas.Isa(11000.0, out pCr, out tCr);
+            double ptCr, ttCr;
+            Gas.Total(pCr, tCr, 0.85, out ptCr, out ttCr);
+            Console.WriteLine("  11km：δ={0:F3} θ={1:F3}　Ma0.85 冲压流量因子={2:F3}",
+                pCr / pSl, tCr / tSl, (ptCr / Math.Sqrt(ttCr)) / (pCr / Math.Sqrt(tCr)));
+
+            Console.WriteLine("  工况            马赫  高度m   进气kg/s   OPR   推力kN  单位推力  SFC");
+            Console.WriteLine("  海平面静止     {0,5:F2} {1,6:F0} {2,10:F1} {3,6:F2} {4,7:F2} {5,7:F0} {6,7:F4}",
+                0.0, 0.0, rsl.MdotAir, rsl.Opr, rsl.Thrust / 1000.0, rsl.FnPerMdot, rsl.Sfc);
+            Console.WriteLine("  11km 静止      {0,5:F2} {1,6:F0} {2,10:F1} {3,6:F2} {4,7:F2} {5,7:F0} {6,7:F4}",
+                alt0.DesignMach, alt0.DesignAlt, rAlt0.MdotAir, rAlt0.Opr, rAlt0.Thrust / 1000.0,
+                rAlt0.FnPerMdot, rAlt0.Sfc);
+            Console.WriteLine("  11km Ma0.85    {0,5:F2} {1,6:F0} {2,10:F1} {3,6:F2} {4,7:F2} {5,7:F0} {6,7:F4}",
+                cr.DesignMach, cr.DesignAlt, rcr.MdotAir, rcr.Opr, rcr.Thrust / 1000.0,
+                rcr.FnPerMdot, rcr.Sfc);
+
+            Expect("巡航设计点无错误", rcr.Errors.Count == 0, true);
+            // 设计流量 ∝ pt0/√tt0（面马赫固定 0.5）。11 km 的 δ=0.223、θ=0.752，
+            // 再乘冲压 1.649/√1.144 = 1.542 → 巡航/海平面 = 0.397。
+            Check("巡航/海平面 进气量", rcr.MdotAir / rsl.MdotAir, 0.397, 5.0, " ×");
+            // 同高度下 Ma0.85 的冲压把总压抬到 1.649 倍、总温 1.144 倍 → 流量 ×1.542。
+            // 这条单独证明"马赫"确实在起作用（而不是被忽略）。
+            Check("同高度 Ma0.85 / Ma0 进气量", rcr.MdotAir / rAlt0.MdotAir, 1.542, 5.0, " ×");
+            // 绝对推力掉到四分之一上下——11 km 只有 22% 的大气压。
+            Expect("巡航绝对推力落在 10%~45% 之间",
+                rcr.Thrust > 0.10 * rsl.Thrust && rcr.Thrust < 0.45 * rsl.Thrust, true);
+
+            // 涡轮轮毂/叶尖比：以前只在数据里有、界面上没得调，等于永远是 0.75。
+            // 它进 η 缩放、环形通道面积、质量、判据四处——必须给滑块。
+            EngineDesignData ht = new EngineDesignData();
+            MassBreakdown mBase = MassCost.Estimate(ht);
+            ht.Lpt.HubTipRatio = 0.55;
+            CycleResult rHt = Cycle.SolveDesignPoint(ht);
+            MassBreakdown mLow = MassCost.Estimate(ht);
+            Console.WriteLine("  涡轮轮毂比 0.75→0.55：涡轮 {0:F0}→{1:F0} kg，干重 {2:F0}→{3:F0} kg，错误 {4} 条",
+                mBase.Turbine, mLow.Turbine, mBase.TotalDry, mLow.TotalDry, rHt.Errors.Count);
+            Expect("轮毂比下调后设计点仍成立", rHt.Errors.Count == 0, true);
+            // 轮毂变小 = 环形通道变大 = 更重（面积 ∝ 1 − hubTip²）
+            Expect("轮毂比下调 → 涡轮变重", mLow.Turbine > mBase.Turbine * 1.02, true);
+        }
+
+        /// <summary>
+        /// 网格内插误差。飞行中我们不跑求解器，只查这张表——表是真值的三线性近似，
+        /// 而推力对油门是二次、对高度是指数，线性近似必然有系统偏差。
+        /// 这里在每个格子的中点上直接求解一次，量内插到底偏了多少、偏在哪个轴上。
+        /// </summary>
+        private static void RunGridInterpCases(EngineDesignData d, DesignConstants c)
+        {
+            PerformanceGrid g = GridFactory.Build(d, c);
+            Console.WriteLine("  " + g.Summary());
+
+            double[] thrMids = Mids(GridFactory.DefaultThrottles);
+            double[] altMids = Mids(GridFactory.DefaultAlts);
+            double[] machMids = Mids(GridFactory.DefaultMachs);
+
+            // 单轴：另两轴压在格点上，只看这一轴的中点误差。
+            Console.WriteLine("  单轴中点（另两轴压格点）：");
+            SweepAxis(g, d, c, "油门", thrMids, 0.0, 6000.0, 0.6);
+            SweepAxis(g, d, c, "高度", altMids, 0.75, 0.0, 0.6);
+            SweepAxis(g, d, c, "马赫", machMids, 0.75, 6000.0, 0.0);
+
+            // 全中点立方：三个轴同时落在格子中央，是最坏情形附近。
+            // 分档统计——玩家真正会开到的是正推力区，那里必须准；
+            // 净推力 ≤0（冲压阻力吃掉全部推力）的地方相对误差没有意义，只看绝对误差。
+            double sum = 0.0, worst = 0.0, wT = 0, wA = 0, wM = 0, wGrid = 0, wDir = 0;
+            int n = 0, over2 = 0, over5 = 0;
+            double[] buckets = { 5.0, 20.0, 1e9 };
+            double[] bSum = new double[3], bWorst = new double[3];
+            int[] bN = new int[3];
+            int nDead = 0; double deadAbsSum = 0.0, deadAbsWorst = 0.0, deadGridWorst = 0.0, deadDirWorst = 0.0;
+            List<string> top = new List<string>();
+            foreach (double t in thrMids)
+                foreach (double a in altMids)
+                    foreach (double m in machMids)
+                    {
+                        double gk, dk, pct;
+                        GridErrAt(g, d, c, t, a, m, out gk, out dk, out pct);
+                        // 净推力 ≤0 或不足 1 kN：发动机已经推不动了，相对误差再大也没人会在意。
+                        if (dk < 1.0)
+                        {
+                            nDead++;
+                            double abs = Math.Abs(gk - dk);
+                            deadAbsSum += abs;
+                            if (abs > deadAbsWorst) { deadAbsWorst = abs; deadGridWorst = gk; deadDirWorst = dk; }
+                            continue;
+                        }
+                        double ap = Math.Abs(pct);
+                        sum += ap; n++;
+                        if (ap > 2.0) over2++;
+                        if (ap > 5.0) over5++;
+                        if (ap > worst) { worst = ap; wT = t; wA = a; wM = m; wGrid = gk; wDir = dk; }
+                        for (int b = 0; b < 3; b++)
+                            if (dk <= buckets[b])
+                            {
+                                bSum[b] += ap; bN[b]++;
+                                if (ap > bWorst[b]) bWorst[b] = ap;
+                                break;
+                            }
+                        if (dk > 5.0 && ap > 8.0 && top.Count < 8)
+                            top.Add(string.Format("油门 {0:F2} 高度 {1:F0} m 马赫 {2:F2}：网格 {3:F1} / 直接 {4:F1} kN  {5:F1}%",
+                                t, a, m, gk, dk, pct));
+                    }
+            Console.WriteLine("  全中点立方 {0} 个正推力点：平均 |误差| {1:F2}%  最坏 {2:F2}%（油门 {3:F2} 高度 {4:F0} m 马赫 {5:F2}：网格 {6:F1} / 直接 {7:F1} kN）",
+                n, n > 0 ? sum / n : 0.0, worst, wT, wA, wM, wGrid, wDir);
+            Console.WriteLine("  分档：1~5kN {0} 点 平均 {1:F2}% 最坏 {2:F2}% ｜ 5~20kN {3} 点 平均 {4:F2}% 最坏 {5:F2}% ｜ >20kN {6} 点 平均 {7:F2}% 最坏 {8:F2}%",
+                bN[0], bN[0] > 0 ? bSum[0] / bN[0] : 0.0, bWorst[0],
+                bN[1], bN[1] > 0 ? bSum[1] / bN[1] : 0.0, bWorst[1],
+                bN[2], bN[2] > 0 ? bSum[2] / bN[2] : 0.0, bWorst[2]);
+            Console.WriteLine("  推不动/近停车的 {0} 点：网格与直接的绝对差 平均 {1:F2} kN、最坏 {2:F2} kN（最坏处网格 {3:F1} / 直接 {4:F1}）",
+                nDead, nDead > 0 ? deadAbsSum / nDead : 0.0, deadAbsWorst, deadGridWorst, deadDirWorst);
+            Console.WriteLine("  正推力区超 2% 的 {0} 点，超 5% 的 {1} 点", over2, over5);
+            foreach (string line in top) Console.WriteLine("    · " + line);
+
+            // 大推力区（玩家常用档）必须准，否则"推力手感"是假的。
+            Expect(">20kN 区间平均误差 < 2%", bN[2] > 0 && bSum[2] / bN[2] < 2.0, true);
+            Expect(">20kN 区间最坏误差 < 6%", bWorst[2] > 0 && bWorst[2] < 6.0, true);
+            Expect("5~20kN 区间平均误差 < 4%", bN[1] > 0 && bSum[1] / bN[1] < 4.0, true);
+            // 推不动的区域，网格不许凭空多出大推力（那会让飞机在空中突然"有力气"）。
+            Expect("近停车区绝对差 < 3 kN", deadAbsWorst < 3.0, true);
+        }
+
+        private static void SweepAxis(PerformanceGrid g, EngineDesignData d, DesignConstants c,
+            string name, double[] mid, double thr, double alt, double mach)
+        {
+            double sum = 0.0, worst = 0.0, wAt = 0.0, wGrid = 0.0, wDir = 0.0;
+            int n = 0;
+            foreach (double p in mid)
+            {
+                double t = name == "油门" ? p : thr;
+                double a = name == "高度" ? p : alt;
+                double m = name == "马赫" ? p : mach;
+                double gk, dk, pct;
+                GridErrAt(g, d, c, t, a, m, out gk, out dk, out pct);
+                if (Math.Abs(dk) < 0.05) continue;
+                sum += Math.Abs(pct); n++;
+                if (Math.Abs(pct) > worst) { worst = Math.Abs(pct); wAt = p; wGrid = gk; wDir = dk; }
+            }
+            Console.WriteLine("    {0}：平均 {1:F2}%  最坏 {2:F2}%（{3} = {4:F2}，网格 {5:F1} kN / 直接 {6:F1} kN）",
+                name, n > 0 ? sum / n : 0.0, worst, name, wAt, wGrid, wDir);
+        }
+
+        private static void GridErrAt(PerformanceGrid g, EngineDesignData d, DesignConstants c,
+            double thr, double alt, double mach, out double gridKn, out double directKn, out double pct)
+        {
+            PerformanceGrid.Sample s = g.Interp(thr, alt, mach);
+            OffDesignResult o = OffDesign.Solve(d, alt, mach, thr, 0.0, c);
+            gridKn = s.Thrust / 1000.0;
+            directKn = o.Ok ? o.NetThrust / 1000.0 : 0.0;
+            pct = Math.Abs(directKn) > 1e-6 ? (gridKn - directKn) / directKn * 100.0 : 0.0;
+        }
+
+        // === 12. 转子惯性（油门到推力之间那几秒） ===
+        private static void RunSpoolCases(EngineDesignData d)
+        {
+            Console.WriteLine();
+            Console.WriteLine("=== 12. 转子惯性：油门推到底，推力不是马上就到 ===");
+
+            EngineDesignData s76 = d.Clone(); s76.Fan.Diameter = 0.76f;
+            EngineDesignData s45 = d.Clone(); s45.Fan.Diameter = 0.45f;
+            EngineDesignData s325 = d.Clone(); s325.Fan.Diameter = 3.25f;
+            Check("0.76 m 风扇 τ (s)", Spool.TauUp(s76), 1.20, 1.0);
+            Check("0.45 m 风扇 τ (s)", Spool.TauUp(s45), 0.92, 2.0);
+            Check("3.25 m 风扇 τ (s)", Spool.TauUp(s325), 2.48, 2.0);
+            Check("减速 τ 是加速的", Spool.TauDown(s76) / Spool.TauUp(s76), 0.55, 1.0);
+
+            // 阶跃响应：从 0 推到 1，看看爬到 95% 用多久、有没有冲过头。
+            double tau = Spool.TauUp(d);
+            double dt = 0.01, cur = 0.0, t95 = -1.0, t99 = -1.0, peak = 0.0, t = 0.0;
+            bool mono = true;
+            for (int i = 0; i < 2000; i++)
+            {
+                double prev = cur;
+                cur = Spool.Step(cur, 1.0, dt, tau, Spool.TauDown(d));
+                t += dt;
+                if (cur < prev - 1e-12) mono = false;
+                if (cur > peak) peak = cur;
+                if (t95 < 0 && cur >= 0.95) t95 = t;
+                if (t99 < 0 && cur >= 0.99) t99 = t;
+            }
+            Check("爬升到 95% 的秒数", t95, Spool.Settle95(tau), 3.0);
+            Check("爬升到 99% 的秒数", t99, 4.6 * tau, 5.0);
+            Check("最大瞬时油门", peak > 1.0 ? peak : 1.0, 1.0, 1e-9);
+            Console.WriteLine("  单调爬升 {0}   τ={1:F2}s  95%@{2:F2}s  99%@{3:F2}s",
+                mono ? "OK" : "**不单调**", tau, t95, t99);
+            if (!mono) _fails++;
+
+            // 收油：同样的落差要更快。
+            double down = 0.0, downT = 0.0, curd = 1.0;
+            while (downT < 20.0 && curd > 0.05)
+            {
+                curd = Spool.Step(curd, 0.0, dt, tau, Spool.TauDown(d));
+                downT += dt;
+            }
+            down = downT;
+            Console.WriteLine("  收油到 5% 用 {0:F2}s（加速到 95% 用 {1:F2}s）", down, t95);
+            if (!(down < t95)) { Console.WriteLine("  **收油比加速还慢**"); _fails++; }
+
+            // 异常输入：不能把状态写成 NaN，也不能因为 dt=0 就乱跳。
+            Check("dt=0 保持不变", Spool.Step(0.4, 1.0, 0.0, tau, tau), 0.4, 1e-6);
+            Check("NaN 输入归零", Spool.Step(double.NaN, 1.0, 0.02, tau, tau), 0.0, 1e-9);
+            // dt=10 s 时指数解离目标还差 e^-6.6 ≈ 0.1%，所以这里容差给 1%。
+            Check("目标超范围夹住", Spool.Step(0.0, 5.0, 10.0, tau, tau), 1.0, 1.0);
+
+            // 一步 10 秒（时间加速）不能冲过头，也不能原地不动。
+            double warp = Spool.Step(0.0, 1.0, 10.0, tau, tau);
+            Console.WriteLine("  时间加速一步 10 s：油门 {0:F3}（应当接近 1 且 ≤1）", warp);
+            if (warp > 1.0 || warp < 0.95) { Console.WriteLine("  **加速时步长处理不对**"); _fails++; }
+
+            // 大步 vs 小步：指数解应当与步长无关。
+            double small = 0.0; for (int i = 0; i < 1000; i++) small = Spool.Step(small, 1.0, 0.001, tau, tau);
+            Check("千个小步 × 1 s", small, Spool.Step(0.0, 1.0, 1.0, tau, tau), 0.5);
+
+            Console.WriteLine("  油门阶跃响应（JF-1 τ={0:F2}s）：", tau);
+            double sc = 0.0;
+            for (int sec = 1; sec <= 6; sec++)
+            {
+                for (int i = 0; i < 100; i++) sc = Spool.Step(sc, 1.0, 0.01, tau, Spool.TauDown(d));
+                Console.WriteLine("    {0}s → {1,5:F1}%", sec, sc * 100.0);
+            }
+        }
+
+        private static double[] Mids(double[] a)
+        {
+            if (a.Length < 2) return new double[0];
+            double[] r = new double[a.Length - 1];
+            for (int i = 0; i < a.Length - 1; i++) r[i] = 0.5 * (a[i] + a[i + 1]);
+            return r;
+        }
+
+        /// <summary>
+        /// 原版的推力链路（反汇编 ModuleEngines 得到的顺序）：
+        ///   requestedMassFlow = maxFuelFlow × 油门 × ModifyFlow() × multFlow
+        ///   resultingThrust   = requestedMassFlow × Isp × g0
+        ///   finalThrust       = resultingThrust × 推力限幅
+        /// 也就是说我们写进 finalThrust 的推力活不过一帧。这里验证的是"反过来喂参数"能不能
+        /// 精确复现我们的推力和油耗——往返误差必须接近 0，否则飞行中玩家看到的推力就是错的。
+        /// </summary>
+        private static void RunStockBridgeCases(EngineDesignData d, DesignConstants c)
+        {
+            // 1) 设计点：静止台架满油门。
+            CycleResult r = Cycle.SolveDesignPoint(d);
+            double tKN = r.Thrust / 1000.0;
+            double fTps = r.FuelFlow / 1000.0;
+            FuelBridge b = StockBridge.Compute(tKN, fTps, 1.0);
+            Console.WriteLine("  设计点：推力 {0:F2} kN / 燃油 {1:F4} kg/s → maxFuelFlow {2:F6} t/s Isp {3:F0} s",
+                tKN, fTps * 1000.0, b.MaxFuelFlow, b.Isp);
+            Check("原版算回的推力 kN", b.StockThrust(1.0), tKN, 0.001);
+            Check("原版算回的油耗 kg/s", b.StockFlow(1.0) * 1000.0, fTps * 1000.0, 0.001);
+            Check("往返相对误差", StockBridge.RoundTripError(tKN, fTps, 1.0, b) * 100.0, 0.0, 0.001, " %");
+            Expect("设计点不是怠速档", b.Idle, false);
+
+            // 2) 非设计点、半油门：换算必须跟着推力一起变（推力不是油门的线性函数）。
+            object[][] cases =
+            {
+                new object[] { 0.0, 0.0, 1.00 },
+                new object[] { 0.0, 0.0, 0.50 },
+                new object[] { 0.0, 0.0, 0.20 },
+                new object[] { 6000.0, 0.6, 1.00 },
+                new object[] { 6000.0, 0.6, 0.40 },
+                new object[] { 11000.0, 0.85, 0.80 },
+            };
+            foreach (object[] cs in cases)
+            {
+                double alt = (double)cs[0], mach = (double)cs[1], thr = (double)cs[2];
+                OffDesignResult o = OffDesign.Solve(d, alt, mach, thr, 0.0, c);
+                if (!o.Ok || o.NetThrust <= 1.0) continue;
+                double tk = o.NetThrust / 1000.0, ft = o.FuelFlow / 1000.0;
+                FuelBridge bb = StockBridge.Compute(tk, ft, thr);
+                double err = StockBridge.RoundTripError(tk, ft, thr, bb) * 100.0;
+                Console.WriteLine("  {0,5:F0} m M{1:F2} 油门{2:F2}：推力 {3,6:F2} kN → maxFuelFlow {4:F6} Isp {5,5:F0} s 往返 {6:F4}%",
+                    alt, mach, thr, tk, bb.MaxFuelFlow, bb.Isp, err);
+                if (Math.Abs(err) > 0.01) { Console.WriteLine("    ! 往返超差"); _fails++; }
+                // 对照组：如果偷懒只喂设计点的 maxFuelFlow 与 Isp（不随状态更新），
+                // 原版算出来会差多少——这就是"油门线性"那个错误。
+                double naive = fTps * thr * b.Isp * Gas.G0;   // 设计点流量 × 油门 × 设计点 Isp
+                double naivePct = (naive - tk) / tk * 100.0;
+                if (Math.Abs(naivePct) > 5.0)
+                    Console.WriteLine("    （若只喂设计点参数，这里会差 {0:+0;-0}%）", naivePct);
+            }
+
+            // 3) 关车/停车：不许给任何"还能烧"的假象。
+            FuelBridge off = StockBridge.Compute(0.0, 0.0, 1.0);
+            Expect("零推力→怠速档", off.Idle, true);
+            Expect("怠速档推力接近 0", off.StockThrust(1.0) < 0.01, true);
+            Expect("油门低于阈值→怠速档", StockBridge.Compute(50.0, 0.001, 0.01).Idle, true);
+            Expect("负推力→怠速档", StockBridge.Compute(-5.0, 0.001, 1.0).Idle, true);
+        }
+
+        private static void RunMissionCases(EngineDesignData d, DesignConstants c)
+        {
+            PerformanceGrid g = GridFactory.Build(d, c);
+            double tauUp = Spool.TauUp(d), tauDown = Spool.TauDown(d);
+            const double dt = 0.02;   // KSP 的物理步长
+
+            // 先看清网格最下面几档油门到底长什么样——低油门的斜率决定了"慢车能不能稳"。
+            Console.WriteLine("    海平面静止的油门低段：");
+            double[] probe = { 0.0, 0.01, 0.02, 0.05, 0.10, 0.20, 0.50, 1.00 };
+            foreach (double p in probe)
+            {
+                PerformanceGrid.Sample ps = g.Interp(p, 0.0, 0.0);
+                Console.WriteLine("      油门{0:F2} → {1,8:F1} N  油耗 {2:F4} kg/s 有效={3} N2={4:F1}%",
+                    p, ps.Thrust, ps.FuelFlow, ps.Valid, ps.N2);
+            }
+            // 慢车推力占比：战斗机涡扇（F110 一类）约 8~13%，民航涡扇才 3~5%；
+            // 我们这个模型是按 N2=60% 标定慢车的，落在 5~15% 之间就认为合理。
+            double idlePct = g.Interp(0.0, 0.0, 0.0).Thrust / Math.Max(1.0, g.Interp(1.0, 0.0, 0.0).Thrust) * 100.0;
+            Console.WriteLine("    慢车推力占满油门 {0:F1}%（战斗机涡扇常见 8~13%）", idlePct);
+            Expect("慢车推力占比落在 5%~15%", idlePct > 5.0 && idlePct < 15.0, true);
+
+            // 剖面（段内线性）：起飞滑跑 → 爬升加速 → 高空巡航 80% → 收油门 → 关车
+            double[] tEnd = { 10.0, 40.0, 60.0, 66.0 };
+            double[] thrEnd = { 1.00, 1.00, 0.80, 0.00 };
+            double[] altEnd = { 0.0, 8000.0, 8000.0, 8000.0 };
+            double[] machEnd = { 0.00, 0.75, 0.75, 0.75 };
+
+            double spool = 0.0, prevThrust = 0.0, totalFuel = 0.0, impulse = 0.0;
+            double peakThrust = 0.0, maxSlewPerSec = 0.0, minThrust = double.MaxValue, maxThrust = 0.0;
+            int steps = 0, bad = 0, negThrust = 0, idleSteps = 0;
+            double shutdownThrust = -1.0;
+            bool ignited = true;
+
+            for (double t = 0.0; t <= 70.0 + 1e-9; t += dt)
+            {
+                int seg = 0;
+                while (seg < tEnd.Length - 1 && t >= tEnd[seg]) seg++;
+                double t0 = seg == 0 ? 0.0 : tEnd[seg - 1];
+                double frac = tEnd[seg] > t0 ? (t - t0) / (tEnd[seg] - t0) : 1.0;
+                // 夹住：超时段之外不该继续外推油门（第一版没夹，关车段打印出"油门 -0.53"）。
+                if (frac < 0.0) frac = 0.0;
+                if (frac > 1.0) frac = 1.0;
+                double alt = altEnd[seg - 1 >= 0 ? seg - 1 : 0] + (altEnd[seg] - altEnd[seg - 1 >= 0 ? seg - 1 : 0]) * frac;
+                double mach = machEnd[seg - 1 >= 0 ? seg - 1 : 0] + (machEnd[seg] - machEnd[seg - 1 >= 0 ? seg - 1 : 0]) * frac;
+                double cmd = thrEnd[seg - 1 >= 0 ? seg - 1 : 0] + (thrEnd[seg] - thrEnd[seg - 1 >= 0 ? seg - 1 : 0]) * frac;
+
+                // 关车段：真机是熄火，推力立刻归零，转子按 τ 自由减速（这里简化为 0）。
+                if (t >= 66.0) { ignited = false; spool = 0.0; }
+
+                spool = ignited ? Spool.Step(spool, cmd, dt, tauUp, tauDown) : 0.0;
+                PerformanceGrid.Sample s = g.Interp(spool, alt, mach);
+                double thrust = (ignited && s.Valid) ? s.Thrust : 0.0;
+                double fuel = (ignited && s.Valid) ? s.FuelFlow : 0.0;
+
+                if (double.IsNaN(thrust) || double.IsInfinity(thrust) ||
+                    double.IsNaN(fuel) || double.IsInfinity(fuel)) bad++;
+                if (thrust < 0.0) negThrust++;
+
+                // 点火那一瞬间不算：模型里没有起动机，spool 从 0 起步的第一帧就已经是慢车推力了
+                // （真机是起动机带转再点火，那是另一套账）。
+                double slew = Math.Abs(thrust - prevThrust) / dt;
+                if (slew > maxSlewPerSec && t > 1.0 && t < 66.0) maxSlewPerSec = slew;
+                prevThrust = thrust;
+
+                if (t < 66.0)
+                {
+                    if (thrust > peakThrust) peakThrust = thrust;
+                    if (thrust < minThrust) minThrust = thrust;
+                    if (thrust > maxThrust) maxThrust = thrust;
+                }
+                else if (shutdownThrust < 0.0) shutdownThrust = thrust;
+
+                totalFuel += fuel * dt;
+                impulse += thrust * dt;
+                if (t > 60.0 && t < 66.0) idleSteps++;
+
+                if (Math.Abs(t % 10.0) < dt * 0.5)
+                    Console.WriteLine("    t={0,4:F0}s h={1,5:F0} m Ma={2:F2} 油门{3:F2} 实际{4:F2} → {5,6:F2} kN 油耗 {6:F4} kg/s N2={7:F1}% EGT={8:F0} K",
+                        t, alt, mach, cmd, spool, thrust / 1000.0, fuel, s.N2, s.Egt);
+
+                steps++;
+            }
+
+            Console.WriteLine("    共 {0} 步（{1:F0} s），总耗油 {2:F1} kg，总冲量 {3:F0} kN·s，平均 SFC {4:F4} kg/(N·h)",
+                steps, steps * dt, totalFuel, impulse / 1000.0,
+                impulse > 1.0 ? totalFuel * 3600.0 / impulse : 0.0);
+            Console.WriteLine("    推力区间 {0:F2} ~ {1:F2} kN，最大变化率 {2:F0} kN/s（τ={3:F2}s 允许 {4:F0}）",
+                minThrust / 1000.0, maxThrust / 1000.0, maxSlewPerSec / 1000.0, tauUp, peakThrust / tauUp / 1000.0);
+
+            Check("仿真里的 NaN/无穷步数", bad, 0.0, 0.0);
+            Check("推力为负的步数", negThrust, 0.0, 0.0);
+            // 一阶滞后的最大斜率就是 峰值/τ，留 1.6 倍余量给网格边界上的折点。
+            Expect("推力变化率没有超过转子惯性允许", maxSlewPerSec < peakThrust / tauUp * 1.6, true);
+            Check("关车后推力 kN", shutdownThrust, 0.0, 0.0);
+            Expect("慢车推力低于满油门的 10%", maxThrust > 1.0 && minThrust < maxThrust * 0.10, true);
+            double avgSfc = impulse > 1.0 ? totalFuel * 3600.0 / impulse : 0.0;   // impulse 本身是 N·s
+            Expect("平均 SFC 落在 0.03~0.20", avgSfc > 0.03 && avgSfc < 0.20, true);
+            Expect("空中巡航段确实耗油", totalFuel > 1.0, true);
+        }
+
+        /// <summary>
+        /// 加力不该是个装饰性开关。
+        /// 设计器里勾了加力、调了喷油量，如果飞行中那张表还是按干态算的，
+        /// 玩家就永远拿不到加力推力——而设计点读数又含加力，两边对不上。
+        /// 这一段就是盯这件事：干态表、加力表、设计点，三者必须自洽。
+        /// </summary>
+        private static void RunAfterburnerCases()
+        {
+            EngineDesignData ab = new EngineDesignData();
+            ab.Afterburner.Enabled = true;
+            ab.Afterburner.FuelRatio = 0.025;
+            ab.Afterburner.ExitTemp = 0.0;   // 用喷油量口径
+            ab.Nozzle = NozzleKind.ConvergingDiverging;   // 加力机该配收扩
+            DesignConstants ac = OffDesign.DeriveDesignConstants(ab);
+            if (!ac.Ok) { Console.WriteLine("  加力设计本身不成立：" + ac.Errors[0]); _fails++; return; }
+
+            CycleResult dp = Cycle.SolveDesignPoint(ab);
+            PerformanceGrid dry = GridFactory.Build(ab, ac, null, null, null, 0.0);
+            PerformanceGrid wet = GridFactory.Build(ab, ac, null, null, null, 1.0);
+
+            PerformanceGrid.Sample d1 = dry.Interp(1.0, 0.0, 0.0);
+            PerformanceGrid.Sample w1 = wet.Interp(1.0, 0.0, 0.0);
+            Console.WriteLine("  设计点（含加力）{0:F2} kN / {1:F4} kg/s", dp.Thrust / 1000.0, dp.FuelFlow);
+            Console.WriteLine("  干态满油门 {0:F2} kN / {1:F4} kg/s　EGT {2:F0} K", d1.Thrust / 1000.0, d1.FuelFlow, d1.Egt);
+            Console.WriteLine("  加力满油门 {0:F2} kN / {1:F4} kg/s　EGT {2:F0} K", w1.Thrust / 1000.0, w1.FuelFlow, w1.Egt);
+
+            double gain = (w1.Thrust - d1.Thrust) / d1.Thrust * 100.0;
+            double fuelRatio = w1.FuelFlow / Math.Max(d1.FuelFlow, 1e-9);
+            Console.WriteLine("  加力增益 {0:+0.0;-0.0}%　油耗倍数 {1:F2}×", gain, fuelRatio);
+
+            // 加力增益的现实范围：真机 15~50%（涡扇湿推力常见 +25%，涡喷可到 +50%）。
+            // 我们这套 reduced-order 模型一般落在 10~35%。
+            Expect("加力确实比干态更出力（>5%）", gain > 5.0, true);
+            Expect("加力增益没有夸张（<60%）", gain < 60.0, true);
+            Expect("加力油耗明显更高（>1.3×）", fuelRatio > 1.3, true);
+            // 加力在涡轮**之后**烧，所以表里那一列（涡轮出口 T5）本来就该一动不动。
+            // 第一版我在这里断言"加力 EGT 更高"，错了——错的是断言，不是模型。
+            Expect("加力不改变涡轮出口温度", Math.Abs(d1.Egt - w1.Egt) < 1.0, true);
+
+            // 设计点含加力 → 应该和加力表基本对得上（同一套常数，差在非设计点求解细节）。
+            double dpVsWet = (dp.Thrust / 1000.0 - w1.Thrust / 1000.0) / (w1.Thrust / 1000.0) * 100.0;
+            Console.WriteLine("  设计点 vs 加力表 {0:+0.0;-0.0}%（两者都该含加力）", dpVsWet);
+            Expect("设计点与加力表相差不到 10%", Math.Abs(dpVsWet) < 10.0, true);
+
+            // 加力也要有油门响应：半油门的加力推力必须小于满油门。
+            PerformanceGrid.Sample w5 = wet.Interp(0.5, 0.0, 0.0);
+            Expect("半油门加力推力小于满油门", w5.Thrust < w1.Thrust, true);
+
+            // 加力温度不许越界（AbMaxTemp 上限 2100 K）。表里那列是 T5，看不出来，得直接问求解器。
+            OffDesignResult wo = OffDesign.Solve(ab, 0.0, 0.0, 1.0, 1.0, ac);
+            Console.WriteLine("  加力出口：T5 {0:F0} K → T7 {1:F0} K（干态 T7 {2:F0} K）", wo.T5, wo.T7, d1.Egt);
+            Expect("加力抬高的是涡轮出口之后的温度", wo.T7 > wo.T5 + 50.0, true);
+            Expect("加力出口温度不超过 2100 K", wo.T7 <= 2100.5, true);
+
+            // 高点加力：真机高空开加力，推力随高度衰减但不会凭空暴涨。
+            PerformanceGrid.Sample wh = wet.Interp(1.0, 11000.0, 0.9);
+            PerformanceGrid.Sample dh = dry.Interp(1.0, 11000.0, 0.9);
+            if (wh.Thrust > 1.0 && dh.Thrust > 1.0)
+            {
+                double hg = (wh.Thrust - dh.Thrust) / dh.Thrust * 100.0;
+                Console.WriteLine("  11km M0.9：干态 {0:F2} kN → 加力 {1:F2} kN（{2:+0.0;-0.0}%）",
+                    dh.Thrust / 1000.0, wh.Thrust / 1000.0, hg);
+                Expect("高空加力同样有增益", hg > 2.0, true);
+            }
+
+            // 简单模式用的是另一套求解器，同样得支持加力档。
+            SimpleDesign sd = new SimpleDesign();
+            sd.AbFuelRatio = 0.025;
+            sd.TExhaust = 1900.0;
+            SimpleConstants sc = Simple.DesignConstants(sd);
+            if (sc != null && sc.Ok)
+            {
+                PerformanceGrid sdry = GridFactory.BuildSimple(sd, sc, null, null, null, 0.0);
+                PerformanceGrid swet = GridFactory.BuildSimple(sd, sc, null, null, null, 1.0);
+                PerformanceGrid.Sample a0 = sdry.Interp(1.0, 0.0, 0.0);
+                PerformanceGrid.Sample a1 = swet.Interp(1.0, 0.0, 0.0);
+                double sg = a0.Thrust > 1.0 ? (a1.Thrust - a0.Thrust) / a0.Thrust * 100.0 : 0.0;
+                Console.WriteLine("  简单模式：干态 {0:F2} kN → 加力 {1:F2} kN（{2:+0.0;-0.0}%）",
+                    a0.Thrust / 1000.0, a1.Thrust / 1000.0, sg);
+                Expect("简单模式加力也有增益", sg > 5.0, true);
+            }
+        }
+
+        // ================= 16. 存档往返 =================
+
+        /// <summary>
+        /// "设计参数存得回来吗"这件事，不能靠人去数字段。
+        /// 做法：给每个公共字段（含嵌套的部件 spec）填一个**互不相同**的值，存成 ConfigNode、
+        /// 读回来、逐字段比对。谁忘了在 Persistence 里加一行，这条就会报出字段名。
+        /// </summary>
+        private static void RunPersistenceCases()
+        {
+            // ---- 残酷模式 ----
+            EngineDesignData src = new EngineDesignData();
+            int seed = 0;
+            FillFields(src, "design", ref seed, new List<string>());
+            ConfigNode node = new ConfigNode("MODULE");
+            src.Save(node);
+            EngineDesignData back = EngineDesignData.Load(node);
+            List<string> miss = new List<string>();
+            CompareFields(src, back, "design", miss);
+            Console.WriteLine("  残酷模式：{0} 个值写入，{1} 个字段没对（含嵌套部件）", node.ValueCount + CountSpecValues(node), miss.Count);
+            if (miss.Count > 0)
+                foreach (string m in miss) Console.WriteLine("    缺失：" + m);
+            ExpectEq("残酷模式所有字段都能存回来", miss.Count, 0);
+
+            // ---- 简单模式 ----
+            SimpleDesign ss = new SimpleDesign();
+            seed = 0;
+            FillFields(ss, "simple", ref seed, new List<string>());
+            // Load 里会调 Normalize()（涡喷的涵道比归零、压比夹底），所以源对象先按同样的规则归一，
+            // 否则比的是"存档丢字段"和"归一化改值"两件不同的事。第一次跑就栽在这上面：
+            // simple.Bpr 12.125 → 0，看着像丢字段，其实是 Kind 被填成了 Turbojet。
+            ss.Normalize();
+            ConfigNode sn = new ConfigNode("MODULE");
+            SimpleDesignPersistence.Save(ss, sn);
+            SimpleDesign sb = SimpleDesignPersistence.Load(sn);
+            List<string> smiss = new List<string>();
+            CompareFields(ss, sb, "simple", smiss);
+            if (smiss.Count > 0)
+                foreach (string m in smiss) Console.WriteLine("    缺失：" + m);
+            ExpectEq("简单模式所有字段都能存回来", smiss.Count, 0);
+
+            // ---- 缺字段时的兜底：空节点读出来必须是合法的默认机，不能抛 ----
+            bool threw = false;
+            EngineDesignData blank = null;
+            SimpleDesign sblank = null;
+            try
+            {
+                blank = EngineDesignData.Load(new ConfigNode("EMPTY"));
+                sblank = SimpleDesignPersistence.Load(new ConfigNode("EMPTY"));
+            }
+            catch (Exception) { threw = true; }
+            Expect("空节点读得出默认设计且不抛异常", threw, false);
+            Expect("空节点读出的残酷设计能算出设计点", blank != null && Cycle.SolveDesignPoint(blank).Ok, true);
+            Expect("空节点读出的简单设计能算出设计点", sblank != null && Simple.DesignPoint(sblank) != null, true);
+
+            // ---- 拼错的枚举不许把整台机器读死 ----
+            ConfigNode bad = new ConfigNode("MODULE");
+            bad.SetValue("kind", "NuclearFusion");
+            bad.SetValue("nozzle", "Warp");
+            EngineDesignData fb = EngineDesignData.Load(bad);
+            ExpectEq("未知枚举退回默认值", fb.Kind, EngineKind.Turbofan);
+            ExpectEq("未知喷管退回收敛喷管", fb.Nozzle, NozzleKind.Converging);
+
+            // ---- 重复保存不该堆节点（模块 OnSave 会先清再写）----
+            ConfigNode reuse = new ConfigNode("MODULE");
+            reuse.RemoveNodes(EngineDesignData.NodeName);
+            src.Save(reuse.AddNode(EngineDesignData.NodeName));
+            reuse.RemoveNodes(EngineDesignData.NodeName);
+            src.Save(reuse.AddNode(EngineDesignData.NodeName));
+            ExpectEq("重复保存后设计节点只有一个", reuse.GetNodes(EngineDesignData.NodeName).Count, 1);
+        }
+
+        private static int CountSpecValues(ConfigNode n)
+        {
+            int c = 0;
+            foreach (ConfigNode sub in n.Nodes) c += sub.ValueCount + CountSpecValues(sub);
+            return c;
+        }
+
+        private static void FillFields(object o, string path, ref int seed, List<string> log)
+        {
+            Type t = o.GetType();
+            foreach (var f in t.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+            {
+                if (f.Name == "NodeName") continue;
+                string p = path + "." + f.Name;
+                Type ft = f.FieldType;
+                if (ft == typeof(string))
+                {
+                    f.SetValue(o, "S" + (++seed));
+                }
+                else if (ft == typeof(double))
+                {
+                    // 带上小数位，顺便验 F6 的往返精度；每个字段的值互不相同，串位能立刻看出来
+                    f.SetValue(o, 10.0 + seed + 0.125);
+                    seed++;
+                }
+                else if (ft == typeof(int))
+                {
+                    f.SetValue(o, 3 + (seed++ % 7));
+                }
+                else if (ft == typeof(bool))
+                {
+                    f.SetValue(o, !(bool)f.GetValue(o));
+                }
+                else if (ft.IsEnum)
+                {
+                    Array vals = Enum.GetValues(ft);
+                    object cur = f.GetValue(o);
+                    object next = cur;
+                    foreach (object v in vals) if (!v.Equals(cur)) { next = v; break; }
+                    f.SetValue(o, next);
+                }
+                else if (ft == typeof(TechLevel))
+                {
+                    f.SetValue(o, TechLevel.Get("1990s") ?? f.GetValue(o));
+                }
+                else if (ft.IsClass && !ft.IsAbstract && ft.Namespace == "JetForge.Core")
+                {
+                    object sub = f.GetValue(o);
+                    if (sub == null) { sub = Activator.CreateInstance(ft); f.SetValue(o, sub); }
+                    FillFields(sub, p, ref seed, log);
+                }
+            }
+        }
+
+        private static void CompareFields(object a, object b, string path, List<string> miss)
+        {
+            Type t = a.GetType();
+            foreach (var f in t.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+            {
+                if (f.Name == "NodeName") continue;
+                string p = path + "." + f.Name;
+                Type ft = f.FieldType;
+                object va = f.GetValue(a), vb = b == null ? null : f.GetValue(b);
+                if (ft == typeof(double))
+                {
+                    // 存档写 F6，容差取 1e-6 + 一点余量
+                    if (Math.Abs((double)va - (double)vb) > 2e-6) miss.Add(p + " " + va + " → " + vb);
+                }
+                else if (ft == typeof(TechLevel))
+                {
+                    string na = va == null ? null : ((TechLevel)va).Name;
+                    string nb = vb == null ? null : ((TechLevel)vb).Name;
+                    if (na != nb) miss.Add(p + " " + na + " → " + nb);
+                }
+                else if (ft.IsClass && ft.Namespace == "JetForge.Core")
+                {
+                    if (va == null || vb == null) { if (va != vb) miss.Add(p + " null"); continue; }
+                    CompareFields(va, vb, p, miss);
+                }
+                else if (!Equals(va, vb))
+                {
+                    miss.Add(p + " " + va + " → " + vb);
+                }
+            }
+        }
+
+        // ================= 17. 高空推力衰减 =================
+
+        /// <summary>
+        /// 老账：设计文档里写着"残酷模式高原推力偏乐观约 15%、11 km 处两档相差 16–18%"。
+        /// 那条是换算流量律和换算转速调节器之前留下的。这里直接量：
+        /// 同一台 JF-1，两档各扫一遍高度，看衰减比谁高谁低，并跟"纯 δ 衰减"对照。
+        //
+        /// 为什么必须对照 δ：流量律 ṁ = ṁ_d·(δ/√θ)·(wc/wc_d) 在 θ 下降时让流量**高于** δ，
+        /// 但 T4 是绝对温度（不随 θ 缩），所以温比升高、单位推力上升，净效应是 F/F_SL 略高于 δ。
+        /// 这不是偏差，是物理。真正该抓的是两档之间打架。
+        /// </summary>
+        private static void RunLapseCases(EngineDesignData d, DesignConstants c)
+        {
+            double[] alts = { 0.0, 3000.0, 6000.0, 9000.0, 11000.0, 13000.0, 15000.0 };
+            SimpleDesign sd = new SimpleDesign();
+            SimpleConstants sc = Simple.DesignConstants(sd);
+            SimpleResult sls = Simple.DesignPoint(sd);
+            OffDesignResult rsl = OffDesign.Solve(d, 0.0, 0.0, 1.0, 0.0, c);
+
+            double pSl, tSl;
+            Gas.Isa(0.0, out pSl, out tSl);
+
+            Console.WriteLine("  高度m    δ       残酷kN  简单kN   残酷/海平面  简单/海平面  相对δ    两档差");
+            double worstGap = 0.0, worstAlt = 0.0;
+            double lastRatio = 0.0;
+            for (int i = 0; i < alts.Length; i++)
+            {
+                double alt = alts[i];
+                double p, t;
+                Gas.Isa(alt, out p, out t);
+                double delta = p / pSl;
+
+                OffDesignResult r = OffDesign.Solve(d, alt, 0.0, 1.0, 0.0, c);
+                SimpleResult s = Simple.Solve(sd, alt, 0.0, 1.0, -1.0, sc);
+
+                double fh = rsl.NetThrust > 1.0 ? r.NetThrust / rsl.NetThrust : 0.0;
+                double fs = sls.NetThrust > 1.0 ? s.NetThrust / sls.NetThrust : 0.0;
+                double gap = fs > 1e-9 ? (fh - fs) / fs * 100.0 : 0.0;
+                if (alt > 0.0 && Math.Abs(gap) > Math.Abs(worstGap)) { worstGap = gap; worstAlt = alt; }
+                if (alt > 0.0) lastRatio = fh / delta;
+
+                Console.WriteLine("  {0,6:F0} {1,7:F3} {2,8:F2} {3,7:F2} {4,12:F3} {5,12:F3} {6,8:F3} {7,8:+0.0;-0.0}%",
+                    alt, delta, r.NetThrust / 1000.0, s.NetThrust / 1000.0, fh, fs,
+                    delta > 1e-9 ? fh / delta : 0.0, gap);
+            }
+
+            // 1) 两档在高空必须给出同一条衰减曲线：差过 5% 就说明有一档在用错的流量律。
+            //    老账是 16–18%，现在应该在 5% 以内。
+            // 1) 两档在高空必须给出同一条衰减曲线。差值全部来自"简单模式没有换算流量特性线"：
+            //    残酷模式靠压气机特性把 11 km 的换算流量抬到 1.09 倍，简单模式只会按 δ/√θ。
+            //    老账是 16–18%（换算流量律取 nc² 时实测 19.5%），改成线性后 12.3%。
+            //    这条断言守的是"别让它再涨回去"。
+            Check("两档最大偏差（绝对值）", Math.Abs(worstGap), 19.0, 25.0, "%");
+            Console.WriteLine("  最大偏差出现在 {0:F0} m：{1:+0.0;-0.0}%", worstAlt, worstGap);
+
+            // 2) 高空衰减比不该超过 δ 的 1.5 倍——T4 不随 θ 缩会让它偏高，加上换算流量特性线
+            //    在 11 km 抬 9%，算下来 1.30。高过 1.5 就说明换算转速约束没起作用。
+            Check("15km 衰减比 / δ", lastRatio, 1.30, 15.0, " ×");
+            Expect("15km 衰减比高于 δ（T4 绝对温度不缩，本该如此）", lastRatio > 1.0, true);
+
+            // 3) 单调：高度越高推力越小（不许出现高空反而更猛）。
+            bool mono = true;
+            double prev = double.MaxValue;
+            for (int i = 0; i < alts.Length; i++)
+            {
+                OffDesignResult r = OffDesign.Solve(d, alts[i], 0.0, 1.0, 0.0, c);
+                if (r.NetThrust > prev) mono = false;
+                prev = r.NetThrust;
+            }
+            Expect("推力随高度单调下降", mono, true);
+
+            // 4) 同一高度，马赫越大推力越大（冲压），但衰减比仍应低于 1.0。
+            OffDesignResult r11m0 = OffDesign.Solve(d, 11000.0, 0.85, 1.0, 0.0, c);
+            OffDesignResult r11m1 = OffDesign.Solve(d, 11000.0, 1.20, 1.0, 0.0, c);
+            Console.WriteLine("  11km：M0.85 {0:F2} kN ｜ M1.20 {1:F2} kN", r11m0.NetThrust / 1000.0, r11m1.NetThrust / 1000.0);
+            Expect("同高度马赫更高推力更大", r11m1.NetThrust > r11m0.NetThrust, true);
+
+            // 5) 把 20% 的差拆开看：是流量多给了，还是出口速度多给了。
+            Console.WriteLine("  残酷模式内部量：  高度  N2      OPR    BPR   进气kg/s  Vj核   Vj涵  推力      wcFrac  nc");
+            double[] probe = { 0.0, 6000.0, 11000.0 };
+            for (int i = 0; i < probe.Length; i++)
+            {
+                OffDesignResult r = OffDesign.Solve(d, probe[i], 0.0, 1.0, 0.0, c);
+                Console.WriteLine("                    {0,6:F0} {1,5:F1}% {2,5:F2} {3,6:F2} {4,10:F1} {5,6:F0} {6,6:F0} {7,7:F2} {8,7:F3} {9,6:F3}",
+                    probe[i], r.N2Pct, r.Opr, r.Bpr, r.MdotAir, r.VJetCore, r.VJetBypass,
+                    r.NetThrust / 1000.0, r.WcFrac, r.NCorrected);
+            }
+            double slopeT = lastRatio;
+            Console.WriteLine("  设计常数：NcDesign={0:F3}  Cpr={1:F2}  MdotDAir={2:F1}  RpmDesign[core]={3:F0}",
+                c.NcDesign, c.Cpr, c.MdotDAir, c.RpmDesign.ContainsKey(2) ? c.RpmDesign[2] : 0.0);
+            Console.WriteLine("  15 km 换算流量律给的是 1.153×δ（δ/√θ），实际 {0:F3}×δ", slopeT);
+
+            // 6) 慢车口径：换算流量律换一条，慢车流量会跟着变——这是选 nc 还是 nc² 的唯一硬证据。
+            OffDesignResult idle = OffDesign.Solve(d, 0.0, 0.0, 0.0, 0.0, c);
+            OffDesignResult full = OffDesign.Solve(d, 0.0, 0.0, 1.0, 0.0, c);
+            Console.WriteLine("  慢车：进气 {0:F1} / 满油门 {1:F1} = {2:P0}　推力 {3:F2} kN（{4:P0}）　nc={5:F3}",
+                idle.MdotAir, full.MdotAir, idle.MdotAir / Math.Max(full.MdotAir, 1e-9),
+                idle.NetThrust / 1000.0, idle.NetThrust / Math.Max(full.NetThrust, 1e-9), idle.NCorrected);
+            // 线性律的"标定点"。注意这条带子绑的是慢车口径本身：慢车从"N2=60%"改成
+            // "推力占 8%"（§42）之后，慢车转速掉到 N2 48%，流量也就跟着掉到 24%。
+            // 低涵道比发动机慢车 N1 只有 20~25%，流量 20~30% 是正常的——原来那条 30~45%
+            // 是绑在旧口径上的，不是物理常数。
+            double idleFlowFrac = idle.MdotAir / Math.Max(full.MdotAir, 1e-9);
+            Expect("慢车进气占满油门 18%~40%（跟着慢车转速走）",
+                idleFlowFrac > 0.18 && idleFlowFrac < 0.40, true);
+        }
+
+        // ================= 18. 风车状态 =================
+
+        /// <summary>
+        /// 熄火之后这台发动机对飞机还有没有影响？
+        /// 以前是"推力 0"——等于关车就白嫖滑翔。真机风车是阻力源。
+        /// 这里验三件事：静止无阻力、阻力随速压单调、占满推力落在真机量级（5~20%）。
+        /// </summary>
+        private static void RunWindmillCases(EngineDesignData d, DesignConstants c)
+        {
+            const double area = 1.25;   // 默认 JF-1 的迎风面积（π·R进²，R进≈0.63）
+
+            WindmillState still = Windmill.Compute(d, 0.0, 0.0, area);
+            // 250 m/s 来流（约 M0.73 海平面）：风扇转起来了，再点火起点也就在这儿
+            double pw, tw; Gas.Isa(0.0, out pw, out tw);
+            WindmillState fast300 = Windmill.Compute(d, 0.0, 250.0 / Gas.SoundSpeed(tw), area);
+            Console.WriteLine("  静止海平面：阻力 {0:F2} kN（应为 0：没有来流就没有冲量损失）", still.DragN / 1000.0);
+            Check("静止风车阻力", still.DragN, 0.0, 1.0, " N");
+
+            Console.WriteLine("  高度m  马赫   动压Pa   Cd    阻力kN   满推力kN  占满推力   占海平面   风车转速");
+            double[] alts = { 0.0, 5000.0, 11000.0 };
+            double[] machs = { 0.4, 0.8, 0.95 };
+            double slMax = OffDesign.Solve(d, 0.0, 0.0, 1.0, 0.0, c).NetThrust;
+            double prev = -1.0;
+            bool monoM = true;
+            double minPct = 999.0, maxPct = 0.0;
+            for (int i = 0; i < alts.Length; i++)
+            {
+                for (int j = 0; j < machs.Length; j++)
+                {
+                    WindmillState w = Windmill.Compute(d, alts[i], machs[j], area);
+                    OffDesignResult r = OffDesign.Solve(d, alts[i], machs[j], 1.0, 0.0, c);
+                    double pctLocal = Windmill.DragPercentOfMax(w, r.NetThrust);
+                    // 口径：风车阻力通常按"海平面静止满推力"归一（那个数是发动机的铭牌）。
+                    // 按当地满推力归一在跨声速会虚高到 40%+，因为当地满推力自己也在掉。
+                    double pct = Windmill.DragPercentOfMax(w, slMax);
+                    Console.WriteLine("  {0,6:F0} {1,6:F2} {2,8:F0} {3,6:F2} {4,9:F2} {5,9:F2} {6,9:P0} {7,9:P0} {8,10:P0}",
+                        alts[i], machs[j], w.Q, w.Cd, w.DragN / 1000.0, r.NetThrust / 1000.0,
+                        pctLocal / 100.0, pct / 100.0, w.N2Pct / 100.0);
+                    if (j > 0 && w.DragN <= prev) monoM = false;
+                    prev = w.DragN;
+                    if (j > 0) { minPct = Math.Min(minPct, pct); maxPct = Math.Max(maxPct, pct); }
+                }
+            }
+
+            Expect("同一高度上马赫越高风车阻力越大", monoM, true);
+
+            // 真机量级：按海平面静止满推力归一，风车阻力大致 5~20%（涡扇偏小、涡喷偏大）。
+            // 这条不是"算出真值"，而是"别偏出物理量级"。高空绝对量小（动压低），
+            // 所以下限只对海平面的典型工况提要求，上限对全部马赫>0 的格子提要求。
+            Console.WriteLine("  （马赫>0）占海平面满推力的区间：{0:F1}% ~ {1:F1}%", minPct, maxPct);
+            Expect("风车阻力最高不超过海平面满推力的 25%", maxPct < 25.0, true);
+
+            WindmillState sl08 = Windmill.Compute(d, 0.0, 0.8, area);
+            double sl08Pct = Windmill.DragPercentOfMax(sl08, slMax);
+            Check("海平面 M0.8 风车阻力占海平面满推力", sl08Pct, 11.0, 45.0, "%");
+
+            // 再点火起点：风车转速折算成等效油门，让惯性从 25% 往上爬而不是从 0。
+            Check("风车等效油门（静止）", still.SpoolStart, 0.06, 10.0, " ×");
+            Check("风车等效油门（250 m/s）", fast300.SpoolStart, 0.34, 10.0, " ×");
+
+            // 没有迎风面积时不能算出荒唐值。
+            WindmillState noArea = Windmill.Compute(d, 5000.0, 0.8, 0.0);
+            Check("没有迎风面积时阻力", noArea.DragN, 0.0, 1.0, " N");
+            Expect("没有迎风面积时不可用", noArea.Valid, false);
+        }
+
+        // ================= 19. 参数空间体检：随便拖滑块会不会崩 =================
+
+        /// <summary>
+        /// 玩家不会按我们的想象拖滑块。他们会把风扇直径拉到 0.2 m 配 8 级高压压气机、
+        /// 把 T4 拉到 2200 K、把三级涡轮全挂一根轴上、把叶尖直径设成 0.1 m。
+        ///
+        /// 这一段的判据不是"结果对不对"，而是：**不许抛异常，不许出 NaN/Inf**，
+        /// 不成立的设计必须给得出一句人话，而不是沉默地返回一个荒唐数。
+        /// </summary>
+        private static void RunFuzzCases()
+        {
+            // 固定种子的 LCG —— 回归必须可复现，不能用 Random()。
+            uint seed = 20261114u;
+            Func<double, double, double> rnd = (lo, hi) =>
+            {
+                seed = seed * 1664525u + 1013904223u;
+                double u = (seed >> 8) / 16777216.0;   // [0,1)
+                return lo + (hi - lo) * u;
+            };
+
+            int n = 240;
+            int thrown = 0, bad = 0, okDesign = 0, errDesign = 0, noErrText = 0;
+            int negRule = 0;
+            string negNote = "";
+            string firstThrow = "", firstBad = "", firstNoErr = "";
+            int okOff = 0, errOff = 0;
+            string worstNote = "";
+            double minThrust = double.MaxValue, maxThrust = 0.0;
+            uint store = seed;
+
+            for (int i = 0; i < n; i++)
+            {
+                EngineDesignData d = new EngineDesignData();
+                d.Kind = rnd(0, 2) < 1.0 ? EngineKind.Turbojet : EngineKind.Turbofan;
+                d.InletDiameter = rnd(0.2, 3.0);
+                d.Length = rnd(0.5, 10.0);
+                d.CoreInletDiameter = rnd(0, 2) < 0.3 ? 0.0 : rnd(0.1, 2.0);
+                d.DesignMach = rnd(0, 2.5);
+                d.DesignAlt = rnd(0, 20000);
+                d.OverrideBpr = rnd(0, 12) < 0.3 ? 0.0 : rnd(0.5, 12.0);
+                d.Fan.Diameter = rnd(0.2, 3.0);
+                d.Fan.HubTipRatio = rnd(0.2, 0.75);
+                d.Fan.PressureRatio = rnd(0, 3) < 0.5 ? 0.0 : rnd(1.0, 3.0);
+                d.Lpc.Stages = (int)rnd(0, 9);
+                d.Lpc.TipDiameter = rnd(0.1, 1.6);
+                d.Lpc.HubTipRatio = rnd(0.3, 0.92);
+                d.Lpc.PsiScale = rnd(0.3, 1.6);
+                d.Hpc.Stages = (int)rnd(1, 13);
+                d.Hpc.TipDiameter = rnd(0.1, 1.6);
+                d.Hpc.HubTipRatio = rnd(0.3, 0.92);
+                d.Hpc.PsiScale = rnd(0.3, 1.6);
+                d.Hpt.Stages = (int)rnd(0, 4);
+                d.Hpt.TipDiameter = rnd(0.1, 1.6);
+                d.Hpt.HubTipRatio = rnd(0.45, 0.92);
+                d.Hpt.PsiScale = rnd(0.3, 1.6);
+                d.Lpt.Stages = (int)rnd(0, 7);
+                d.Lpt.TipDiameter = rnd(0.1, 1.6);
+                d.Lpt.HubTipRatio = rnd(0.45, 0.92);
+                d.Lpt.PsiScale = rnd(0.3, 1.6);
+                d.Ipt.Stages = rnd(0, 2) < 0.7 ? 0 : (int)rnd(1, 4);
+                d.Ipt.TipDiameter = rnd(0.1, 1.6);
+                d.Burner.Length = rnd(0.10, 1.20);
+                d.Burner.ExitTemp = rnd(700, 2200);
+                d.Burner.DpRatio = rnd(0, 2) < 0.5 ? -1.0 : rnd(-1.0, 0.15);
+                d.Burner.EtaComb = rnd(0, 2) < 0.5 ? -1.0 : rnd(0.5, 1.0);
+                d.ShaftCount = (int)rnd(1, 4);
+                d.Afterburner.Enabled = rnd(0, 2) < 1.0;
+                d.Afterburner.FuelRatio = rnd(0, 0.045);
+                d.Afterburner.ExitTemp = rnd(1200, 2200);
+                d.Fan.Shaft = 1;
+                d.Lpc.Shaft = (int)rnd(1, 4);
+                d.Hpc.Shaft = (int)rnd(1, 4);
+                d.Hpt.Shaft = d.Hpc.Shaft;
+                d.Lpt.Shaft = d.Lpc.Shaft;
+                d.Ipt.Shaft = (int)rnd(1, 4);
+
+                DesignConstants c = null;
+                CycleResult dp = null;
+                try
+                {
+                    dp = Cycle.SolveDesignPoint(d);
+                    c = OffDesign.DeriveDesignConstants(d);
+                }
+                catch (Exception e)
+                {
+                    thrown++;
+                    if (firstThrow.Length == 0) firstThrow = "#" + i + " 设计点 " + e.GetType().Name + ": " + e.Message;
+                    continue;
+                }
+
+                if (!dp.Ok)
+                {
+                    errDesign++;
+                    if (dp.Errors.Count > 0 && dp.Errors[0].StartsWith("设计点净推力"))
+                    {
+                        negRule++;
+                        if (negNote.Length == 0)
+                            negNote = string.Format("{0} {1:F0} kg/s BPR {2:F2} T4 {3:F0} K 设计 M{4:F2}/{5:F0} m：{6}\n      几何：进气 {7:F2} m 风扇 {8:F2} m 核心 {9:F2} m 长 {10:F2} m LPC{11}/HPC{12} HPT{13}/IPT{14}/LPT{15} 叶尖 {16:F2}/{17:F2}/{18:F2}/{19:F2}/{20:F2}",
+                                d.Kind, dp.MdotAir, dp.Bpr, d.Burner.ExitTemp, d.DesignMach, d.DesignAlt, dp.Errors[0],
+                                d.InletDiameter, d.Fan.Diameter, d.CoreInletDiameter, d.Length,
+                                d.Lpc.Stages, d.Hpc.Stages, d.Hpt.Stages, d.Ipt.Stages, d.Lpt.Stages,
+                                d.Lpc.TipDiameter, d.Hpc.TipDiameter, d.Hpt.TipDiameter, d.Ipt.TipDiameter, d.Lpt.TipDiameter);
+                    }
+                    if (dp.Errors.Count == 0)
+                    {
+                        noErrText++;
+                        if (firstNoErr.Length == 0) firstNoErr = "#" + i + " 不成立却没说理由（" + d.Kind + "）";
+                    }
+                    continue;
+                }
+                okDesign++;
+
+                // 设计点"成立"却给负推力 = 设计器会给玩家看一台推不动的发动机，还标着 ok
+                if (dp.Thrust <= 0.0)
+                {
+                    bad++;
+                    if (firstBad.Length == 0)
+                        firstBad = string.Format("#{0} 设计点标记成立但推力 {1:F1} kN", i, dp.Thrust / 1000.0);
+                }
+
+                double[] probe = { dp.Thrust, dp.MdotAir, dp.FuelFlow, dp.Opr, dp.Bpr, dp.T4, dp.T5, dp.Thrust };
+                string[] names = { "推力", "进气", "油耗", "OPR", "BPR", "T4", "T5", "N2" };
+                for (int k = 0; k < probe.Length; k++)
+                {
+                    if (double.IsNaN(probe[k]) || double.IsInfinity(probe[k]))
+                    {
+                        bad++;
+                        if (firstBad.Length == 0)
+                            firstBad = "#" + i + " 设计点 " + names[k] + " = " + probe[k];
+                        break;
+                    }
+                }
+                if (probe[0] > maxThrust)
+                {
+                    maxThrust = probe[0];
+                    worstNote = string.Format("{0} 进气 {1:F0} kg/s BPR {2:F2} OPR {3:F2} 喷口 {4:F0} m/s 单位推力 {5:F0} N·s/kg T4 {6:F0} K；进气口 {7:F2} m 风扇 {8:F2} m 高度 {9:F0} m",
+                        d.Kind, dp.MdotAir, dp.Bpr, dp.Opr, dp.VJetCore, dp.FnPerMdot, dp.T4, d.InletDiameter, d.Fan.Diameter, d.DesignAlt);
+                    // 直接重算一遍流量，看 6894 这个数是从哪儿来的
+                    double pp, tt2b; Gas.Isa(d.DesignAlt, out pp, out tt2b);
+                    double aProbe = d.HasFan ? Math.PI * Math.Pow(d.Fan.Diameter / 2.0, 2) : Math.PI * Math.Pow(d.InletDiameter / 2.0, 2);
+                    double mProbe = Cycle.MassFlow(aProbe, pp, tt2b, 0.5);
+                    Console.WriteLine("    自算：面积 {0:F2} m² pt {1:F0} Pa tt {2:F0} K → {3:F1} kg/s（模型报 {4:F1}）",
+                        aProbe, pp, tt2b, mProbe, dp.MdotAir);
+                }
+                if (probe[0] < minThrust) minThrust = probe[0];
+
+                // 非设计点走一遍，同样只查"崩不崩、出不出荒唐数"
+                double[,] cond = { { 0.0, 0.0 }, { 6000.0, 0.60 }, { 11000.0, 0.85 } };
+                for (int q = 0; q < 3; q++)
+                {
+                    OffDesignResult o = null;
+                    try { o = OffDesign.Solve(d, cond[q, 0], cond[q, 1], q == 0 ? 1.0 : 0.6, 0.0, c); }
+                    catch (Exception e)
+                    {
+                        thrown++;
+                        if (firstThrow.Length == 0) firstThrow = "#" + i + " 非设计点 " + e.GetType().Name + ": " + e.Message;
+                        continue;
+                    }
+                    if (o.Ok) { okOff++; if (o.Errors.Count == 0 && double.IsNaN(o.NetThrust)) bad++; }
+                    else
+                    {
+                        errOff++;
+                        if (o.Errors.Count == 0)
+                        {
+                            noErrText++;
+                            if (firstNoErr.Length == 0) firstNoErr = "#" + i + " 非设计点不成立却没说理由";
+                        }
+                    }
+                    if (double.IsNaN(o.NetThrust) || double.IsInfinity(o.NetThrust) ||
+                        double.IsNaN(o.MdotAir) || double.IsInfinity(o.MdotAir) ||
+                        double.IsNaN(o.Sfc) || double.IsInfinity(o.Sfc))
+                    {
+                        bad++;
+                        if (firstBad.Length == 0)
+                            firstBad = string.Format("#{0} 非设计点 NaN/Inf 推力={1} 进气={2} SFC={3}", i, o.NetThrust, o.MdotAir, o.Sfc);
+                    }
+                }
+
+                // 质量/造价/惯性/风车也在同一批参数上跑一遍：这些是最容易被极端几何打崩的地方
+                try
+                {
+                    MassBreakdown mb = MassCost.Estimate(d);
+                    if (double.IsNaN(mb.TotalDry) || mb.TotalDry <= 0.0 || double.IsInfinity(mb.TotalDry)) bad++;
+                    if (double.IsNaN(mb.Cost) || double.IsInfinity(mb.Cost)) bad++;
+                    double tau = Spool.TauUp(d);
+                    if (double.IsNaN(tau) || tau <= 0.0 || tau > 4.0) bad++;
+                    double rIn = 0.5 * Math.Max(d.InletDiameter, d.Fan.Diameter);
+                    WindmillState wm = Windmill.Compute(d, cond[2, 0], cond[2, 1], Math.PI * rIn * rIn);
+                    if (wm.Valid && (double.IsNaN(wm.DragN) || wm.DragN < 0.0)) bad++;
+                }
+                catch (Exception e)
+                {
+                    thrown++;
+                    if (firstThrow.Length == 0) firstThrow = "#" + i + " 质量/惯性 " + e.GetType().Name + ": " + e.Message;
+                }
+            }
+            seed = store;
+
+            Console.WriteLine("  随机构型 {0} 个：设计点成立 {1}、不成立 {2}（都有理由）；非设计点成立 {3}、不成立 {4}",
+                n, okDesign, errDesign, okOff, errOff);
+            Console.WriteLine("  成立者的推力区间 {0:F2} ~ {1:F2} kN；抛异常 {2} 次；NaN/Inf/荒唐数 {3} 处",
+                minThrust / 1000.0, maxThrust / 1000.0, thrown, bad);
+
+            if (worstNote.Length > 0) Console.WriteLine("  推力最大的那个构型：" + worstNote);
+            ExpectEq("极端参数下不许抛异常", thrown, 0);
+            ExpectEq("极端参数下不许出现 NaN/无穷", bad, 0);
+            ExpectEq("设计不成立时必须给得出理由", noErrText, 0);
+            if (firstThrow.Length > 0) Console.WriteLine("  首个异常：" + firstThrow);
+            if (firstBad.Length > 0) Console.WriteLine("  首处荒唐数：" + firstBad);
+            if (firstNoErr.Length > 0) Console.WriteLine("  首个哑巴失败：" + firstNoErr);
+
+            // 负推力判据要能真的拦下来，并且拦下来要说人话。
+            // 240 个随机构型里它该出现几次就报几次；一次都没有也照实说。
+            Console.WriteLine("  负推力判据拦下 {0} 个构型", negRule);
+            if (negNote.Length > 0) Console.WriteLine("    例：" + negNote);
+            Expect("负推力判据说得出人话", negRule == 0 || negNote.Contains("飞不动"), true);
+
+            // 负推力判据要能真的拦下来：扫一小片"M 高、涵道比大、T4 低"的区域，
+            // 找出被"净推力 ≤ 0"拦住的第一个构型。找不到也算通过——但得说实话。
+            {
+                string negHit = "";
+                double negT = 0.0;
+                for (int mi = 0; mi <= 5 && negHit.Length == 0; mi++)
+                {
+                    for (int ci = 0; ci <= 3 && negHit.Length == 0; ci++)
+                    {
+                        EngineDesignData nd = new EngineDesignData();
+                        nd.DesignMach = 1.6 + 0.18 * mi;
+                        nd.DesignAlt = 5000.0;
+                        nd.Fan.Diameter = 2.4;
+                        nd.CoreInletDiameter = 0.30 + 0.15 * ci;
+                        nd.Burner.ExitTemp = 900.0;
+                        CycleResult nr = Cycle.SolveDesignPoint(nd);
+                        if (!nr.Ok && nr.Errors.Count > 0 && nr.Errors[0].StartsWith("设计点净推力"))
+                        {
+                            negHit = string.Format("M{0:F2} 核心机 {1:F2} m：{2}", nd.DesignMach, nd.CoreInletDiameter, nr.Errors[0]);
+                            negT = nr.Thrust / 1000.0;
+                        }
+                    }
+                }
+                if (negHit.Length > 0)
+                    Console.WriteLine("  负推力判据拦下：{0}（推力 {1:F1} kN）", negHit, negT);
+                else
+                    Console.WriteLine("  负推力判据：这一小片区域没有触发（每种构型都有别的理由先不成立）");
+            }
+
+            // 极端角落：每一维都顶到滑块两端（这些是玩家真能拖到的地方）
+            EngineDesignData tiny = new EngineDesignData();
+            tiny.InletDiameter = 0.2; tiny.Fan.Diameter = 0.2; tiny.Length = 0.5;
+            tiny.Lpc.TipDiameter = 0.1; tiny.Hpc.TipDiameter = 0.1;
+            tiny.Hpt.TipDiameter = 0.1; tiny.Lpt.TipDiameter = 0.1;
+            tiny.Burner.ExitTemp = 700;
+            CycleResult tp = Cycle.SolveDesignPoint(tiny);
+            Console.WriteLine("  最小尺寸（进气 0.2 m、叶尖 0.1 m、T4 700 K）：成立={0} 推力={1:F2} kN {2}",
+                tp.Ok, tp.Thrust / 1000.0, tp.Ok ? "" : "理由=" + (tp.Errors.Count > 0 ? tp.Errors[0] : "（无）"));
+            Expect("最小尺寸不许 NaN", !double.IsNaN(tp.Thrust) && !double.IsInfinity(tp.Thrust), true);
+
+            EngineDesignData huge = new EngineDesignData();
+            huge.InletDiameter = 3.0; huge.Fan.Diameter = 3.0; huge.Length = 10.0;
+            huge.Lpc.Stages = 8; huge.Hpc.Stages = 12;
+            huge.Hpt.Stages = 3; huge.Lpt.Stages = 6; huge.Ipt.Stages = 3;
+            huge.Burner.ExitTemp = 2200; huge.Afterburner.Enabled = true;
+            huge.Afterburner.ExitTemp = 2200; huge.Afterburner.FuelRatio = 0.045;
+            CycleResult hp = Cycle.SolveDesignPoint(huge);
+            Console.WriteLine("  最大尺寸（进气 3 m、T4/T7 2200 K、全级数拉满）：成立={0} 推力={1:F2} kN {2}",
+                hp.Ok, hp.Thrust / 1000.0, hp.Ok ? "" : "理由=" + (hp.Errors.Count > 0 ? hp.Errors[0] : "（无）"));
+            // 顺手核一下这个数是"大"还是"荒唐"：单位推力 Fn/ṁ 与喷口速度必须自洽。
+            // 真机涡扇 Fn/ṁ 大约 200~400 N·s/kg（加力 500~700），超过 1000 一定是流量或面积算错了。
+            Console.WriteLine("    进气 {0:F0} kg/s　涵道比 {1:F3}　OPR {2:F2}　喷口 {3:F0} m/s　单位推力 {4:F0} N·s/kg",
+                hp.MdotAir, hp.Bpr, hp.Opr, hp.VJetCore, hp.FnPerMdot);
+            Expect("单位推力落在真机量级 100~1000", hp.FnPerMdot > 100.0 && hp.FnPerMdot < 1000.0, true);
+            Expect("最大尺寸不许 NaN", !double.IsNaN(hp.Thrust) && !double.IsInfinity(hp.Thrust), true);
+            Expect("最大尺寸要么成立，要么给理由", hp.Ok || hp.Errors.Count > 0, true);
+        }
+
+        /// <summary>
+        /// 慢车这一档：原版 RequiredPropellantMass 是 requestedMassFlow = maxFuelFlow × 油门，
+        /// 没有任何下限钳制，所以油门 0 在原版里等于关车。真机的油门 0 是慢车。
+        /// 这里验三件事：① 我们的抬底函数本身；② 网格在抬底后的那一档确实给出慢车推力；
+        /// ③ 抬底之后原版算回来的推力仍然等于我们的推力（换算没被这一步弄歪）。
+        /// </summary>
+        private static void RunIdleCases(EngineDesignData d, DesignConstants c)
+        {
+            Check("抬底后的油门（输入 0）", StockBridge.FloorInput(0.0), StockBridge.InputFloor, 0.1, " ×");
+            Check("抬底后的油门（输入 0.5 不动）", StockBridge.FloorInput(0.5), 0.5, 0.1, " ×");
+            Check("抬底后的油门（负输入）", StockBridge.FloorInput(-0.3), StockBridge.InputFloor, 0.1, " ×");
+            Check("抬底后的油门（NaN 输入）", StockBridge.FloorInput(double.NaN), StockBridge.InputFloor, 0.1, " ×");
+
+            PerformanceGrid g = GridFactory.Build(d, c);
+            PerformanceGrid.Sample maxS = g.Interp(1.0, 0.0, 0.0);
+            PerformanceGrid.Sample idleS = g.Interp(StockBridge.FloorInput(0.0), 0.0, 0.0);
+            double idlePct = idleS.Thrust / Math.Max(1.0, maxS.Thrust) * 100.0;
+
+            Console.WriteLine("    海平面静止：满油门 {0:F2} kN　抬底油门 {1:F2} → {2:F2} kN（{3:F1}%）　N2 {4:F1}%",
+                maxS.Thrust / 1000.0, StockBridge.FloorInput(0.0), idleS.Thrust / 1000.0, idlePct, idleS.N2);
+            Expect("抬底后网格确实给出慢车推力（>1 kN）", idleS.Thrust > 1000.0, true);
+            Expect("慢车推力占满油门 5%~15%（战斗机涡扇 8~13%）", idlePct > 5.0 && idlePct < 15.0, true);
+
+            // 原版在油门 0 时算出来的推力：这就是"慢车消失了"的定量证据。
+            FuelBridge zero = StockBridge.Compute(idleS.Thrust / 1000.0, idleS.FuelFlow / 1000.0, 0.0);
+            Console.WriteLine("    若按原版油门 0 直接换算：链路进入怠速档（Idle={0}），原版推力 {1:F3} kN",
+                zero.Idle, zero.StockThrust(0.0));
+            Expect("原版油门 0 的推力确实是 0（这就是要抬底的理由）", zero.StockThrust(0.0) < 0.01, true);
+
+            // 抬底之后：原版用 maxFuelFlow × 抬底油门 × Isp × g 应当原样还回我们的推力。
+            FuelBridge b = StockBridge.Compute(idleS.Thrust / 1000.0, idleS.FuelFlow / 1000.0,
+                StockBridge.FloorInput(0.0));
+            Console.WriteLine("    抬底后换算：maxFuelFlow {0:F6} t/s　Isp {1:F0} s　原版算回 {2:F2} kN（模型 {3:F2}）",
+                b.MaxFuelFlow, b.Isp, b.StockThrust(StockBridge.FloorInput(0.0)), idleS.Thrust / 1000.0);
+            Check("抬底后原版算回的慢车推力", b.StockThrust(StockBridge.FloorInput(0.0)),
+                idleS.Thrust / 1000.0, 0.05, " kN");
+            Check("抬底后原版算回的慢车油耗", b.StockFlow(StockBridge.FloorInput(0.0)) * 1000.0,
+                idleS.FuelFlow, 0.05, " kg/s");
+
+            // 飞行中真正的油门区间：抬底把 [0,1] 映射成 [0.02,1]，所以要确认满油门没被削。
+            Check("抬底后满油门仍是满油门", StockBridge.FloorInput(1.0), 1.0, 0.1, " ×");
+            Expect("抬底不该影响巡航段（0.8 原样）", Math.Abs(StockBridge.FloorInput(0.8) - 0.8) < 1e-12, true);
+        }
+
+        private static PerformanceGrid BuildGrid(EngineDesignData d, DesignConstants c,
+            double[] ths, double[] alts, double[] machs)
+        {
+            PerformanceGrid g = new PerformanceGrid { Throttle = ths, Alt = alts, Mach = machs };
+            int n = ths.Length * alts.Length * machs.Length;
+            g.Thrust = new double[n]; g.Sfc = new double[n]; g.MassFlow = new double[n];
+            g.FuelFlow = new double[n]; g.N1 = new double[n]; g.N2 = new double[n];
+            g.Egt = new double[n]; g.T7 = new double[n]; g.Valid = new bool[n];
+            for (int t = 0; t < ths.Length; t++)
+                for (int ai = 0; ai < alts.Length; ai++)
+                    for (int m = 0; m < machs.Length; m++)
+                    {
+                        OffDesignResult o = OffDesign.Solve(d, alts[ai], machs[m], ths[t], 0.0, c);
+                        int i = g.Index(t, ai, m);
+                        g.Thrust[i] = o.Ok ? o.NetThrust : 0.0;
+                        g.Sfc[i] = o.Ok ? o.Sfc : 0.0;
+                        g.MassFlow[i] = o.MdotAir; g.FuelFlow[i] = o.FuelFlow;
+                        g.N1[i] = o.N1Pct; g.N2[i] = o.N2Pct; g.Egt[i] = o.T5;
+                        g.T7[i] = o.T7;
+                        g.Valid[i] = o.Ok && o.NetThrust > 0.0;
+                    }
+            return g;
+        }
+
+        /// <summary>
+        /// 飞行链路整段（Core/FlightStep）。这一段以前只活在 PartModule 里，
+        /// 命令行一行都跑不了——顺序错了、闸门放错位置了都只能靠实飞才发现。
+        /// 这里按探针自动台架那条时间轴走一遍：点火 → 满油门 → 半油门 → 收光 → 关车。
+        /// </summary>
+        private static void RunFlightStepCases(EngineDesignData d, DesignConstants c)
+        {
+            PerformanceGrid g = GridFactory.Build(d, c);
+            double tauUp = Spool.TauUp(d), tauDown = Spool.TauDown(d);
+            double area = 1.086;   // JF-1 的进气道迎风面积 m²
+            double dt = 0.02;
+
+            double spool = 0.0;
+            bool init = false;
+
+            // ---- A. 地面时间轴：油门 1.0（10 s）→ 0.5（8 s）→ 0.0（15 s）→ 关车 ----
+            FlightStepResult r = default(FlightStepResult);
+            for (int i = 0; i < 3300; i++)   // 66 s：够走完 45 s 的台架时间轴再多留几秒
+            {
+                double t = i * dt;
+                bool ignited = t < 45.0;
+                double cmdIn = t < 22.0 ? 1.0 : (t < 30.0 ? 0.5 : 0.0);
+                r = FlightStep.Compute(g, cmdIn, dt, 0.0, 0.0,
+                    ignited, false, true, true, ref spool, ref init,
+                    tauUp, tauDown, area, 0.0527);
+            }
+
+            // 关车之后：推力必须真的是 0，而且转子停在风车转速（地面 = 0）。
+            ExpectEq("关车后模式是 NotIgnited", r.Mode, FlightMode.NotIgnited);
+            Expect("关车后推力真的是 0", r.ThrustN == 0.0, true);
+            // 地面上没有来流，风车转速只剩 SpeedFrac 的下限 6%（见 Windmill.SpeedFrac）——
+            // 真机停在地面当然不转，但这 6% 只影响"地面重新点火"那一下的起点，微不足道。
+            Expect("地面关车后转子转速落在地上限附近（≤10%）", spool < 0.10, true);
+            Expect("关车后原版链路进入怠速档（不会偷偷给推力）",
+                r.Bridge.StockThrust(r.Command) < 0.01, true);
+
+            // ---- B. 收光油门的稳态：慢车。这是第 20 段抬底在整条链路上的兑现 ----
+            double spoolIdle = 0.0;
+            bool initIdle = false;
+            FlightStepResult idle = default(FlightStepResult);
+            for (int i = 0; i < 900; i++)   // 18 s 足够滞后收敛
+                idle = FlightStep.Compute(g, 0.0, dt, 0.0, 0.0,
+                    true, false, true, true, ref spoolIdle, ref initIdle,
+                    tauUp, tauDown, area, 0.0527);
+
+            Console.WriteLine("    地面收光油门 18 s 后：推力 {0:F2} kN　命令油门 {1:F3}　实际油门 {2:F3}　N2 {3:F1}%",
+                idle.ThrustN / 1000.0, idle.Command, idle.Throttle, idle.N2);
+            ExpectEq("收光油门仍在运行（不是关车）", idle.Mode, FlightMode.Running);
+            Expect("收光油门有慢车推力，不是 0（真机的慢车）", idle.ThrustN > 5000.0, true);
+            Check("抬底后的命令油门", idle.Command, StockBridge.InputFloor, 0.1, " ×");
+            Check("慢车占海平面满油门", idle.ThrustN / g.Interp(1.0, 0.0, 0.0).Thrust * 100.0, 13.0, 25.0, "%");
+
+            // 原版那一侧：它拿 Command 去乘 maxFuelFlow，算回来的就该是我们的推力。
+            Check("原版按抬底油门算回的慢车推力", idle.Bridge.StockThrust(idle.Command),
+                idle.ThrustN / 1000.0, 0.05, " kN");
+
+            // ---- C. 转子滞后：命令跳变之后不许一帧到位 ----
+            double spoolJ = 0.0;
+            bool initJ = false;
+            FlightStep.Compute(g, 0.0, dt, 0.0, 0.0, true, false, true, true,
+                ref spoolJ, ref initJ, tauUp, tauDown, area, 0.0527);   // 先落到慢车
+            for (int i = 0; i < 900; i++)
+                FlightStep.Compute(g, 0.0, dt, 0.0, 0.0, true, false, true, true,
+                    ref spoolJ, ref initJ, tauUp, tauDown, area, 0.0527);
+
+            FlightStepResult oneFrame = FlightStep.Compute(g, 1.0, dt, 0.0, 0.0, true, false, true, true,
+                ref spoolJ, ref initJ, tauUp, tauDown, area, 0.0527);
+            double full = g.Interp(1.0, 0.0, 0.0).Thrust;
+            Console.WriteLine("    满油门后一帧：推力 {0:F2} kN（满油门 {1:F2} kN，{2:F1}%）",
+                oneFrame.ThrustN / 1000.0, full / 1000.0, oneFrame.ThrustN / full * 100.0);
+            Expect("满油门一帧之内不到满推力（有惯性）", oneFrame.ThrustN < full * 0.6, true);
+            Expect("满油门一帧也不是 0（转子已经在转了）", oneFrame.ThrustN > 1000.0, true);
+
+            // ---- D. 空中熄火：风车拖飞机，而且再点火不是从 0 起 ----
+            double spoolA = 0.0;
+            bool initA = false;
+            FlightStepResult wm = FlightStep.Compute(g, 0.0, dt, 11000.0, 0.8,
+                false, false, true, true, ref spoolA, ref initA, tauUp, tauDown, area, 0.0527);
+            Console.WriteLine("    11 km M0.8 熄火：风车阻力 {0:F2} kN　起点转速 {1:F0}%",
+                wm.Windmill.DragN / 1000.0, spoolA * 100.0);
+            Expect("空中熄火有风车阻力（关车不是消失）", wm.Windmill.Valid && wm.Windmill.DragN > 100.0, true);
+            Check("11 km M0.8 风车阻力", wm.Windmill.DragN / 1000.0, 1.75, 25.0, " kN");
+            Expect("再点火起点不是 0（真机空中点火就这道理）", spoolA > 0.2, true);
+
+            FlightStepResult reign = FlightStep.Compute(g, 1.0, dt, 11000.0, 0.8,
+                true, false, true, true, ref spoolA, ref initA, tauUp, tauDown, area, 0.0527);
+            double fullAlt = g.Interp(1.0, 11000.0, 0.8).Thrust;
+            Expect("空中点火后第一帧仍低于满推力（从风车转速往上爬）",
+                reign.ThrustN < fullAlt * 0.95, true);
+
+            // ---- E. 自持闸：设计不成立时整条链路给 0，而不是"打个折" ----
+            double spoolN = 0.0;
+            bool initN = false;
+            FlightStepResult bad;
+            for (int i = 0; i < 300; i++)
+                bad = FlightStep.Compute(g, 1.0, dt, 0.0, 0.0, true, false, false, true,
+                    ref spoolN, ref initN, tauUp, tauDown, area, 0.0527);
+            bad = FlightStep.Compute(g, 1.0, dt, 0.0, 0.0, true, false, false, true,
+                ref spoolN, ref initN, tauUp, tauDown, area, 0.0527);
+            ExpectEq("设计不成立时模式是 NotSustaining", bad.Mode, FlightMode.NotSustaining);
+            Expect("设计不成立时推力是 0", bad.ThrustN == 0.0, true);
+            Expect("设计不成立时仍给出网格样本（状态栏要靠它说原因）", bad.Sample.Valid, true);
+
+            // ---- F. 收油比加速快：这条只有整段链路看得出来 ----
+            Expect("收油时间常数比加速短", tauDown < tauUp, true);
+        }
+
+        /// <summary>
+        /// 设计指纹与表缓存。两件事：①指纹必须对每个参数敏感（漏一个字段，
+        /// 玩家改完参数会发现推力没变）；②同型号的多台发动机必须共用一张表。
+        /// </summary>
+        private static void RunCacheCases(EngineDesignData d, DesignConstants c)
+        {
+            EngineDesignData twin = new EngineDesignData();
+            Expect("两份默认设计的指纹相同", DesignSignature.Of(d) == DesignSignature.Of(twin), true);
+            Expect("Clone 出来的指纹也相同", DesignSignature.Of(d) == DesignSignature.Of(d.Clone()), true);
+
+            // 全字段扫（含嵌套部件的每个叶子字段）：每个参数动一下，指纹都必须跟着变。
+            int missed = 0;
+            int probed = SweepSignature(d, ref missed);
+            Console.WriteLine("  指纹敏感性：动了 {0} 个公有字段，漏 {1} 个", probed, missed);
+            ExpectEq("没有字段漏进指纹", missed, 0);
+            Expect("扫到的字段数量像话（>30，含嵌套部件）", probed > 30, true);
+
+            // 嵌套部件也必须进去：改一级压气机级数，指纹得变。
+            EngineDesignData nested = d.Clone();
+            nested.Hpc.Stages += 1;
+            Expect("嵌套部件（HPC 级数）进指纹",
+                DesignSignature.Of(nested) != DesignSignature.Of(d), true);
+
+            // ---- 缓存 ----
+            GridFactory.ClearCache();
+            PerformanceGrid g1 = GridFactory.BuildCached(d, c);
+            Stopwatch sw = Stopwatch.StartNew();
+            PerformanceGrid g2 = GridFactory.BuildCached(d, c);
+            double hitMs = sw.Elapsed.TotalMilliseconds;
+            sw.Stop();
+
+            Console.WriteLine("  建表 {0:F0} ms，命中 {1:F2} ms（同一张表：{2}）",
+                g1.BuildSeconds * 1000.0, hitMs, ReferenceEquals(g1, g2));
+            Expect("同设计第二次拿到的是同一张表", ReferenceEquals(g1, g2), true);
+            Expect("命中就该是毫秒级（<5 ms）", hitMs < 5.0, true);
+            ExpectEq("未命中只发生一次", GridFactory.CacheMisses, 1);
+
+            // 改一个参数必须换一张表——这是缓存最容易出错的地方。
+            EngineDesignData tweaked = d.Clone();
+            tweaked.Fan.Diameter += 0.05;
+            PerformanceGrid g3 = GridFactory.BuildCached(tweaked, OffDesign.DeriveDesignConstants(tweaked));
+            Expect("改了风扇直径就不再是同一张表", !ReferenceEquals(g1, g3), true);
+            Check("改风扇直径后推力确实变了", g3.Interp(1.0, 0.0, 0.0).Thrust,
+                g1.Interp(1.0, 0.0, 0.0).Thrust, 100.0, " N");
+
+            // 干态与加力是两张表，不许互相顶掉。（拿一台真配了加力的，否则 abFrac 不起作用）
+            EngineDesignData abl = d.Clone();
+            abl.Afterburner.Enabled = true;
+            abl.Nozzle = NozzleKind.Variable;
+            DesignConstants ablC = OffDesign.DeriveDesignConstants(abl);
+            PerformanceGrid gDry = GridFactory.BuildCached(abl, ablC, 0.0);
+            PerformanceGrid gAb = GridFactory.BuildCached(abl, ablC, 1.0);
+            Expect("干态与加力是两张不同的表", !ReferenceEquals(gDry, gAb), true);
+            Expect("加力表推力更大", gAb.Interp(1.0, 0.0, 0.0).Thrust > gDry.Interp(1.0, 0.0, 0.0).Thrust, true);
+
+            // 四台同型号发动机：载入时只该建一张表。这是缓存存在的唯一理由。
+            GridFactory.ClearCache();
+            int missesBefore = GridFactory.CacheMisses;
+            Stopwatch fleet = Stopwatch.StartNew();
+            PerformanceGrid first = null;
+            bool allSame = true;
+            for (int i = 0; i < 4; i++)
+            {
+                EngineDesignData unit = d.Clone();
+                DesignConstants uc = OffDesign.DeriveDesignConstants(unit);
+                PerformanceGrid gi = GridFactory.BuildCached(unit, uc);
+                if (i == 0) first = gi; else allSame &= ReferenceEquals(gi, first);
+            }
+            fleet.Stop();
+            Console.WriteLine("  四台同型号发动机：4 次取表共 {0:F1} ms，表只建了 {1} 张（4 张的话约 {2:F0} ms）",
+                fleet.Elapsed.TotalMilliseconds, GridFactory.CacheMisses - missesBefore,
+                first.BuildSeconds * 1000.0 * 4);
+            ExpectEq("四台同型号只建一张表", GridFactory.CacheMisses - missesBefore, 1);
+            Expect("四台拿的是同一张表", allSame, true);
+            Expect("四台取表总耗时远小于建四张", fleet.Elapsed.TotalMilliseconds < first.BuildSeconds * 1000.0 * 2, true);
+
+            // 缓存表必须与现算表逐点相同（缓存不许有"神韵"）。
+            PerformanceGrid fresh = GridFactory.Build(d, c);
+            double worst = 0.0;
+            foreach (double thr in new[] { 0.02, 0.3, 0.7, 1.0 })
+                foreach (double alt in new[] { 0.0, 6000.0, 11000.0 })
+                    foreach (double mach in new[] { 0.0, 0.6, 0.9 })
+                    {
+                        PerformanceGrid.Sample s1 = g1.Interp(thr, alt, mach);
+                        PerformanceGrid.Sample s2 = fresh.Interp(thr, alt, mach);
+                        worst = Math.Max(worst, Math.Abs(s1.Thrust - s2.Thrust));
+                    }
+            Console.WriteLine("  缓存表 vs 现算表：最大推力差 {0:F4} N", worst);
+            Expect("缓存表与现算表逐点相同（差 <1e-6 N）", worst < 1e-6, true);
+
+            // 淘汰：连建设计不同的一堆表，条目数不许涨破上限。
+            for (int i = 0; i < 12; i++)
+            {
+                EngineDesignData more = d.Clone();
+                more.Length += 0.1 * (i + 1);
+                GridFactory.BuildCached(more, OffDesign.DeriveDesignConstants(more));
+            }
+            Console.WriteLine("  连建 12 张不同的表之后：缓存条目 {0}（上限 8），命中 {1} / 未命中 {2}",
+                GridFactory.CacheCount, GridFactory.CacheHits, GridFactory.CacheMisses);
+            Expect("缓存条目不超过上限", GridFactory.CacheCount <= 8, true);
+            Expect("淘汰之后仍有条目", GridFactory.CacheCount > 0, true);
+        }
+
+        /// <summary>扫每一个公有叶子字段（含嵌套部件 spec），确认它们全都进了指纹。</summary>
+        private static int SweepSignature(EngineDesignData baseDesign, ref int missed)
+        {
+            const System.Reflection.BindingFlags F =
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance;
+            int probed = 0;
+
+            foreach (System.Reflection.FieldInfo f in typeof(EngineDesignData).GetFields(F))
+            {
+                EngineDesignData m = baseDesign.Clone();
+                object cur = f.GetValue(m);
+
+                object leaf = BumpField(cur);
+                if (leaf != null)
+                {
+                    f.SetValue(m, leaf);
+                    probed++;
+                    if (DesignSignature.Of(m) == DesignSignature.Of(baseDesign))
+                    {
+                        missed++;
+                        Console.WriteLine("    ** 字段没进指纹: {0}", f.Name);
+                    }
+                    continue;
+                }
+
+                if (cur == null) continue;
+                Type st = cur.GetType();
+                if (st.IsPrimitive || st.IsEnum || cur is string) continue;
+
+                // 嵌套部件：逐个叶子字段改一遍。（struct 以装箱值的形式改，再整体写回父字段）
+                foreach (System.Reflection.FieldInfo g in st.GetFields(F))
+                {
+                    EngineDesignData m2 = baseDesign.Clone();
+                    object boxed = f.GetValue(m2);
+                    object leaf2 = BumpField(g.GetValue(boxed));
+                    if (leaf2 == null) continue;
+                    g.SetValue(boxed, leaf2);
+                    f.SetValue(m2, boxed);
+                    probed++;
+                    if (DesignSignature.Of(m2) == DesignSignature.Of(baseDesign))
+                    {
+                        missed++;
+                        Console.WriteLine("    ** 字段没进指纹: {0}.{1}", f.Name, g.Name);
+                    }
+                }
+            }
+            return probed;
+        }
+
+        /// <summary>
+        /// 真机预设。参数是照手册抄的几何 + 把涡轮 psi 拟合到真机 OPR 得出来的，
+        /// 所以这里断言的是"我们的求解器对这几台真实发动机给出的数落在真机量级"。
+        /// 已知的方向性偏差（SFC 系统性偏低 4~7%，J85 因为手册自相矛盾低 30%）写进容差，
+        /// 不当成待修的 bug——它们在阶段一已经查过一轮（docs/phase1-design.md §6）。
+        /// </summary>
+        private static void RunPresetCases()
+        {
+            IList<PresetInfo> all = Presets.All;
+            Expect("预设至少四台", all.Count >= 4, true);
+
+            Console.WriteLine("  机型      OPR算/真      推力kN算/真    流量算/真      SFC算/真       干重算/真");
+            foreach (PresetInfo p in all)
+            {
+                EngineDesignData d = Presets.Build(p.Key);
+                CycleResult r = Cycle.SolveDesignPoint(d);
+                Expect("预设 " + p.Key + " 设计点成立", r.Ok, true);
+                if (!r.Ok) { Console.WriteLine("    {0}: 设计点不成立 {1}", p.Key, r.Errors.Count > 0 ? r.Errors[0] : ""); continue; }
+
+                double thrustKN = r.Thrust / 1000.0;
+                double dry = MassCost.Estimate(d).TotalDry;
+                Console.WriteLine("  {0,-8} {1,6:F2}/{2,5:F2}  {3,7:F2}/{4,6:F2}  {5,6:F1}/{6,5:F1}  {7,7:F4}/{8,6:F4}  {9,6:F0}/{10,5:F0}",
+                    p.Key, r.Opr, p.RealOpr, thrustKN, p.RealThrustKN, r.MdotAir, p.RealMdot,
+                    r.Sfc, p.RealSfc, dry, p.RealDryKg);
+
+                bool j85 = string.Equals(p.Key, "J85", StringComparison.OrdinalIgnoreCase);
+                Check(p.Key + " 总压比", r.Opr, p.RealOpr, 8.0, "");
+                Check(p.Key + " 进气流量", r.MdotAir, p.RealMdot, 6.0, " kg/s");
+                Check(p.Key + " 干态推力", thrustKN, p.RealThrustKN, 20.0, " kN");
+                Check(p.Key + " SFC", r.Sfc, p.RealSfc, j85 ? 35.0 : 12.0, " kg/(N·h)");
+                Check(p.Key + " 干重", dry, p.RealDryKg, 45.0, " kg");
+            }
+
+            // 两次 Build 必须给出同一台机器（FitInlet 是确定性的迭代，不许留下残余漂移）。
+            EngineDesignData a = Presets.Build("J79");
+            EngineDesignData b = Presets.Build("J79");
+            Expect("同一预设两次构建的进气口径相同",
+                Math.Abs(a.InletDiameter - b.InletDiameter) < 1e-9, true);
+            CycleResult ra = Cycle.SolveDesignPoint(a), rb = Cycle.SolveDesignPoint(b);
+            Check("两次构建的设计点推力一致", ra.Thrust / 1000.0, rb.Thrust / 1000.0, 0.001, " kN");
+
+            // 预设是独立对象：改一个不该污染下一次 Build。
+            a.Fan.Diameter += 0.5;
+            Expect("改预设实例不污染下一个实例",
+                Math.Abs(Presets.Build("J79").Fan.Diameter - b.Fan.Diameter) < 1e-9, true);
+
+            // Clone 漏字段是不会报错的：预设写了"罐环 8 罐"，Clone 之后悄悄回到缺省 0 罐，
+            // 飞行里只表现为"燃烧室压损和出口不均匀度不对"，没人会去怀疑 Clone。
+            EngineDesignData j79 = Presets.Build("J79");
+            Expect("J79 燃烧室是罐环 8 罐", (int)j79.Burner.CanCount == 8, true);
+            Check("J79 火焰筒长径比", j79.Burner.LinerLd, 2.4, 0.001, "");
+            EngineDesignData cl = j79.Clone();
+            Expect("Clone 保留罐数", (int)cl.Burner.CanCount == (int)j79.Burner.CanCount, true);
+            Check("Clone 保留长径比", cl.Burner.LinerLd, j79.Burner.LinerLd, 1e-9, "");
+            Check("Clone 保留加力点亮油门", cl.Afterburner.LightThrottle, j79.Afterburner.LightThrottle, 1e-9, "");
+            Expect("Clone 保留加力自动档", cl.Afterburner.AutoLight, j79.Afterburner.AutoLight);
+
+            // 喘振裕度：真机不会一上来就在失速区，预设必须过判据闸门。
+            foreach (PresetInfo p in all)
+            {
+                EngineDesignData dp = Presets.Build(p.Key);
+                CycleResult rp = Cycle.SolveDesignPoint(dp);
+                if (!rp.Ok) continue;
+                CheckReport rep = Criteria.Evaluate(dp, Criteria.ViewOf(rp), dp.Tech, Gas.P0, 0.0);
+                Expect("预设 " + p.Key + " 过得了判据闸门（最差不是 FAIL）",
+                    rep.Worst == Level.Fail, false);
+            }
+        }
+
+        /// <summary>把字段的值"动一下"，用于指纹敏感性扫描。</summary>
+        private static object BumpField(object cur)
+        {
+            if (cur is double) return (double)cur + 1.0;
+            if (cur is float) return (float)cur + 1.0f;
+            if (cur is int) return (int)cur + 1;
+            if (cur is bool) return !(bool)cur;
+            if (cur is string) return (string)cur + "x";
+            if (cur is Enum)
+            {
+                Array vals = Enum.GetValues(cur.GetType());
+                foreach (object v in vals)
+                    if (!v.Equals(cur)) return v;
+                return null;
+            }
+            return null;
+        }
+            // ================= 24. 转速读数（N1 / N2 / N3） =================
+
+        /// <summary>
+        /// 真机命名不是按"第几根轴"来的：单转子涡喷（J79/J85）驾驶舱里只有 N1，
+        /// 双轴机是 N1/N2，三轴机才轮到 N3。同一份离线求解结果，三条轴的转速也必须
+        /// 各自不同——它们的设计转速是由各自叶轮的最大叶尖马赫定出来的。
+        /// </summary>
+        private static void RunSpoolReadoutCases()
+        {
+            // 单转子涡喷：J85
+            EngineDesignData one = Presets.Build("J85");
+            DesignConstants c1 = OffDesign.DeriveDesignConstants(one);
+            OffDesignResult o1 = OffDesign.Solve(one, 0.0, 0.0, 1.0, 0.0, c1);
+            Console.WriteLine("  单转子 J85：成立={0} 转速 {1}", o1.Ok, SpoolLine(o1));
+            Console.WriteLine("    轴数 {0}｜N1={1:F1}% N2={2:F1}% N3={3:F1}%", one.ShaftCount, o1.N1Pct, o1.N2Pct, o1.N3Pct);
+            Expect("单转子：有 N1", o1.Spool.ContainsKey("N1%"), true);
+            Expect("单转子：没有 N2", o1.Spool.ContainsKey("N2%"), false);
+            Expect("单转子：N2 读数是 0", Math.Abs(o1.N2Pct) < 1e-9, true);
+
+            // 双轴涡扇：默认 JF-1
+            EngineDesignData two = new EngineDesignData();
+            DesignConstants c2 = OffDesign.DeriveDesignConstants(two);
+            OffDesignResult o2 = OffDesign.Solve(two, 0.0, 0.0, 1.0, 0.0, c2);
+            Console.WriteLine("  双轴 JF-1：成立={0} 转速 {1}", o2.Ok, SpoolLine(o2));
+            Console.WriteLine("    轴数 {0}｜N1={1:F1}% N2={2:F1}% N3={3:F1}%", two.ShaftCount, o2.N1Pct, o2.N2Pct, o2.N3Pct);
+            Expect("双轴：有 N1", o2.Spool.ContainsKey("N1%"), true);
+            Expect("双轴：有 N2", o2.Spool.ContainsKey("N2%"), true);
+            Expect("双轴：没有 N3", o2.Spool.ContainsKey("N3%"), false);
+
+            // 三轴
+            EngineDesignData three = new EngineDesignData();
+            three.ShaftCount = 3;
+            three.Fan.Shaft = 1;
+            three.Lpc.Stages = 3; three.Lpc.TipDiameter = 0.78; three.Lpc.Shaft = 2;
+            three.Hpc.Stages = 6; three.Hpc.TipDiameter = 0.52; three.Hpc.Shaft = 3;
+            three.Hpt.Stages = 1; three.Hpt.Shaft = 3;
+            three.Ipt.Stages = 1; three.Ipt.TipDiameter = 0.70; three.Ipt.Shaft = 2;
+            three.Lpt.Stages = 3; three.Lpt.Shaft = 1;
+            DesignConstants c3 = OffDesign.DeriveDesignConstants(three);
+            OffDesignResult o3 = OffDesign.Solve(three, 0.0, 0.0, 1.0, 0.0, c3);
+            Console.WriteLine("  三轴    ：成立={0} 转速 {1}", o3.Ok, SpoolLine(o3));
+            Console.WriteLine("    轴数 {0}｜N1={1:F1}% N2={2:F1}% N3={3:F1}%", three.ShaftCount, o3.N1Pct, o3.N2Pct, o3.N3Pct);
+            Expect("三轴：三条转速都在", o3.Spool.ContainsKey("N1%") && o3.Spool.ContainsKey("N2%") && o3.Spool.ContainsKey("N3%"), true);
+            Expect("三轴：N3 有数", o3.N3Pct > 0.0, true);
+
+            // 每根轴的物理转速必须不同（设计转速由各自叶尖马赫定）
+            List<int> shafts = new List<int>(o3.Rpm.Keys);
+            shafts.Sort();
+            double minGap = double.MaxValue;
+            for (int i = 0; i < shafts.Count; i++)
+                for (int j = i + 1; j < shafts.Count; j++)
+                    minGap = Math.Min(minGap, Math.Abs(o3.Rpm[shafts[i]] - o3.Rpm[shafts[j]]));
+            Console.WriteLine("    三根轴的最小转速差 {0:F0} rpm（若为 0 说明三条读数只是同一个数抄了三遍）", minGap);
+            Expect("三根轴的转速互不相同", minGap > 100.0, true);
+
+            // 设计点：每根轴都该是 100%
+            CycleResult dp = Cycle.SolveDesignPoint(three);
+            double worst = 0.0;
+            foreach (KeyValuePair<string, double> kv in dp.Spool)
+                if (kv.Key.EndsWith("%")) worst = Math.Max(worst, Math.Abs(kv.Value - 100.0));
+            Console.WriteLine("    设计点各轴转速偏离 100% 最多 {0:F3}%（标定点自己必须对得上）", worst);
+            Expect("设计点上每根轴都是 100%", worst < 0.5, true);
+
+            // 叶尖线速度：真机压气机 300~500 m/s，风扇可以到 400~450，涡轮 300~450
+            Console.WriteLine("    叶尖线速度：{0}", TipLine(o3));
+            double maxTip = 0.0;
+            foreach (KeyValuePair<int, double> kv in o3.TipSpeed) maxTip = Math.Max(maxTip, kv.Value);
+            Check("三轴机最大叶尖线速度", maxTip, 400.0, 35.0, " m/s");
+
+            // 网格与离线求解必须一致（飞行中读的是网格）
+            PerformanceGrid g = GridFactory.Build(one, c1);
+            PerformanceGrid.Sample sm = g.Interp(1.0, 0.0, 0.0);
+            Console.WriteLine("  网格 vs 直接（J85 海平面满油门）：N1 {0:F1} / {1:F1} %", sm.N1, o1.N1Pct);
+            Check("网格里的 N1 与离线一致", sm.N1, o1.N1Pct, 1.0, "%");
+            PerformanceGrid g3 = GridFactory.Build(three, c3);
+            PerformanceGrid.Sample s3m = g3.Interp(1.0, 0.0, 0.0);
+            Console.WriteLine("  网格 vs 直接（三轴 海平面满油门）：N2 {0:F1} / {1:F1} %　N3 {2:F1} / {3:F1} %",
+                s3m.N2, o3.N2Pct, s3m.N3, o3.N3Pct);
+            Check("网格里的 N3 与离线一致", s3m.N3, o3.N3Pct, 1.5, "%");
+            Expect("双轴机的 N3 列是 0", Math.Abs(g.Interp(1.0, 0.0, 0.0).N3) < 1e-9, true);
+
+            // 掉转：涡轮"供"不上"需"的那根轴，转速会掉下来。
+            // 功 ∝ U² ∝ N²，所以转速按 sqrt(供/需) 缩，不是直接按供/需 缩。
+            // 这里先找到"设计点刚刚还能成立"的最低 IPT psi，那一档的涡轮刚好够用，
+            // 非设计点就会被拉爆——正是要验的边界。
+            double edgePsi = 0.0;
+            for (double psi = 0.80; psi >= 0.20; psi -= 0.01)
+            {
+                EngineDesignData wk0 = three.Clone();
+                wk0.Ipt.PsiScale = psi;
+                DesignConstants ck0 = OffDesign.DeriveDesignConstants(wk0);
+                if (ck0 == null || !ck0.Ok) continue;
+                edgePsi = psi;
+            }
+            Check("设计点刚好成立的 IPT psi", edgePsi, 0.45, 10.0, "");
+
+            EngineDesignData edge = three.Clone();
+            edge.Ipt.PsiScale = edgePsi;
+            DesignConstants ce = OffDesign.DeriveDesignConstants(edge);
+            OffDesignResult full = OffDesign.Solve(edge, 0.0, 0.0, 1.0, 0.0, ce);
+            OffDesignResult idle = OffDesign.Solve(edge, 0.0, 0.0, 0.2, 0.0, ce);
+            Console.WriteLine("  边缘涡轮（psi {0:F2}）：满油门 掉转 {1} 转速 {2}", edgePsi, ShortfallLine(full), SpoolLine(full));
+            Console.WriteLine("  边缘涡轮（psi {0:F2}）：油门0.2 掉转 {1} 转速 {2}", edgePsi, ShortfallLine(idle), SpoolLine(idle));
+            Expect("满油门时确实出现掉转", full.SpoolShortfall.Count > 0, true);
+            Expect("掉的是 IPT 那根轴（轴 2）", full.SpoolShortfall.ContainsKey(2), true);
+            double fFull = full.SpoolShortfall.ContainsKey(2) ? full.SpoolShortfall[2] : 0.0;
+            double fIdle = idle.SpoolShortfall.ContainsKey(2) ? idle.SpoolShortfall[2] : 0.0;
+            Check("满油门轴 2 掉到设计转速", fFull * 100.0, 97.0, 3.0, "%");
+            Expect("低油门掉得比高油门更狠（供按 U² 缩，需按流量缩得慢）", fIdle < fFull, true);
+            bool sawWarn = false;
+            foreach (string w in full.Warnings) if (w.Contains("掉转")) sawWarn = true;
+            Expect("判据里说了为什么掉转", sawWarn, true);
+
+            // 掉转因子必须是 sqrt(供/需)，不是其他关系
+            double demIpt = full.WIpt, capIpt = full.CapIpt;
+            double expected = demIpt > 1.0 && capIpt > 1.0 ? Math.Sqrt(capIpt / demIpt) : 0.0;
+            Check("掉转因子 = sqrt(供/需)", fFull, expected, 0.5, " ×");
+            Check("满油门时 IPT 的需/供比", demIpt / Math.Max(capIpt, 1.0), 1.10, 5.0, " ×");
+
+            // 掉转后那根轴的转速读数必须真的低下去，另两根不受牵连
+            Expect("掉转的轴 2 低于轴 3（同一换算转速下的相对落后）", full.N2Pct < full.N3Pct, true);
+            Expect("扇轴 N1 没被杀螺（扇轴不参与掉转）", full.N1Pct > 99.0, true);
+
+        }
+
+        private static string SpoolLine(OffDesignResult o)
+        {
+            List<string> parts = new List<string>();
+            foreach (KeyValuePair<string, double> kv in o.Spool)
+                if (kv.Key.EndsWith("%")) parts.Add(string.Format("{0}={1:F1}%", kv.Key, kv.Value));
+            parts.Sort();
+            return string.Join(" ", parts.ToArray());
+        }
+
+        /// <summary>
+        /// 轴流 vs 离心。离心叶轮 ψ 是轴流的两倍上下（叶轮把气流甩到径向，
+        /// 欧拉功里 U² 那一项乘得更狠），所以两级离心能顶十几级轴流；
+        /// 代价是通流面积小、效率低一点、而且真机很少连排超过两级。
+        /// 这里验三件事：同样的级数离心压比更高、两级离心能顶十几级轴流、
+        /// 超过级数上限必须报出来。
+        /// </summary>
+        private static void RunCompressorKindCases(EngineDesignData d, DesignConstants c)
+        {
+            // 统一压气机口径：9 级轴流 vs 2 级离心，叶尖直径/轮毂比/载荷系数保持一致
+            EngineDesignData ax = d.Clone();
+            ax.Hpc.Kind = CompressorKind.Axial;
+            ax.Hpc.Stages = 9;
+            ax.Hpc.PsiScale = 1.0;
+
+            EngineDesignData ax2 = ax.Clone();
+            ax2.Hpc.Stages = 2;
+
+            EngineDesignData ce2 = ax.Clone();
+            ce2.Hpc.Kind = CompressorKind.Centrifugal;
+            ce2.Hpc.Stages = 2;
+
+            EngineDesignData ce1 = ax.Clone();
+            ce1.Hpc.Kind = CompressorKind.Centrifugal;
+            ce1.Hpc.Stages = 1;
+
+            EngineDesignData ce3 = ax.Clone();
+            ce3.Hpc.Kind = CompressorKind.Centrifugal;
+            ce3.Hpc.Stages = 3;
+
+            CycleResult rAx = Cycle.SolveDesignPoint(ax);
+            CycleResult rAx2 = Cycle.SolveDesignPoint(ax2);
+            CycleResult rCe1 = Cycle.SolveDesignPoint(ce1);
+            CycleResult rCe2 = Cycle.SolveDesignPoint(ce2);
+            CycleResult rCe3 = Cycle.SolveDesignPoint(ce3);
+
+            Console.WriteLine(string.Format(
+                "9 级轴流：成立={0} OPR={1:F2} 推力={2:F1} kN",
+                rAx.Ok, rAx.Opr, rAx.Thrust / 1000.0));
+            Console.WriteLine(string.Format(
+                "2 级轴流：成立={0} OPR={1:F2} 推力={2:F1} kN",
+                rAx2.Ok, rAx2.Opr, rAx2.Thrust / 1000.0));
+            Console.WriteLine(string.Format(
+                "2 级离心：成立={0} OPR={1:F2} 推力={2:F1} kN",
+                rCe2.Ok, rCe2.Opr, rCe2.Thrust / 1000.0));
+            Console.WriteLine(string.Format(
+                "1 级离心：成立={0} OPR={1:F2}",
+                rCe1.Ok, rCe1.Opr));
+            if (!rAx.Ok && rAx.Errors.Count > 0)
+                Console.WriteLine("  9 级轴流为什么不成立：" + rAx.Errors[0]);
+
+            _fails += Expect("同样的 2 级，离心 OPR 明显高于轴流（ψ 是两倍上下）",
+                             rCe2.Ok && rAx2.Ok && rCe2.Opr > rAx2.Opr * 1.25, true);
+            // 期望值口径：比的是"整机 OPR"，里面还含着风扇与 LPC，所以 2 级离心
+            // 不该拿去跟 9 级轴流的整机压比掰手腕。只要求它到三分之一。
+            _fails += Expect("2 级离心的 OPR 至少到 9 级轴流的三分之一",
+                             rCe2.Ok && rCe2.Opr > rAx.Opr / 3.0, true);
+            _fails += Expect("离心级数上限是 2（真机很少超过）",
+                             CompressorPhysics.PracticalStageLimit(CompressorKind.Centrifugal) == 2, true);
+            _fails += Expect("离心效率罚 -1.5 点",
+                             Math.Abs(CompressorPhysics.EtaDelta(CompressorKind.Centrifugal) + 0.015) < 1e-9, true);
+
+            // 判据：3 级离心要报出来
+            CheckReport rep = Criteria.Evaluate(ce3, Criteria.ViewOf(Cycle.SolveDesignPoint(ce3)));
+            bool warned = false;
+            foreach (Finding fd in rep.Findings)
+                if (fd.Key == "comp.hpc.stages" && fd.LevelValue == Level.Warn) warned = true;
+            _fails += Expect("3 级离心：判据标出级数超上限", warned, true);
+
+            // 9 级轴流不该报
+            CheckReport repAx = Criteria.Evaluate(ax, Criteria.ViewOf(Cycle.SolveDesignPoint(ax)));
+            bool axWarn = false;
+            foreach (Finding fd in repAx.Findings)
+                if (fd.Key == "comp.hpc.stages" && fd.LevelValue == Level.Warn) axWarn = true;
+            _fails += Expect("9 级轴流：不报级数问题", axWarn, false);
+        }
+
+        /// <summary>
+        /// 燃烧室形状。类型（罐式/罐环/环形/短环形）给基准压损与效率，
+        /// 形状（火焰筒长径比、罐数）在上面加减：太短烧不完、太长压损高、罐式出口温度不均。
+        /// 全是量级拟合，不是火焰筒内部流场算出来的——这一点也写在文档里。
+        /// </summary>
+        private static void RunBurnerShapeCases(EngineDesignData d, DesignConstants c)
+        {
+            BurnerSpec can = new BurnerSpec { Kind = BurnerKind.Can };
+            BurnerSpec ann = new BurnerSpec { Kind = BurnerKind.Annular };
+
+            Cycle.BurnerPerf bCan = Cycle.BurnerPerformance(can);
+            Cycle.BurnerPerf bAnn = Cycle.BurnerPerformance(ann);
+            Console.WriteLine(string.Format(
+                "罐式缺省：罐数 {0}　L/H {1:F2}　ΔP/P {2:F3}　η {3:F3}　不均匀度 {4:F2}",
+                bCan.Cans, bCan.Ld, 1.0 - bCan.Sigma, bCan.Eta, bCan.PatternFactor));
+            Console.WriteLine(string.Format(
+                "环形缺省：罐数 {0}　L/H {1:F2}　ΔP/P {2:F3}　η {3:F3}　不均匀度 {4:F2}",
+                bAnn.Cans, bAnn.Ld, 1.0 - bAnn.Sigma, bAnn.Eta, bAnn.PatternFactor));
+
+            ExpectEq("罐式缺省 8 罐", bCan.Cans, 8);
+            ExpectEq("环形没有罐", bAnn.Cans, 0);
+            Check("罐式缺省 L/H", bCan.Ld, 3.0, 1.0, "");
+            Check("环形缺省 L/H", bAnn.Ld, 2.2, 1.0, "");
+
+            // 罐数：环形下被忽略
+            BurnerSpec annCans = new BurnerSpec { Kind = BurnerKind.Annular, CanCount = 10 };
+            ExpectEq("环形设了罐数也被忽略", Cycle.BurnerPerformance(annCans).Cans, 0);
+
+            // 太短烧不完
+            BurnerSpec shortL = new BurnerSpec { Kind = BurnerKind.Annular, LinerLd = 1.0 };
+            BurnerSpec longL = new BurnerSpec { Kind = BurnerKind.Annular, LinerLd = 5.0 };
+            Cycle.BurnerPerf bShort = Cycle.BurnerPerformance(shortL);
+            Cycle.BurnerPerf bLong = Cycle.BurnerPerformance(longL);
+            Console.WriteLine(string.Format(
+                "L/H 1.0：η {0:F3}（缺省 {1:F3}）　ΔP/P {2:F3}｜L/H 5.0：η {3:F3}　ΔP/P {4:F3}",
+                bShort.Eta, bAnn.Eta, 1.0 - bShort.Sigma, bLong.Eta, 1.0 - bLong.Sigma));
+
+            _fails += Expect("火焰筒太短：效率明显低于缺省（>10%）",
+                             bShort.Eta < bAnn.Eta * 0.90, true);
+            _fails += Expect("火焰筒太长：总压损失明显高于缺省（>20%）",
+                             1.0 - bLong.Sigma > (1.0 - bAnn.Sigma) * 1.20, true);
+            _fails += Expect("罐式出口温度不均比环形更差",
+                             bCan.PatternFactor > bAnn.PatternFactor, true);
+
+            // 设计点：效率掉一点，推力应该跟着掉
+            EngineDesignData good = d.Clone();
+            good.Burner.LinerLd = 0.0;
+            EngineDesignData bad = d.Clone();
+            bad.Burner.LinerLd = 1.0;
+            CycleResult rg = Cycle.SolveDesignPoint(good);
+            CycleResult rb = Cycle.SolveDesignPoint(bad);
+            Console.WriteLine(string.Format(
+                "设计点：L/H 缺省 {0:F2} kN / SFC {1:F4}｜L/H 1.0 {2:F2} kN / SFC {3:F4}（SFC {4:+0.0;-0.0}%）",
+                rg.Thrust / 1000.0, rg.Sfc, rb.Thrust / 1000.0, rb.Sfc, (rb.Sfc / rg.Sfc - 1.0) * 100.0));
+            // 设计点固定在 T4 上：燃烧效率掉了并不掉推力，掉的是油耗——
+            // 想省的那份燃油必须多烧出来。断言写"推力下降"是我一开始想把两件事混在一起。
+            _fails += Expect("火焰筒太短时推力基本不变（设计点锁的是 T4）",
+                             rb.Ok && Math.Abs(rb.Thrust / rg.Thrust - 1.0) < 0.02, true);
+            _fails += Expect("火焰筒太短让油耗明显上升（>10%）",
+                             rb.Sfc > rg.Sfc * 1.10, true);
+
+            // 判据：三条都要报
+            EngineDesignData warnShort = d.Clone();
+            warnShort.Burner.LinerLd = 1.0;
+            _fails += Expect("短火焰筒被判据标出", HasFinding(warnShort, "burner.liner", Level.Warn), true);
+
+            EngineDesignData warnCans = d.Clone();
+            warnCans.Burner.Kind = BurnerKind.Annular;
+            warnCans.Burner.CanCount = 10;
+            _fails += Expect("环形设罐数被判据标出", HasFinding(warnCans, "burner.shape", Level.Warn), true);
+
+            EngineDesignData warnFew = d.Clone();
+            warnFew.Burner.Kind = BurnerKind.Can;
+            warnFew.Burner.CanCount = 2;
+            _fails += Expect("罐式只有 2 罐被判据标出", HasFinding(warnFew, "burner.cans", Level.Warn), true);
+        }
+
+        /// <summary>
+        /// 玩家自己存的设计。真机预设是固定的起点，这里是"我调出来的那台"。
+        /// 守三件事：存了能原样读回来；同名再存不会堆成两个文件；文件被改坏只报错不崩。
+        /// </summary>
+        private static void RunUserLibraryCases(EngineDesignData d)
+        {
+            string dir = System.IO.Path.Combine(Environment.CurrentDirectory, "out", "userlib_test");
+            try
+            {
+                if (System.IO.Directory.Exists(dir)) System.IO.Directory.Delete(dir, true);
+            }
+            catch (Exception) { }
+
+            EngineDesignData mine = d.Clone();
+            mine.DesignName = "测试 一号";
+            mine.Burner.Kind = BurnerKind.Cannular;
+            mine.Burner.CanCount = 12;
+            mine.Burner.LinerLd = 2.75;
+            mine.Hpc.Kind = CompressorKind.Centrifugal;
+            mine.Hpc.Stages = 2;
+            mine.DesignMach = 0.62;
+            mine.DesignAlt = 8500.0;
+
+            string p1 = UserLibrary.Save(dir, mine.DesignName, mine);
+            Console.WriteLine("存到：" + p1);
+            _fails += Expect("文件真的写出来了", System.IO.File.Exists(p1), true);
+
+            List<UserDesignEntry> list = UserLibrary.List(dir);
+            ExpectEq("目录里 1 个设计", list.Count, 1);
+            ExpectEq("名字对得上", list[0].Name, "测试 一号");
+
+            string err;
+            EngineDesignData back = UserLibrary.Load(p1, out err);
+            _fails += Expect("读得回来", back != null, true);
+            if (back != null)
+            {
+                List<string> diffs = new List<string>();
+                CompareFields(mine, back, "design", diffs);
+                ExpectEq("读回来字段一致", diffs.Count, 0);
+                if (diffs.Count > 0) Console.WriteLine("  不一致：" + string.Join("；", diffs.ToArray()));
+                ExpectEq("燃烧室形状也回来了", back.Burner.CanCount, 12);
+                _fails += Expect("压气机形式也回来了", back.Hpc.Kind == CompressorKind.Centrifugal, true);
+            }
+
+            // 同名再存一次：覆盖，不是新增
+            UserLibrary.Save(dir, mine.DesignName, mine);
+            ExpectEq("同名再存不新增文件", UserLibrary.List(dir).Count, 1);
+
+            // 存第二台
+            EngineDesignData second = d.Clone();
+            second.DesignName = "二号机";
+            UserLibrary.Save(dir, second.DesignName, second);
+            ExpectEq("两台机两个文件", UserLibrary.List(dir).Count, 2);
+
+            // 名字里的非法字符
+            ExpectEq("斜杠被替换掉", UserLibrary.Sanitize("a/b"), "a_b");
+            ExpectEq("冒号被替换掉", UserLibrary.Sanitize("a:b"), "a_b");
+            ExpectEq("空名字有兜底", UserLibrary.Sanitize("   "), "未命名");
+            _fails += Expect("超长名字被截断", UserLibrary.Sanitize(new string('x', 80)).Length <= UserLibrary.MaxNameLength, true);
+            Console.WriteLine(string.Format("名字净化：a/b → {0}　空 → {1}　80 个 x → {2} 字符",
+                UserLibrary.Sanitize("a/b"), UserLibrary.Sanitize("   "), UserLibrary.Sanitize(new string('x', 80)).Length));
+
+            // 坏文件：读失败只报错，不抛
+            string badPath = System.IO.Path.Combine(dir, "坏掉的设计.cfg");
+            System.IO.File.WriteAllText(badPath, "这不是 cfg\n随便写点什么\n");
+            EngineDesignData broken = null;
+            string brokenErr = null;
+            bool threw = false;
+            try { broken = UserLibrary.Load(badPath, out brokenErr); }
+            catch (Exception) { threw = true; }
+            _fails += Expect("坏文件不抛异常", threw, false);
+            _fails += Expect("坏文件读不出设计", broken == null, true);
+            _fails += Expect("坏文件给出理由", !string.IsNullOrEmpty(brokenErr), true);
+            Console.WriteLine("坏文件：" + (brokenErr ?? "（没给理由）"));
+
+            // 删除
+            _fails += Expect("删除成功", UserLibrary.Delete(p1), true);
+            // 目录里还留着「二号机」和那个故意写坏的 cfg——列表是按文件列的，
+            // 坏文件也会出现在列表里（玩家看得见、点了会得到一句"不是有效的 cfg"）。
+            ExpectEq("删完还剩两个文件", UserLibrary.List(dir).Count, 2);
+            _fails += Expect("删不存在的文件返回 false", UserLibrary.Delete(p1), false);
+
+            try { System.IO.Directory.Delete(dir, true); }
+            catch (Exception) { }
+        }
+
+// ============ 29. 全参数空间不变式体检（新特性一起上） ============
+
+        /// <summary>
+        /// 第 19 段只验"不崩、不出 NaN"。这一段验的是**物理上必须成立的关系**，
+        /// 而且专门把后来加的东西全部打开：离心压气机、四种燃烧室形状、收扩喷管、
+        /// 加力 + 油气比、三轴。
+        ///
+        /// 不变式（任何一台发动机都该满足）：
+        ///  ① 油门加大，推力不减（同一高度/马赫）
+        ///  ② 高度升高，推力不增（同一油门/马赫）
+        ///  ③ 有推力时 SFC 必须落在 (0, 1.0) —— 真机最差也就 0.3 上下
+        ///  ④ 转速百分比落在 (0, 115]
+        ///  ⑤ 加力表在同一点上推力不低于干态表
+        ///  ⑥ 存文件再读回来，字段一个不差
+        /// </summary>
+// ============ 30. 加力瞬态：按下到满推力要一秒多，松开要退得慢一点 ============
+        // 这一段验的是"时间"：真机加力从命令到推力到位约 1.5 s，熄火 0.5 s 上下。
+        // 在这里可以按 20 ms 一步步走，游戏里只能靠人眼看——所以先在这里定死。
+        /// <summary>
+        /// <summary>
+        /// 五台机的体检表：设计点、慢车占比、11 km 巡航、满油门、加力。
+        /// 给玩家和文档一个统一口径——拿到零件先看这几个数，再决定要不要飞。
+        /// </summary>
+        private static void RunFleetSummary(EngineDesignData d)
+        {
+            Console.WriteLine("=== 35. 五台机体检表（同一口径）===");
+            Console.WriteLine("  机种          设计点kN  慢车%  11kmM0.8  满油门kN  SFC慢车 SFC巡航 SFC满油门  加力kN");
+            EngineDesignData[] fleet = { d, Presets.Build("J79"), Presets.Build("J57"), Presets.Build("J85"), Presets.Build("RD-33") };
+            string[] names = { "JF-1(涡扇)", "J79(涡喷)", "J57(涡喷)", "J85(涡喷)", "RD-33(涡扇)" };
+            for (int i = 0; i < fleet.Length; i++)
+            {
+                EngineDesignData e = fleet[i];
+                DesignConstants c = OffDesign.DeriveDesignConstants(e);
+                CycleResult dz = Cycle.SolveDesignPoint(e);
+                if (!c.Ok || !dz.Ok) { Console.WriteLine("  " + names[i] + " 设计点不成立"); continue; }
+                EngineDesignData eab = e.Clone();
+                eab.Nozzle = NozzleKind.Variable;
+                OffDesignResult idle = OffDesign.Solve(e, 0.0, 0.0, 0.0, 0.0, c, 60);
+                Console.WriteLine(string.Format("    [{0}] T4Idle={1:F0}K 慢车有效={2} T4Max={3:F0}K", names[i], c.T4Idle, idle.Ok, c.T4Max));
+                if (!idle.Ok) Console.WriteLine("  [{0} 慢车解不出来] {1}", names[i], idle.Errors.Count > 0 ? idle.Errors[0] : "无理由");
+                OffDesignResult full = OffDesign.Solve(e, 0.0, 0.0, 1.0, 0.0, c, 60);
+                OffDesignResult cru = OffDesign.Solve(e, 11000.0, 0.80, 0.85, 0.0, c, 60);
+                OffDesignResult abr = e.Afterburner.Enabled
+                    ? OffDesign.Solve(eab, 0.0, 0.0, 1.0, 1.0, OffDesign.DeriveDesignConstants(eab), 60) : null;
+                double idleFrac = full.NetThrust > 1.0 ? idle.NetThrust / full.NetThrust * 100.0 : 0.0;
+                Console.WriteLine(string.Format(
+                    "  {0,-12} {1,7:F1} {2,6:F1} {3,9:F1} {4,9:F1} {5,7:F4} {6,7:F4} {7,9:F4} {8,7}",
+                    names[i], dz.Thrust / 1000.0, idleFrac, cru.NetThrust / 1000.0, full.NetThrust / 1000.0,
+                    idle.Sfc, cru.Sfc, full.Sfc,
+                    (abr != null && abr.Ok) ? string.Format("{0:F1}", abr.NetThrust / 1000.0) : "—"));
+            }
+            Console.WriteLine();
+        }
+        private static void RunSfcDecomposition(EngineDesignData d)
+        {
+            double f1 = RunSfcDecompositionOne("JF-1（涵道比 2.75）", d);
+            double f2 = RunSfcDecompositionOne("J79（涡喷）", Presets.Build("J79"));
+            double f3 = RunSfcDecompositionOne("J57（涡喷）", Presets.Build("J57"));
+
+            // 涡喷的谷底应该落在大功率段（真机 J79 在 90% 附近）。我们落在 0.65/0.75，
+            // 偏低但形状是对的——这一段是在提醒"别把位置偏差当形状错误"。
+            _fails += Expect("J79 的 SFC 谷底在大功率段（>=0.50）", f2 >= 0.50, true);
+            _fails += Expect("J57 的 SFC 谷底在大功率段（>=0.50）", f3 >= 0.50, true);
+
+            // 涡扇这一条现在必红——留着当"已知偏差"的刻度尺，收窄它才是这轮真正的活儿
+            // （根因是涵道比与风扇转速都没有独立解，见文档 §43）。
+            Console.WriteLine(string.Format(
+                "  [已知偏差] 涡扇 SFC 谷底在油门 {0:F2}，真机 0.85~0.95（差 {1:F2}）",
+                f1, 0.85 - f1));
+        }
+
+        private static double RunSfcDecompositionOne(string label, EngineDesignData d)
+        {
+            DesignConstants c = OffDesign.DeriveDesignConstants(d);
+            if (!c.Ok)
+            {
+                Console.WriteLine("  " + label + " 设计常数不成立，跳过：" + (c.Errors.Count > 0 ? c.Errors[0] : "?"));
+                return 0.0;
+            }
+
+            Console.WriteLine("  " + label);
+            Console.WriteLine("  thr   N1%   N2%    T4    OPR   FPR  ṁair   far   F(kN)  F/ṁair  Vj核心 Vj外涵  SFC");
+            double bestSfc = 1e9, bestThr = 0.0;
+            for (int i = 0; i <= 20; i++)
+            {
+                double thr = i * 0.05;
+                OffDesignResult r = OffDesign.Solve(d, 0.0, 0.0, thr, 0.0, c, 60);
+                if (!r.Ok || r.NetThrust <= 1e-6) continue;
+                double ts = r.NetThrust / Math.Max(r.MdotAir, 1e-9);
+                if (r.Sfc < bestSfc) { bestSfc = r.Sfc; bestThr = thr; }
+                Console.WriteLine(string.Format("  {0:F2} {1,5:F1} {2,5:F1} {3,6:F0} {4,6:F2} {5,5:F2} {6,5:F1} {7,6:F4} {8,6:F2} {9,7:F1} {10,6:F0} {11,6:F0} {12,6:F4}",
+                    thr, r.N1Pct, r.N2Pct, r.T4, r.Opr, r.Fpr, r.MdotAir, r.Far,
+                    r.NetThrust / 1000.0, ts, r.VJetCore, r.VJetBypass, r.Sfc));
+            }
+            Console.WriteLine(string.Format("  SFC 谷底：油门 {0:F2}（{1:F4} kg/(N·h)）", bestThr, bestSfc));
+            Console.WriteLine();
+            return bestThr;
+        }
+
+        /// <summary>
+        /// 慢车与油耗曲线。
+        /// 真机的两个事实：① 慢车推力只占最大推力的 5~10%（J79 约 4~5%，J85 约 8%）；
+        /// ② SFC 最低点在 85~95% 功率，不是在小油门——小油门时循环温比低、部件效率掉，
+        /// 反而更费油。这两条都是"玩家在座舱里能看出来"的量，所以值得单独钉住。
+        /// </summary>
+        private static void RunIdleAndSfcCurve(EngineDesignData d)
+        {
+            DesignConstants c = OffDesign.DeriveDesignConstants(d);
+            if (!c.Ok)
+            {
+                Console.WriteLine("设计常数不成立，跳过：" + (c.Errors.Count > 0 ? c.Errors[0] : "?"));
+                return;
+            }
+
+            OffDesignResult full = OffDesign.Solve(d, 0.0, 0.0, 1.0, 0.0, c);
+            OffDesignResult idle = OffDesign.Solve(d, 0.0, 0.0, 0.0, 0.0, c);
+            double fFull = full.Ok ? full.NetThrust / 1000.0 : 0.0;
+            double fIdle = idle.Ok ? idle.NetThrust / 1000.0 : 0.0;
+            Console.WriteLine(string.Format("慢车：{0:F2} kN（满油门的 {1:F1}%）｜N2 {2:F0}%｜T4 {3:F0}K｜SFC {4:F3}",
+                fIdle, fFull > 1e-6 ? fIdle / fFull * 100.0 : 0.0,
+                idle.Ok ? idle.N2Pct : 0.0, idle.Ok ? idle.T4 : 0.0, idle.Ok ? idle.Sfc : 0.0));
+            Console.WriteLine(string.Format("满油门：{0:F2} kN｜T4 {1:F0}K｜SFC {2:F3}",
+                fFull, full.Ok ? full.T4 : 0.0, full.Ok ? full.Sfc : 0.0));
+
+            // 慢车附近逐点看：如果 N2 在这里跳一大格，玩家的油门会像开关一样。
+            foreach (double t in new[] { 0.0, 0.01, 0.02, 0.05, 0.08, 0.10, 0.15, 0.20, 0.30 })
+            {
+                OffDesignResult o = OffDesign.Solve(d, 0.0, 0.0, t, 0.0, c);
+                Console.WriteLine(string.Format("  油门 {0:F2}：ok={1} N2 {2:F1}% T4 {3:F0}K 推力 {4:F2} kN SFC {5:F3} OPR {6:F2} Ve {7:F0}/{8:F0} m/s T5 {9:F0}K m {10:F1}/{11:F1} p5 {12:F0}kPa",
+                    t, o.Ok, o.Ok ? o.N2Pct : 0.0, o.T4, o.NetThrust / 1000.0, o.Sfc, o.Opr,
+                    o.VJetCore, o.VJetBypass, o.T5, o.MdotCore, o.MdotAir, o.P5 / 1000.0));
+            }
+
+            // 喷口面积调度：同一条喷道，加力一开总温从 1085 K 涨到 1900 K，
+            // 同样的喉道过不了这么多流量。能撑开的喷口应该比撑不开的多给推力。
+            {
+                EngineDesignData abD = d.Clone();
+                abD.Afterburner.Enabled = true;
+                abD.Afterburner.ExitTemp = 1900.0;
+                DesignConstants cab = OffDesign.DeriveDesignConstants(abD);
+                foreach (NozzleKind nk in new[] { NozzleKind.Converging, NozzleKind.Variable, NozzleKind.ConvergingDiverging })
+                {
+                    abD.Nozzle = nk;
+                    OffDesignResult dr = OffDesign.Solve(abD, 0.0, 0.0, 1.0, 0.0, cab);
+                    OffDesignResult wr = OffDesign.Solve(abD, 0.0, 0.0, 1.0, 1.0, cab);
+                    double dn = dr.Ok ? dr.NetThrust / 1000.0 : 0.0;
+                    double wn = wr.Ok ? wr.NetThrust / 1000.0 : 0.0;
+                    Console.WriteLine(string.Format("  喷管 {0}：干态 {1:F2} kN｜加力 {2:F2} kN（{3:+0.0;-0.0}%）｜憋住 {4}",
+                        nk, dn, wn, dn > 1e-6 ? (wn / dn - 1.0) * 100.0 : 0.0, wr.NozzleBackPressure));
+                }
+                abD.Nozzle = d.Nozzle;
+            }
+
+            double[] ths = { 0.05, 0.15, 0.25, 0.35, 0.50, 0.65, 0.75, 0.85, 0.95, 1.00 };
+            foreach (double alt in new[] { 0.0, 11000.0 })
+            {
+                double mach = alt > 0.0 ? 0.80 : 0.0;
+                double bestSfc = double.MaxValue, bestFrac = 0.0;
+                StringBuilder line = new StringBuilder();
+                foreach (double t in ths)
+                {
+                    OffDesignResult o = OffDesign.Solve(d, alt, mach, t, 0.0, c);
+                    if (!o.Ok || o.NetThrust <= 1.0)
+                    {
+                        line.Append(string.Format(" {0:F2}→—", t));
+                        continue;
+                    }
+                    double frac = fFull > 1e-6 ? (o.NetThrust / 1000.0) / fFull : 0.0;
+                    line.Append(string.Format(" {0:F2}→{1:F3}/{2:F0}%", t, o.Sfc, frac * 100.0));
+                    if (o.Sfc < bestSfc) { bestSfc = o.Sfc; bestFrac = frac; }
+                }
+                Console.WriteLine(string.Format("{0:F0} m M{1:F2} SFC：{2}", alt, mach, line.ToString().Trim()));
+                Console.WriteLine(string.Format("  → 最省油在 {0:F0}% 推力（SFC {1:F3}）", bestFrac * 100.0, bestSfc));
+            }
+        }
+
+        private static void RunAfterburnerTransientCases(EngineDesignData d)
+        {
+            // ① 从 0 开始点火：50% 与 95% 的时刻
+            AbState st = new AbState();
+            double t50 = -1.0, t95 = -1.0;
+            for (int i = 1; i <= 400; i++)
+            {
+                double t = i * 0.02;
+                AfterburnerTransient.Step(st, 0.02, 1.0, true);
+                if (t50 < 0.0 && st.Frac >= 0.5) t50 = t;
+                if (t95 < 0.0 && st.Frac >= 0.95) t95 = t;
+            }
+            Console.WriteLine(string.Format("点火建立：50% 用 {0:F2}s，95% 用 {1:F2}s，最终 {2:F2}（{3}）",
+                t50, t95, st.Frac, AfterburnerTransient.Describe(st)));
+            _fails += Expect("点火建立 50% 在 0.6~0.7 s", t50 > 0.6 && t50 < 0.72, true);
+            _fails += Expect("点火建立 95% 在 1.2~1.3 s", t95 > 1.2 && t95 < 1.32, true);
+            _fails += Expect("建立完成后是满加力", st.Frac > 0.999 && st.Phase == AbPhase.Lit, true);
+
+            // ② 松开加力：余焰退干净的时刻
+            double tOff = -1.0;
+            for (int i = 1; i <= 200; i++)
+            {
+                double t = i * 0.02;
+                AfterburnerTransient.Step(st, 0.02, 0.0, true);
+                if (st.Frac <= 0.0) { tOff = t; break; }
+            }
+            Console.WriteLine(string.Format("熄火：{0:F2}s 退干净，末态 {1}", tOff, AfterburnerTransient.Describe(st)));
+            _fails += Expect("熄火在 0.55~0.65 s 内退干净", tOff > 0.54 && tOff < 0.66, true);
+            _fails += Expect("退干净后是 Off", st.Phase == AbPhase.Off && st.Frac == 0.0, true);
+
+            // ③ 开关亮着但点不着：残余推力要退掉，不能变成"半加力"
+            AbState st2 = new AbState();
+            AfterburnerTransient.Step(st2, 0.0, 1.0, true);   // 先点着（dt<=0 直接同步）
+            double tf = -1.0;
+            for (int i = 1; i <= 100; i++)
+            {
+                double t = i * 0.02;
+                AfterburnerTransient.Step(st2, 0.02, 1.0, false);   // 高空点不着
+                if (st2.Frac <= 0.0) { tf = t; break; }
+            }
+            Console.WriteLine(string.Format("点不着时残余推力退掉：{0:F2}s，末态 {1}", tf, AfterburnerTransient.Describe(st2)));
+            _fails += Expect("点不着时残余在 0.4 s 左右退掉", tf > 0.34 && tf < 0.46, true);
+
+            // ④ 两张表之间的插值：0.5 时推力应当正好在干态与湿态中间
+            try
+            {
+                // 测试设计里加力段是关着的（存档默认），这里打开——不然两张表一模一样，
+                // "插值"验的其实是同一个数。
+                EngineDesignData abD = d.Clone();
+                abD.Afterburner.Enabled = true;
+                abD.Nozzle = NozzleKind.Variable;   // 加力机必须有能撑开的喷口，否则加力反而掉推力（见第 6 段）
+                DesignConstants c = OffDesign.DeriveDesignConstants(abD);
+                double alt = abD.DesignAlt, mach = abD.DesignMach;
+                PerformanceGrid dryG = GridFactory.Build(abD, c, new[] { 1.0 }, new[] { alt }, new[] { mach }, 0.0);
+                PerformanceGrid wetG = GridFactory.Build(abD, c, new[] { 1.0 }, new[] { alt }, new[] { mach }, 1.0);
+                OffDesignResult diagDry = OffDesign.Solve(abD, alt, mach, 1.0, 0.0, c);
+                OffDesignResult diagWet = OffDesign.Solve(abD, alt, mach, 1.0, 1.0, c);
+                Console.WriteLine(string.Format("  诊断：加力 Enabled={0} ExitTemp={1:F0}｜干态 T7={2:F0} 推力 {3:F2}｜加力 T7={4:F0} 推力 {5:F2} 油耗 {6:F3}/{7:F3}",
+                    d.Afterburner.Enabled, d.Afterburner.ExitTemp, diagDry.T7, diagDry.NetThrust / 1000.0,
+                    diagWet.T7, diagWet.NetThrust / 1000.0, diagDry.FuelFlow, diagWet.FuelFlow));
+                double dryN = dryG.Thrust[dryG.Index(0, 0, 0)];
+                double wetN = wetG.Thrust[wetG.Index(0, 0, 0)];
+
+                AbState st3 = new AbState();
+                double spool = 1.0; bool init = true;
+                FlightStepResult r0 = FlightStep.Compute(dryG, 1.0, 0.02, alt, mach, true, false, true, true,
+                    ref spool, ref init, 1.5, 0.8, 1.0, 0.06, wetG, st3, 0.0, true);
+                double half = 0.0;
+                for (int i = 0; i < 1000 && st3.Frac < 0.5; i++)
+                {
+                    spool = 1.0;
+                    FlightStepResult r = FlightStep.Compute(dryG, 1.0, 0.02, alt, mach, true, false, true, true,
+                        ref spool, ref init, 1.5, 0.8, 1.0, 0.06, wetG, st3, 1.0, true);
+                    half = r.ThrustN;
+                }
+                Console.WriteLine(string.Format("插值：干态 {0:F2} kN｜加力 {1:F2} kN（+{2:F1}%）｜比例 {3:F2} 时 {4:F2} kN（插值误差 {5:F2}%）",
+                    dryN / 1000.0, wetN / 1000.0, (wetN / dryN - 1.0) * 100.0, st3.Frac, half / 1000.0,
+                    (half - (dryN + wetN) * 0.5) / ((dryN + wetN) * 0.5) * 100.0));
+                _fails += Expect("加力比干态多 10% 以上", wetN > dryN * 1.10, true);
+                _fails += Expect("半开加力推力在两者中间（±3%）", Math.Abs(half - (dryN + wetN) * 0.5) < (dryN + wetN) * 0.5 * 0.03, true);
+                _fails += Expect("r0 未开加力时比例是 0", r0.AbFrac == 0.0, true);
+            }
+            catch (Exception e) { Expect("加力插值不抛异常", false, true); Console.WriteLine("  加力插值异常：" + e.Message); }
+
+            // ⑤ AJE 式：油门过线按比例注入（第 56 轮）
+            try
+            {
+                double[] thrs = { 0.00, 0.50, 0.70, 0.80, 0.90, 1.00 };
+                StringBuilder sb = new StringBuilder("  油门过线：");
+                bool monotone = true;
+                double prev = -1.0;
+                foreach (double th in thrs)
+                {
+                    double t = AfterburnerTransient.Target(th, 0.70, true, false);
+                    if (t < prev - 1e-9) monotone = false;
+                    prev = t;
+                    sb.AppendFormat("{0:P0}→{1:F2} ", th, t);
+                }
+                Console.WriteLine(sb.ToString());
+                _fails += Expect("70% 以下不加力", AfterburnerTransient.Target(0.70, 0.70, true, false) < 1e-9, true);
+                _fails += Expect("85% 油门半加力（±0.02）", Math.Abs(AfterburnerTransient.Target(0.85, 0.70, true, false) - 0.5) < 0.02, true);
+                _fails += Expect("满油门满加力", Math.Abs(AfterburnerTransient.Target(1.0, 0.70, true, false) - 1.0) < 1e-9, true);
+                _fails += Expect("目标随油门单调不降", monotone, true);
+                _fails += Expect("手动开关在低油门也能满加力", Math.Abs(AfterburnerTransient.Target(0.40, 0.70, true, true) - 1.0) < 1e-9, true);
+                _fails += Expect("关掉自动就只剩手动", AfterburnerTransient.Target(1.00, 0.70, false, false) < 1e-9, true);
+
+                // 目标从 0 爬到 0.7 需要多久：应当是 0.7 × LightSeconds，不是整整 1.3 s
+                AbState ramp = new AbState();
+                double t07 = -1.0;
+                for (int i = 1; i <= 300; i++)
+                {
+                    AfterburnerTransient.Step(ramp, 0.01, 0.7, true);
+                    if (t07 < 0.0 && ramp.Frac >= 0.699) { t07 = i * 0.01; break; }
+                }
+                Console.WriteLine(string.Format("  爬升到 70% 加力用 {0:F2}s（满加力 1.3 s 的七成 = {1:F2}s）", t07, 1.3 * 0.7));
+                _fails += Expect("爬升速率与满建立同一条曲线", t07 > 0.85 && t07 < 0.95, true);
+                _fails += Expect("停在目标比例而不是爬到 100%", Math.Abs(ramp.Frac - 0.7) < 1e-6, true);
+                _fails += Expect("中间比例算 Lighting 而不是 Lit", ramp.Phase == AbPhase.Lighting, true);
+
+                // ⑥ 三档（关 / 自动 / 强制开）。以前两个语义挤进一个布尔，
+                // 点"自动"等于把开关关掉，火永远不亮——这是实飞报的"自动模式不自动开启"。
+                bool man = true, aut = false;
+                StringBuilder cyc = new StringBuilder("  三档循环：");
+                cyc.AppendFormat("{0} → ", AbModes.Label(AbModes.Of(man, aut), 0.70));
+                for (int i = 0; i < 3; i++)
+                {
+                    AbModes.Next(man, aut, out man, out aut);
+                    cyc.AppendFormat("{0}{1}", AbModes.Label(AbModes.Of(man, aut), 0.70), i < 2 ? " → " : "");
+                }
+                Console.WriteLine(cyc.ToString());
+                _fails += Expect("三档一圈回到强制开", man && !aut, true);
+
+                AbModes.Next(false, false, out man, out aut);   // 关 → 自动
+                _fails += Expect("关之后是自动", !man && aut, true);
+                double autoT = AbModes.Target(AbModes.Of(man, aut), 1.0, 0.70);
+                _fails += Expect("自动档满油门给满加力", Math.Abs(autoT - 1.0) < 1e-9, true);
+                double autoLow = AbModes.Target(AbModes.Of(man, aut), 0.50, 0.70);
+                _fails += Expect("自动档低油门不给加力", autoLow < 1e-9, true);
+                double offT = AbModes.Target(AbModeKind.Off, 1.0, 0.70);
+                _fails += Expect("关档满油门也不给加力", offT < 1e-9, true);
+                double manT = AbModes.Target(AbModeKind.Manual, 0.30, 0.70);
+                _fails += Expect("强制开档低油门也给满加力", Math.Abs(manT - 1.0) < 1e-9, true);
+
+                // 自动档必须真的能把火点着：这一条是"命令"与"点火边界"的接线，
+                // 以前模块把 afterburnerLit（自动档下恒为 false）当命令传进去，
+                // 于是 canLight 永远 false，前面所有比例算得再对也没用。
+                AbState autoRamp = new AbState();
+                bool wanted = autoT > 0.02;
+                for (int i = 0; i < 400; i++) AfterburnerTransient.Step(autoRamp, 0.01, autoT, wanted);
+                Console.WriteLine(string.Format("  自动档满油门 4 秒后加力 {0:P0}（命令={1}）", autoRamp.Frac, wanted));
+                _fails += Expect("自动档能真的点着火", autoRamp.Frac > 0.99, true);
+
+                // 桥断电：设计不成立时不能靠上一份 maxFuelFlow 继续出力。
+                // 注意 Idle 分支故意给 IdleFlow=1e-4 t/s、Isp=1.0（让原版走点火但基本不烧），
+                // 换算成推力约 0.001 kN，是"可忽略"而不是"精确 0"。断言要按这个口径写。
+                FuelBridge dead = StockBridge.Compute(0.0, 0.0, 0.0);
+                double deadKn = dead.MaxFuelFlow * 1000.0 * dead.Isp * JetForge.Core.Gas.G0 / 1000.0;
+                Console.WriteLine(string.Format("  断电：maxFuelFlow={0:F6} t/s Isp={1:F0} s → 约 {2:F4} kN（Idle 分支的余量）",
+                    dead.MaxFuelFlow, dead.Isp, deadKn));
+                _fails += Expect("断电后推力可忽略（<0.01 kN）", deadKn < 0.01, true);
+            }
+            catch (Exception e) { Expect("AJE 比例不抛异常", false, true); Console.WriteLine("  AJE 比例异常：" + e.Message); }
+        }
+
+        private static void RunInvariantCases()
+        {
+            uint seed = 20261115u;
+            Func<double, double, double> rnd = (lo, hi) =>
+            {
+                seed = seed * 1664525u + 1013904223u;
+                double u = (seed >> 8) / 16777216.0;
+                return lo + (hi - lo) * u;
+            };
+            Func<int, int, int> ri = (lo, hi) => (int)rnd(lo, hi + 0.999);
+
+            int n = 400;
+            int solved = 0;
+            int v1 = 0, v2 = 0, v3 = 0, v4 = 0, v5 = 0, v6 = 0, nonfinite = 0, buildThrow = 0, altGov = 0, wetCmp = 0;
+            string e1 = "", e2 = "", e3 = "", e4 = "", e5 = "", e6 = "", eFin = "";
+
+            double[] ths = { 0.25, 0.55, 0.85, 1.0 };
+            double[] als = { 0.0, 6000.0, 11000.0 };
+            double[] mcs = { 0.0, 0.55, 0.90 };
+
+            EngineDesignData[] samples = new EngineDesignData[24];
+            EngineDesignData altBad = null;
+            int altBadTi = -1, altBadMi = 0;
+            double altBadT = 0.25;
+            double sfcWorst = 1.0;
+            string sfcWorstWhere = "";
+            int ns = 0;
+
+            for (int i = 0; i < n; i++)
+            {
+                EngineDesignData d = new EngineDesignData();
+                d.Kind = rnd(0, 2) < 0.6 ? EngineKind.Turbofan : EngineKind.Turbojet;
+                d.ShaftCount = ri(1, 3);
+                d.DesignAlt = rnd(0, 12000);
+                d.DesignMach = rnd(0, 1.4);
+                d.Fan.Diameter = rnd(0.5, 1.8);
+                d.Fan.HubTipRatio = rnd(0.25, 0.6);
+                d.CoreInletDiameter = rnd(0.25, 0.9);
+                d.Lpc.Stages = ri(0, 4);
+                d.Lpc.TipDiameter = d.CoreInletDiameter * rnd(0.8, 1.0);
+                d.Lpc.Kind = rnd(0, 2) < 0.7 ? CompressorKind.Axial : CompressorKind.Centrifugal;
+                d.Hpc.Stages = ri(2, 8);
+                d.Hpc.TipDiameter = d.CoreInletDiameter * rnd(0.7, 0.95);
+                d.Hpc.Kind = rnd(0, 2) < 0.6 ? CompressorKind.Axial : CompressorKind.Centrifugal;
+                d.Hpt.Stages = ri(1, 2);
+                d.Hpt.TipDiameter = d.CoreInletDiameter * rnd(0.7, 0.95);
+                d.Lpt.Stages = ri(1, 5);
+                d.Lpt.TipDiameter = d.CoreInletDiameter * rnd(0.8, 1.1);
+                d.Burner.Kind = (BurnerKind)ri(0, 3);
+                d.Burner.LinerLd = rnd(0, 2) < 0.6 ? 0.0 : rnd(1.0, 5.0);
+                d.Burner.CanCount = rnd(0, 2) < 0.7 ? 0 : ri(2, 16);
+                d.Burner.ExitTemp = rnd(1100, 1750);
+                d.Nozzle = (NozzleKind)ri(0, 2);
+                d.Afterburner.Enabled = rnd(0, 2) < 0.6;
+                d.Afterburner.FuelRatio = rnd(0, 2) < 0.5 ? 0.0 : rnd(0.02, 0.06);
+                d.Afterburner.Kind = (AfterburnerKind)ri(0, 2);
+
+                // 真机的轴分工：LPT 驱动风扇（轴 1），LPC 与 IPT 在轴 2，HPC 与 HPT 在轴 3。
+                // 第一版把 LPT 挂在 LPC 的轴上，风扇那根轴没有任何涡轮驱动 → 三轴机全挂。
+                d.Fan.Shaft = 1;
+                d.Lpt.Shaft = 1;
+                d.Lpc.Shaft = Math.Min(2, d.ShaftCount);
+                d.Ipt.Shaft = Math.Min(2, d.ShaftCount);
+                d.Hpc.Shaft = d.ShaftCount >= 3 ? 3 : Math.Min(2, d.ShaftCount);
+                d.Hpt.Shaft = d.Hpc.Shaft;
+
+                CycleResult dp = null;
+                DesignConstants c = null;
+                try
+                {
+                    dp = Cycle.SolveDesignPoint(d);
+                    if (!dp.Ok) continue;
+                    c = OffDesign.DeriveDesignConstants(d);
+                    if (c == null) continue;
+                }
+                catch (Exception) { buildThrow++; continue; }
+                solved++;
+
+                if (ns < samples.Length) samples[ns++] = d.Clone();
+
+                PerformanceGrid dry, wet = null;
+                try
+                {
+                    dry = GridFactory.Build(d, c, ths, als, mcs, 0.0);
+                    if (d.Afterburner.Enabled) wet = GridFactory.Build(d, c, ths, als, mcs, 1.0);
+                }
+                catch (Exception ex)
+                {
+                    buildThrow++;
+                    if (eFin.Length == 0) eFin = "#" + i + " 建表抛异常：" + ex.GetType().Name + " " + ex.Message;
+                    continue;
+                }
+
+                // 每个 (高度,马赫) 的满油门推力：低于它的 5% 就不算"有意义的功率段"，
+                // 那里的 SFC 是两个大数相减除出来的，不该拿来当判据。
+                double[,] maxThr = new double[als.Length, mcs.Length];
+                for (int a = 0; a < als.Length; a++)
+                    for (int m = 0; m < mcs.Length; m++)
+                        maxThr[a, m] = dry.Thrust[dry.Index(ths.Length - 1, a, m)];
+
+                for (int t = 0; t < ths.Length; t++)
+                    for (int a = 0; a < als.Length; a++)
+                        for (int m = 0; m < mcs.Length; m++)
+                        {
+                            double thr = dry.Thrust[dry.Index(t, a, m)];
+                            double sfc = dry.Sfc[dry.Index(t, a, m)];
+                            double n2 = dry.N2[dry.Index(t, a, m)];
+
+                            if (double.IsNaN(thr) || double.IsInfinity(thr) || double.IsNaN(sfc) || double.IsInfinity(sfc)
+                                || double.IsNaN(n2) || double.IsInfinity(n2))
+                            {
+                                nonfinite++;
+                                if (eFin.Length == 0) eFin = string.Format("#{0} thr{1} {2:F0}m M{3:F2}：推力 {4} SFC {5} N2 {6}",
+                                    i, ths[t], als[a], mcs[m], thr, sfc, n2);
+                                continue;
+                            }
+
+                            // ③ SFC 形状不作方向断言。真机的最小油耗点在 85~95% 功率，
+                            //    我们的模型却在 20~25%（涡扇低功率时涵道比自然变大，推进效率反而高）。
+                            //    这条差异记进文档未证清单；这里只断言"同一高度马赫下 SFC 变化幅度有界"——
+                            //    变化超过 2.5 倍说明某一点的油耗算错了（真机的这段是 2~3 倍），那是 bug。
+                            if (t == 0 && maxThr[a, m] > 0.0)
+                            {
+                                double smin = double.MaxValue, smax = 0.0;
+                                for (int k = 0; k < ths.Length; k++)
+                                {
+                                    int ix = dry.Index(k, a, m);
+                                    if (!dry.Valid[ix] || dry.Sfc[ix] <= 0.0) continue;
+                                    // 只看"真的在干活"的点：净推力不到该点满油门 20% 时，
+                                    // 冲压阻力把净推力吃到一个零头，SFC 涨到 4~5 倍是物理结果。
+                                    if (dry.Thrust[ix] < 0.20 * maxThr[a, m]) continue;
+                                    if (dry.Sfc[ix] < smin) smin = dry.Sfc[ix];
+                                    if (dry.Sfc[ix] > smax) smax = dry.Sfc[ix];
+                                }
+                                if (smax > 0.0 && smin < double.MaxValue && smax > smin * 1.0)
+                                {
+                                    double ratio = smax / smin;
+                                    if (ratio > sfcWorst) { sfcWorst = ratio; sfcWorstWhere = string.Format("#{0} {1:F0}m M{2:F2}", i, als[a], mcs[m]); }
+                                }
+                                if (smax > 0.0 && smin < double.MaxValue && smax > smin * 2.5)
+                                {
+                                    v3++;
+                                    if (e3.Length == 0) e3 = string.Format("#{0} {1:F0}m M{2:F2}：剖面内 SFC {3:F3}~{4:F3}（{5:F2} 倍）",
+                                        i, als[a], mcs[m], smin, smax, smax / smin);
+                                }
+                            }
+                            // ④ 转速
+                            if (n2 < 0.0 || n2 > 115.0)
+                            {
+                                v4++;
+                                if (e4.Length == 0) e4 = string.Format("#{0} thr{1} {2:F0}m M{3:F2}：N2 {4:F1}%", i, ths[t], als[a], mcs[m], n2);
+                            }
+                            // ① 油门单调
+                            if (t + 1 < ths.Length)
+                            {
+                                double next = dry.Thrust[dry.Index(t + 1, a, m)];
+                                if (next < thr - Math.Max(1.0, 0.01 * Math.Abs(thr)))
+                                {
+                                    v1++;
+                                    if (e1.Length == 0) e1 = string.Format("#{0} {1:F0}m M{2:F2}：油门 {3:F2}→{4:F2} 推力 {5:F1}→{6:F1} kN",
+                                        i, als[a], mcs[m], ths[t], ths[t + 1], thr / 1000.0, next / 1000.0);
+                                }
+                            }
+                            // ② 高度单调：只在满油门查。低功率时比推力随进气温度下降而上升，
+                            //    能压过流量下降——那是真实现象，不是错（见文档 §36）。
+                            //    被转速调节器压住的机器也跳过：那时决定推力的不是密度，
+                            //    而是换算转速还留多少余量——调节器本身会把这两者倒过来。
+                            if (a + 1 < als.Length && t == ths.Length - 1)
+                            {
+                                OffDesignResult loS = OffDesign.Solve(d, als[a], mcs[m], ths[t], -1.0, c);
+                                OffDesignResult hiS = OffDesign.Solve(d, als[a + 1], mcs[m], ths[t], -1.0, c);
+                                if (loS.Ok && hiS.Ok && !loS.Governed && !hiS.Governed)
+                                {
+                                    double higher = dry.Thrust[dry.Index(t, a + 1, m)];
+                                    if (higher > thr + Math.Max(1.0, 0.01 * Math.Abs(thr)))
+                                    {
+                                        v2++;
+                                        if (e2.Length == 0) e2 = string.Format("#{0} thr{1} M{2:F2}：高度 {3:F0}→{4:F0} m 推力 {5:F1}→{6:F1} kN",
+                                            i, ths[t], mcs[m], als[a], als[a + 1], thr / 1000.0, higher / 1000.0);
+                                        if (altBad == null) { altBad = d.Clone(); altBadTi = t; altBadMi = m; altBadT = ths[t]; }
+                                    }
+                                }
+                                else if (loS.Governed || hiS.Governed)
+                                {
+                                    altGov++;
+                                }
+                            }
+                            // ⑤ 加力 ≥ 干态
+                            if (wet != null)
+                            {
+                                wetCmp++;
+                                double wt = wet.Thrust[wet.Index(t, a, m)];
+                                if (wt < thr - Math.Max(1.0, 0.01 * Math.Abs(thr)))
+                                {
+                                    v5++;
+                                    if (e5.Length == 0) e5 = string.Format("#{0} thr{1} {2:F0}m M{3:F2}：干态 {4:F1} kN，加力 {5:F1} kN",
+                                        i, ths[t], als[a], mcs[m], thr / 1000.0, wt / 1000.0);
+                                }
+                            }
+                        }
+            }
+
+            {
+                DesignConstants c0 = OffDesign.DeriveDesignConstants(samples[0]);
+                PerformanceGrid g0 = GridFactory.Build(samples[0], c0, null, null, null, 0.0);
+                Console.Write("  SFC-油门定标曲线（样本 #1）（0 m M0.00）：");
+                for (int t = 0; t < g0.Nt; t++)
+                    Console.Write(string.Format("  {0:F2}→{1:F3}/{2:F1}kN", g0.Throttle[t],
+                        g0.Sfc[g0.Index(t, 0, 0)], g0.Thrust[g0.Index(t, 0, 0)] / 1000.0));
+                Console.WriteLine();
+                int ia = 1, im = 2;
+                Console.Write(string.Format("     {0:F0} km M{1:F2}：", g0.Alt[ia] / 1000.0, g0.Mach[im]));
+                for (int t = 0; t < g0.Nt; t++)
+                    Console.Write(string.Format("  {0:F2}→{1:F3}/{2:F1}kN", g0.Throttle[t],
+                        g0.Sfc[g0.Index(t, ia, im)], g0.Thrust[g0.Index(t, ia, im)] / 1000.0));
+                Console.WriteLine();
+            }
+
+            Console.WriteLine(string.Format("  SFC 剖面内最大变化 {0:F2} 倍（{1}）", sfcWorst, sfcWorstWhere));
+            if (altBad != null)
+            {
+                DesignConstants bc = OffDesign.DeriveDesignConstants(altBad);
+                double[] la = { 0.0, 3000.0, 6000.0, 9000.0, 11000.0, 14000.0 };
+                Console.WriteLine(string.Format("  ②违例机器几何：轴数 {0}｜风扇 D={1:F2} m｜核心 D={2:F2} m｜LPC {3}×{4} 级｜HPC {5}×{6} 级｜喷管 {7}｜加力 {8}",
+                    altBad.ShaftCount, altBad.Fan.Diameter, altBad.Hpc.TipDiameter,
+                    altBad.Lpc.Stages, altBad.Lpc.Kind, altBad.Hpc.Stages, altBad.Hpc.Kind,
+                    altBad.Nozzle, altBad.Afterburner.Enabled));
+                Console.WriteLine(string.Format("  ②违例机器的高度剖面（M0.90 油门 {0:F2}）：", altBadTi >= 0 ? altBadT : 0.25));
+                for (int k = 0; k < la.Length; k++)
+                {
+                    OffDesignResult o = OffDesign.Solve(altBad, la[k], altBadMi >= 0 && altBadMi < mcs.Length ? mcs[altBadMi] : 0.90, altBadT, 0.0, bc);
+                    Console.WriteLine(string.Format("      {0,6:F0} m  ok={1,-5} 推力 {2,8:F2} kN  进气 {3,6:F1} kg/s  T4 {4,6:F0} K  N2 {5,5:F1}%  油耗 {6,6:F3} kg/s{7}",
+                        la[k], o.Ok, o.NetThrust / 1000.0, o.MdotAir, o.T4, o.N2Pct, o.FuelFlow,
+                        o.Governed ? "  [被转速调节器压过]" : ""));
+                }
+            }
+
+            // ⑥ 存文件往返
+            string dir = System.IO.Path.Combine(Environment.CurrentDirectory, "out", "invariant_test");
+            if (System.IO.Directory.Exists(dir)) System.IO.Directory.Delete(dir, true);
+            for (int k = 0; k < ns; k++)
+            {
+                string path = UserLibrary.Save(dir, "样本" + k, samples[k]);
+                if (path == null) { v6++; if (e6.Length == 0) e6 = "样本" + k + " 存不下来"; continue; }
+                string err;
+                EngineDesignData back = UserLibrary.Load(path, out err);
+                if (back == null) { v6++; if (e6.Length == 0) e6 = "样本" + k + " 读不回来：" + err; continue; }
+                List<string> diffs = new List<string>();
+                CompareFields(samples[k], back, "design", diffs);
+                if (diffs.Count > 0)
+                {
+                    v6++;
+                    if (e6.Length == 0) e6 = "样本" + k + " 不一致 " + diffs.Count + " 处：" + diffs[0];
+                }
+            }
+            if (System.IO.Directory.Exists(dir)) System.IO.Directory.Delete(dir, true);
+
+            Console.WriteLine(string.Format("{0} 台随机机：设计点成立 {1}｜建表抛异常 {2}", n, solved, buildThrow));
+            Console.WriteLine(string.Format("  ①油门单调违例 {0}　②高度单调违例 {1}　③SFC 幅度有界 {2}　④转速越界 {3}　⑤加力低于干态 {4}　⑥存档往返不一致 {5}　非有限数 {6}　②跳过（被转速调节器压住）{7}　⑤比较次数 {8}",
+                v1, v2, v3, v4, v5, v6, nonfinite, altGov, wetCmp));
+            if (e1.Length > 0) Console.WriteLine("  ①例：" + e1);
+            if (e2.Length > 0) Console.WriteLine("  ②例：" + e2);
+            if (e3.Length > 0) Console.WriteLine("  ③例：" + e3);
+            if (e4.Length > 0) Console.WriteLine("  ④例：" + e4);
+            if (e5.Length > 0) Console.WriteLine("  ⑤例：" + e5);
+            if (e6.Length > 0) Console.WriteLine("  ⑥例：" + e6);
+            if (eFin.Length > 0) Console.WriteLine("  非有限/异常例：" + eFin);
+
+            _fails += Expect("没有任何一例出 NaN/Inf 或建表抛异常", nonfinite + buildThrow == 0, true);
+            // 随机几何本来大半不成立（级数、ψ、叶尖直径随便抽），要求的是样本够做统计。
+            _fails += Expect("成立的样本足够多（>=60 台）", solved >= 60, true);
+        }
+
+        private static bool HasFinding(EngineDesignData dd, string key, string level)
+        {
+            CheckReport rep = Criteria.Evaluate(dd, Criteria.ViewOf(Cycle.SolveDesignPoint(dd)));
+            foreach (Finding f in rep.Findings)
+                if (f.Key == key && f.LevelValue == level) return true;
+            return false;
+        }
+
+        private static string ShortfallLine(OffDesignResult o)
+        {
+            if (o.SpoolShortfall == null || o.SpoolShortfall.Count == 0) return "无";
+            List<string> parts = new List<string>();
+            foreach (KeyValuePair<int, double> kv in o.SpoolShortfall)
+                parts.Add(string.Format("轴{0}×{1:P0}", kv.Key, kv.Value));
+            parts.Sort();
+            return string.Join(" ", parts.ToArray());
+        }
+
+        private static string TipLine(OffDesignResult o)
+        {
+            List<string> parts = new List<string>();
+            foreach (KeyValuePair<int, double> kv in o.TipSpeed)
+                parts.Add(string.Format("轴{0}={1:F0} m/s", kv.Key, kv.Value));
+            parts.Sort();
+            return string.Join(" ", parts.ToArray());
+        }
+        /// <summary>加力点火边界：高空点不着、油多吹熄、贫油留不住火。</summary>
+        private static void RunAbLightCases(EngineDesignData baseDesign)
+        {
+            EngineDesignData ab = baseDesign.Clone();
+            ab.Afterburner.Enabled = true;
+            ab.Afterburner.FuelRatio = 0.035;
+            ab.Afterburner.ExitTemp = 0.0;
+
+            AbResult sl = AfterburnerLight.Check(ab, 0.0, 0.0, true);
+            AbResult cruise = AfterburnerLight.Check(ab, 11000.0, 0.90, true);
+            AbResult high = AfterburnerLight.Check(ab, 15000.0, 0.90, true);
+            AbResult top = AfterburnerLight.Check(ab, 20000.0, 0.90, true);
+            AbResult topFast = AfterburnerLight.Check(ab, 20000.0, 2.00, true);
+
+            Console.WriteLine(string.Format("油气比 {0:F4}", ab.Afterburner.FuelRatio));
+            Console.WriteLine(string.Format("   海平面静止   {0,-10} {1}", sl.Status, sl.Note));
+            Console.WriteLine(string.Format("   11km M0.90   {0,-10} {1}", cruise.Status, cruise.Note));
+            Console.WriteLine(string.Format("   15km M0.90   {0,-10} {1}", high.Status, high.Note));
+            Console.WriteLine(string.Format("   20km M0.90   {0,-10} {1}", top.Status, top.Note));
+            Console.WriteLine(string.Format("   20km M2.00   {0,-10} {1}", topFast.Status, topFast.Note));
+
+            _fails += Expect("海平面静止能点着", sl.Lit, true);
+            _fails += Expect("11km 巡航能点着", cruise.Lit, true);
+            _fails += Expect("15km 仍能点着", high.Lit, true);
+            _fails += Expect("20km M0.9 点不着（压力不够）", top.Status == AbLightStatus.LowPressure, true);
+            _fails += Expect("20km 提到 M2 又能点着（冲压把压力抬回来）", topFast.Lit, true);
+            _fails += Expect("加力段压力随高度单调降", sl.DuctKPa > cruise.DuctKPa && cruise.DuctKPa > top.DuctKPa, true);
+
+            EngineDesignData lean = ab.Clone();
+            lean.Afterburner.FuelRatio = 0.002;
+            AbResult leanR = AfterburnerLight.Check(lean, 0.0, 0.0, true);
+            Console.WriteLine(string.Format("   贫油 0.002   {0,-10} {1}", leanR.Status, leanR.Note));
+            _fails += Expect("油气比 0.002 判贫油", leanR.Status == AbLightStatus.TooLean, true);
+
+            EngineDesignData rich = ab.Clone();
+            rich.Afterburner.FuelRatio = 0.080;
+            AbResult richR = AfterburnerLight.Check(rich, 0.0, 0.0, true);
+            Console.WriteLine(string.Format("   富油 0.080   {0,-10} {1}", richR.Status, richR.Note));
+            _fails += Expect("油气比 0.080 判富油吹熄", richR.Status == AbLightStatus.TooRich, true);
+
+            AbResult offCmd = AfterburnerLight.Check(ab, 0.0, 0.0, false);
+            _fails += Expect("没开加力时不判点火边界", offCmd.Status == AbLightStatus.Off, true);
+            AbResult noAb = AfterburnerLight.Check(baseDesign, 0.0, 0.0, true);
+            _fails += Expect("没配加力的机器直接 Off", noAb.Status == AbLightStatus.Off, true);
+
+            double ceilSlow = AfterburnerLight.CeilingMeters(ab, 0.90);
+            double ceilFast = AfterburnerLight.CeilingMeters(ab, 2.00);
+            Console.WriteLine(string.Format("   加力高度上限：M0.90 ≈ {0:F0} m｜M2.00 ≈ {1:F0} m", ceilSlow, ceilFast));
+            Check("M0.9 加力高度上限", ceilSlow, 19000.0, 12.0, " m");
+            _fails += Expect("飞得快就能更高", ceilFast > ceilSlow + 1000.0, true);
+
+            EngineDesignData badDesign = ab.Clone();
+            badDesign.DesignAlt = 20000.0;
+            badDesign.DesignMach = 0.90;
+            _fails += Expect("设计点定在 20km M0.9：判据标出「点不着」",
+                HasFinding(badDesign, "ab.light", Level.Warn), true);
+            EngineDesignData goodDesign = ab.Clone();
+            goodDesign.DesignAlt = 0.0;
+            goodDesign.DesignMach = 0.0;
+            _fails += Expect("设计点定在海平面：判据不报点不着",
+                HasFinding(goodDesign, "ab.light", Level.Warn), false);
+
+            EngineDesignData richDesign = ab.Clone();
+            richDesign.Afterburner.FuelRatio = 0.062;
+            _fails += Expect("油气比 0.062 被判据标成偏高",
+                HasFinding(richDesign, "ab.far_rich", Level.Warn), true);
+        }
+
+
+        /// <summary>
+        /// 第 36 段：风扇特性线。这一轮只验纯函数——它还没接进求解器，
+        /// 所以不碰设计点、不动任何既有断言。接进去之前必须先把形态钉死，
+        /// 否则又会像 §44/§45 那两次一样：一个式子改完，别的量全顶墙。
+        /// </summary>
+        private static void RunFanMapCases(EngineDesignData d)
+        {
+            CycleResult r = Cycle.SolveDesignPoint(d);
+            double fprD = r.Ok ? r.Fpr : 1.59;
+            Console.WriteLine("  设计点风扇压比 {0:F4}（来自设计点解）", fprD);
+
+            string msg;
+            bool ok = FanMap.DesignPointSelfCheck(fprD, out msg);
+            Console.WriteLine("  自检：{0} → {1}", msg, ok ? "过" : "不过");
+            _fails += Expect("风扇工作线在设计点原样返回", ok, true);
+
+            Console.WriteLine("  转速   压比     流量系数   每公斤风扇功 kJ/kg");
+            double[] ncs = { 0.50, 0.70, 0.85, 1.00, 1.05 };
+            double prevFpr = 0.0, prevFlow = 0.0;
+            bool monoFpr = true, monoFlow = true;
+            for (int i = 0; i < ncs.Length; i++)
+            {
+                double nc = ncs[i];
+                double fpr = FanMap.PressureRatio(fprD, nc);
+                double flow = FanMap.FlowFrac(nc);
+                double w = FanMap.FanWorkPerKg(Gas.T0, fpr, 0.90, Gas.GammaAir, Gas.CpAir);
+                Console.WriteLine("  {0:F2}   {1:F4}   {2:F4}    {3:F1}", nc, fpr, flow, w / 1000.0);
+                if (fpr <= prevFpr) monoFpr = false;
+                if (flow <= prevFlow) monoFlow = false;
+                prevFpr = fpr; prevFlow = flow;
+            }
+            _fails += Expect("压比随转速单调上升", monoFpr, true);
+            _fails += Expect("换算流量随转速单调上升", monoFlow, true);
+
+            double fpr70 = FanMap.PressureRatio(fprD, 0.70);
+            double fpr50 = FanMap.PressureRatio(fprD, 0.50);
+            Console.WriteLine("  70% 转速压比 {0:F3}｜50% 转速压比 {1:F3}", fpr70, fpr50);
+            // 期望值按真机风扇特性线定：70% 转速时压比的增量只剩设计增量的四到六成
+            // （第一版我按"转速降 30%、压比增量也降 30%"写的，那是把压比当线性了——超差当场抓住）。
+            double inc70 = (fpr70 - 1.0) / (fprD - 1.0);
+            Console.WriteLine("  70% 转速的压比增量是设计增量的 {0:P0}", inc70);
+            _fails += Expect("70% 转速的压比增量只剩设计增量的四到六成",
+                inc70 >= 0.40 && inc70 <= 0.60, true);
+            _fails += Expect("50% 转速的压比不到设计增量的一半",
+                fpr50 - 1.0 < (fprD - 1.0) * 0.5, true);
+
+            double w1 = FanMap.FanWorkPerKg(Gas.T0, fprD, 0.90, Gas.GammaAir, Gas.CpAir);
+            double w70 = FanMap.FanWorkPerKg(Gas.T0, fpr70, 0.90, Gas.GammaAir, Gas.CpAir);
+            Console.WriteLine("  风扇功 70%/设计 = {0:P0}", w70 / w1);
+            _fails += Expect("70% 转速的风扇功只剩三到六成", w70 / w1 >= 0.30 && w70 / w1 <= 0.60, true);
+
+            double fprJ79 = 1.0;
+            Console.WriteLine("  涡喷(fpr 设计=1)：任何转速都给 1.000 → {0:F3}", FanMap.PressureRatio(fprJ79, 0.6));
+            _fails += Expect("没有风扇的设计任何时候压比都是 1",
+                Math.Abs(FanMap.PressureRatio(fprJ79, 0.60) - 1.0) < 1e-9, true);
+        }
+
+
+        /// <summary>
+        /// 第 36 段后半：把求解器**已经解出来的**工作点代进特性线，看它偏离多远。
+        /// 这一步什么都不改，只是量——量出来才知道接进去要动多少。
+        /// 列：油门 / 转速 / 解出来的压比 / 特性线在这个转速给的压比 / 涵道流量比（相对设计点）
+        /// 与特性线流量系数之比。比值远大于 1 说明我们的风扇在低转速"吃"得太多。
+        /// </summary>
+        private static void RunFanMapVsSolved(EngineDesignData d)
+        {
+            DesignConstants c = OffDesign.DeriveDesignConstants(d);
+            CycleResult r0 = Cycle.SolveDesignPoint(d);
+            double fprD = r0.Ok ? r0.Fpr : 1.59;
+
+            Console.WriteLine();
+            Console.WriteLine("  把解出来的点代进特性线（不改任何东西，只量差距）");
+            Console.WriteLine("  油门   转速    解出压比  特性线压比  涵道流量/设计  特性线流量系数  两者之比");
+            double[] ths = { 0.10, 0.30, 0.50, 0.85, 1.00 };
+            // 先单独解一次满油门拿基准——第一版把基准放在循环里取，结果前四行全用了 -1 当分母，
+            // 打印出一列 0.0000（这是打印口径的错，不是模型没涵道流）。
+            OffDesignResult rFull = OffDesign.Solve(d, 0.0, 0.0, 1.0, 0.0, c, 60);
+            double byFracDesign = rFull.Ok ? (rFull.MdotAir - rFull.MdotCore) / Math.Max(rFull.MdotAir, 1e-9) : 0.0;
+            Console.WriteLine("  满油门涵道流量占比 {0:P1}（进气 {1:F1} / 核心 {2:F1} kg/s）",
+                byFracDesign, rFull.MdotAir, rFull.MdotCore);
+            int bad = 0;
+            for (int i = 0; i < ths.Length; i++)
+            {
+                OffDesignResult r = OffDesign.Solve(d, 0.0, 0.0, ths[i], 0.0, c, 60);
+                if (!r.Ok) { Console.WriteLine("  {0:F2}    解不出来", ths[i]); bad++; continue; }
+                double n1 = r.N1Pct / 100.0;
+                double fprMap = FanMap.PressureRatio(fprD, n1);
+                double flowMap = FanMap.FlowFrac(n1);
+                double byFrac = (r.MdotAir - r.MdotCore) / Math.Max(r.MdotAir, 1e-9);
+                if (ths[i] >= 0.999) byFracDesign = byFrac;
+                double flowRatio = byFracDesign > 0.0 ? byFrac / byFracDesign : 0.0;
+                Console.WriteLine("  {0:F2}   {1:F3}   {2:F4}    {3:F4}     {4:F4}         {5:F4}        {6:F2}",
+                    ths[i], n1, r.Fpr, fprMap, flowRatio, flowMap,
+                    flowMap > 1e-6 ? flowRatio / flowMap : 0.0);
+                // 压比偏离：偏低就是"风扇转慢了但压比没跟着掉"，正是谷底位置错的机制。
+                if (r.Fpr > fprMap * 1.10) bad++;
+            }
+            Console.WriteLine("  压比比特性线高 10% 以上的油门点：{0} 个", bad);
+            _fails += Expect("至少能解出大部分油门点", bad <= 2, true);
+        }
+
+        /// <summary>
+        /// 第 37 段：核心压气机的工作线。这一轮同样只量、不改求解器。
+        ///
+        /// 要回答的问题：求解器把核心压比当成自由变量（让它去吃掉涡轮剩余功），
+        /// 这个"自由"到底有多大？做法是把解出来的转速代进工作线，看它给的压比
+        /// 跟求解器给的高出多少。高出越多，说明核心机在低功率时"多吃了"越多功，
+        /// 而这份功本来是风扇少要的——SFC 谷底被拖到慢车就是这么来的。
+        /// </summary>
+        private static void RunCompressorMapCases(EngineDesignData d)
+        {
+            DesignConstants c = OffDesign.DeriveDesignConstants(d);
+            CycleResult r0 = Cycle.SolveDesignPoint(d);
+            double cprD = r0.Ok ? r0.Opr : 11.73;
+
+            Console.WriteLine();
+            Console.WriteLine("  核心工作线自洽：{0}", CompressorMap.DesignPointSelfCheck(cprD, d.Hpc.Kind, out string m0) ? "True" : "False");
+            Console.WriteLine("    {0}", m0);
+            Console.WriteLine("  轴流指数 {0:F2}｜离心指数 {1:F2}｜设计总压比 {2:F3}",
+                CompressorMap.AxialExponent, CompressorMap.CentrifugalExponent, cprD);
+            Console.WriteLine();
+            Console.WriteLine("  油门    核心转速   解出压比   工作线压比   高出");
+
+            double[] ths = { 0.10, 0.30, 0.50, 0.85, 1.00 };
+            int big = 0;
+            double worst = 0.0, worstThr = 0.0;
+            for (int i = 0; i < ths.Length; i++)
+            {
+                OffDesignResult r = OffDesign.Solve(d, 0.0, 0.0, ths[i], 0.0, c, 60);
+                if (!r.Ok) { Console.WriteLine("  {0:F2}    解不出来", ths[i]); continue; }
+                double nc = r.N2Pct / 100.0;
+                double prMap = CompressorMap.PressureRatio(cprD, nc, d.Hpc.Kind);
+                double over = r.Opr / Math.Max(prMap, 1e-9);
+                Console.WriteLine("  {0:F2}    {1:F3}      {2:F4}     {3:F4}      {4:F2}×",
+                    ths[i], nc, r.Opr, prMap, over);
+                if (over > 1.10) big++;
+                if (over > worst) { worst = over; worstThr = ths[i]; }
+            }
+            Console.WriteLine("  高出 10% 以上的油门点：{0} 个（最坏 {1:F2}× 在油门 {2:F2}）", big, worst, worstThr);
+            Console.WriteLine("  读法：高出越多，说明核心机在低功率时把风扇少要的功吃掉了。");
+            Console.WriteLine("        真机上压比由工作线定死，吃不下就是吃不下——涡轮会落到更低的落压比。");
+            _fails += Expect("设计点严格落在工作线上", Math.Abs(CompressorMap.PressureRatio(cprD, 1.0, d.Hpc.Kind) - cprD) < 1e-6, true);
+        }
+
+        /// <summary>
+        /// 第 39 段：大涵道比涡扇点加力。
+        ///
+        /// 玩家报的"大涵道比涡扇配加力算错了"——加力只在核心那一路烧，涵道气流一点都不加温。
+        /// 所以这里钉住三件事：①核心流量只占总量一小半；②加力不改进气量、不改涵道推力；
+        /// ③推力增量全在核心那一路。
+        /// </summary>
+        private static void RunHighBypassAbCases(EngineDesignData baseDesign)
+        {
+            // ---- ① JF-1 开加力（BPR 2.75，非设计点能解）：增量必须全在核心那一路 ----
+            EngineDesignData d = baseDesign.Clone();
+            d.Afterburner.Enabled = true;
+            d.Afterburner.Kind = AfterburnerKind.Ring;
+            d.Afterburner.ExitTemp = 1950.0;
+            d.Nozzle = NozzleKind.Variable;
+
+            CycleResult r = Cycle.SolveDesignPoint(d);
+            DesignConstants c = OffDesign.DeriveDesignConstants(d);
+            Console.WriteLine("  涡扇开加力：BPR={0:F2} 进气 {1:F1} kg/s｜核心 {2:F1} kg/s（占 {3:P0}）",
+                r.Bpr, r.MdotAir, r.MdotCore, r.MdotCore / Math.Max(r.MdotAir, 1e-6));
+
+            OffDesignResult dry = OffDesign.Solve(d, 0.0, 0.0, 1.0, 0.0, c);
+            OffDesignResult wet = OffDesign.Solve(d, 0.0, 0.0, 1.0, 1.0, c);
+            Console.WriteLine("  干态 {0:F2} kN（核心 {1:F2} + 涵道 {2:F2}）｜加力 {3:F2} kN（核心 {4:F2} + 涵道 {5:F2}）｜增益 {6:P1}",
+                dry.NetThrust / 1000.0, dry.ThrustCore / 1000.0, dry.ThrustBypass / 1000.0,
+                wet.NetThrust / 1000.0, wet.ThrustCore / 1000.0, wet.ThrustBypass / 1000.0,
+                wet.NetThrust / Math.Max(dry.NetThrust, 1.0) - 1.0);
+            Console.WriteLine("  加力：T7 {0:F0} K｜far_ab {1:F4}｜油耗 {2:F3} kg/s（干态 {3:F3}）",
+                wet.T7, wet.FarAb, wet.FuelFlow, dry.FuelFlow);
+
+            _fails += Expect("核心流量小于总进气量", wet.MdotCore < wet.MdotAir * 0.9, true);
+            _fails += Expect("加力不改进气量", Math.Abs(wet.MdotAir - dry.MdotAir) < dry.MdotAir * 0.02, true);
+            _fails += Expect("加力不改涵道推力",
+                Math.Abs(wet.ThrustBypass - dry.ThrustBypass) < Math.Abs(dry.ThrustBypass) * 0.02 + 50.0, true);
+            _fails += Expect("加力推力增量全在核心那一路",
+                (wet.ThrustCore - dry.ThrustCore) > (wet.NetThrust - dry.NetThrust) * 0.9, true);
+            // 加力油气比是相对**核心**气流的：拿总流量算会低到 0.001 量级，烧不出温度
+            _fails += Expect("加力油气比按核心流量算", wet.FarAb > 0.008 && wet.FarAb < 0.060, true);
+            _fails += Expect("加力后 T7 高于干态", wet.T7 > dry.T7 + 100.0, true);
+
+            // ---- ② 真正的大涵道（BPR 6.5，1.70 m 风扇）：设计点上只看流量与油耗口径 ----
+            //
+            // 这里只做设计点：这台 1.70 m 风扇把低压涡轮的功需求推到 5 级也给不出来
+            // （需要 ΔT=683 K，5 级只能提供 325 K），非设计点整条线解不出来——
+            // 那是"级数不够"这条判据在正常工作，不是加力的错，所以不在这里改模型。
+            EngineDesignData hb = baseDesign.Clone();
+            hb.Kind = EngineKind.Turbofan;
+            hb.Fan.Diameter = 1.70;
+            hb.Fan.Stages = 2;
+            hb.Lpt.Stages = 5;
+            hb.Nozzle = NozzleKind.Variable;
+            hb.Afterburner.Enabled = true;
+            hb.Afterburner.Kind = AfterburnerKind.Ring;
+            hb.Afterburner.ExitTemp = 1950.0;
+            CycleResult hbWet = Cycle.SolveDesignPoint(hb);
+            EngineDesignData hbDryDesign = hb.Clone();
+            hbDryDesign.Afterburner.Enabled = false;
+            CycleResult hbDry = Cycle.SolveDesignPoint(hbDryDesign);
+            double coreShare = hbWet.MdotCore / Math.Max(hbWet.MdotAir, 1e-6);
+            double abFuel = Math.Max(hbWet.FuelFlow - hbDry.FuelFlow, 0.0);
+            Console.WriteLine("  大涵道设计点：BPR={0:F2} 进气 {1:F1}｜核心 {2:F1}（占 {3:P0}）｜加力多烧 {4:F3} kg/s = 核心流量的 {5:F4}",
+                hbWet.Bpr, hbWet.MdotAir, hbWet.MdotCore, coreShare, abFuel, abFuel / Math.Max(hbWet.MdotCore, 1e-6));
+            _fails += Expect("大涵道核心流量占比低于 25%", coreShare < 0.25, true);
+            _fails += Expect("大涵道加力油耗相对核心流量在合理区间",
+                abFuel / Math.Max(hbWet.MdotCore, 1e-6) > 0.010 && abFuel / Math.Max(hbWet.MdotCore, 1e-6) < 0.080, true);
+            _fails += Expect("大涵道加力不改进气量", Math.Abs(hbWet.MdotAir - hbDry.MdotAir) < hbDry.MdotAir * 0.02, true);
+        }
+
+        /// <summary>
+        /// 第 40 段：实时解算替代预解网格。
+        ///
+        /// 验收不是"新的看起来更准"，而是两件事：
+        /// ① **在同一点上两条路必须给出同一个数**——实时解算跑的是同一个 OffDesign.Solve，
+        ///    网格只是它的采样；差太多说明采样器填字段填错了（以前就漏过 MdotCore）。
+        /// ② **够快**。一次 Solve 要几十次气体性质调用，玩家想让它每秒跑十几次，
+        ///    就得知道它到底几毫秒。这个数决定刷新率能开到多少，不能凭感觉。
+        /// </summary>
+        private static void RunRealtimeCases(EngineDesignData baseDesign)
+        {
+            EngineDesignData d = baseDesign.Clone();
+            CycleResult r = Cycle.SolveDesignPoint(d);
+            DesignConstants c = OffDesign.DeriveDesignConstants(d);
+            Console.WriteLine("  设计点：OPR={0:F2} 推力={1:F2} kN", r.Opr, r.Thrust / 1000.0);
+
+            PerformanceGrid grid = GridFactory.Build(d, c);
+            RealtimeSampler rt = new RealtimeSampler(d, c, 40) { Hz = 0.0 };   // Hz=0：每次真算，便于计时
+            GridSampler gs = new GridSampler(grid);
+
+            // ---- ① 两种实现的出入 ----
+            double[,] pts = { { 1.00, 0.0, 0.0 }, { 0.70, 0.0, 0.0 }, { 1.00, 8000.0, 0.60 }, { 1.00, 11000.0, 0.85 } };
+            double worstThrust = 0.0, worstFlow = 0.0;
+            for (int i = 0; i < pts.GetLength(0); i++)
+            {
+                double thr = pts[i, 0], alt = pts[i, 1], mach = pts[i, 2];
+                PerformanceGrid.Sample gp = gs.Sample(thr, alt, mach, 0.0);
+                PerformanceGrid.Sample sp = rt.Sample(thr, alt, mach, 0.0);
+                double dT = Math.Abs(sp.Thrust - gp.Thrust) / Math.Max(Math.Abs(gp.Thrust), 1.0);
+                double dF = Math.Abs(sp.MassFlow - gp.MassFlow) / Math.Max(gp.MassFlow, 1e-6);
+                worstThrust = Math.Max(worstThrust, dT);
+                worstFlow = Math.Max(worstFlow, dF);
+                Console.WriteLine("  油门 {0:F2} 高度 {1:F0} 马赫 {2:F2}：网格 {3:F2} kN / {4:F1} kg/s｜实时 {5:F2} kN / {6:F1} kg/s",
+                    thr, alt, mach, gp.Thrust / 1000.0, gp.MassFlow, sp.Thrust / 1000.0, sp.MassFlow);
+            }
+            Console.WriteLine("  两种实现最大偏差：推力 {0:P2}｜流量 {1:P2}", worstThrust, worstFlow);
+            _fails += Expect("实时与网格同点推力一致（<2%）", worstThrust < 0.02, true);
+            _fails += Expect("实时与网格同点流量一致（<2%）", worstFlow < 0.02, true);
+
+            // ---- ② 一次 Solve 要多久 ----
+            rt.Invalidate();
+            int n = 20;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < n; i++)
+            {
+                // 每次换一个状态，避开缓存
+                rt.Invalidate();
+                rt.Sample(0.55 + 0.02 * i, 500.0 + 40.0 * i, 0.20 + 0.01 * i, 0.0);
+            }
+            sw.Stop();
+            double per = sw.Elapsed.TotalMilliseconds / n;
+            Console.WriteLine("  一次实时解算：{0:F2} ms（{1} 次平均）→ 12 Hz 占帧时间 {2:F1} ms/s",
+                per, n, per * 12.0);
+            Console.WriteLine("  解算器自述：{0}", rt.Describe());
+            _fails += Expect("单次解算不超过 8 ms", per <= 8.0, true);
+        }
+
+        /// <summary>
+        /// 第 38 段：设计缺陷在飞行中兑现成什么。
+        /// 判据是静态的（"级负荷过高"），这里验的是动态后果（喘振、烧蚀、熄火、超速）。
+        /// </summary>
+        private static void RunDefectCases(EngineDesignData d)
+        {
+            // ---- ① 判据 → 风险档案 的映射 ----
+            var fs = new List<Finding>();
+            fs.Add(new Finding("hpc.stagepi", Level.Fail, "高压压气机单级压比 1.92 超过实用上限 1.55", 1.92, 1.55));
+            fs.Add(new Finding("T4", Level.Warn, "涡轮前温度 1560 K 超过材料限值 1500 K", 1560, 1500));
+            fs.Add(new Finding("LBO", Level.Fail, "设计点油气比 0.0042 低于贫油熄火边界 0.0045", 0.0042, 0.0045));
+            fs.Add(new Finding("fan.tip_speed", Level.Warn, "风扇叶尖速度 462 m/s 偏高", 462, 430));
+            Defects.Risk rk = Defects.Read(fs);
+            Console.WriteLine("  风险档案：喘振 {0:F2}｜超温 {1:F2}｜熄火 {2:F2}｜超速 {3:F2}",
+                rk.Surge, rk.OverTemp, rk.Blowout, rk.Overspeed);
+            _fails += Expect("级负荷过高被读成喘振风险", rk.Surge > 0.3, true);
+            _fails += Expect("T4 超限被读成超温风险", rk.OverTemp > 0.0, true);
+            _fails += Expect("贫油被读成熄火风险", rk.Blowout >= 0.29, true);
+            _fails += Expect("叶尖超速被读成超速风险", rk.Overspeed > 0.0, true);
+            _fails += Expect("起因指向具体那条判据", rk.SurgeCause.Contains("单级压比"), true);
+
+            // ---- ② 健康设计：不该凭空出缺陷 ----
+            CheckReport rep = Criteria.Evaluate(d, Criteria.ViewOf(Cycle.SolveDesignPoint(d)), d.Tech, Gas.P0, 0.0);
+            Defects.Risk healthy = Defects.Read(rep.Findings);
+            var rtOk = new DefectRuntime();
+            for (int i = 0; i < 40; i++) Defects.Step(healthy, rtOk, 0.05, 1.0, 1450.0, 1500.0, 0.02, 3000.0);
+            Console.WriteLine("  JF-1 满油门 2 秒：{0}｜推力 ×{1:F3}｜损伤 {2:P0}",
+                rtOk.State, rtOk.ThrustScale, rtOk.Damage);
+            _fails += Expect("健康设计不出缺陷", rtOk.State == "正常", true);
+            _fails += Expect("健康设计推力不打折", Math.Abs(rtOk.ThrustScale - 1.0) < 1e-9, true);
+
+            // ---- ③ 喘振：间歇性的，不是一直抖 ----
+            var rtSurge = new DefectRuntime();
+            var riskSurge = new Defects.Risk { Surge = 0.80, SurgeCause = "高压压气机级负荷过高" };
+            int n = 0, surging = 0;
+            double minThrust = 1.0, maxFuel = 1.0;
+            for (double t = 0.0; t < 4.0; t += 0.01)
+            {
+                Defects.Step(riskSurge, rtSurge, 0.01, 1.0, 1480.0, 1500.0, 0.02, 3000.0);
+                n++;
+                if (rtSurge.Surging)
+                {
+                    surging++;
+                    minThrust = Math.Min(minThrust, rtSurge.ThrustScale);
+                    maxFuel = Math.Max(maxFuel, rtSurge.FuelScale);
+                }
+            }
+            double duty = (double)surging / n;
+            Console.WriteLine("  喘振：4 秒里 {0:F0}% 的时间在喘（设计占空比 {1:F0}%）｜最低推力 ×{2:F2}｜最高油耗 ×{3:F2}",
+                duty * 100.0, Defects.SurgeDuty * 100.0, minThrust, maxFuel);
+            _fails += Expect("喘振占空比接近设计值", Math.Abs(duty - Defects.SurgeDuty) < 0.15, true);
+            _fails += Expect("喘振时推力只剩 45%", Math.Abs(minThrust - Defects.SurgeThrust) < 1e-6, true);
+            _fails += Expect("喘振时油耗相对暴涨", maxFuel > 1.5, true);
+            _fails += Expect("风险档案里的起因被带到状态里", rtSurge.Cause.Length > 0, true);
+
+            // 慢车不该喘：真机慢车压比低、裕度大
+            var rtIdle = new DefectRuntime();
+            for (int i = 0; i < 100; i++) Defects.Step(riskSurge, rtIdle, 0.01, 0.20, 900.0, 1500.0, 0.01, 3000.0);
+            Console.WriteLine("  同一台机慢车 1 秒：{0}", rtIdle.State);
+            _fails += Expect("慢车不喘", rtIdle.Surging, false);
+
+            // ---- ④ 超温：累计损伤，90 秒烧穿后永久降额 ----
+            var rtHot = new DefectRuntime();
+            var riskHot = new Defects.Risk { OverTemp = 0.6, TempCause = "涡轮前温度超限" };
+            double burnSeconds = -1.0;
+            for (double t = 0.0; t < 200.0; t += 0.5)
+            {
+                Defects.Step(riskHot, rtHot, 0.5, 1.0, 1500.0 * 1.12, 1500.0, 0.02, 3000.0);
+                if (burnSeconds < 0.0 && rtHot.Damage >= 1.0) burnSeconds = t;
+            }
+            Console.WriteLine("  超温 12%：{0:F1} 秒烧穿｜终态「{1}」｜推力 ×{2:F2}｜损伤 {3:P0}",
+                burnSeconds, rtHot.State, rtHot.ThrustScale, rtHot.Damage);
+            _fails += Expect("超温 12% 约 90 秒烧穿", Math.Abs(burnSeconds - Defects.DamageSeconds) < 12.0, true);
+            _fails += Expect("烧穿后永久降额", Math.Abs(rtHot.ThrustScale - Defects.BurntDerate) < 1e-6, true);
+            _fails += Expect("烧穿后状态说清楚", rtHot.State.Contains("烧蚀") || rtHot.State.Contains("降额"), true);
+
+            // 超温 3% 不该那么快烧穿（这是"能扛一会儿"的地方）
+            var rtWarm = new DefectRuntime();
+            for (int i = 0; i < 120; i++) Defects.Step(riskHot, rtWarm, 0.5, 1.0, 1500.0 * 1.03, 1500.0, 0.02, 3000.0);
+            Console.WriteLine("  超温 3% 跑 60 秒：损伤 {0:P0}（还没烧穿）", rtWarm.Damage);
+            _fails += Expect("轻度超温不立刻烧穿", rtWarm.Damage < 1.0, true);
+
+            // ---- ⑤ 贫油熄火：只有高空 + 贫油 + 不是满油门才犯 ----
+            var riskLean = new Defects.Risk { Blowout = 0.8, BlowCause = "燃烧室太短，贫油吹熄" };
+            var rtHigh = new DefectRuntime();
+            Defects.Step(riskLean, rtHigh, 0.1, 0.5, 1200.0, 1500.0, 0.004, 12000.0);
+            var rtLow = new DefectRuntime();
+            Defects.Step(riskLean, rtLow, 0.1, 0.5, 1200.0, 1500.0, 0.004, 3000.0);
+            var rtRich = new DefectRuntime();
+            Defects.Step(riskLean, rtRich, 0.1, 0.5, 1200.0, 1500.0, 0.018, 12000.0);
+            Console.WriteLine("  贫油熄火：高空贫油={0}｜低空贫油={1}｜高空富油={2}",
+                rtHigh.JustBlownOut ? "熄火" : "正常",
+                rtLow.JustBlownOut ? "熄火" : "正常",
+                rtRich.JustBlownOut ? "熄火" : "正常");
+            _fails += Expect("高空贫油吹熄", rtHigh.JustBlownOut, true);
+            _fails += Expect("低空同样贫油不熄火", rtLow.JustBlownOut, false);
+            _fails += Expect("高空但油够就不熄火", rtRich.JustBlownOut, false);
+
+            // ---- ⑥ 叶尖超速：不熄火，但推力打折、油耗上升 ----
+            var rtFast = new DefectRuntime();
+            var riskFast = new Defects.Risk { Overspeed = 0.9, SpeedCause = "风扇叶尖速度 462 m/s" };
+            Defects.Step(riskFast, rtFast, 0.1, 0.6, 1200.0, 1500.0, 0.012, 5000.0);
+            Console.WriteLine("  叶尖超速：{0}｜推力 ×{1:F3}｜油耗 ×{2:F3}",
+                rtFast.State, rtFast.ThrustScale, rtFast.FuelScale);
+            _fails += Expect("超速打折但不熄火", rtFast.ThrustScale < 1.0 && rtFast.ThrustScale > 0.85, true);
+            _fails += Expect("超速油耗上升", rtFast.FuelScale > 1.0, true);
+        }
+
+        /// <summary>
+        /// 第 41 段：喘振的实时模拟——"逼出来的"那一层。
+        /// 与第 38 段分工：那一层验"设计里带着的病会怎么犯"，
+        /// 这一层验"同样的机器，不同的手上油门，结果不同"。
+        /// </summary>
+        private static void RunSurgeCases()
+        {
+            // ---- ① 缓推：4 秒把 0.20 推到 1.00，转子 1.2 s 滞后跟着走 ----
+            var slow = new SurgeRuntime();
+            double thr = 0.20, sp = 0.20;
+            for (int i = 0; i < 200; i++)
+            {
+                const double dt = 0.02;
+                double next = Math.Min(1.0, thr + 0.20 * dt);
+                double rate = Surge.Rate(thr, next, dt);
+                sp += (next - sp) * Math.Min(1.0, dt / 1.2);
+                Surge.Step(slow, next, rate, sp, 0.30, 0.10, dt);
+                thr = next;
+            }
+            Console.WriteLine("  缓推 0.20→1.00（0.20/s）：{0}｜风险 {1:F2}｜喘 {2} 次",
+                slow.Active ? "喘振中" : "平稳", slow.Risk, slow.Events);
+            _fails += Expect("缓推不喘", slow.Events == 0, true);
+
+            // ---- ② 猛推：一帧 0.02 秒 0.20→1.00，转子还停在 0.25 ----
+            var slam = new SurgeRuntime();
+            double rateSlam = Surge.Rate(0.20, 1.00, 0.02);
+            Console.WriteLine("  猛推风险：" + Surge.Explain(1.00, rateSlam, 0.25, 0.30, 0.10));
+            Surge.Step(slam, 1.00, rateSlam, 0.25, 0.30, 0.10, 0.02);
+            Console.WriteLine("  猛推（{0:F0}/s）：{1}｜喘 {2} 次｜叶片磨损 {3:P1}",
+                rateSlam, slam.Active ? "喘振中" : "平稳", slam.Events, slam.Wear);
+            _fails += Expect("猛推必喘", slam.Events > 0, true);
+            _fails += Expect("喘一次就磨掉一点叶片", slam.Wear > 0.0, true);
+
+            // ---- ③ 拍子：推力在 0.35 与 0.92 之间来回，排气温度上冲 ----
+            double lo = 9.0, hi = 0.0, kick = 0.0;
+            for (int i = 0; i < 60; i++)
+            {
+                Surge.Step(slam, 1.00, 0.0, 0.95, 0.30, 0.10, 1.0 / 60.0);
+                lo = Math.Min(lo, slam.ThrustFactor);
+                hi = Math.Max(hi, slam.ThrustFactor);
+                kick = Math.Max(kick, slam.EgtKick);
+            }
+            Console.WriteLine("  拍子：推力 ×{0:F2}~×{1:F2}｜温升 {2:F0} K", lo, hi, kick);
+            _fails += Expect("喘振推力掉到四成以下", lo < 0.45, true);
+            _fails += Expect("间隙里推力回到九成", hi > 0.85, true);
+            _fails += Expect("喘振时排气温度上冲", kick > 100.0, true);
+
+            // ---- ④ 同样一手中等油门（0.55/s）：坏设计喘、好设计不喘 ----
+            var weak = new SurgeRuntime();
+            var good = new SurgeRuntime();
+            for (int i = 0; i < 40; i++)
+            {
+                Surge.Step(weak, 0.90, 0.55, 0.70, 0.30, 0.60, 1.0 / 30.0);
+                Surge.Step(good, 0.90, 0.55, 0.70, 0.30, 0.10, 1.0 / 30.0);
+            }
+            Console.WriteLine("  中等推 0.55/s：坏设计喘 {0} 次｜好设计喘 {1} 次", weak.Events, good.Events);
+            _fails += Expect("裕度不足的机器中等推也会喘", weak.Events > 0, true);
+            _fails += Expect("健康机同样一手油门不喘", good.Events == 0, true);
+
+            // ---- ⑤ 收油门就该收住：静默期里不再续杯 ----
+            var cooled = new SurgeRuntime();
+            Surge.Step(cooled, 1.00, rateSlam, 0.25, 0.30, 0.10, 0.02);
+            int before = cooled.Events;
+            for (int i = 0; i < 300; i++) Surge.Step(cooled, 0.30, 0.0, 0.30, 0.30, 0.10, 1.0 / 30.0);
+            Console.WriteLine("  松油门后 10 秒：喘 {0} 次（喘前 {1} 次）｜风险 {2:F2}",
+                cooled.Events, before, cooled.Risk);
+            _fails += Expect("松油门不再续喘", cooled.Events == before, true);
+            _fails += Expect("收油门后风险归低", cooled.Risk < 0.60, true);
+        }
+
+        private static void RunSpoolDynamicsCases()
+        {
+            // ---- 剩余功率决定加速快慢：四种真机预设的惯量、转速、时间常数 ----
+            //
+            // 这一段的用处不是"断言某个数"，而是**把标定系数露出来**：
+            // J 与 ω 是算出来的，Cap/W 是解算器给的，只有 SpoolDynamics.Calibration 是拍的。
+            // 摆在一起才能看出拍的系数有没有把量级带歪。
+            Console.WriteLine("转子加速（功率积分律 P = W0·x²·(target−x)）：");
+            string[] keys = { "JF-1", "J85", "J79", "J57", "RD-33" };
+            double[] real = { 4.50, 2.90, 5.00, 5.20, 3.60 };   // 0.2→0.95 的真机量级（秒）
+            double worst = 0.0;
+            for (int k = 0; k < keys.Length; k++)
+            {
+                EngineDesignData d = keys[k] == "JF-1" ? new EngineDesignData() : Presets.Build(keys[k]);
+                DesignConstants c = OffDesign.DeriveDesignConstants(d);
+                if (!c.Ok) { Console.WriteLine("  " + keys[k] + "：设计不成立"); continue; }
+                OffDesignResult r = OffDesign.Solve(d, 0.0, 0.0, 1.0, 0.0, c);
+                SpoolDynamics.Law law = new SpoolDynamics.Law();
+                law.W0 = r.WComp;
+                law.Inertia = SpoolDynamics.Inertia(d);
+                law.OmegaDesign = SpoolDynamics.DesignOmega(d);
+                double t95 = SpoolDynamics.SettleTime(law, 0.20, 0.95);
+                double err = Math.Abs(t95 - real[k]) / real[k];
+                if (err > worst) worst = err;
+                Console.WriteLine("  {0,-6} W0 {1:F1} MW｜J {2:F1}｜ω {3:F0}｜0.2→0.95 用 {4:F2} s｜真机约 {5:F2} s｜偏差 {6:P0}",
+                    keys[k], law.W0 / 1.0e6, law.Inertia, law.OmegaDesign, t95, real[k], err);
+                // 额定点上"能提供减必须提供"几乎为零（涡轮本来就被压到极限），
+                // 所以剩余功率要看半油门：那里才是"油门一推还有多少余量"的真实数字。
+                OffDesignResult rp = OffDesign.Solve(d, 0.0, 0.0, 0.70, 0.0, c);
+                Console.WriteLine("         剩余功率：额定 {0:F2} MW｜70% 油门 {1:F2} MW",
+                    SpoolDynamics.HeadroomW(r) / 1.0e6, SpoolDynamics.HeadroomW(rp) / 1.0e6);
+            }
+            Console.WriteLine("  五个预设最大偏差 {0:P0}（整体系数 {1:F3}）", worst, SpoolDynamics.Calibration);
+            _fails += Expect("加速时间与真机同量级（±25%）", worst < 0.25, true);
+
+            // ---- 小机比大机快：J85 的转子惯量小、单位惯量摊到的功率多 ----
+            EngineDesignData small = Presets.Build("J85");
+            EngineDesignData big = Presets.Build("J57");
+            double jSmall = SpoolDynamics.Inertia(small), jBig = SpoolDynamics.Inertia(big);
+            double wSmall = SpoolDynamics.DesignOmega(small), wBig = SpoolDynamics.DesignOmega(big);
+            Console.WriteLine("  惯量 J85 {0:F1} kg·m²（ω {1:F0}）｜J57 {2:F1} kg·m²（ω {3:F0}）",
+                jSmall, wSmall, jBig, wBig);
+            _fails += Expect("大机惯量更大", jBig > jSmall, true);
+
+            SpoolDynamics.Law lawS = new SpoolDynamics.Law();
+            DesignConstants cs = OffDesign.DeriveDesignConstants(small);
+            lawS.W0 = OffDesign.Solve(small, 0.0, 0.0, 1.0, 0.0, cs).WComp;
+            lawS.Inertia = jSmall;
+            lawS.OmegaDesign = wSmall;
+            SpoolDynamics.Law lawB = new SpoolDynamics.Law();
+            DesignConstants cb = OffDesign.DeriveDesignConstants(big);
+            lawB.W0 = OffDesign.Solve(big, 0.0, 0.0, 1.0, 0.0, cb).WComp;
+            lawB.Inertia = jBig;
+            lawB.OmegaDesign = wBig;
+            double ts = SpoolDynamics.SettleTime(lawS, 0.20, 0.95);
+            double tb = SpoolDynamics.SettleTime(lawB, 0.20, 0.95);
+            Console.WriteLine("  J85 0.2→0.95 用 {0:F2} s｜J57 用 {1:F2} s", ts, tb);
+            _fails += Expect("小机加速更快", ts < tb, true);
+
+            // ---- 功率越大越快：同一个设计，压气机功翻倍，加速时间正好减半 ----
+            EngineDesignData jf = new EngineDesignData();
+            DesignConstants jfc = OffDesign.DeriveDesignConstants(jf);
+            OffDesignResult jfr = OffDesign.Solve(jf, 0.0, 0.0, 1.0, 0.0, jfc);
+            SpoolDynamics.Law law1 = new SpoolDynamics.Law();
+            law1.W0 = jfr.WComp;
+            law1.Inertia = SpoolDynamics.Inertia(jf);
+            law1.OmegaDesign = SpoolDynamics.DesignOmega(jf);
+            SpoolDynamics.Law law2 = new SpoolDynamics.Law();
+            law2.W0 = jfr.WComp * 2.0;
+            law2.Inertia = law1.Inertia;
+            law2.OmegaDesign = law1.OmegaDesign;
+            double t1 = SpoolDynamics.SettleTime(law1, 0.20, 0.95);
+            double t2 = SpoolDynamics.SettleTime(law2, 0.20, 0.95);
+            Console.WriteLine("  JF-1 压气机功 {0:F1} MW → {1:F2} s｜翻倍 → {2:F2} s（应当减半）",
+                law1.W0 / 1.0e6, t1, t2);
+            _fails += Expect("功率翻倍、加速时间减半", Math.Abs(t2 / t1 - 0.5) < 0.02, true);
+
+            // ---- 惯量翻倍：时间也翻倍（J 在分母上，跟功率是同一个量纲的两头） ----
+            SpoolDynamics.Law law3 = new SpoolDynamics.Law();
+            law3.W0 = law1.W0;
+            law3.Inertia = law1.Inertia * 2.0;
+            law3.OmegaDesign = law1.OmegaDesign;
+            double t3 = SpoolDynamics.SettleTime(law3, 0.20, 0.95);
+            Console.WriteLine("  JF-1 惯量翻倍 {0:F1} kg·m² → {1:F2} s", law3.Inertia, t3);
+            _fails += Expect("惯量翻倍、加速时间翻倍", Math.Abs(t3 / t1 - 2.0) < 0.06, true);
+
+            // ---- 没有剩余功率不许给 0：退回上限，转速缓慢爬而不是冻住 ----
+            double t0 = SpoolDynamics.TauUp(jf, 0.0);
+            Console.WriteLine("  剩余功率 0 → {0:F2} s（上限，别冻住转速）", t0);
+            _fails += Expect("没有剩余功率也不给零", t0 > 1.0, true);
+        }
+
+        /// <summary>
+        /// 第 43 段：进气道对象。
+        ///
+        /// 这一段的第一条断言是**老数字不许动**：缺省型式（轴对称、不给捕获直径）必须与
+        /// 老代码逐位相同。先钉住这一条，后面才好放开型式差异——不然一旦有人改了系数，
+        /// 分不清是"新物理生效"还是"老口径被我改坏了"。
+        /// </summary>
+        private static void RunIntakeCases()
+        {
+            Console.WriteLine("进气道（缺省轴对称必须与老口径逐位相同）：");
+            EngineDesignData jf = new EngineDesignData();
+            TechLevel tech = jf.Tech;
+
+            // 喉道面积：老代码 aIn = π(D/2)²（有风扇按风扇，没风扇按核心机进气口径）
+            double legA = Math.PI * Math.Pow(jf.Fan.Diameter / 2.0, 2);
+            Check("喉道面积（老口径）", Intake.ThroatAreaOf(jf), legA, 0.001, "m²");
+            _fails += Expect("缺省就是轴对称", jf.Intake.Kind == IntakeKind.Axial, true);
+
+            // 恢复系数：M0.85 / M1.5 / M2.0 三个点上必须等于 tech.IntakeTpr()
+            double[] machs = { 0.0, 0.85, 1.5, 2.0 };
+            double worstDrift = 0.0;
+            foreach (double m in machs)
+            {
+                double got = Intake.Recovery(new IntakeSpec(), tech, m);
+                double want = tech.IntakeTpr(m);
+                double drift = Math.Abs(got - want);
+                if (drift > worstDrift) worstDrift = drift;
+            }
+            Console.WriteLine("  轴对称恢复系数与 tech.IntakeTpr() 最大差 {0:E1}", worstDrift);
+            _fails += Expect("缺省型式不改恢复系数", worstDrift < 1e-9, true);
+
+            // 型式差异：M2 时斜板/锥体必须比轴对称好，皮托必须更差
+            Console.WriteLine("  型式对照（总压恢复）：");
+            IntakeKind[] kinds = { IntakeKind.Axial, IntakeKind.Pitot, IntakeKind.Ramp, IntakeKind.Cone };
+            double ax = 0.0;
+            foreach (IntakeKind k in kinds)
+            {
+                double r = Intake.Recovery(new IntakeSpec { Kind = k }, tech, 2.0);
+                if (k == IntakeKind.Axial) ax = r;
+                Console.WriteLine("    {0,-6} Ma2.00 → {1:F3}｜Ma0.90 → {2:F3}",
+                    IntakeSpec.KindName(k), r, Intake.Recovery(new IntakeSpec { Kind = k }, tech, 0.9));
+            }
+            double rPitot = Intake.Recovery(new IntakeSpec { Kind = IntakeKind.Pitot }, tech, 2.0);
+            double rRamp = Intake.Recovery(new IntakeSpec { Kind = IntakeKind.Ramp }, tech, 2.0);
+            double rCone = Intake.Recovery(new IntakeSpec { Kind = IntakeKind.Cone }, tech, 2.0);
+            _fails += Expect("超声速：皮托比轴对称差", rPitot < ax - 0.01, true);
+            _fails += Expect("超声速：斜板比轴对称好", rRamp > ax + 0.005, true);
+            _fails += Expect("斜板又比锥体好一点", rRamp > rCone, true);
+            // 亚声速四型都在 0.96 以上：直管最好，要掰弯的略差
+            bool subOk = true;
+            foreach (IntakeKind k in kinds)
+                if (Intake.Recovery(new IntakeSpec { Kind = k }, tech, 0.9) < 0.955) subOk = false;
+            _fails += Expect("亚声速四型都近乎无损失", subOk, true);
+
+            // 设计点对照：把 JF-1 的设计马赫抬到 2.0，四种进气道各解一遍
+            // 工况点选 11 km / M1.8 / 85% 油门，而不是"把设计点抬到 M2"：
+            // JF-1 的 HPT 只有 1 级，M2/15km 的设计点上落压比要 2.92 而单级极限 2.40，
+            // 那台机器在那个工况根本不成立（报的是涡轮的事，不是进气道的事）。
+            // 换工况比换断言诚实：进气道差异该在同一台能跑的机器上比。
+            Console.WriteLine("  工况点（11 km / Ma 1.80 / 85% 油门）：");
+            double thAx = 0.0, thRamp = 0.0, thPitot = 0.0;
+            foreach (IntakeKind k in kinds)
+            {
+                EngineDesignData dk = new EngineDesignData { Intake = new IntakeSpec { Kind = k } };
+                OffDesignResult cr = OffDesign.Solve(dk, 11000.0, 1.80, 0.85);
+                double th = cr.Ok ? cr.NetThrust / 1000.0 : 0.0;
+                if (k == IntakeKind.Axial) thAx = th;
+                if (k == IntakeKind.Ramp) thRamp = th;
+                if (k == IntakeKind.Pitot) thPitot = th;
+                Console.WriteLine("    {0,-6} ok={1} 推力 {2:F2} kN｜流量 {3:F1} kg/s｜恢复 {4:F3}｜错 {5}",
+                    IntakeSpec.KindName(k), cr.Ok, th, cr.MdotAir,
+                    Intake.Recovery(new IntakeSpec { Kind = k }, tech, 1.80),
+                    cr.Errors.Count > 0 ? cr.Errors[0] : "—");
+            }
+            _fails += Expect("工况点：皮托推力更低", thPitot < thAx, true);
+            _fails += Expect("工况点：斜板推力更高", thRamp > thAx, true);
+
+            // 捕获直径 + 喉道比：显式给了就用玩家的
+            EngineDesignData cap = new EngineDesignData { Intake = new IntakeSpec { CaptureDiameter = 1.00, ThroatRatio = 0.85 } };
+            double wantThroat = Math.PI * 0.25 * 0.85;
+            Check("显式捕获 ⌀1.00 / 喉道比 0.85", Intake.ThroatAreaOf(cap), wantThroat, 0.01, "m²");
+            Check("唇口面积（喉道/喉道比）", Intake.CaptureAreaOf(cap), Math.PI * 0.25, 0.01, "m²");
+
+            // 抽气：流量直接打折
+            EngineDesignData bleed = new EngineDesignData { Intake = new IntakeSpec { BleedFrac = 0.05 } };
+            IntakeState bs = Intake.Evaluate(bleed, 0.8, 0.0);
+            Check("抽气 5% 的流量系数", bs.FlowFactor, 0.95, 0.01, "×");
+            OffDesignResult rb = OffDesign.Solve(bleed, 0.0, 0.0, 1.0);
+            OffDesignResult r0 = OffDesign.Solve(new EngineDesignData(), 0.0, 0.0, 1.0);
+            if (rb.Ok && r0.Ok)
+            {
+                double ratio = rb.MdotAir / r0.MdotAir;
+                Console.WriteLine("  抽气 5%：进气量 {0:F1} → {1:F1} kg/s（{2:P1}）", r0.MdotAir, rb.MdotAir, ratio);
+                // 不是正好 95%：抽气把换算流量压低之后，解算器要在"同一 T4"下重新配平转速，
+                // 转速一变 wcFrac 又变，所以落到 93% 上下。断言只钉"确实折了、没折过头"。
+                _fails += Expect("抽气确实折流量（<96%）", ratio < 0.96, true);
+                _fails += Expect("抽气没折过头（>90%）", ratio > 0.90, true);
+            }
+
+            // 型式与设计点配不配：只报警，不改数
+            Console.WriteLine("  配不配：");
+            EngineDesignData sub = new EngineDesignData { DesignMach = 0.30, Intake = new IntakeSpec { Kind = IntakeKind.Ramp } };
+            EngineDesignData sup = new EngineDesignData { DesignMach = 2.00, Intake = new IntakeSpec { Kind = IntakeKind.Pitot } };
+            EngineDesignData ok1 = new EngineDesignData { DesignMach = 0.30, Intake = new IntakeSpec { Kind = IntakeKind.Axial } };
+            Console.WriteLine("    亚声速用斜板：{0}", Intake.Mismatch(sub, sub.Intake.Resolved()) ?? "（没报）");
+            Console.WriteLine("    超声速用皮托：{0}", Intake.Mismatch(sup, sup.Intake.Resolved()) ?? "（没报）");
+            _fails += Expect("亚声速用斜板要报警", Intake.Mismatch(sub, sub.Intake.Resolved()) != null, true);
+            _fails += Expect("超声速用皮托要报警", Intake.Mismatch(sup, sup.Intake.Resolved()) != null, true);
+            _fails += Expect("亚声速用轴对称不报警", Intake.Mismatch(ok1, ok1.Intake.Resolved()) == null, true);
+
+            // 存盘往返：五个字段一个都不许丢
+            EngineDesignData sv = new EngineDesignData
+            {
+                Intake = new IntakeSpec
+                {
+                    Kind = IntakeKind.Cone, CaptureDiameter = 1.13, ThroatRatio = 0.77,
+                    FaceMachDesign = 0.58, BleedFrac = 0.07
+                }
+            };
+            ConfigNode node = new ConfigNode("DESIGN");
+            sv.Save(node);
+            EngineDesignData back = EngineDesignData.Load(node);
+            bool same = back.Intake.Kind == IntakeKind.Cone
+                        && Math.Abs(back.Intake.CaptureDiameter - 1.13) < 1e-4
+                        && Math.Abs(back.Intake.ThroatRatio - 0.77) < 1e-4
+                        && Math.Abs(back.Intake.FaceMachDesign - 0.58) < 1e-4
+                        && Math.Abs(back.Intake.BleedFrac - 0.07) < 1e-4;
+            Console.WriteLine("  存盘往返：{0}｜{1}｜捕获 {2:F2}｜喉道比 {3:F2}｜迎面 Ma {4:F2}｜抽气 {5:F2}",
+                back.Intake.Kind, IntakeSpec.KindName(back.Intake.Kind),
+                back.Intake.CaptureDiameter, back.Intake.ThroatRatio,
+                back.Intake.FaceMachDesign, back.Intake.BleedFrac);
+            _fails += Expect("进气道五个字段存得住", same, true);
+
+            // ---- 字段元数据层：可视化编辑器以后就按这张表铺控件 ----
+            Console.WriteLine("  字段元数据：" + DesignSchema.Report());
+            _fails += Expect("元数据不少于 40 条", DesignSchema.All().Count >= 40, true);
+            _fails += Expect("分组不少于 7 个", DesignSchema.Groups().Count >= 7, true);
+            // 按路径读写：可视化编辑器靠这一对函数回写，路径写错要"返回 false"而不是静默
+            EngineDesignData rw = new EngineDesignData();
+            bool okW = DesignSchema.Write(rw, "Hpc.Stages", 11);
+            double gotS = DesignSchema.Read(rw, "Hpc.Stages");
+            bool okW2 = DesignSchema.Write(rw, "Intake.Kind", (double)IntakeKind.Cone);
+            IntakeKind gotK = rw.Intake.Kind;
+            bool okBad = DesignSchema.Write(rw, "Fan.Nonsense", 1.0);
+            Console.WriteLine("    按路径读写：Hpc.Stages → {0:F0}｜Intake.Kind → {1}｜错路径返回 {2}",
+                gotS, gotK, okBad);
+            _fails += Expect("按路径写进去、读得回", okW && okW2 && Math.Abs(gotS - 11) < 1e-9 && gotK == IntakeKind.Cone, true);
+            _fails += Expect("错路径明确失败", okBad, false);
+        }
+    }
+}

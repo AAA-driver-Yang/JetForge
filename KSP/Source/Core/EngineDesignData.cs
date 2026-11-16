@@ -1,0 +1,309 @@
+using System;
+
+namespace JetForge.Core
+{
+    public enum EngineKind { Turbojet, Turbofan }
+    /// <summary>压气机形式：轴流 / 离心。</summary>
+    public enum CompressorKind { Axial, Centrifugal }
+
+    /// <summary>
+    /// 轴流级与离心级在同一个欧拉框架下的差别。全是系数，不是新公式：
+    /// 单级做功 ΔT ∝ ψU²，离心叶轮的 ψ 是轴流的两倍上下（0.6~0.7 对 0.3~0.35）；
+    /// 代价是通流面积小、多变效率低一点，而且真机很少连排超过 2 级。
+    /// </summary>
+    public static class CompressorPhysics
+    {
+        public const double CentrifugalPsiFactor = 1.90;
+        public const double CentrifugalEtaDelta = -0.015;
+
+        public static double PsiFactor(CompressorKind k)
+        {
+            return k == CompressorKind.Centrifugal ? CentrifugalPsiFactor : 1.0;
+        }
+
+        public static double EtaDelta(CompressorKind k)
+        {
+            return k == CompressorKind.Centrifugal ? CentrifugalEtaDelta : 0.0;
+        }
+
+        /// <summary>
+        /// 真机上离心压气机很少超过 2 级（每级压比 3~4，但通流面积小）。
+        /// 轴流的上限放宽到 17：J79 就是单转子 17 级（真机），原来写 16 会把它判成"超限"。
+        /// 17 以上确实没有真机用——再往上每级的通流面积小到装不下流量。
+        /// </summary>
+        public static int PracticalStageLimit(CompressorKind k)
+        {
+            return k == CompressorKind.Centrifugal ? 2 : 17;
+        }
+
+        /// <summary>单级压比的合理上限，超过就是"这级叶轮转得太快了"。</summary>
+        public static double MaxStagePi(CompressorKind k)
+        {
+            return k == CompressorKind.Centrifugal ? 5.2 : 1.60;
+        }
+
+        /// <summary>
+        /// 换算转速偏离设计点后的多变效率。真机压气机特性线上效率是驼峰形：
+        /// 设计点最高，转速掉到 70% 大约掉 3 点，掉到 50% 大约掉 8 点。
+        /// 二次型过这两点：Δη = η_d · 0.33 · (1-x)²。
+        /// 只给非设计点用；x=1 时严格等于设计效率，不碰 Cycle 的任何结果。
+        /// </summary>
+        public static double OffDesignEta(double etaDesign, double speedFrac)
+        {
+            double x = speedFrac;
+            if (x <= 0.0) return etaDesign;
+            double d = 1.0 - x;
+            // 二次型减速衰减。系数 0.55 对的是真机压气机特性线：
+            // 90% 转速掉约 1 点、70% 掉约 5 点、60% 掉约 9 点（早年用 0.33，60% 只掉 5 点，
+            // 结果慢车推力占了满油门的 10.7%——真机只有 5~7%，说明部分功率的损失给少了）。
+            return etaDesign * (1.0 - 0.55 * d * d);
+        }
+    }
+
+    public enum BurnerKind { Can, Cannular, Annular, ShortAnnular }
+    public enum AfterburnerKind { Ring, SprayRing, Dump }
+    public enum NozzleKind { Converging, Variable, ConvergingDiverging }
+
+    public class CompressorSpec
+    {
+        public string Name = "LPC";
+        public int Stages = 2;
+        public double TipDiameter = 0.62;
+        public double PsiScale = 1.0;
+        public int Shaft = 1;
+        public double HubTipRatio = 0.75;
+        /// <summary>压气机形式。离心级靠叶轮做功，每级压比高得多，但通流面积小、级数上不去。</summary>
+        public CompressorKind Kind = CompressorKind.Axial;
+
+        public CompressorSpec Clone() { return (CompressorSpec)MemberwiseClone(); }
+    }
+
+    public class TurbineSpec
+    {
+        public string Name = "LPT";
+        public int Stages = 3;
+        public double TipDiameter = 0.62;
+        public double PsiScale = 1.0;
+        public int Shaft = 1;
+        public double HubTipRatio = 0.75;
+
+        public TurbineSpec Clone() { return (TurbineSpec)MemberwiseClone(); }
+        public bool IsPresent { get { return Stages > 0; } }
+    }
+
+    public class FanSpec
+    {
+        public double Diameter = 1.2;
+        public int Stages = 1;
+        public double HubTipRatio = 0.42;
+        /// <summary>玩家给定风扇压比；&lt;=0 表示由叶尖速度与级功自动推。</summary>
+        public double PressureRatio = 0.0;
+        public int Shaft = 1;
+        /// <summary>
+        /// 风扇叶片数。0 = 按直径自动估（宽弦风扇大致 每米 28 片）。
+        /// 真机这个数跟"宽弦"设计强相关：CFM56-7B 只有 22 片宽弦叶，PW4000 是 38 片薄叶，
+        /// 直径一样、叶片数差 70%——所以它必须能改，不能由直径唯一决定。
+        /// </summary>
+        public int BladeCount = 0;
+    }
+
+    public class BurnerSpec
+    {
+        public BurnerKind Kind = BurnerKind.Annular;
+        public double Length = 0.4;
+        public double ExitTemp = 1500.0;
+        /// <summary>&lt;0 表示由 kind 查表。</summary>
+        public double DpRatio = -1.0;
+        public double EtaComb = -1.0;
+        /// <summary>
+        /// 火焰筒长径比 L/H（长度 / 环形通道高度）。&lt;=0 表示按形式取缺省：
+        /// 罐式 3.0、罐环 2.6、环形 2.2、短环形 1.6。
+        /// 太短烧不完，太长摩擦与掺混损失上来——两头都要罚。
+        /// </summary>
+        public double LinerLd = 0.0;
+        /// <summary>罐数。&lt;=0 表示按形式取缺省（罐式 8、罐环 10、环形 0 = 没有罐）。</summary>
+        public int CanCount = 0;
+    }
+
+    public class AfterburnerSpec
+    {
+        public bool Enabled = false;
+        public double ExitTemp = 1900.0;
+        /// <summary>玩家直接拧"喷油量"时用这个（far_ab，相对主流空气质量）；&lt;=0 表示用 ExitTemp。</summary>
+        public double FuelRatio = 0.0;
+        public AfterburnerKind Kind = AfterburnerKind.Ring;
+
+        /// <summary>
+        /// 油门过线自动点亮（AJE 的做法）。真机加力是飞行员另推一段、
+        /// 而且推力随油门继续往上加，不是"到 100% 再按一个开关"。
+        /// </summary>
+        public bool AutoLight = true;
+
+        /// <summary>自动点亮的油门起点。0.70 = 70% 以下纯军推，以上加力按比例注入。</summary>
+        public double LightThrottle = 0.70;
+
+        /// <summary>
+        /// 加力段自己的长度（米）。&lt;=0 表示按核心机直径自动取（约 1.6 倍核心机半径 ×2）。
+        /// 加力段不是一个"稍胖的筒子"，它是一整段带火焰稳定器和筒衬的燃烧段：
+        /// 涡轮出口到喷管之间要真的空出一段，排气锥才能收在它前面而不是露在喷口上。
+        /// </summary>
+        public double Length = 0.0;
+    }
+
+    /// <summary>
+    /// 一台发动机的完整设计输入。存档里只存它——性能全部算出来，改一个参数全部重算。
+    /// 这个类**不依赖 KSP**，持久化在 EngineDesignData.Persistence.cs 里，
+    /// 这样同一份物理内核既能给游戏用，也能在命令行里做回归测试。
+    /// </summary>
+    public partial class EngineDesignData
+    {
+        public string DesignName = "JF-1";
+        public EngineKind Kind = EngineKind.Turbofan;
+        public string TechName = "1970s";
+
+        public double InletDiameter = 1.0;
+        /// <summary>
+        /// 外形最大直径（整流罩口径）。&lt;=0 表示就用进气口径。
+        ///
+        /// 为什么要跟 <c>InletDiameter</c> 分开：那个数是按**流量反解出来的等效捕获面积**，
+        /// 不是用尺子量的外径（J79 反解出来 0.74 m，真机外径 0.99 m）。拿它当几何口径，
+        /// 整台机器会细 25%——所谓"像根棍"。所以外形另有一个口径，只影响建模。
+        /// </summary>
+        public double NacelleDiameter = 0.0;
+        public double Length = 3.0;
+        /// <summary>&lt;=0 表示由压气机叶尖直径推。</summary>
+        public double CoreInletDiameter = 0.0;
+
+        public FanSpec Fan = new FanSpec();
+        public CompressorSpec Lpc = new CompressorSpec { Name = "LPC", Stages = 2, TipDiameter = 0.62, Shaft = 1 };
+        public CompressorSpec Hpc = new CompressorSpec { Name = "HPC", Stages = 8, TipDiameter = 0.50, Shaft = 2 };
+        public TurbineSpec Hpt = new TurbineSpec { Name = "HPT", Stages = 1, TipDiameter = 0.55, Shaft = 2 };
+        public TurbineSpec Ipt = new TurbineSpec { Name = "IPT", Stages = 0, TipDiameter = 0.58, Shaft = 2 };
+        public TurbineSpec Lpt = new TurbineSpec { Name = "LPT", Stages = 3, TipDiameter = 0.62, Shaft = 1 };
+        public BurnerSpec Burner = new BurnerSpec();
+        public AfterburnerSpec Afterburner = new AfterburnerSpec();
+        /// <summary>
+        /// 进气道。以前这个零件在内核里根本不存在——总压恢复是 `TechLevel.IntakeTpr()` 一个函数、
+        /// 迎面马赫是写死的一句 0.5、捕获面积直接拿风扇直径算。要做自定义进气道，
+        /// 先得让它变成一个能描述、能存盘、能被判据检查的对象。
+        /// 缺省（轴对称、不给捕获直径）与老行为逐位相同。
+        /// </summary>
+        public IntakeSpec Intake = new IntakeSpec();
+
+        public int ShaftCount = 2;
+        public double DesignMach = 0.0;
+        public double DesignAlt = 0.0;
+        /// <summary>&lt;=0 表示由几何推涵道比。</summary>
+        public double OverrideBpr = 0.0;
+        public NozzleKind Nozzle = NozzleKind.Converging;
+        /// <summary>
+        /// 矢量喷口：整个喷口段能跟着飞控指令偏转（F-22/F-35 那种）。
+        ///
+        /// 物理上它不是"多给一点推力"，而是把同一股推力换个方向：
+        /// 偏转 15° 时轴向分量少 3.4%、侧向多 26%。所以这里只改方向，不改大小。
+        /// 收敛喷管没有可动段，构型上就没法偏——判据会点出来。
+        /// </summary>
+        public bool ThrustVectoring = false;
+        /// <summary>喷口最大偏转角（度）。真机 15~20°；超过 25° 的只有试验机。</summary>
+        public double GimbalMaxDeg = 15.0;
+        /// <summary>
+        /// 发动机控制系统档次。按年代解锁：1940s 只有无控，1990s 之后才有全权限数字。
+        ///
+        /// 无控的机器里，油门就是油量——推多少烧多少，超温、超转、喘振全靠飞行员自己躲；
+        /// 有控的机器会把"限温、限转、加速度、喘振裕度"这几道闸串在油门后面。
+        /// 所以同样是 100% 油门，无控的起步猛、上限高、容易喘，有控的起步温吞但推不坏。
+        /// </summary>
+        public ControlKind Control = ControlKind.None;
+        /// <summary>
+        /// 细节等级：叶片排、静子、机匣法兰、附件机匣、点火器加多少。
+        ///
+        /// 这些东西一个都不参与气动，只会让三角数往上翻——高档一台一万多三角，
+        /// 二十台同款零件就是几十万。所以它必须是一个可以调下来的选项，不是硬编码的"尽量多"。
+        /// </summary>
+        public DetailLevel Detail = DetailLevel.Medium;
+        /// <summary>
+        /// 音效音量倍率（0~2）。喷气发动机在 KSP 里本来就吵，玩家总得有个地方拧一下；
+        /// 只影响声音，不碰任何物理量。
+        /// </summary>
+        public double SoundGain = 1.0;
+
+        /// <summary>（已停用）曾经用来"装了 RSE 也不让位"。现在音效不再给 RSE 让位，
+        /// 三层永远自己放，这个开关没有意义了；字段留着只为读旧存档不报错。</summary>
+        public bool ForceOwnBaseSound = false;
+
+        public TechLevel Tech { get { return TechLevel.Get(TechName); } }
+
+        public bool HasFan { get { return Kind == EngineKind.Turbofan && Fan.Diameter > 0.0; } }
+
+        /// <summary>核心机进口直径：显式给定优先，否则取压气机叶尖直径。</summary>
+        public double CoreInletD
+        {
+            get
+            {
+                if (CoreInletDiameter > 0.0) return CoreInletDiameter;
+                double a = Lpc.Stages > 0 ? Lpc.TipDiameter : 0.0;
+                double b = Hpc.Stages > 0 ? Hpc.TipDiameter : 0.0;
+                return Math.Max(a, b);
+            }
+        }
+
+        /// <summary>涵道比：由风扇面积 / 核心机进口面积给出，不是玩家输入。涡喷恒为 0。</summary>
+        public double BypassRatio()
+        {
+            if (!HasFan) return 0.0;
+            if (OverrideBpr > 0.0) return OverrideBpr;
+            double dFan = Fan.Diameter;
+            double dCore = Math.Min(CoreInletD, dFan * 0.95);
+            if (dCore <= 0.0) return 0.0;
+            return Math.Max((dFan * dFan - dCore * dCore) / (dCore * dCore), 0.0);
+        }
+
+        /// <summary>轴上挂的所有叶轮的总直径上限（判据与转速用的粗几何量）。</summary>
+        public double MaxTipDiameterOnShaft(int shaft)
+        {
+            double m = 0.0;
+            if (HasFan && Fan.Shaft == shaft) m = Math.Max(m, Fan.Diameter);
+            if (Lpc.Stages > 0 && Lpc.Shaft == shaft) m = Math.Max(m, Lpc.TipDiameter);
+            if (Hpc.Stages > 0 && Hpc.Shaft == shaft) m = Math.Max(m, Hpc.TipDiameter);
+            if (Hpt.Stages > 0 && Hpt.Shaft == shaft) m = Math.Max(m, Hpt.TipDiameter);
+            if (Ipt.Stages > 0 && Ipt.Shaft == shaft) m = Math.Max(m, Ipt.TipDiameter);
+            if (Lpt.Stages > 0 && Lpt.Shaft == shaft) m = Math.Max(m, Lpt.TipDiameter);
+            return m;
+        }
+
+        public EngineDesignData Clone()
+        {
+            EngineDesignData c = (EngineDesignData)MemberwiseClone();
+            c.Fan = new FanSpec
+            {
+                Diameter = Fan.Diameter, Stages = Fan.Stages,
+                HubTipRatio = Fan.HubTipRatio, PressureRatio = Fan.PressureRatio, Shaft = Fan.Shaft,
+                BladeCount = Fan.BladeCount
+            };
+            c.Lpc = Lpc.Clone();
+            c.Hpc = Hpc.Clone();
+            c.Hpt = Hpt.Clone();
+            c.Ipt = Ipt.Clone();
+            c.Lpt = Lpt.Clone();
+            // 逐字段抄，抄漏了不会报错——只会让"预设里改过的值"在 Clone 之后悄悄回到缺省。
+            // LinerLd/CanCount 就是漏在这里：预设写了罐环 8 罐，进游戏读到的是 0 罐。
+            c.Burner = new BurnerSpec
+            {
+                Kind = Burner.Kind, Length = Burner.Length, ExitTemp = Burner.ExitTemp,
+                DpRatio = Burner.DpRatio, EtaComb = Burner.EtaComb,
+                LinerLd = Burner.LinerLd, CanCount = Burner.CanCount
+            };
+            c.Afterburner = new AfterburnerSpec
+            {
+                Enabled = Afterburner.Enabled, ExitTemp = Afterburner.ExitTemp,
+                FuelRatio = Afterburner.FuelRatio, Kind = Afterburner.Kind,
+                AutoLight = Afterburner.AutoLight, LightThrottle = Afterburner.LightThrottle,
+                Length = Afterburner.Length
+            };
+            // 进气道：五个字段，同样逐字段抄（`IntakeSpec.Clone()` 是 MemberwiseClone，
+            // 不会漏；但这里显式列出来，将来加字段时编译器不会提醒，得靠它自己长眼睛）。
+            c.Intake = Intake != null ? Intake.Clone() : new IntakeSpec();
+            return c;
+        }
+    }
+}

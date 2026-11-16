@@ -1,0 +1,1731 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using JetForge.Core;
+using JetForge.FX;
+using JetForge.UI;
+using UnityEngine;
+
+namespace JetForge.KSP
+{
+    /// <summary>
+    /// 自定义喷气发动机的 KSP 模块。
+    ///
+    /// 它继承原版 ModuleEngines，但不用原版的性能曲线：推力、油耗、转速全部来自
+    /// JetForge 的物理求解器（预解成网格，飞行中三线性内插）。之所以继承 ModuleEngines
+    /// 而不是从头写：进气道、整流通、FX、级分离音频这些原版都做好了，
+    /// 我们只需要接管「推力是多少、烧多少油」。
+    ///
+    /// 与 SolverEngines 的关系：不用它。GameData 里没有这个 dll，硬依赖会让 mod 装不上。
+    /// 我们自己复刻了它的结构（引擎模块 / 求解器分离），物理内核在 JetForge.Core 里，
+    /// 不引用任何 KSP 类型，所以同一份内核能在命令行里跑回归测试。
+    ///
+    /// 两种模式喂同一台机器：
+    ///  - 简单模式只调目标（涵道比/增压比/燃烧室温度/排气温度/直径），没有几何；
+    ///  - 残酷模式调几何（级数/叶尖直径/轴连接），是 mod 的主方向。
+    /// 飞行中的网格内插两条路共用，所以切换模式不影响性能开销。
+    /// </summary>
+    public class ModuleJetForgeEngine : ModuleEngines, IPartMassModifier, IPartCostModifier
+    {
+        // ---------- 持久化 ----------
+        /// <summary>残酷模式的设计参数，存在 part 的 module 节点里（见 OnSave/OnLoad）。</summary>
+        public EngineDesignData Design = new EngineDesignData();
+        public DesignConstants Consts;
+        public PerformanceGrid Grid;
+        public CycleResult DesignPoint;
+        public CheckReport LastReport;
+
+        /// <summary>质量与造价估算。外形独一无二，重量也必须独一无二。</summary>
+        public MassBreakdown Mass;
+
+        // ---------- 简单模式 ----------
+        public bool UseSimple;
+        public SimpleDesign SimpleCfg = new SimpleDesign();
+        public SimpleConstants SimpleConsts;
+        public SimpleResult SimplePoint;
+
+        /// <summary>设计变了就把网格标脏，编辑器与飞行中都生效。</summary>
+        public bool GridDirty = true;
+
+        // ---------- 可调 ----------
+        [KSPField] public bool autoRebuild = true;
+        // 原来这里有个 gridBuildBudgetSeconds，从来没被读过——全表构建实测 0.20 s，
+        // 任何预算都拦不住它，留着就是一份假承诺。删掉了。
+
+        // ---------- 读数（会出现在右键菜单里）----------
+        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "推力", guiUnits = "kN", guiFormat = "F2")]
+        public float readThrust;
+
+        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "油耗", guiUnits = "kg/s", guiFormat = "F3")]
+        public float readFuelFlow;
+
+        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "SFC", guiUnits = "kg/(N·h)", guiFormat = "F4")]
+        public float readSfc;
+
+        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "增压比 OPR", guiFormat = "F2")]
+        public float readOpr;
+
+        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "涵道比 BPR", guiFormat = "F2")]
+        public float readBpr;
+
+        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "N1", guiUnits = "%", guiFormat = "F1")]
+        public float readN1;
+
+        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "N2", guiUnits = "%", guiFormat = "F1")]
+        public float readN2;
+
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "N3", guiUnits = "%", guiFormat = "F1")]
+        public float readN3;
+
+        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "EGT", guiUnits = "K", guiFormat = "F0")]
+        public float readEgt;
+
+        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "进气量", guiUnits = "kg/s", guiFormat = "F1")]
+        public float readMassFlow;
+
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = true, guiName = "干重", guiUnits = "t", guiFormat = "F3")]
+        public float readMass;
+
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = true, guiName = "推重比", guiFormat = "F2")]
+        public float readTwr;
+
+        [KSPField(isPersistant = false, guiActiveEditor = true, guiName = "造价", guiUnits = "funds", guiFormat = "N0")]
+        public float readCost;
+
+        /// <summary>
+        /// 这台发动机此刻为什么出力/不出力，一句话。
+        /// 没有它的时候，玩家推着油门却一点推力都没有，只能猜自己哪一页调错了。
+        /// </summary>
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = true, guiName = "状态")]
+        public string readState = "";
+
+        /// <summary>
+        /// 设计缺陷此刻的后果：喘振、涡轮超温、贫油熄火、叶尖超速、烧蚀降额。
+        /// 判据只告诉你"哪一项不合格"，这一行告诉你"所以这趟飞成什么样"。
+        /// </summary>
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "缺陷")]
+        public string readDefect = "";
+
+        /// <summary>热端累计损伤 0~1（1 = 涡轮烧蚀，永久降额 15%）。</summary>
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "热损伤", guiUnits = "%", guiFormat = "F0")]
+        public float readDamage;
+
+        /// <summary>喘振的实时状态。与"缺陷"分开：缺陷是设计里带着的，喘振是这一手油门逼出来的。</summary>
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "喘振")]
+        public string readSurge = "";
+
+        /// <summary>控制系统这一帧干了什么（限温/限转/限幅/抑制喘振）。无控的机器这行永远是"无控"。</summary>
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "控制")]
+        public string readControl = "无控";
+
+        private readonly DefectRuntime _defect = new DefectRuntime();
+        private readonly SurgeRuntime _surge = new SurgeRuntime();
+        private double _lastThrottleSurge = -1.0;
+
+        /// <summary>控制系统的运行状态：它是唯一记得"上一帧油门到过哪里"的东西，加速度限幅靠它。</summary>
+        private readonly JetForge.Core.ControlRuntime _control = new JetForge.Core.ControlRuntime();
+        /// <summary>上一帧的涡轮前温度（K）与最高转速（%）。控制器的传感器读数永远慢一帧。</summary>
+        private double _lastT4;
+        private double _lastNPct;
+        // 上一帧解出来的涡轮剩余功率（W）。用它定这一帧的转子时间常数。
+        private double _surplusW;
+        // 按功率积分的转子律。惯量与设计转速只跟设计有关，换设计时重建。
+        private JetForge.Core.SpoolDynamics.Law _spoolLaw;
+        private double _lastWComp;
+        private Defects.Risk _risk;
+        private string _riskSig = "";
+        private bool _riskReady;
+
+        private PerformanceGrid.Sample _sample;
+
+        /// <summary>加力表。没配加力时是 null；配了就与 <see cref="Grid"/> 并存，飞行中按开关切换。</summary>
+        public PerformanceGrid GridAb;
+
+        /// <summary>
+        /// 飞行链路真正的数据源：网格或实时。
+        /// 它替掉的是"飞行中只会 Interp"这件事——玩家想看的恰是格点之间的折线。
+        /// </summary>
+        public ICycleSampler Sampler;
+
+        [KSPField(isPersistant = true, guiActive = true, guiActiveEditor = true, guiName = "实时解算")]
+        public bool UseRealtime = true;
+
+        [KSPField(isPersistant = true, guiActive = true, guiActiveEditor = true, guiName = "刷新率", guiUnits = "Hz", guiFormat = "F0")]
+        public double RealtimeHz = 0.0;
+
+        [KSPField(guiActive = false, guiName = "解算状态")]
+        public string readSolver = "";
+
+        /// <summary>
+        /// 「强制开」：无视油门位置，点亮就烧满加力。
+        /// 以前这个字段兼任"加力开关"，于是"自动"和"强制"挤在同一个布尔里——
+        /// 玩家点了自动，实际只是把开关关上，火永远不亮。三态必须拆成两个布尔。
+        /// </summary>
+        [KSPField(isPersistant = true, guiActive = false, guiActiveEditor = false, guiName = "加力")]
+        public bool afterburnerLit;
+
+        /// <summary>「自动」：油门越过 <c>LightThrottle</c> 以后按比例注入，100% 油门才是满加力。</summary>
+        [KSPField(isPersistant = true, guiActive = false, guiActiveEditor = false, guiName = "加力自动")]
+        public bool abAuto = true;
+
+        /// <summary>三态读数。面板上要能一眼看出现在到底是关、自动还是强制开。</summary>
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "加力模式")]
+        public string readAbMode = "";
+
+        /// <summary>
+        /// 按一下换一档：关 → 自动 → 强制开 → 关。
+        /// 只有这台机器真的配了加力、而且加力表建出来了，才允许点亮——
+        /// 否则按钮看着能按却什么也不发生，比没有按钮更糟。
+        /// </summary>
+        [KSPAction("加力开关")]
+        public void ToggleAfterburnerAction(KSPActionParam p)
+        {
+            CycleAbMode();
+        }
+
+        [KSPEvent(guiActive = true, guiName = "加力：自动", active = true)]
+        public void ToggleAfterburnerEvent()
+        {
+            CycleAbMode();
+        }
+
+        /// <summary>三态循环。顺序固定，按钮上的字与当前状态永远一致。</summary>
+        public void CycleAbMode()
+        {
+            if (!HasAfterburner()) return;
+            bool nl, na;
+            AbModes.Next(afterburnerLit, abAuto, out nl, out na);
+            afterburnerLit = nl;
+            abAuto = na;
+            RefreshAbButton();
+        }
+
+        /// <summary>老的二值入口（存档/自检/外部代码还在用）。<c>true</c> = 强制开。</summary>
+        public void SetAfterburner(bool on)
+        {
+            if (on && Sampler == null && !GridDirty) RebuildGrid();
+            if (!HasAfterburner())
+            {
+                afterburnerLit = false;
+                abAuto = false;
+                RefreshAbButton();
+                return;
+            }
+            afterburnerLit = on;
+            if (on) abAuto = false;
+            RefreshAbButton();
+        }
+
+        private void RefreshAbButton()
+        {
+            if (Events == null || !Events.Contains("ToggleAfterburnerEvent")) return;
+            if (!HasAfterburner())
+            {
+                Events["ToggleAfterburnerEvent"].guiName = "加力：未配置";
+                Events["ToggleAfterburnerEvent"].active = false;
+                readAbMode = "未配置";
+                return;
+            }
+            EngineDesignData sd = _plumeDesign ?? Design;
+            double lt = sd != null ? sd.Afterburner.LightThrottle : 0.70;
+            AbModeKind kind = AbModes.Of(afterburnerLit, abAuto);
+            Events["ToggleAfterburnerEvent"].active = true;
+            Events["ToggleAfterburnerEvent"].guiName = "加力：" + AbModes.Label(kind, lt);
+            readAbMode = AbModes.Label(kind, lt);
+        }
+
+        // 尾焰句柄。存着而不是每帧去场景里找物体，省掉查找开销。
+        // 自绘尾焰（JetForgePlume）已删：羽流现在硬依赖 Waterfall。
+        private EngineDesignData _plumeDesign;
+
+        // Waterfall 句柄。装了 Waterfall 就由它出羽流，我们自绘的那套就关掉——
+        // 两条尾焰叠在一起不是"更漂亮"，是 bug 的观感。
+        private JetForgeWaterfall _waterfall;
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = true, guiName = "羽流")]
+        public string readPlume = "";
+        // 羽流缩放读回：证明"按喷口直径缩"这件事真的落到模型上了。
+        // 只写 TemplateScaleOffset 不调 ApplyTemplateOffsets 时，这里会读出 0，
+        // 而屏幕上的火焰仍是模板原始大小——那正是"火焰比喷口粗、穿模"的来源。
+        [KSPField(isPersistant = false, guiActive = false, guiActiveEditor = false, guiName = "羽流缩放")]
+        public string readPlumeScale = "";
+
+        // 矢量喷口的当前偏转角。没装矢量喷口时这里写"固定"，别写 0°——0 和"没有这个功能"是两件事。
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "矢量")]
+        public string readVector = "固定";
+
+        // 羽流火色读回：T7 落在哪一档、乘了几倍亮度、真写到几个渲染体。
+        // 写材质是静默的——"写了但没生效"和"没写"在屏幕上一样。
+        [KSPField(isPersistant = false, guiActive = false, guiActiveEditor = false, guiName = "羽流色温")]
+        public string readPlumeColor = "";
+
+        // 音效句柄：三个 AudioSource（气流轰鸣 / 压气机啸叫 / 加力轰爆）。
+        // 装了 RSE 就只补加力层——同一个声音叠两遍比没声音更难听。
+        private FX.JetForgeSound _sound;
+        [KSPField(isPersistant = false, guiActive = false, guiActiveEditor = false, guiName = "音效")]
+        public string readSound = "";
+
+        // 转子惯性：这是"已经转到多少"，不是"油门开到多少"。两者之间差着几秒。
+        private double _spoolThr;
+        private bool _spoolInit;
+        private FloatCurve _ispCurve;
+        private float _ispLast = float.NaN;
+
+        // 风车状态。熄火以后这台机器不是"不存在"，是一台被来流吹着转的大风扇——它是阻力。
+        private WindmillState _windmill;
+
+        /// <summary>加力瞬态：0~1 的建立比例，跨帧保存。</summary>
+        private readonly AbState _abState = new AbState();
+
+        /// <summary>上一帧实际达到的加力比例（0~1）。羽流与读数都用它，不用开关状态。</summary>
+        private double _abFrac;
+
+        // ---------- 抹平层 ----------
+        //
+        // 玩家报的两件事：飞行中读数一直在抖、声音跟着抖得难听。
+        // 抖的来源有两个，都不在循环里：
+        //   ① 输入抖：高度与马赫每帧都带着刚体求解的微小振荡，而推力对马赫极敏感（进气道冲压）；
+        //   ② 输出抖：实时解算有 30 Hz 闸门，同一个值重复两帧再跳一格，加上 spool 的指数逼近
+        //      永远差最后一点点，推力就永远在"最后一点点"里抖。
+        // 所以这里分两条：输入先抹平（0.30 s），输出再抹平（0.20 s）。
+        // **物理解算一步没改**——衰减率、喘振拍子、加力瞬态还是原来的时间常数，
+        // 只是读数、音效、羽流和喂给原版的推力都从这条管道上读。
+        private readonly Lag _lagAlt = new Lag();
+        private readonly Lag _lagMach = new Lag();
+        private readonly Lag _lagThrust = new Lag();
+        private readonly Lag _lagMdot = new Lag();
+        private readonly Lag _lagN1 = new Lag();
+        private readonly Lag _lagN2 = new Lag();
+        private readonly Lag _lagN3 = new Lag();
+        private readonly Lag _lagEgt = new Lag();
+        private readonly Lag _lagMax = new Lag();
+        private readonly Lag _lagFuel = new Lag();
+        private readonly Lag _lagThr = new Lag();
+        private readonly Lag _lagAb = new Lag();
+        private readonly Lag _lagPetal = new Lag();
+        private readonly Lag _lagVecP = new Lag();
+        private readonly Lag _lagVecY = new Lag();
+
+        /// <summary>矢量喷口当前偏转角（度）。正负号由 ThrustVector 的力学解算出，不是猜的。</summary>
+        private float _vecPitch, _vecYaw;
+
+        /// <summary>花瓣开度的抹平结果（0~1）。</summary>
+        private float _petalOpen = -1f;
+
+        /// <summary>喷口偏转的响应时间（秒）。真机液压作动筒跟不上飞控，约 0.2~0.4 s。</summary>
+        public const double VectorTau = 0.28;
+
+        /// <summary>喷口开度的响应时间（秒），比偏转快一点。</summary>
+        public const double PetalTau = 0.15;
+
+        /// <summary>输入抹平的时间常数（秒）。太大会让爬升时读数追不上，太小又抹不掉抖。</summary>
+        public const double InputTau = 0.30;
+
+        /// <summary>
+        /// 输出抹平的时间常数（秒）。
+        /// 0.20 太钝：抹平层自己就带出"读数慢慢爬"的迟滞，玩家看到的是另一种不自然。
+        /// 真正的抖来自解算器给的数在跳（容差缓存 + 刷新闸），那条已经改成默认每帧算，
+        /// 这里只需要一层很薄的去毛刺。
+        /// </summary>
+        public const double OutputTau = 0.08;
+
+        /// <summary>清掉抹平层（换设计、关车、从时间加速回来都要清，否则会看见旧值慢慢爬）。</summary>
+        private void ResetLags()
+        {
+            _lagAlt.Reset(); _lagMach.Reset();
+            _lagThrust.Reset(); _lagMdot.Reset();
+            _lagN1.Reset(); _lagN2.Reset(); _lagN3.Reset();
+            _lagEgt.Reset(); _lagMax.Reset(); _lagFuel.Reset();
+            _lagThr.Reset(); _lagAb.Reset();
+            _lagPetal.Reset(); _lagVecP.Reset(); _lagVecY.Reset();
+            _petalOpen = -1f; _vecPitch = 0f; _vecYaw = 0f;
+            // 控制系统也要清：否则换一台机器/重新点火时，限幅会从上一台留下的 Command 往下走，
+            // 表现是"刚点火就自己收了一下油"。
+            _control.Reset();
+            _lastT4 = 0.0;
+            _lastNPct = 0.0;
+        }
+
+        /// <summary>
+        /// 出声。三层横轴各用各的，而且**必须用不同的量**：
+        /// 油门（气流声，抹平过的输入）、物理转速（啸叫与共振，转子积分出来的连续量）、
+        /// 加力比例（轰鸣）。
+        ///
+        /// 教训：上一版把三个横轴全换成同一批抹平后的读数，结果九层被"拉平"成一层——
+        /// 油门一动所有层一起动，层级感就没了。声音的层次来自"油门已经推满、
+        /// 转速还在爬"这种差异，所以转速这一路必须是没被油门抹平层拖住的那个量。
+        /// </summary>
+        private void UpdateSound(double throttle, double spoolPct, double abFrac, bool running, double alt)
+        {
+            if (_sound == null) return;
+            _sound.Update(throttle, spoolPct, abFrac, running, alt);
+        }
+
+        /// <summary>
+        /// 这一帧油门要烧多满的加力（0~1）。AJE 的做法：油门过 <c>LightThrottle</c> 以后
+        /// 按比例注入，100% 油门才是满加力；手动把开关按下去则无条件满加力，
+        /// 这样"我就想在低油门点亮加力"这件事仍然做得到。
+        /// </summary>
+        public double AbTarget(double throttle, EngineDesignData d)
+        {
+            if (d == null || !d.Afterburner.Enabled) return 0.0;
+            return AbModes.Target(AbModes.Of(afterburnerLit, abAuto), throttle,
+                d.Afterburner.LightThrottle);
+        }
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "风车阻力")]
+        public string readWindmill = "";
+
+        // ---------- 生命周期 ----------
+
+        public override void OnStart(StartState state)
+        {
+            base.OnStart(state);
+            if (Design == null) Design = new EngineDesignData();
+            if (SimpleCfg == null) SimpleCfg = new SimpleDesign();
+            EnsureReady();
+            // 硬依赖：Waterfall（羽流）+ RSE（干态声音）。缺了不崩，但要说清楚缺什么。
+            Dependencies.LogOnce();
+            PruneStockPaw();
+            // 存档里可能记着「加力开着」，但这台机器已经改成没加力的设计了——那就别亮着。
+            SetAfterburner(afterburnerLit);
+            if (HighLogic.LoadedSceneIsEditor)
+            {
+                LastReport = EvaluateReport();
+                // 装进 VAB 就先说清楚它到底行不行，别等玩家推上发射台才发现推力是 0。
+                string why = FirstError();
+                SetState(!string.IsNullOrEmpty(why) ? "设计不成立：" + why
+                        : (DesignOk() ? "正常" : "此状态烧不出推力（风车/停车）"));
+            }
+        }
+
+        /// <summary>
+        /// 原版 ModuleEngines 自带的那几行 PAW：燃料流向、推力限制、特征比冲、状态、节流阀……
+        /// 它们和我们的面板重复，而且是**原版口径**——燃料流量按它自己的 Isp 算、状态写 Nominal，
+        /// 于是同一块面板上会出现两组互相矛盾的数（比如我们的"油耗 0.35 kg/s"和它的"燃料流向 0.07"）。
+        /// 玩家分不清哪个是真的，能做的只有关掉重复的那一组。
+        ///
+        /// 只关显示，不动功能：原版的节流限制器、燃料流向计算照旧参与（我们靠 StockBridge 喂它）。
+        /// 用 `ContainsKey` 兜底——字段名是原版内部的，升级 KSP 后可能不在了，不能因此抛异常。
+        /// </summary>
+        /// 这些字段在 OnStart 里会被关掉显示（见 <see cref="PruneStockPaw"/>）。
+        /// 公开出来是给自检用的：自检在 prefab 上跑，OnStart 还没执行，
+        /// 不把这份名单说出来，自检报的"PAW 有几项"就会比玩家实际看到的多。
+        public static readonly string[] StockPawKeys =
+        {
+            "fuelFlowGui", "realIsp", "status", "throttleSetting", "currentThrottle",
+            "thrustPercentage", "upgradedThrustPercentage",
+            // 这三个是自检把 field 名打出来才认出来的（面板上分别叫"推力限制""节流阀""节流阀"）：
+            // finalThrust 是原版那个"最终推力"读数，和我们自己的"推力"是同一件事两种口径；
+            // independentThrottle 与 independentThrottlePercentage 是原版的独立油门控制。
+            "finalThrust", "independentThrottle", "independentThrottlePercentage"
+        };
+
+        private void PruneStockPaw()
+        {
+            string[] kill = StockPawKeys;
+            if (Fields == null) return;
+            for (int i = 0; i < kill.Length; i++)
+            {
+                // BaseFieldList 没有 ContainsKey，取不到会是 null——所以判 null 就够。
+                BaseField f = Fields[kill[i]];
+                if (f == null) continue;
+                f.guiActive = false;
+                f.guiActiveEditor = false;
+            }
+        }
+
+        public override void OnLoad(ConfigNode node)
+        {
+            base.OnLoad(node);
+            ConfigNode d = node.GetNode(EngineDesignData.NodeName);
+            if (d != null)
+            {
+                Design = EngineDesignData.Load(d);
+                GridDirty = true;
+            }
+            ConfigNode sm = node.GetNode(SimpleDesign.NodeName);
+            if (sm != null)
+            {
+                SimpleCfg = SimpleDesignPersistence.Load(sm);
+                GridDirty = true;
+            }
+            string mode = node.GetValue("useSimple");
+            if (!string.IsNullOrEmpty(mode)) UseSimple = mode == "True";
+        }
+
+        public override void OnSave(ConfigNode node)
+        {
+            base.OnSave(node);
+            node.SetValue("useSimple", UseSimple ? "True" : "False", true);
+            // 先删再写：OnSave 拿到的是同一份 module 节点，直接 AddNode 会让存档每存一次
+            // 多出一个 JETFORGE_DESIGN（读的时候永远读第一个，但文件会越存越大）。
+            node.RemoveNodes(EngineDesignData.NodeName);
+            node.RemoveNodes(SimpleDesign.NodeName);
+            if (Design != null)
+            {
+                ConfigNode d = node.AddNode(EngineDesignData.NodeName);
+                Design.Save(d);
+            }
+            if (SimpleCfg != null)
+            {
+                ConfigNode sm = node.AddNode(SimpleDesign.NodeName);
+                SimpleDesignPersistence.Save(SimpleCfg, sm);
+            }
+        }
+
+        /// <summary>设计、常数、网格这一串依赖关系，一处算错全盘皆错，所以收在一个入口里。</summary>
+        public void EnsureReady()
+        {
+            if (UseSimple)
+            {
+                if (SimpleCfg == null) SimpleCfg = new SimpleDesign();
+                SimpleCfg.Normalize();
+                if (SimpleConsts == null || GridDirty)
+                {
+                    SimplePoint = Simple.DesignPoint(SimpleCfg);
+                    SimpleConsts = Simple.DesignConstants(SimpleCfg);
+                    Grid = null;
+                    GridDirty = SimpleConsts == null || !SimpleConsts.Ok;
+                }
+            }
+            else
+            {
+                if (Consts == null || GridDirty)
+                {
+                    DesignPoint = Cycle.SolveDesignPoint(Design);
+                    Consts = OffDesign.DeriveDesignConstants(Design);
+                    Grid = null;
+                    GridDirty = Consts == null || !Consts.Ok;
+                }
+            }
+
+            if ((Grid == null || Sampler == null) && autoRebuild) RebuildGrid();
+            // 判据必须在这里评一次：飞行中没人调 EvaluateReport，LastReport 空着，
+            // DesignOk() 就会退回"只看循环闭不闭合"——那正是"不合理的设计照样能飞"。
+            try { LastReport = EvaluateReport(); }
+            catch (Exception ex) { Debug.LogError("[JetForge] 判据失败：" + ex.Message); }
+            RefreshMass();
+            SyncSpeedFields();
+            if (part != null)
+            {
+                // 存档里的船载入时也要按存下来的设计生成外形——不然玩家看到的是
+                // cfg 里那个占位模型（stock turboFanSize1），跟设计器里画的完全不是一台机器。
+                RefreshPartMeshIfNeeded();
+                AttachPlume();
+                AttachSound();
+            }
+        }
+
+        /// <summary>
+        /// 按轴数决定显示几条转速。单转子涡喷（J79/J85）只有 N1，显示一个 "N2 0.0%"
+        /// 只会让玩家以为发动机坏了；双轴机没有 N3；三轴机才三条都给。
+        /// </summary>
+        private void SyncSpeedFields()
+        {
+            int shafts = 1;
+            try
+            {
+                shafts = UseSimple ? 1 : Math.Max(Design.ShaftCount, 1);
+                if (UseSimple && SimpleCfg != null)
+                    shafts = SimpleCfg.Kind == EngineKind.Turbofan ? 2 : 1;
+            }
+            catch { shafts = 1; }
+
+            BaseField f1 = Fields["readN1"];
+            BaseField f2 = Fields["readN2"];
+            BaseField f3 = Fields["readN3"];
+            if (f1 != null) { f1.guiActive = true; f1.guiActiveEditor = true; }
+            if (f2 != null) { f2.guiActive = shafts >= 2; f2.guiActiveEditor = shafts >= 2; }
+            if (f3 != null) { f3.guiActive = shafts >= 3; f3.guiActiveEditor = false; }
+            if (shafts < 2) { readN2 = 0f; readN3 = 0f; }
+            else if (shafts < 3) readN3 = 0f;
+        }
+
+        /// <summary>
+        /// 按当前设计重建外形。外形只在设计变了的时候才需要重建，
+        /// 但"载入存档"这种情况没有 ApplyDesign 回调，得在这里补。
+        /// </summary>
+        private void RefreshPartMeshIfNeeded()
+        {
+            if (part == null) return;
+            try
+            {
+                EngineDesignData md = UseSimple ? MeshDesignFromSimple(SimpleCfg) : Design;
+                if (md == null) return;
+                // 已经有自家的格子就不必每次 EnsureReady 都重建（会白扔一次网格）
+                if (part.FindModelTransform(JetForgeMeshBuilder.VisualObjectName) == null)
+                    JetForgeMeshBuilder.RefreshPartMesh(part, md);
+                RefreshThrustTransforms(md);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("[JetForge] 生成外形失败：" + ex);
+            }
+        }
+
+        /// <summary>
+        /// 把原版施力用的 thrustTransforms 换成我们自己的那一个。
+        ///
+        /// 原版 ThrustUpdate 里施力是：
+        ///     part.AddForceAtPosition(-t.forward * finalThrust * mult[i], t.position)
+        /// 而 thrustTransforms 是 **ModuleEngines.OnLoad 时** 用 part.FindModelTransforms
+        /// 从零件模型上抓的——那一刻零件上只有 cfg 里那个占位模型（stock turboFanSize1），
+        /// 抓到的是它的喷口。等我们把外形换成自己生成的，施力点还留在占位模型的位置：
+        /// 长发动机的推力点会飘到机身里面，短发动机的会飘到喷口外面。
+        /// 数字一直是对的，错的是力作用在哪里。
+        /// </summary>
+        private void RefreshThrustTransforms(EngineDesignData md)
+        {
+            Transform t = JetForgeMeshBuilder.EnsureThrustTransform(part, md);
+            if (t == null) return;
+            List<Transform> ts = new List<Transform>();
+            ts.Add(t);
+            thrustTransforms = ts;
+            // 两个列表必须一样长：原版按 i 同时索引，短的会越界。
+            List<float> ms = new List<float>();
+            ms.Add(1f);
+            thrustTransformMultipliers = ms;
+        }
+
+        /// <summary>
+        /// 重建尾焰。外形变了喷口位置与口径都会变，所以它跟外形一起重建。
+        /// 简单模式没有真几何，用 MeshDesignFromSimple 折出来的形状兜底。
+        ///
+        /// 只有 Waterfall 一条路：自绘的加法锥已经删了（模组关系改成硬依赖 Waterfall）。
+        /// 没装 Waterfall 就没有羽流——这是明确的取舍，不再维护两套尾焰。
+        /// </summary>
+        public void AttachPlume()
+        {
+            try
+            {
+                if (part == null) return;
+                _plumeDesign = UseSimple ? MeshDesignFromSimple(SimpleCfg) : Design;
+                if (_plumeDesign == null) return;
+
+                if (_waterfall == null) _waterfall = new JetForgeWaterfall();
+                _waterfall.Sync(part, _plumeDesign, HasAfterburner());
+                readPlume = _waterfall.Short();
+                readPlumeScale = _waterfall.DescribeScaleText();
+                if (_waterfall.Attached)
+                {
+                    // 一行进 KSP.log：玩家下次报"加力尾焰还是跟着油门变"时，
+                    // 先看这里——override=True 且 values[0] 是我们灌的值，才说明灌进去了。
+                    Debug.Log("[JetForge] 羽流 " + _waterfall.Describe() + "｜" + _waterfall.Diag());
+                    AfterburnerPlumeTick(_abFrac, StockBridge.FloorInput(currentThrottle), 0.0);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("[JetForge] AttachPlume 失败：" + ex);
+            }
+        }
+
+        /// <summary>
+        /// 音效挂载。和尾焰一样：设计变了就重挂，因为"大机器更响"这个系数是按喷口半径算的。
+        /// </summary>
+        public void AttachSound()
+        {
+            try
+            {
+                EngineDesignData d = UseSimple ? MeshDesignFromSimple(SimpleCfg) : Design;
+                if (d == null || part == null) return;
+                if (_sound == null) _sound = new FX.JetForgeSound();
+                _sound.Attach(part, d);
+                readSound = _sound.Status;
+                if (!_sound.Attached)
+                    Debug.LogWarning("[JetForge] 音效：" + readSound + "（素材没被 GameDatabase 找到？）");
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("[JetForge] AttachSound 失败：" + ex);
+            }
+        }
+
+        /// <summary>
+        /// 零件没了就把音源一起收掉。AudioSource 挂在零件下的子物体上，
+        /// 零件被销毁时 Unity 会带走它，但编辑器里反复替换零件时不一定——
+        /// 留着就是下次进 VAB 听见"幽灵发动机"还在响。
+        ///
+        /// 注意不能写 <c>override</c>：PartModule 没有声明 OnDestroy 虚方法，
+        /// Unity 是按消息名反射调用的，所以这里只是一个普通方法。
+        /// </summary>
+        private void OnDestroy()
+        {
+            try
+            {
+                if (_sound != null) { _sound.Detach(); _sound = null; }
+            }
+            catch (Exception) { }
+        }
+
+        /// <summary>
+        /// 加力开关与 Waterfall 的同步。只在状态真的变了才动反射（Toggle 自己判），
+        /// 所以每帧调用不心疼；状态栏文字也只在变化时重拼，别每帧生成字符串。
+        /// </summary>
+        private void AfterburnerPlumeTick(double frac, double throttle, double t7)
+        {
+            if (_waterfall == null) return;
+            try
+            {
+                bool wet = frac > 0.02 && HasAfterburner();
+                // 干湿不再整模块互切：湿羽流的强度就是加力比例本身，加力没点亮它是 0。
+                // 干羽流的强度给油门，两者同时在，点火瞬间不会"啪一下换一套"。
+                _waterfall.SetLevel(wet ? frac : 0.0, throttle);
+                // 羽流长什么样要由**这一刻**的状态决定：出口温度多少就挑哪一档模板。
+                _waterfall.SetHotState(t7);
+
+                int st = !wet ? 1 : (frac > 0.98 ? 3 : 2);
+                if (_plumeTextState != st)
+                {
+                    _plumeTextState = st;
+                    readPlume = _waterfall.Short();
+                    // 缩放要等 Waterfall 在 Start 里建好 FX 才写得进去，所以每换一次状态就重读一遍
+                    readPlumeScale = _waterfall.DescribeScaleText();
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("[JetForge] Waterfall 切换失败：" + ex);
+            }
+        }
+
+        private int _plumeTextState = -1;
+
+        /// <summary>
+        /// 尾焰取数，全部来自求解器真量，没有一个装饰系数：
+        /// 出口速度由「净推力 + 进气量」反推（Vj = V0 + F/ṁ）；
+        /// 出口静温由能量平衡反推（h_t = h_e + V²/2）；
+        /// 出口马赫再由静温算出来。这样壅塞与否自动一致——
+        /// 收敛喷管壅塞时 Te/Tt 落在 0.83 附近，算出来 Me 就是 1 出头。
+        /// 加力判据用 EGT &gt; T4 上限：干态下 T5 永远低于 T4，超过就只能是加力或喷油过量。
+        /// </summary>
+        private void UpdatePlume(double throttle, double thrustN, PerformanceGrid.Sample s, double abFrac)
+        {
+            // Waterfall 在管羽流时，我们只负责告诉它"现在是干态还是加力"。
+            if (_waterfall != null && _waterfall.Attached)
+            {
+                // 没加力的机器只留热浪：喷流层（plume/shock/core）全部关掉。
+                // 它们由马赫驱动，不是由我们灌的油门控制器驱动，所以强度灌 0 也关不干净。
+                _waterfall.SetPlumeLayers(HasAfterburner());
+                AfterburnerPlumeTick(abFrac, throttle, s.T7);
+                // 颜色跟排气温度、亮度跟推力：Waterfall 只认"干/加力谁亮"，火色是我们写进材质的。
+                // 参考推力取设计点：满油门时正好 1.0，慢车就暗下去。
+                _waterfall.SetVisualState(s.T7 > 1.0 ? s.T7 : DpT5(), thrustN, DpThrust());
+                readPlumeColor = _waterfall.VisualNote;
+            }
+            // 没有自绘尾焰可退：Waterfall 硬依赖，挂不上就是没羽流（状态栏会写原因）。
+        }
+
+        public void RebuildGrid()
+        {
+            if (UseSimple)
+            {
+                if (SimpleConsts == null || !SimpleConsts.Ok) return;
+                // 简单模式仍用预解网格：它只有一个"填参数出曲线"的循环，
+                // 没有喘振边缘、没有叶尖过音速这些"格点之间"的东西要看。
+                // 走缓存：一艘船上 4 台同型号发动机载入时只该建一张表（0.2 s，不是 0.8 s）。
+                Grid = GridFactory.BuildSimpleCached(SimpleCfg, SimpleConsts, 0.0);
+                GridAb = HasAfterburner()
+                    ? GridFactory.BuildSimpleCached(SimpleCfg, SimpleConsts, 1.0)
+                    : null;
+                Sampler = new GridSampler(Grid, GridAb);
+            }
+            else if (UseRealtime)
+            {
+                if (Consts == null || !Consts.Ok) return;
+                // 残酷模式改现算：网格把"喘振边缘、加力刚点着那半秒、叶尖刚过音速"
+                // 全抹成了格点之间的直线，而那几处正是玩家想看的地方。
+                // 代价是每秒十几次 Solve，所以频率可调（RealtimeHz）。
+                RealtimeSampler rs = new RealtimeSampler(Design, Consts, 24);
+                rs.Hz = RealtimeHz;
+                Sampler = rs;
+                // 网格不再建：省下 0.2 s 载入时间，也免得两套数在状态栏里打架。
+                Grid = null;
+                GridAb = null;
+            }
+            else
+            {
+                if (Consts == null || !Consts.Ok) return;
+                Grid = GridFactory.BuildCached(Design, Consts);
+                GridAb = HasAfterburner() ? GridFactory.BuildCached(Design, Consts, 1.0) : null;
+                Sampler = new GridSampler(Grid, GridAb);
+            }
+            GridDirty = false;
+            ApplyToStock();
+        }
+
+        /// <summary>
+        /// 编辑器里的静态尾焰预览。VAB 里发动机不转，原版也不会画火，
+        /// 但设计外形时少了尾焰就少一半判断依据（长度、口径、会不会穿进机体）。
+        /// 这里用设计点工况画一束固定的焰，跟飞行里那套完全同一条代码路径。
+        /// </summary>
+        /// <summary>尾焰此刻是否可见（给飞行探针与自检用）。现在只由 Waterfall 决定。</summary>
+        public bool PlumeVisible
+        {
+            get { return _waterfall != null && _waterfall.Attached; }
+        }
+
+        /// <summary>
+        /// 原版那条"编辑器里画一束静态尾焰"的预览已经删掉：羽流现在完全由 Waterfall 出，
+        /// 而 Waterfall 的 Effect 在编辑器里不跑积分器——画出来的会是一束不动的死火。
+        /// 看外形用网格本身，看火去飞。
+        /// </summary>
+        public bool PlumePreview { get { return false; } }
+
+        public void SetPlumePreview(bool on)
+        {
+            // 保留这个方法只是为了设计器那条按钮不至于编译不过；预览能力已经没有了。
+            if (on) Debug.LogWarning("[JetForge] 编辑器尾焰预览已移除（羽流改由 Waterfall 硬依赖提供）");
+        }
+
+        /// <summary>
+        /// 重算质量、造价，并按新的长度把上下对接点摆回去。
+        /// 外形变了节点不跟着动，是 KSP 原版零件的老毛病——程序化外形必须自己维护节点，
+        /// 否则发动机变长了，玩家会发现"看起来变长，实际上还接在原来位置"。
+        /// </summary>
+        public void RefreshMass()
+        {
+            EngineDesignData src = UseSimple ? MeshDesignFromSimple(SimpleCfg) : Design;
+            Mass = MassCost.Estimate(src);
+            readMass = (float)(Mass.TotalDry / 1000.0);
+            readTwr = (float)Mass.ThrustToWeight;
+            readCost = (float)Mass.Cost;
+            UpdateAttachNodes(src);
+            if (part != null)
+            {
+                try { part.UpdateMass(); } catch { }
+            }
+        }
+
+        private void UpdateAttachNodes(EngineDesignData d)
+        {
+            if (part == null || part.attachNodes == null || d == null) return;
+            float half = (float)(Math.Max(d.Length, 0.4) * 0.5);
+            for (int i = 0; i < part.attachNodes.Count; i++)
+            {
+                AttachNode n = part.attachNodes[i];
+                if (n == null || n.id == null) continue;
+                Vector3 p = n.position;
+                if (n.id == "top") p.y = half;
+                else if (n.id == "bottom") p.y = -half;
+                else continue;
+                n.position = p;
+            }
+        }
+
+        // ---------- IPartMassModifier / IPartCostModifier ----------
+        // 这两个接口返回的是**增量**不是总量：Part.UpdateMass 会把返回值**加到** cfg 里的基础质量上。
+        // 实测证据：cfg 1.400 t + 返回 1.477 = 2.877 t，正是最初的错误。
+        // 所以这里一律返回 "模型算出来的值 − 默认值"。
+        public float GetModuleMass(float defaultMass, ModifierStagingSituation sit)
+        {
+            if (Mass == null) RefreshMass();
+            if (Mass == null || Mass.TotalDry <= 1.0) return 0f;
+            return (float)(Mass.TotalDry / 1000.0 - defaultMass);
+        }
+
+        public ModifierChangeWhen GetModuleMassChangeWhen() { return ModifierChangeWhen.FIXED; }
+
+        public float GetModuleCost(float defaultCost, ModifierStagingSituation sit)
+        {
+            if (Mass == null) RefreshMass();
+            if (Mass == null || Mass.Cost <= 0.0) return 0f;
+            return (float)(Mass.Cost - defaultCost);
+        }
+
+        public ModifierChangeWhen GetModuleCostChangeWhen() { return ModifierChangeWhen.FIXED; }
+
+        /// <summary>
+        /// 把"我们要的推力 + 燃油流量"翻译成原版的 maxFuelFlow 与 Isp。
+        /// 原版在飞行中每帧重算 finalThrust = maxFuelFlow×油门×Isp×g，
+        /// 我们写的 finalThrust 活不过一帧（反汇编 ThrustUpdate 得到的确证）。
+        /// </summary>
+        private void ApplyStockBridge(double thrustKN, double fuelTps, double throttle)
+        {
+            FuelBridge b = StockBridge.Compute(thrustKN, fuelTps, throttle);
+            maxFuelFlow = (float)b.MaxFuelFlow;
+            minFuelFlow = 0f;
+            multFlow = 1f;
+            multIsp = 1f;
+            g = (float)Gas.G0;
+            useAtmCurve = false;
+            useAtmCurveIsp = false;
+            useThrottleIspCurve = false;
+            // ModifyFlow() 的 IL 告诉我们它头一句就读 atmChangeFlow：为 true 时会按静压缩放流量，
+            // 和我们自己的换算流量叠成两重补偿。实测证明它默认返回 1 之前，先关掉。
+            atmChangeFlow = false;
+            // 慢车。原版 RequiredPropellantMass 是 requestedMassFlow = maxFuelFlow × 油门，
+            // 没有下限钳制：油门 0 就是零流量、零推力。对火箭没错，对喷气机错了——
+            // 真机油门 0 是慢车（战斗机涡扇 8~13%），关了才是关车。用原版自带的
+            // throttleUseAlternate 重映射到 [throttleMin, 1]，慢车推力才真的存在。
+            throttleUseAlternate = true;
+            throttleMin = (float)StockBridge.InputFloor;
+            throttleInstant = true;            // 滞后由 Core/Spool.cs 负责，别叠原版那一层
+            throttleInstantShutdown = false;
+            SetIspCurve(b.Isp);
+            realIsp = (float)b.Isp;
+        }
+
+        /// <summary>
+        /// 把 Isp 曲线压平成一条水平线——原版只看 atmosphereCurve.Evaluate(静压)，
+        /// 而我们的 Isp 随高度、油门、马赫都在变，所以每帧把当前值写进去。
+        /// </summary>
+        private void SetIspCurve(double isp)
+        {
+            if (double.IsNaN(isp) || isp < 1.0) isp = 1.0;
+            float v = (float)isp;
+            // 变化小于 0.1% 就不重建曲线，省掉每帧新建 FloatCurve 的开销。
+            // （KSP 用的 Unity 版本里 AnimationCurve 没有 SetKeys，只能整条重造。）
+            if (_ispCurve != null && Math.Abs(_ispLast - v) < 0.001f * Math.Max(1f, Math.Abs(v))) return;
+            _ispCurve = new FloatCurve();
+            _ispCurve.Add(0f, v);
+            _ispCurve.Add(2f, v);   // 压平成水平线：原版按静压取值，取到哪都是这个 Isp
+            atmosphereCurve = _ispCurve;
+            _ispLast = v;
+        }
+
+        /// <summary>把模型读数回写给原版字段，让 VAB 里的推重比、UI 里的推力都对得上。</summary>
+        private void ApplyToStock()
+        {
+            if (!DesignOk()) return;
+
+            double dpThrust = DpThrust();
+            // maxThrust 是千牛，DpThrust() 是牛顿
+            maxThrust = (float)(dpThrust > 0 ? dpThrust / 1000.0 : 1.0);
+            minThrust = 0f;
+
+            // 设计点的油耗：按我们的模型算出来的燃油流量直接喂给原版。
+            ApplyStockBridge(dpThrust / 1000.0, DpFuelFlow() / 1000.0, 1.0);
+
+            readOpr = (float)DpOpr();
+            readBpr = (float)DpBpr();
+            readThrust = (float)(dpThrust / 1000.0);
+            readSfc = (float)DpSfc();
+            readMassFlow = (float)DpMdot();
+            readFuelFlow = (float)DpFuelFlow();
+        }
+
+        // ---------- 两种模式的统一读数 ----------
+        // 简单模式没有 CycleResult，残酷模式没有 SimpleResult。与其在每处调用都写 if，
+        // 不如把「设计点的那几个数字」收成一组访问器，上层就不必知道现在是哪一档。
+
+        public bool DesignOk()
+        {
+            bool cycleOk = UseSimple ? (SimplePoint != null && SimplePoint.Ok)
+                                     : (DesignPoint != null && DesignPoint.Ok);
+            if (!cycleOk) return false;
+
+            // 循环能收敛，不等于"这台机器说得通"。判据里的 FAIL 就是"设计不成立"的同义词
+            // （级数装不下这个温降、流道装不下这个流量、轴带不动自己那级压气机……）。
+            // 以前只有循环闭合这一道闸，于是判据 FAIL 的机器照样能飞，面板一切正常，
+            // N1/N2 还可能是 0 —— 玩家看到的就是"明明不合理，它却在工作"。
+            CheckReport rep = LastReport;
+            if (rep == null) return true;
+            return rep.Ok;
+        }
+
+        public double DpThrust() { return UseSimple ? (SimplePoint != null ? SimplePoint.Thrust : 0.0) : (DesignPoint != null ? DesignPoint.Thrust : 0.0); }
+
+        /// <summary>
+        /// 这一帧网格算出的推力（牛）。跟 DpThrust() 不是一回事：那个是海平面静止的设计点推力，
+        /// 设计一改就不动，拿它跟飞行中的推力对照会得出"少了一半"的错误结论。
+        /// </summary>
+        public double modelThrustN;
+        public double DpSfc() { return UseSimple ? (SimplePoint != null ? SimplePoint.Sfc : 0.0) : (DesignPoint != null ? DesignPoint.Sfc : 0.0); }
+        public double DpOpr() { return UseSimple ? (SimplePoint != null ? SimplePoint.Opr : 0.0) : (DesignPoint != null ? DesignPoint.Opr : 0.0); }
+        public double DpBpr() { return UseSimple ? (SimplePoint != null ? SimplePoint.Bpr : 0.0) : (DesignPoint != null ? DesignPoint.Bpr : 0.0); }
+        public double DpMdot() { return UseSimple ? (SimplePoint != null ? SimplePoint.MdotAir : 0.0) : (DesignPoint != null ? DesignPoint.MdotAir : 0.0); }
+        public double DpFuelFlow() { return UseSimple ? (SimplePoint != null ? SimplePoint.FuelFlow : 0.0) : (DesignPoint != null ? DesignPoint.FuelFlow : 0.0); }
+        public double DpT5() { return UseSimple ? (SimplePoint != null ? SimplePoint.T5 : 0.0) : (DesignPoint != null ? DesignPoint.T5 : 0.0); }
+        public double DpT7() { return UseSimple ? (SimplePoint != null ? SimplePoint.T7 : 0.0) : (DesignPoint != null ? DesignPoint.T7 : 0.0); }
+        public double DpN1() { return UseSimple ? (SimplePoint != null ? SimplePoint.N1Pct : 0.0) : Spool("N1"); }
+        public double DpN2() { return UseSimple ? (SimplePoint != null ? SimplePoint.N2Pct : 0.0) : Spool("N2"); }
+
+        /// <summary>整条设计的第一句错误。给玩家看"为什么不出力"。</summary>
+        public string FirstError()
+        {
+            if (UseSimple)
+            {
+                if (SimplePoint == null) return "设计点没算出来";
+                if (SimplePoint.Errors.Count > 0) return SimplePoint.Errors[0];
+            }
+            else
+            {
+                if (DesignPoint == null) return "设计点没算出来";
+                if (DesignPoint.Errors.Count > 0) return DesignPoint.Errors[0];
+            }
+
+            // 循环没错但判据判了 FAIL：把最严重的那条说出来，别让玩家对着
+            // "设计不成立" 四个字猜是哪个参数。
+            CheckReport rep = LastReport;
+            if (rep != null && !rep.Ok)
+            {
+                string worst = "";
+                double rank = -1.0;
+                for (int i = 0; i < rep.Findings.Count; i++)
+                {
+                    Finding f = rep.Findings[i];
+                    if (f == null || f.LevelValue != Level.Fail) continue;
+                    double r = Math.Abs(f.MarginFrac);       // 越有余量越先报
+                    if (r > rank) { rank = r; worst = f.Message; }
+                }
+                if (!string.IsNullOrEmpty(worst)) return worst;
+            }
+            return "";
+        }
+
+        /// <summary>更新状态读数。只在文字变了的时候动，免得每帧刷字符串。</summary>
+        private void SetState(string s)
+        {
+            if (readState != s) readState = s;
+        }
+
+        // ---------- 风车 ----------
+
+        /// <summary>迎风面积按外形算（π·R进²），跟网格是同一份几何，不另外估。</summary>
+        private double WindmillArea()
+        {
+            return WindmillArea(_plumeDesign ?? Design);
+        }
+
+        /// <summary>同一份几何的静态版：自检要能单独算，不然它会去问一个还没挂上的零件要面积。</summary>
+        internal static double WindmillArea(EngineDesignData fd)
+        {
+            if (fd == null) return 0.0;
+            double rIn = JetForgeMeshBuilder.InletRadius(fd);
+            return Math.PI * rIn * rIn;
+        }
+
+        /// <summary>
+        /// 把风车阻力真的加到刚体上。这一条是"关掉发动机的飞机应该掉得更快"的唯一实现。
+        ///
+        /// 单位：KSP 里 Part.AddForce 吃的是**千牛**（Part.force 这个累加量是千牛，
+        /// 原版 ModuleLiftingSurface 算出来的升阻力也是千牛直接 AddForceAtPosition）。
+        /// 这里除 1000 是必须的，写错就是一千倍的阻力。
+        /// </summary>
+        private void ApplyWindmillDrag()
+        {
+            if (!_windmill.Valid || _windmill.DragN <= 1.0) return;
+            if (part == null || vessel == null) return;
+
+            Vector3d v = vessel.GetSrfVelocity();
+            double speed = v.magnitude;
+            if (speed < 1.0) return;   // 停在地上没有来流，也就没有冲压阻力
+
+            Vector3d f = -v * (_windmill.DragN / 1000.0 / speed);
+            part.AddForce(f);
+        }
+
+        /// <summary>加力是否开启（简单模式看喷油量/排气温度，残酷模式看设计里的开关）。</summary>
+        public bool HasAfterburner()
+        {
+            return UseSimple
+                ? (SimpleCfg != null && (SimpleCfg.AbFuelRatio > 0.0 || SimpleCfg.TExhaust > 0.0))
+                : (Design != null && Design.Afterburner.Enabled);
+        }
+
+        private double Spool(string label)
+        {
+            if (DesignPoint == null || DesignPoint.Spool == null) return 0.0;
+            double v;
+            return DesignPoint.Spool.TryGetValue(label, out v) ? v : 0.0;
+        }
+
+        // ---------- 性能：接管原版 ----------
+
+        /// <summary>
+        /// 原版的 UpdateThrottle 负责把 thrustPercentage、油门响应、需求曲线揉成 currentThrottle。
+        /// 我们让它先跑完，然后拿 currentThrottle 去查网格，这样「油门限制器」「独立油门」都还可用。
+        /// </summary>
+        public override void UpdateThrottle()
+        {
+            base.UpdateThrottle();
+
+            // 判"有没有解算器"，不是判"有没有网格"：实时解算下 Grid 永远是 null。
+            if (Sampler == null)
+            {
+                finalThrust = 0f;
+                resultingThrust = 0f;
+                modelThrustN = 0.0;
+                readThrust = 0f;
+                readSfc = 0f;
+                readMassFlow = 0f;
+                readFuelFlow = 0f;
+                readEgt = 0f;
+                readN1 = 0f;
+                readN2 = 0f;
+                readN3 = 0f;
+                _abFrac = 0.0;
+                _surge.Reset();
+                _lastThrottleSurge = -1.0;
+                readSurge = "没有解算器";
+
+                // 桥接也必须归零。原版 ThrustUpdate 是
+                //   requestedMassFlow = maxFuelFlow × 油门，推力 = requestedMassFlow × Isp × g，
+                // 它根本不看我们的 finalThrust。设计一坏就不再喂它，它会拿上一帧（或者 cfg 里那份
+                // 0.00096 t/s）继续算——于是"设计不成立"的机器照样推得动飞机，而 N1/N2 是 0。
+                // 这就是"不成立的设计仍能工作"的来源：不是模型算了推力，是没人把桥断电。
+                ApplyStockBridge(0.0, 0.0, 0.0);
+
+                // 抹平层必须跟着清：否则下次有解算器时，读数会从上一段飞行留下的旧值慢慢爬回来。
+                ResetLags();
+                if (_sound != null) _sound.Update(0.0, 0.0, 0.0, false, 0.0);
+                string why = FirstError();
+                SetState(string.IsNullOrEmpty(why) ? "没有性能表（设计未生效）" : "设计不成立：" + why);
+                return;
+            }
+
+            // 时间步先算出来：抹平层要用它，转子滞后也要用它。
+            double spoolDt = TimeWarp.fixedDeltaTime;
+            if (spoolDt <= 0.0 || spoolDt > 1.0) spoolDt = Time.fixedDeltaTime;
+
+            // 输入先抹平：高度与马赫是刚体物理解出来的，帧与帧之间有微小振荡，
+            // 而推力对马赫的敏感度很高（冲压进气道），直接喂进去就是读数的抖动。
+            // 真机的进气道对来流也有响应延迟，这一步不算凭空加惯性。
+            double alt = _lagAlt.Step(FlightAltitude(), spoolDt, InputTau);
+            double mach = _lagMach.Step(FlightMach(), spoolDt, InputTau);
+
+            // 加力亮着就查加力表。两张表结构完全一样，只有单点求解的加力档不同，
+            // 所以内插代码不用分叉——这也是为什么它值得单独建一张表而不是改公式。
+            //
+            // 但"开关亮着"不等于"火点着了"：压力太低会点不着，油气比太贫/太富会被吹熄。
+            // 这里先问一次点火边界，不着就退回干态表，并把原因写进状态栏。
+            EngineDesignData abD = _plumeDesign ?? Design;
+
+            // AJE 式：加力不是一个开关，是油门最后那三成。真机推过加力起点以后，
+            // 加力段的喷油量、推力、火焰亮度都跟着油门继续涨——玩家拧的是油门，不是开关。
+            // 这里算出的 abTarget 就是"这一段要烧多满"，瞬态（1.3 s）再把它爬上去。
+            double abTarget = AbTarget(StockBridge.FloorInput(currentThrottle), abD);
+
+            // 自动模式也必须过点火边界这一关：以前拿 afterburnerLit 当"命令"，
+            // 自动模式下它是 false，于是 Check 直接判不点着，火永远不亮。
+            bool abWanted = afterburnerLit || abTarget > 0.02;
+            AbResult abNow = AfterburnerLight.Check(abD, alt, mach, abWanted);
+            bool abBurning = abNow.Lit && HasAfterburner();
+            // 加力比例由 FlightStep 里的瞬态推进，这里只告诉它"能不能点着"。
+            // 以前是"两张表插值"，现在是"带着比例问一次"——实时解算下这就是真解。
+
+            // 数值链路全在 Core/FlightStep.cs：抬底 → 熄火风车 → 转子滞后 → 查表 → 自持闸 → 库存桥。
+            // 搬到 Core 是为了它能整段进命令行回归——这条链路以前只有实飞才能验。
+            EngineDesignData spoolD = _plumeDesign ?? Design;
+
+            // 加速快慢由"涡轮剩余功率"决定，不再按直径拍一个时间常数。
+            // 功率取上一帧解出来的值：这一帧的解算要先知道转速，转速要先知道功率差——
+            // 一帧的滞后，30 Hz 下 33 ms，肉眼看不出来。
+            if (_spoolLaw == null)
+            {
+                _spoolLaw = new JetForge.Core.SpoolDynamics.Law();
+                try
+                {
+                    _spoolLaw.Inertia = JetForge.Core.SpoolDynamics.Inertia(spoolD);
+                    _spoolLaw.OmegaDesign = JetForge.Core.SpoolDynamics.DesignOmega(spoolD);
+                }
+                catch { _spoolLaw = null; }
+            }
+            if (_spoolLaw != null) _spoolLaw.W0 = _lastWComp;
+            double tauUpNow = JetForge.Core.SpoolDynamics.TauUp(spoolD, _surplusW);
+            double tauDownNow = JetForge.Core.SpoolDynamics.TauDown(tauUpNow);
+
+            // ---- 控制系统：在玩家的油门之外，再按当下的转速、涡轮前温度、喘振裕度决定能烧多少油 ----
+            // 用的是上一帧的读数（真机的传感器也永远比指令慢一帧），Command 跨帧保存，用来做加速度限幅。
+            // 无控的机器这一步就是原样透传——它的油门是"烧多少油"，不是"要多快"。
+            JetForge.Core.ControlKind ctlKind = JetForge.Core.ControlSystem.Effective(spoolD);
+            double thrCtl = JetForge.Core.ControlSystem.Step(
+                _control, ctlKind, currentThrottle, _spoolThr, _lastNPct, _lastT4,
+                spoolD.Tech != null ? spoolD.Tech.T4Limit : 1600.0,
+                _risk != null ? _risk.Surge : 0.0, spoolDt);
+            readControl = JetForge.Core.ControlSystem.KindName(ctlKind) + "｜" + _control.Note;
+
+            FlightStepResult r = FlightStep.Compute(
+                Sampler, thrCtl, spoolDt, alt, mach,
+                EngineIgnited, flameout, DesignOk(),
+                UseSimple ? SimplePoint.SelfSustaining : DesignPoint.SelfSustaining,
+                ref _spoolThr, ref _spoolInit,
+                tauUpNow, tauDownNow,
+                WindmillArea(), DpSfc(),
+                _abState, abTarget, abNow.Lit, _spoolLaw);
+
+            // 这一帧解出来的剩余功率与压气机功，留给下一帧定加速的快慢。
+            _surplusW = r.Sample != null ? r.Sample.SurplusW : 0.0;
+            _lastWComp = r.Sample != null ? r.Sample.WComp : 0.0;
+
+            // 状态栏那一行：现在这位玩家能不能看见"我们在现算"以及算得多快。
+            readSolver = Sampler != null ? Sampler.Describe() : "没有解算器";
+
+            // 原版拿 currentThrottle 乘我们喂的 maxFuelFlow。把它对齐到抬底后的命令值，
+            // 桥接的分母与分子才是同一个数（飞行中两者本来就相等，这里只是把话说明白）。
+            currentThrottle = (float)r.Command;
+            _windmill = r.Windmill;
+            _abFrac = r.AbFrac;
+
+            // 音效跟物理量走：油门定"有没有气"、N2 定啸叫音调、加力比例多加一层轰鸣。
+            // 这里不再直接出声——出声的那一下挪到读数之后，用抹平过的值（见下面 UpdateSound 那段）。
+
+            if (!r.Running)
+            {
+                finalThrust = 0f;
+                resultingThrust = 0f;
+                readThrust = 0f;
+
+                if (r.Mode != FlightMode.NotSustaining)
+                {
+                    // 关车/熄火：转子停在"被气流吹着转"的那一档（再点火从这里往上爬），
+                    // 同时把风车阻力真的加到刚体上——关掉发动机的飞机应该掉得更快。
+                    ApplyWindmillDrag();
+                    // 停车了就别留着上一秒的喘振读数：状态栏写"喘振中"而推力是 0，玩家会以为卡了。
+                    _surge.Reset();
+                    _lastThrottleSurge = -1.0;
+                    readSurge = "已停车";
+                    if (r.Windmill.Valid && r.Windmill.DragN > 1.0)
+                    {
+                        readWindmill = string.Format("{0:F2} kN（N2 {1:F0}%）",
+                            r.Windmill.DragN / 1000.0, r.Windmill.N2Pct);
+                        SetState(r.Mode == FlightMode.NotIgnited ? "未点火（风车）" : "熄火（风车）");
+                    }
+                    else
+                    {
+                        readWindmill = "";
+                        SetState(r.Mode == FlightMode.NotIgnited ? "未点火" : "熄火");
+                    }
+                    ApplyStockBridge(0.0, 0.0, r.Command);
+                    // 关车必须让声音跟着停。以前这个分支直接 return，出声那一行在下面，
+                    // 于是 AudioSource 保持着最后一次的音量——停车了还在响。
+                    UpdateSound(0.0, 0.0, 0.0, false, alt);
+                    return;
+                }
+
+                // 点着了、也有进气，但这一状态烧不出推力。三种原因要说清楚：
+                // 设计本身不成立、这个高度/速度烧不住、还是根本没点火。
+                // 玩家看到的都是推力 0，但该改的东西完全不同。
+                readWindmill = "";
+                string why = FirstError();
+                if (!string.IsNullOrEmpty(why)) SetState("设计不成立：" + why);
+                else SetState("此状态烧不出推力（风车/停车）");
+                ApplyStockBridge(0.0, 0.0, r.Command);
+                UpdateSound(0.0, 0.0, 0.0, false, alt);
+            }
+            else
+            {
+                readWindmill = "";
+                string abTxt = AfterburnerTransient.Describe(_abState);
+                if (abBurning && _abState.Phase == AbPhase.Lighting) SetState("正常（" + abTxt + "）");
+                else SetState(abBurning ? "正常（加力）"
+                    : (abWanted && abNow.Status != AbLightStatus.Off ? "加力点不着：" + abNow.Note
+                       : (_abState.Phase == AbPhase.Extinguishing ? "正常（" + abTxt + "）" : "正常")));
+            }
+
+            PerformanceGrid.Sample s = r.Sample;
+            _sample = s;
+            double thrustN = r.ThrustN;
+            double thr = r.Throttle;
+
+            // 缺陷兑现：判据说"级负荷过高"，这里就该听见喘振；说"超温"，这里就该开始烧涡轮。
+            // 放在查表之后、桥接之前——推力与油耗必须是同一套数，否则 SFC 会自相矛盾。
+            double t4Lim = (Design != null && Design.Tech != null) ? Design.Tech.T4Limit : 1200.0;
+            double far = s.MassFlow > 1e-6 ? (r.FuelTps * 1000.0) / s.MassFlow : 0.0;
+            Defects.Step(CurrentRisk(), _defect, spoolDt, thr, s.Egt, t4Lim, far, alt);
+
+            if (_defect.ThrustScale != 1.0 || _defect.FuelScale != 1.0)
+            {
+                double fuelKg = thrustN * r.Sfc / 3600.0 * _defect.FuelScale;
+                thrustN *= _defect.ThrustScale;
+                r.Sfc = thrustN > 1.0 ? fuelKg * 3600.0 / thrustN : 0.0;
+                r.FuelTps = fuelKg / 1000.0;
+            }
+            if (_defect.JustBlownOut)
+            {
+                // 贫油熄火：真的把原版的 flameout 打开，玩家得自己重新点火。
+                flameout = true;
+            }
+            readDefect = Defects.Describe(_risk, _defect);
+            readDamage = (float)(_defect.Damage * 100.0);
+            if (_defect.State != "正常") SetState(_defect.State);
+
+            // 喘振：与上面那层分工不同——上面是"设计里带着的病"，这里是"这一手油门逼出来的"。
+            // 猛推油门时命令跑在转速前面（thr - _spoolThr），压比先上去流量没跟上，就是喘振的入口；
+            // 超音速再来一笔进气畸变。设计裕度不够的机器，同一手油门余量更少。
+            double surgeRate = _lastThrottleSurge < 0.0 ? 0.0 : Surge.Rate(_lastThrottleSurge, thr, spoolDt);
+            _lastThrottleSurge = thr;
+            Surge.Step(_surge, thr, surgeRate, _spoolThr, mach, _risk != null ? _risk.Surge : 0.0, spoolDt);
+            if (_surge.ThrustFactor < 1.0)
+            {
+                // 喘振不掉油：燃烧没停，推力没了 → 油耗相对暴涨，这才是真机上 SFC 尖起来的样子。
+                double fuelKgS = thrustN * r.Sfc / 3600.0;
+                thrustN *= _surge.ThrustFactor;
+                r.Sfc = thrustN > 1.0 ? fuelKgS * 3600.0 / thrustN : 0.0;
+                r.FuelTps = fuelKgS / 1000.0;
+            }
+            if (_surge.EgtKick > 0.0) s.Egt += _surge.EgtKick;
+            readSurge = Surge.Short(_surge);
+            if (_surge.Active) SetState("喘振（压气机失速）");
+
+            // 把这一帧的温度与转速留给下一帧的控制器。传感器的读数永远比指令慢一拍，
+            // 所以控制律读到的必须是"上一帧解出来的结果"，不能拿这一帧的去控制这一帧——那是作弊。
+            _lastT4 = s.T4;
+            _lastNPct = Math.Max(readN1, Math.Max(readN2, readN3));
+
+            // 输出抹平。放在缺陷与喘振之后、写进原版之前：
+            // 玩家看见的、听见的、飞机拿到的，都必须是同一个"抹平过"的数。
+            // 油耗与推力一起抹（SFC 是这两个数相除，只抹一个会让油耗凭空变），
+            // N1~N3/EGT/流量同理——它们本来就是同一时刻的同一批读数。
+            double thrustOut = _lagThrust.Step(thrustN, spoolDt, OutputTau);
+            double fuelOutTps = _lagFuel.Step(r.FuelTps * 1000.0, spoolDt, OutputTau) / 1000.0;
+            double sfcOut = thrustOut > 1.0 ? fuelOutTps * 1000.0 * 3600.0 / thrustOut : 0.0;
+            double thrOut = _lagThr.Step(thr, spoolDt, 0.12);
+            double abOut = _lagAb.Step(_abFrac, spoolDt, 0.12);
+
+            // 求解器内部一律用牛顿，KSP 这边一律用千牛。这条边界只在这里跨一次。
+            finalThrust = (float)(thrustOut / 1000.0);
+            resultingThrust = finalThrust;
+
+            // 原版用 maxThrust 做面板显示与 dv 估算，给它「当前状态下满油门」的值，
+            // 这样大气层里推重比不会显示成海平面那个数。maxThrust 同样是千牛。
+            // 满油门推力：向解算器再要一次。实时解算下这一问走的是缓存，
+            // 同一次 Solve 的容差（油门 0.01）刚好覆盖 1.0 与当前油门之间的差距以外的情况，
+            // 所以一次额外 Solve 每秒最多多十几次——可以接受，换来的是 maxThrust 不再骗人。
+            double maxNowN = thrustN;
+            if (s.Valid && Sampler != null)
+            {
+                PerformanceGrid.Sample top = Sampler.Sample(1.0, alt, mach, r.AbFrac);
+                if (top.Valid && top.Thrust > 1.0) maxNowN = top.Thrust;
+            }
+            maxNowN = _lagMax.Step(maxNowN, spoolDt, OutputTau);
+            if (maxNowN > 1.0) maxThrust = (float)(maxNowN / 1000.0);
+
+            // 油耗：反汇编 ModuleEngines 之后才知道，原版根本不用我们写的 finalThrust——
+            // ThrustUpdate 每帧都会拿 requestedMassFlow × realIsp × g 重算一遍并覆盖。
+            // 所以这里必须反过来喂它：把我们的推力与燃油流量翻译成 maxFuelFlow 与 Isp。
+            // 这一帧网格算出来的推力（含缺陷降额之后）。飞行探针以前打的是 DpThrust()——
+            // 那是海平面静止的设计点推力，跟飞行中的值差着好几倍，被当成"推力只有模型的
+            // 43%"查过一回。量错东西比没量更贵。
+            modelThrustN = thrustOut;
+
+            ApplyStockBridge(thrustOut / 1000.0, fuelOutTps, r.Command);
+
+            readThrust = (float)(thrustOut / 1000.0);
+            readSfc = (float)sfcOut;
+            readMassFlow = (float)_lagMdot.Step(s.MassFlow, spoolDt, OutputTau);
+            readFuelFlow = (float)(sfcOut > 0.0 ? thrustOut * sfcOut / 3600.0 : 0.0);
+            readN1 = (float)_lagN1.Step(s.N1, spoolDt, OutputTau);
+            readN2 = (float)_lagN2.Step(s.N2, spoolDt, OutputTau);
+            readN3 = (float)_lagN3.Step(s.N3, spoolDt, OutputTau);
+            readEgt = (float)_lagEgt.Step(s.Egt, spoolDt, OutputTau);
+
+            // 音效在这里出声：读的是抹平过的油门/转速/加力比例。
+            // 以前直接喂瞬时值，于是每帧的音量与音高都在跳，听感是"沙沙的抖"。
+            UpdateSound(thrOut, _spoolThr, abOut, r.Running, alt);
+
+            UpdatePlume(thrOut, thrustOut, s, abOut);
+
+            // 可变喷管的花瓣跟着油门/加力张开或收拢；装了矢量喷口时还会跟着飞控歪。
+            // 重建是有缓存的重建（开度与偏角都没变就直接返回），每帧调不会重算网格。
+            UpdateVectoring(spoolDt, thrOut, abOut);
+        }
+
+        /// <summary>
+        /// 矢量喷口：每帧把飞控指令变成"推力往哪偏"，同时把花瓣一起歪过去。
+        ///
+        /// 力方向由 <see cref="ThrustVector"/> 用 τ = r × F 解出来——只要知道施力点
+        /// 相对质心的位置和控制轴，倒装、侧装都不用改符号。这里只做三件事：
+        /// 取指令、转成世界方向、写回施力体与花瓣。
+        ///
+        /// 偏转只改方向不改大小：偏 15° 轴向推力少 3.4%、侧向多 26%，
+        /// 这部分由原版施力自己产生（它施的是 -forward × finalThrust）。
+        /// </summary>
+        private void UpdateVectoring(double dt, double throttle, double abFrac)
+        {
+            EngineDesignData d = _plumeDesign != null ? _plumeDesign : Design;
+            if (d == null) return;
+
+            // 开度不再拍公式：加力那一份按真 A8 的 √ 比例（面积 ∝ 半径²），
+            // 油门那一份是机械随动（求解器干态 A8 是定值，所以那部分只是外观）。
+            float rExitNow = JetForgeMeshBuilder.NozzleExitRadius(d);
+            double openTarget = JetForge.Core.NozzleVisual.OpenFor(
+                rExitNow, throttle, abFrac, d.Nozzle == NozzleKind.ConvergingDiverging);
+            float open = (float)_lagPetal.Step(openTarget, dt, PetalTau);
+            if (_petalOpen < 0f) _petalOpen = open;
+
+            float maxDeg = (float)Math.Max(0.0, Math.Min(25.0, d.GimbalMaxDeg));
+            bool canVector = d.ThrustVectoring && d.Nozzle != NozzleKind.Converging
+                             && EngineIgnited && !flameout && vessel != null && maxDeg > 0.05f;
+
+            float cmdP = 0f, cmdY = 0f;
+            if (canVector)
+            {
+                FlightCtrlState cs = vessel.ctrlState;
+                cmdP = cs.pitch;
+                cmdY = cs.yaw;
+            }
+
+            Transform t = (thrustTransforms != null && thrustTransforms.Count > 0) ? thrustTransforms[0] : null;
+            if (t == null) return;
+
+            // 未偏转时的推力方向：喷口在 -Y，所以推力朝零件 +Y。
+            Vec3 axis = ToVec(part.transform.up);
+            Vec3 r = vessel != null ? ToVec(t.position - vessel.CoM) : Vec3.Zero;
+            Vec3 pAxis = vessel != null ? ToVec(vessel.ReferenceTransform.right) : new Vec3(1.0, 0.0, 0.0);
+            Vec3 yAxis = vessel != null ? ToVec(vessel.ReferenceTransform.up) : new Vec3(0.0, 1.0, 0.0);
+
+            double angleDeg;
+            Vec3 dir = ThrustVector.Direction(axis, r, pAxis, yAxis, cmdP, cmdY, maxDeg, out angleDeg);
+            Vector3 fdir = ToV3(dir);
+            JetForgeMeshBuilder.SetThrustDirection(t, fdir);
+
+            // 花瓣的角度从"力在世界里的方向"反推零件坐标里的两个角，
+            // 这样图和力不可能各说各话——上一版两处各算一遍，正负号对不上过。
+            Vector3 lf = part.transform.InverseTransformDirection(fdir);
+            double lx = Math.Max(-1.0, Math.Min(1.0, lf.x));
+            double lz = Math.Max(-1.0, Math.Min(1.0, lf.z));
+            const double Rad2Deg = 57.29577951308232;
+            float pDeg = (float)(-Math.Asin(lz) * Rad2Deg);
+            float yDeg = (float)(Math.Asin(lx) * Rad2Deg);
+            _vecPitch = (float)_lagVecP.Step(pDeg, dt, VectorTau);
+            _vecYaw = (float)_lagVecY.Step(yDeg, dt, VectorTau);
+
+            JetForgeMeshBuilder.UpdatePetals(part, d, _petalOpen, _vecPitch, _vecYaw);
+
+            if (!d.ThrustVectoring) readVector = "固定";
+            else if (d.Nozzle == NozzleKind.Converging) readVector = "收敛喷管不可偏";
+            else if (!canVector) readVector = "待机";
+            else readVector = _vecPitch.ToString("F1") + "° / " + _vecYaw.ToString("F1") + "°";
+        }
+
+        private static Vec3 ToVec(Vector3 v) { return new Vec3(v.x, v.y, v.z); }
+
+        private static Vector3 ToV3(Vec3 v) { return new Vector3((float)v.X, (float)v.Y, (float)v.Z); }
+
+        /// <summary>网格里没存压比，需要时补算一次（只在 UI 刷新时调用，不在每帧）。</summary>
+        public double OprAtCurrent(double alt, double mach, double thr)
+        {
+            if (UseSimple)
+            {
+                if (SimpleConsts == null) return 0.0;
+                SimpleResult o = Simple.Solve(SimpleCfg, alt, mach, thr, -1.0, SimpleConsts);
+                return o.Ok ? o.Opr : 0.0;
+            }
+            if (Consts == null) return 0.0;
+            OffDesignResult od = OffDesign.Solve(Design, alt, mach, thr, 0.0, Consts);
+            return od.Ok ? od.Opr : 0.0;
+        }
+
+        /// <summary>
+        /// 原版 GetCurrentThrust/GetMaxThrust 在 1.12 里被 sealed 掉了，改不了。
+        /// 好在它们内部读的就是 finalThrust / maxThrust 这两个字段，所以只要在
+        /// UpdateThrottle 里把它们写好，推力、UI 读数、dv 估算就都跟着模型走。
+        /// 这两个属性供设计器和外部代码取用。
+        /// </summary>
+        public float ModelCurrentThrust { get { return finalThrust; } }
+
+        /// <summary>当前状态下满油门能出多少（千牛，与 KSP 口径一致）。</summary>
+        public float ModelMaxThrust()
+        {
+            if (HighLogic.LoadedSceneIsEditor)
+                return DesignOk() ? (float)(DpThrust() / 1000.0) : maxThrust;
+            if (Sampler == null) return 0f;
+            double alt2 = FlightAltitude();
+            double mach2 = FlightMach();
+            EngineDesignData abD2 = _plumeDesign ?? Design;
+            double abT2 = AbTarget(StockBridge.FloorInput(currentThrottle), abD2);
+            double abFrac2 = ((afterburnerLit || abT2 > 0.02) && HasAfterburner()
+                              && AfterburnerLight.Check(abD2, alt2, mach2, true).Lit) ? 1.0 : 0.0;
+            PerformanceGrid.Sample s = Sampler.Sample(1.0, alt2, mach2, abFrac2);
+            return s.Valid ? (float)(s.Thrust / 1000.0) : 0f;
+        }
+
+        public override string GetInfo()
+        {
+            StringBuilder sb = new StringBuilder();
+            if (!DesignOk())
+            {
+                sb.AppendLine("<b>JetForge</b>：设计无法闭合");
+                if (UseSimple)
+                {
+                    if (SimplePoint != null)
+                        foreach (string e in SimplePoint.Errors) sb.AppendLine("  <color=#ff6666>· " + e + "</color>");
+                }
+                else if (DesignPoint != null)
+                {
+                    foreach (string e in DesignPoint.Errors) sb.AppendLine("  <color=#ff6666>· " + e + "</color>");
+                }
+                return sb.ToString();
+            }
+
+            if (UseSimple)
+            {
+                sb.AppendLine("<b>" + SimpleCfg.Name + "</b>  "
+                    + (SimpleCfg.Kind == EngineKind.Turbofan ? "涡扇" : "涡喷")
+                    + " · 简单模式 · " + (SimpleCfg.Tech != null ? SimpleCfg.Tech.Name : "1970s"));
+            }
+            else
+            {
+                sb.AppendLine("<b>" + Design.DesignName + "</b>  "
+                    + (Design.Kind == EngineKind.Turbofan ? "涡扇" : "涡喷")
+                    + " · " + Design.TechName);
+            }
+            sb.AppendFormat("干推力 {0:F1} kN　SFC {1:F4} kg/(N·h)\n", DpThrust() / 1000.0, DpSfc());
+            sb.AppendFormat("增压比 {0:F2}　涵道比 {1:F2}　进气 {2:F1} kg/s\n", DpOpr(), DpBpr(), DpMdot());
+            sb.AppendFormat("N1 {0:F0}%　N2 {1:F0}%　EGT {2:F0} K\n", DpN1(), DpN2(), DpT5());
+            if (HasAfterburner())
+                sb.AppendFormat("加力 T7 {0:F0} K\n", DpT7());
+            if (LastReport != null && LastReport.Worst != Level.Ok)
+                sb.AppendFormat("<color=#ffcc44>判据 {0}（{1} 条警告 / {2} 条不合格）</color>\n",
+                    LastReport.Worst, LastReport.Warns.Count, LastReport.Fails.Count);
+            return sb.ToString();
+        }
+
+        // ---------- 判据 ----------
+
+        public CheckReport EvaluateReport()
+        {
+            if (UseSimple)
+            {
+                if (SimplePoint == null) SimplePoint = Simple.DesignPoint(SimpleCfg);
+                return Criteria.EvaluateSimple(SimpleCfg, SimplePoint.AsView(), FlightAltitude());
+            }
+            if (DesignPoint == null) DesignPoint = Cycle.SolveDesignPoint(Design);
+            ResultView v = Criteria.ViewOf(DesignPoint);
+            return Criteria.Evaluate(Design, v, Design.Tech, Gas.P0, 0.0);
+        }
+
+        /// <summary>
+        /// 缺陷风险档案只跟设计有关，跟飞行状态无关——所以按设计指纹缓存，
+        /// 每帧重算一遍判据既浪费又会把整条飞行链路拖慢。
+        /// </summary>
+        private Defects.Risk CurrentRisk()
+        {
+            string sig;
+            try { sig = DesignSignature.Of(Design); }
+            catch { sig = ""; }
+            if (_riskReady && sig == _riskSig && _risk != null) return _risk;
+            // 设计变了就是"换了一台机器"：累计热损伤归零，否则改个滑块就带着上一台的烧蚀痕迹。
+            // 喘振同理：叶片磨损不该跨机器继承。
+            if (sig != _riskSig) { _defect.Reset(); _surge.Reset(); _lastThrottleSurge = -1.0; }
+            _riskSig = sig;
+            _riskReady = true;
+            try
+            {
+                CheckReport rep = EvaluateReport();
+                _risk = Defects.Read(rep != null ? rep.Findings : null);
+            }
+            catch { _risk = new Defects.Risk(); }
+            return _risk;
+        }
+
+        // ---------- 交互 ----------
+
+        [KSPEvent(guiName = "发动机设计器", guiActive = true, guiActiveEditor = true, guiActiveUnfocused = true, unfocusedRange = 8f)]
+        public void OpenDesigner()
+        {
+            // 飞行中改设计是没有意义的：外形要重建、性能网格要重跑，而这时飞机已经在天上，
+            // 玩家改完看到的是"读数变了但飞机还在按旧参数飞"。编辑器里改才是设计，飞行中改是作弊。
+            if (!HighLogic.LoadedSceneIsEditor)
+            {
+                ScreenMessages.PostScreenMessage("发动机设计器只能在机库里用。飞行中改设计不会重建外形，先回机库。",
+                                                 4f, ScreenMessageStyle.UPPER_CENTER);
+                return;
+            }
+            JetForgeDesignerWindow.Open(this);
+        }
+
+        [KSPEvent(guiName = "重建性能网格", guiActive = true, guiActiveEditor = true)]
+        public void RebuildGridEvent()
+        {
+            GridDirty = true;
+            Consts = null;
+            SimpleConsts = null;
+            EnsureReady();
+            LastReport = EvaluateReport();
+        }
+
+        [KSPAction("发动机设计器")]
+        public void OpenDesignerAction(KSPActionParam p)
+        {
+            OpenDesigner();
+        }
+
+        /// <summary>设计器改完参数后回调（残酷模式）。</summary>
+        public void ApplyDesign(EngineDesignData d, bool rebuildGrid = true)
+        {
+            // 换设计 ⇒ 惯量和设计转速都变了，转子律必须重建，否则还按上一台的惯量在加速。
+            _spoolLaw = null;
+            // 控制系统同理：换了一台机器，上一台的油门轨迹不该带过来。
+            _control.Reset();
+            _lastT4 = 0.0;
+            _lastNPct = 0.0;
+            ApplyDesign(d, rebuildGrid, true);
+        }
+
+        /// <summary>
+        /// 改这一台，同款的一起改。
+        ///
+        /// 对称放出来的每一台都是**独立的零件**，各有各的 `Design` 实例；
+        /// 而设计器窗口只认它打开的那一台。所以以前"改一台、另外几台还是老样子"，
+        /// 玩家眼里就是"对称的两台一台长一台短，前端对齐、尾端错开"。
+        /// 这里按**改动之前的设计指纹**找人：只有改之前和它一模一样的那些才跟着改，
+        /// 玩家故意做两台不同参数的发动机不会被顺手抹掉。
+        /// </summary>
+        public void ApplyDesign(EngineDesignData d, bool rebuildGrid, bool propagate)
+        {
+            if (d == null) return;
+            string before = null;
+            try { if (Design != null) before = DesignSignature.Of(Design); } catch { before = null; }
+
+            Design = d;
+            UseSimple = false;
+            GridDirty = true;
+            Consts = null;
+            DesignPoint = Cycle.SolveDesignPoint(Design);
+            Consts = OffDesign.DeriveDesignConstants(Design);
+            if (rebuildGrid) RebuildGrid();
+            LastReport = EvaluateReport();
+            // 设计里的 AutoLight 现在是"默认档位"：换设计时把飞行中的档位重置成设计说的那样，
+            // 之后玩家按按钮改的是运行时状态。以前它是运行时的第二道闸，两处各说各话。
+            abAuto = Design.Afterburner.AutoLight && HasAfterburner();
+            if (!HasAfterburner()) afterburnerLit = false;
+            RefreshAbButton();
+            JetForgeMeshBuilder.RefreshPartMesh(part, Design);
+            RefreshThrustTransforms(Design);
+            RefreshMass();
+            // 外形重建了，喷口位置与口径也跟着变，尾焰挂点必须一起重建。
+            AttachPlume();
+
+            if (propagate && !string.IsNullOrEmpty(before)) PropagateDesign(before, Design);
+        }
+
+        /// <summary>把这次改动同步给同一艘船/同一个编辑器飞船里"改动前和它一样"的其它 JetForge 发动机。</summary>
+        private void PropagateDesign(string beforeSig, EngineDesignData d)
+        {
+            try
+            {
+                List<Part> all = null;
+                if (EditorLogic.fetch != null && EditorLogic.fetch.ship != null) all = EditorLogic.fetch.ship.parts;
+                else if (vessel != null) all = vessel.parts;
+                if (all == null) return;
+                int n = 0;
+                for (int i = 0; i < all.Count; i++)
+                {
+                    Part p = all[i];
+                    if (p == null || p == part) continue;
+                    ModuleJetForgeEngine m = p.FindModuleImplementing<ModuleJetForgeEngine>();
+                    if (m == null || m.Design == null || m.UseSimple) continue;
+                    string sig;
+                    try { sig = DesignSignature.Of(m.Design); } catch { continue; }
+                    if (sig != beforeSig) continue;
+                    m.ApplyDesign(d.Clone(), true, false);
+                    n++;
+                }
+                if (n > 0) Debug.Log("[JetForge] 设计同步：" + n + " 台同款发动机一起改成了新参数");
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[JetForge] 设计同步失败（不影响这一台）：" + ex.Message);
+            }
+        }
+
+        /// <summary>设计器改完参数后回调（简单模式）。</summary>
+        public void ApplySimpleDesign(SimpleDesign sd, bool rebuildGrid = true)
+        {
+            ApplySimpleDesign(sd, rebuildGrid, true);
+        }
+
+        public void ApplySimpleDesign(SimpleDesign sd, bool rebuildGrid, bool propagate)
+        {
+            if (sd == null) return;
+            SimpleCfg = sd;
+            UseSimple = true;
+            GridDirty = true;
+            Consts = null;
+            SimpleConsts = null;
+            SimpleCfg.Normalize();
+            SimplePoint = Simple.DesignPoint(SimpleCfg);
+            SimpleConsts = Simple.DesignConstants(SimpleCfg);
+            if (rebuildGrid) RebuildGrid();
+            LastReport = EvaluateReport();
+            // 简单模式的加力判定是"喷油量/排气温度"两条，没有 AutoLight 这个开关，
+            // 配了加力就默认走自动档。
+            abAuto = HasAfterburner();
+            if (!HasAfterburner()) afterburnerLit = false;
+            RefreshAbButton();
+            // 简单模式没有几何细节，但风扇直径是玩家明确给的，外形照样按它生成
+            JetForgeMeshBuilder.RefreshPartMesh(part, MeshDesignFromSimple(SimpleCfg));
+            RefreshThrustTransforms(MeshDesignFromSimple(SimpleCfg));
+            RefreshMass();
+            AttachPlume();
+
+            if (propagate)
+            {
+                // 简单模式的设计面很小（几个滑块），玩家几乎总是希望同款一致：
+                // 直接按"和这一台现在一样"的指纹找人。
+                PropagateSimple(SimpleCfg);
+            }
+        }
+
+        private void PropagateSimple(SimpleDesign sd)
+        {
+            try
+            {
+                List<Part> all = null;
+                if (EditorLogic.fetch != null && EditorLogic.fetch.ship != null) all = EditorLogic.fetch.ship.parts;
+                else if (vessel != null) all = vessel.parts;
+                if (all == null || sd == null) return;
+                string sig = DesignSignature.Of(sd);
+                int n = 0;
+                for (int i = 0; i < all.Count; i++)
+                {
+                    Part p = all[i];
+                    if (p == null || p == part) continue;
+                    ModuleJetForgeEngine m = p.FindModuleImplementing<ModuleJetForgeEngine>();
+                    if (m == null || !m.UseSimple || m.SimpleCfg == null) continue;
+                    if (DesignSignature.Of(m.SimpleCfg) != sig) continue;
+                    m.ApplySimpleDesign(sd.Clone(), true, false);
+                    n++;
+                }
+                if (n > 0) Debug.Log("[JetForge] 设计同步（简单模式）：" + n + " 台同款一起改");
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[JetForge] 简单模式设计同步失败：" + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// 把简单模式的几个输入翻译成一个「够用的」 EngineDesignData，只用于生成外形：
+        /// 风扇直径、核心机直径（由涵道比反推）、有没有加力、喷管型式。
+        /// 级数按典型值给，外形上只影响涡轮段长度，不参与性能计算。
+        /// </summary>
+        public static EngineDesignData MeshDesignFromSimple(SimpleDesign sd)
+        {
+            var d = new EngineDesignData();
+            d.Kind = sd.Kind;
+            d.TechName = sd.Tech != null ? sd.Tech.Name : "1970s";
+            d.DesignName = sd.Name;
+            d.InletDiameter = sd.Diameter;
+            d.Nozzle = sd.Nozzle;
+            d.Fan.Diameter = sd.Diameter;
+            d.Fan.Stages = sd.Kind == EngineKind.Turbofan ? 1 : 0;
+            d.CoreInletDiameter = sd.Diameter / Math.Sqrt(1.0 + Math.Max(sd.Bpr, 0.0));
+            d.Hpc.Stages = 8;
+            d.Hpc.TipDiameter = d.CoreInletDiameter * 0.80;
+            d.Hpt.Stages = 1;
+            d.Hpt.TipDiameter = d.CoreInletDiameter * 0.88;
+            d.Lpt.Stages = sd.Kind == EngineKind.Turbofan ? 3 : 2;
+            d.Lpt.TipDiameter = d.CoreInletDiameter;
+            d.Burner.ExitTemp = sd.T4;
+            d.Afterburner.Enabled = sd.AbFuelRatio > 0.0 || sd.TExhaust > 0.0;
+            return d;
+        }
+
+        // ---------- 环境量 ----------
+
+        public double FlightAltitude()
+        {
+            if (HighLogic.LoadedSceneIsEditor) return Design.DesignAlt;
+            return part != null && part.vessel != null ? part.vessel.altitude : 0.0;
+        }
+
+        public double FlightMach()
+        {
+            if (HighLogic.LoadedSceneIsEditor) return Design.DesignMach;
+            return part != null && part.vessel != null ? part.vessel.mach : 0.0;
+        }
+    }
+}

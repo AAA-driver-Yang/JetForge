@@ -1,0 +1,69 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>JetForge</AssemblyName>
+    <RootNamespace>JetForge</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DebugType>none</DebugType>
+    <Optimize>true</Optimize>
+    <NoWarn>CS0649;CS0169;CS0414</NoWarn>
+    <KspDir Condition="'$(KspDir)' == ''">D:\KSP FEAT\Kerbal Space Program</KspDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Source\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(KspDir)\KSP_x64_Data\Managed\Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>$(KspDir)\KSP_x64_Data\Managed\UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(KspDir)\KSP_x64_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.AudioModule">
+      <HintPath>$(KspDir)\KSP_x64_Data\Managed\UnityEngine.AudioModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.IMGUIModule">
+      <HintPath>$(KspDir)\KSP_x64_Data\Managed\UnityEngine.IMGUIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UIModule">
+      <HintPath>$(KspDir)\KSP_x64_Data\Managed\UnityEngine.UIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.PhysicsModule">
+      <HintPath>$(KspDir)\KSP_x64_Data\Managed\UnityEngine.PhysicsModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="CopyToGameData" AfterTargets="Build">
+    <PropertyGroup>
+      <OutDir>$(KspDir)\GameData\JetForge\Plugins</OutDir>
+      <CfgSource>$(MSBuildThisFileDirectory)..\GameData\JetForge\</CfgSource>
+      <CfgTarget>$(KspDir)\GameData\JetForge\</CfgTarget>
+    </PropertyGroup>
+    <MakeDir Directories="$(OutDir)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(OutDir)" />
+    <ItemGroup>
+      <CfgFiles Include="$(CfgSource)**\*.cfg" />
+      <CfgFiles Include="$(CfgSource)**\*.png" />
+      <CfgFiles Include="$(CfgSource)**\*.wav" />
+    </ItemGroup>
+    <Copy SourceFiles="@(CfgFiles)" DestinationFiles="@(CfgFiles->'$(CfgTarget)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" Condition="Exists('$(CfgSource)')" />
+    <Message Importance="high" Text="JetForge.dll -> $(OutDir)（配置 @(CfgFiles->Count()) 个文件）" />
+  </Target>
+
+</Project>

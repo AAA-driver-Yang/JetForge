@@ -1,0 +1,245 @@
+using System;
+using System.Globalization;
+
+namespace JetForge.Core
+{
+    /// <summary>
+    /// 设计参数的 ConfigNode 读写。放在单独文件里，物理内核（Cycle/OffDesign/Criteria）
+    /// 才不会因为引用 ConfigNode 而绑死在 KSP 上——命令行回归测试要能用同一份代码。
+    /// </summary>
+    public partial class EngineDesignData
+    {
+        /// <summary>part 存档里设计节点用的名字，ModuleJetForgeEngine 与设计器共用。</summary>
+        public const string NodeName = "JETFORGE_DESIGN";
+
+        public void Save(ConfigNode node)
+        {
+            node.SetValue("name", DesignName, true);
+            node.SetValue("kind", Kind.ToString(), true);
+            node.SetValue("tech", TechName, true);
+            node.SetValue("inletDiameter", F(InletDiameter), true);
+            node.SetValue("nacelleDiameter", F(NacelleDiameter), true);
+            node.SetValue("length", F(Length), true);
+            node.SetValue("coreInletDiameter", F(CoreInletDiameter), true);
+            node.SetValue("shaftCount", ShaftCount.ToString(), true);
+            node.SetValue("designMach", F(DesignMach), true);
+            node.SetValue("designAlt", F(DesignAlt), true);
+            node.SetValue("overrideBpr", F(OverrideBpr), true);
+            node.SetValue("nozzle", Nozzle.ToString(), true);
+            node.SetValue("vectoring", ThrustVectoring.ToString(), true);
+            node.SetValue("gimbalMax", F(GimbalMaxDeg), true);
+            node.SetValue("control", ((int)Control).ToString(), true);
+            node.SetValue("detail", ((int)Detail).ToString(), true);
+            node.SetValue("soundGain", F(SoundGain), true);
+            node.SetValue("forceOwnBase", ForceOwnBaseSound ? "1" : "0", true);
+
+            ConfigNode fan = node.AddNode("FAN");
+            fan.SetValue("diameter", F(Fan.Diameter), true);
+            fan.SetValue("stages", Fan.Stages.ToString(), true);
+            fan.SetValue("hubTip", F(Fan.HubTipRatio), true);
+            fan.SetValue("pressureRatio", F(Fan.PressureRatio), true);
+            fan.SetValue("shaft", Fan.Shaft.ToString(), true);
+            fan.SetValue("bladeCount", Fan.BladeCount.ToString(), true);
+
+            SaveComp(node, "LPC", Lpc);
+            SaveComp(node, "HPC", Hpc);
+            SaveTurb(node, "HPT", Hpt);
+            SaveTurb(node, "IPT", Ipt);
+            SaveTurb(node, "LPT", Lpt);
+
+            ConfigNode b = node.AddNode("BURNER");
+            b.SetValue("kind", Burner.Kind.ToString(), true);
+            b.SetValue("length", F(Burner.Length), true);
+            b.SetValue("exitTemp", F(Burner.ExitTemp), true);
+            b.SetValue("dpRatio", F(Burner.DpRatio), true);
+            b.SetValue("etaComb", F(Burner.EtaComb), true);
+            b.SetValue("linerLd", F(Burner.LinerLd), true);
+            b.SetValue("canCount", Burner.CanCount.ToString(), true);
+
+            ConfigNode ab = node.AddNode("AFTERBURNER");
+            ab.SetValue("enabled", Afterburner.Enabled.ToString(), true);
+            ab.SetValue("exitTemp", F(Afterburner.ExitTemp), true);
+            ab.SetValue("fuelRatio", F(Afterburner.FuelRatio), true);
+            ab.SetValue("kind", Afterburner.Kind.ToString(), true);
+            ab.SetValue("autoLight", Afterburner.AutoLight.ToString(), true);
+            ab.SetValue("lightThrottle", F(Afterburner.LightThrottle), true);
+            ab.SetValue("length", F(Afterburner.Length), true);
+
+            ConfigNode inl = node.AddNode("INTAKE");
+            IntakeSpec isp = Intake ?? new IntakeSpec();
+            inl.SetValue("kind", isp.Kind.ToString(), true);
+            inl.SetValue("captureDiameter", F(isp.CaptureDiameter), true);
+            inl.SetValue("throatRatio", F(isp.ThroatRatio), true);
+            inl.SetValue("faceMach", F(isp.FaceMachDesign), true);
+            inl.SetValue("bleed", F(isp.BleedFrac), true);
+        }
+
+        private static string F(double v)
+        {
+            return v.ToString("F6", CultureInfo.InvariantCulture);
+        }
+
+        private static void SaveComp(ConfigNode node, string tag, CompressorSpec c)
+        {
+            ConfigNode n = node.AddNode(tag);
+            n.SetValue("name", c.Name, true);
+            n.SetValue("stages", c.Stages.ToString(), true);
+            n.SetValue("tipDiameter", F(c.TipDiameter), true);
+            n.SetValue("psiScale", F(c.PsiScale), true);
+            n.SetValue("shaft", c.Shaft.ToString(), true);
+            n.SetValue("hubTip", F(c.HubTipRatio), true);
+            n.SetValue("kind", c.Kind.ToString(), true);
+        }
+
+        private static void SaveTurb(ConfigNode node, string tag, TurbineSpec t)
+        {
+            ConfigNode n = node.AddNode(tag);
+            n.SetValue("name", t.Name, true);
+            n.SetValue("stages", t.Stages.ToString(), true);
+            n.SetValue("tipDiameter", F(t.TipDiameter), true);
+            n.SetValue("psiScale", F(t.PsiScale), true);
+            n.SetValue("shaft", t.Shaft.ToString(), true);
+            n.SetValue("hubTip", F(t.HubTipRatio), true);
+        }
+
+        public static EngineDesignData Load(ConfigNode node)
+        {
+            EngineDesignData d = new EngineDesignData();
+            if (node == null) return d;
+            d.DesignName = node.GetValue("name") ?? d.DesignName;
+            d.Kind = ParseEnum(node.GetValue("kind"), EngineKind.Turbofan);
+            d.TechName = node.GetValue("tech") ?? d.TechName;
+            d.InletDiameter = GetD(node, "inletDiameter", d.InletDiameter);
+            d.NacelleDiameter = GetD(node, "nacelleDiameter", 0.0);
+            d.Length = GetD(node, "length", d.Length);
+            d.CoreInletDiameter = GetD(node, "coreInletDiameter", 0.0);
+            d.ShaftCount = (int)GetD(node, "shaftCount", 2);
+            d.DesignMach = GetD(node, "designMach", 0.0);
+            d.DesignAlt = GetD(node, "designAlt", 0.0);
+            d.OverrideBpr = GetD(node, "overrideBpr", 0.0);
+            d.Nozzle = ParseEnum(node.GetValue("nozzle"), NozzleKind.Converging);
+            d.ThrustVectoring = GetB(node, "vectoring", false);
+            d.GimbalMaxDeg = GetD(node, "gimbalMax", 15.0);
+            d.Control = (ControlKind)(int)GetD(node, "control", 0.0);
+            d.Detail = DetailSpec.Parse((int)GetD(node, "detail", 1.0));
+            d.SoundGain = GetD(node, "soundGain", 1.0);
+            d.ForceOwnBaseSound = GetD(node, "forceOwnBase", 0.0) > 0.5;
+
+            ConfigNode fan = node.GetNode("FAN");
+            if (fan != null)
+            {
+                d.Fan.Diameter = GetD(fan, "diameter", d.Fan.Diameter);
+                d.Fan.Stages = (int)GetD(fan, "stages", d.Fan.Stages);
+                d.Fan.HubTipRatio = GetD(fan, "hubTip", d.Fan.HubTipRatio);
+                d.Fan.PressureRatio = GetD(fan, "pressureRatio", 0.0);
+                d.Fan.Shaft = (int)GetD(fan, "shaft", 1);
+                d.Fan.BladeCount = (int)GetD(fan, "bladeCount", 0);
+            }
+            d.Lpc = LoadComp(node.GetNode("LPC"), d.Lpc);
+            d.Hpc = LoadComp(node.GetNode("HPC"), d.Hpc);
+            d.Hpt = LoadTurb(node.GetNode("HPT"), d.Hpt);
+            d.Ipt = LoadTurb(node.GetNode("IPT"), d.Ipt);
+            d.Lpt = LoadTurb(node.GetNode("LPT"), d.Lpt);
+
+            ConfigNode b = node.GetNode("BURNER");
+            if (b != null)
+            {
+                d.Burner.Kind = ParseEnum(b.GetValue("kind"), BurnerKind.Annular);
+                d.Burner.Length = GetD(b, "length", d.Burner.Length);
+                d.Burner.ExitTemp = GetD(b, "exitTemp", d.Burner.ExitTemp);
+                d.Burner.DpRatio = GetD(b, "dpRatio", -1.0);
+                d.Burner.LinerLd = GetD(b, "linerLd", 0.0);
+                d.Burner.CanCount = (int)GetD(b, "canCount", 0);
+                d.Burner.EtaComb = GetD(b, "etaComb", -1.0);
+            }
+            ConfigNode ab = node.GetNode("AFTERBURNER");
+            if (ab != null)
+            {
+                d.Afterburner.Enabled = GetB(ab, "enabled", false);
+                d.Afterburner.ExitTemp = GetD(ab, "exitTemp", 1900.0);
+                d.Afterburner.FuelRatio = GetD(ab, "fuelRatio", 0.0);
+                d.Afterburner.Kind = ParseEnum(ab.GetValue("kind"), AfterburnerKind.Ring);
+                d.Afterburner.AutoLight = GetB(ab, "autoLight", true);
+                d.Afterburner.LightThrottle = GetD(ab, "lightThrottle", 0.70);
+                d.Afterburner.Length = GetD(ab, "length", 0.0);
+            }
+            // 老存档没有 INTAKE 节点：保持 EngineDesignData 构造里那份缺省（轴对称、与老行为相同），
+            // 不要在这里用 `new IntakeSpec()` 覆盖——那样会悄悄清掉玩家刚填的值。
+            ConfigNode inl = node.GetNode("INTAKE");
+            if (inl != null)
+            {
+                if (d.Intake == null) d.Intake = new IntakeSpec();
+                d.Intake.Kind = ParseEnum(inl.GetValue("kind"), IntakeKind.Axial);
+                d.Intake.CaptureDiameter = GetD(inl, "captureDiameter", 0.0);
+                d.Intake.ThroatRatio = GetD(inl, "throatRatio", 0.0);
+                d.Intake.FaceMachDesign = GetD(inl, "faceMach", 0.0);
+                d.Intake.BleedFrac = GetD(inl, "bleed", 0.0);
+            }
+            return d;
+        }
+
+        private static CompressorSpec LoadComp(ConfigNode n, CompressorSpec def)
+        {
+            if (n == null) return def;
+            return new CompressorSpec
+            {
+                Name = n.GetValue("name") ?? def.Name,
+                Stages = (int)GetD(n, "stages", def.Stages),
+                TipDiameter = GetD(n, "tipDiameter", def.TipDiameter),
+                PsiScale = GetD(n, "psiScale", 1.0),
+                Shaft = (int)GetD(n, "shaft", 1),
+                HubTipRatio = GetD(n, "hubTip", 0.75),
+                Kind = ParseKind(n.GetValue("kind"), def.Kind)
+            };
+        }
+
+        private static CompressorKind ParseKind(string s, CompressorKind def)
+        {
+            if (string.IsNullOrEmpty(s)) return def;
+            try { return (CompressorKind)Enum.Parse(typeof(CompressorKind), s, true); }
+            catch { return def; }
+        }
+
+        private static TurbineSpec LoadTurb(ConfigNode n, TurbineSpec def)
+        {
+            if (n == null) return def;
+            return new TurbineSpec
+            {
+                Name = n.GetValue("name") ?? def.Name,
+                Stages = (int)GetD(n, "stages", def.Stages),
+                TipDiameter = GetD(n, "tipDiameter", def.TipDiameter),
+                PsiScale = GetD(n, "psiScale", 1.0),
+                Shaft = (int)GetD(n, "shaft", 1),
+                HubTipRatio = GetD(n, "hubTip", 0.75)
+            };
+        }
+
+        private static double GetD(ConfigNode n, string key, double def)
+        {
+            string s = n.GetValue(key);
+            double v;
+            return s != null && double.TryParse(s, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out v) ? v : def;
+        }
+
+        private static bool GetB(ConfigNode n, string key, bool def)
+        {
+            string s = n.GetValue(key);
+            bool v;
+            return s != null && bool.TryParse(s, out v) ? v : def;
+        }
+
+        private static T ParseEnum<T>(string s, T def)
+        {
+            try
+            {
+                // 存档里出现未知枚举就退回默认——别让一个拼错的字段把整台机器读死
+                if (s != null) return (T)Enum.Parse(typeof(T), s, true);
+            }
+            catch (Exception)
+            {
+            }
+            return def;
+        }
+    }
+}

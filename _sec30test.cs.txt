@@ -1,0 +1,80 @@
+// ============ 30. 加力瞬态：按下到满推力要一秒多，松开要退得慢一点 ============
+        // 这一段验的是"时间"：真机加力从命令到推力到位约 1.5 s，熄火 0.5 s 上下。
+        // 在这里可以按 20 ms 一步步走，游戏里只能靠人眼看——所以先在这里定死。
+        private static void RunAfterburnerTransientCases(EngineDesignData d)
+        {
+            Console.WriteLine();
+            Console.WriteLine("=== 30. 加力瞬态：点火建立与熄火余焰 ===");
+
+            // ① 从 0 开始点火：50% 与 95% 的时刻
+            AbState st = new AbState();
+            double t50 = -1.0, t95 = -1.0;
+            for (int i = 1; i <= 400; i++)
+            {
+                double t = i * 0.02;
+                AfterburnerTransient.Step(st, 0.02, true, true);
+                if (t50 < 0.0 && st.Frac >= 0.5) t50 = t;
+                if (t95 < 0.0 && st.Frac >= 0.95) t95 = t;
+            }
+            Console.WriteLine(string.Format("点火建立：50% 用 {0:F2}s，95% 用 {1:F2}s，最终 {2:F2}（{3}）",
+                t50, t95, st.Frac, AfterburnerTransient.Describe(st)));
+            Check("点火建立 50% 在 0.6~0.7 s", t50 > 0.6 && t50 < 0.72);
+            Check("点火建立 95% 在 1.2~1.3 s", t95 > 1.2 && t95 < 1.32);
+            Check("建立完成后是满加力", st.Frac > 0.999 && st.Phase == AbPhase.Lit);
+
+            // ② 松开加力：余焰退干净的时刻
+            double tOff = -1.0;
+            for (int i = 1; i <= 200; i++)
+            {
+                double t = i * 0.02;
+                AfterburnerTransient.Step(st, 0.02, false, true);
+                if (st.Frac <= 0.0) { tOff = t; break; }
+            }
+            Console.WriteLine(string.Format("熄火：{0:F2}s 退干净，末态 {1}", tOff, AfterburnerTransient.Describe(st)));
+            Check("熄火在 0.55~0.65 s 内退干净", tOff > 0.54 && tOff < 0.66);
+            Check("退干净后是 Off", st.Phase == AbPhase.Off && st.Frac == 0.0);
+
+            // ③ 开关亮着但点不着：残余推力要退掉，不能变成"半加力"
+            AbState st2 = new AbState();
+            AfterburnerTransient.Step(st2, 0.0, true, true);   // 先点着（dt<=0 直接同步）
+            double tf = -1.0;
+            for (int i = 1; i <= 100; i++)
+            {
+                double t = i * 0.02;
+                AfterburnerTransient.Step(st2, 0.02, true, false);   // 高空点不着
+                if (st2.Frac <= 0.0) { tf = t; break; }
+            }
+            Console.WriteLine(string.Format("点不着时残余推力退掉：{0:F2}s，末态 {1}", tf, AfterburnerTransient.Describe(st2)));
+            Check("点不着时残余在 0.4 s 左右退掉", tf > 0.34 && tf < 0.46);
+
+            // ④ 两张表之间的插值：0.5 时推力应当正好在干态与湿态中间
+            try
+            {
+                DesignConstants c = OffDesign.DeriveDesignConstants(d);
+                double alt = d.DesignAlt, mach = d.DesignMach;
+                PerformanceGrid dryG = GridFactory.Build(d, c, new[] { 1.0 }, new[] { alt }, new[] { mach }, 0.0);
+                PerformanceGrid wetG = GridFactory.Build(d, c, new[] { 1.0 }, new[] { alt }, new[] { mach }, 1.0);
+                double dryN = dryG.Thrust[dryG.Index(0, 0, 0)];
+                double wetN = wetG.Thrust[wetG.Index(0, 0, 0)];
+
+                AbState st3 = new AbState();
+                double spool = 1.0; bool init = true;
+                FlightStepResult r0 = FlightStep.Compute(dryG, 1.0, 0.02, alt, mach, true, false, true, true,
+                    ref spool, ref init, 1.5, 0.8, 1.0, 0.06, wetG, st3, false, true);
+                double half = 0.0;
+                for (int i = 0; i < 1000 && st3.Frac < 0.5; i++)
+                {
+                    spool = 1.0;
+                    FlightStepResult r = FlightStep.Compute(dryG, 1.0, 0.02, alt, mach, true, false, true, true,
+                        ref spool, ref init, 1.5, 0.8, 1.0, 0.06, wetG, st3, true, true);
+                    half = r.ThrustN;
+                }
+                Console.WriteLine(string.Format("插值：干态 {0:F2} kN｜加力 {1:F2} kN（+{2:F1}%）｜比例 {3:F2} 时 {4:F2} kN（插值误差 {5:F2}%）",
+                    dryN / 1000.0, wetN / 1000.0, (wetN / dryN - 1.0) * 100.0, st3.Frac, half / 1000.0,
+                    (half - (dryN + wetN) * 0.5) / ((dryN + wetN) * 0.5) * 100.0));
+                Check("加力比干态多 10% 以上", wetN > dryN * 1.10);
+                Check("半开加力推力在两者中间（±3%）", Math.Abs(half - (dryN + wetN) * 0.5) < (dryN + wetN) * 0.5 * 0.03);
+                Check("r0 未开加力时比例是 0", r0.AbFrac == 0.0);
+            }
+            catch (Exception e) { Check("加力插值不抛异常", false); Console.WriteLine("  加力插值异常：" + e.Message); }
+        }
