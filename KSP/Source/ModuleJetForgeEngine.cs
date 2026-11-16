@@ -116,6 +116,22 @@ namespace JetForge.KSP
         [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "油气比")]
         public string readMix = "";
 
+        /// <summary>
+        /// 慢车档：玩家设的推力占比、反解出来的慢车油气比、贫油下限，以及"这一档到底给不给得出"。
+        /// 玩家报"设低慢车不熄火"时，先看这一行——游戏里看到的数比我在命令行算的更可信。
+        /// </summary>
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "慢车档")]
+        public string readIdle = "";
+
+        /// <summary>
+        /// 慢车供油不足的锁存。
+        ///
+        /// 不能只靠原版 `flameout` 字段：我们每帧调 `base.UpdateThrottle()`，原版有机会把它清掉，
+        /// 而状态栏那一行又会被后面的"正常"分支覆盖——玩家看到的就是"什么都没发生"。
+        /// 所以这一条由模块自己记住，直到玩家真的关车（`!EngineIgnited`）才复位。
+        /// </summary>
+        private bool _idleStarved;
+
         /// <summary>热端累计损伤 0~1（1 = 涡轮烧蚀，永久降额 15%）。</summary>
         [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "热损伤", guiUnits = "%", guiFormat = "F0")]
         public float readDamage;
@@ -1145,6 +1161,9 @@ namespace JetForge.KSP
             // 也就没法判断到底是哪个参数配坏了。
             _designDerate = JetForge.Core.Defects.DesignDerate(LastReport);
 
+            // 慢车档那几个数摆出来：玩家报"设 2% 不熄火"时，第一个要看的就是这一行。
+            readIdle = JetForge.Core.EngineGuard.Describe(Design, Consts);
+
             // 加速快慢由"涡轮剩余功率"决定，不再按直径拍一个时间常数。
             // 功率取上一帧解出来的值：这一帧的解算要先知道转速，转速要先知道功率差——
             // 一帧的滞后，30 Hz 下 33 ms，肉眼看不出来。
@@ -1196,19 +1215,44 @@ namespace JetForge.KSP
 
             // 慢车喷油过低 → 真的熄火（Flyout 的手感）。
             //
-            // 玩家把"慢车推力占比"调得很低时，二分还是会给他一个 T4——那是"温度目标"，
-            // 不是"这团火还在不在"。油气比低于 LeanFar（≈0.005）时燃烧室就是吹熄了。
-            // 以前我们在 CalibrateIdle 里替他兜底（停在能自持的下沿），等于把这条
-            // 物理后果藏了起来：玩家以为"设 2% 就能 2%"，其实那台机器根本转不住。
-            if (Consts != null && !Consts.IdleSustainable && EngineIgnited && !flameout
-                && currentThrottle < 0.03f && r.Running)
+            // 物理上只有一条：**慢车供的那点油留不住火**。表现分两种——
+            // ① 玩家设的推力占比低于这台机器能稳住的最低档（`IdleClamped`）：
+            //    求解器会把 T4 停在最低可维持的那个温度（J-1 是 816 K / 12.8% 推力）。
+            //    玩家以为"设 2% 就是 2%"，其实是我们偷偷多给了油。真机不是这样：
+            //    你给 2% 的油，火就灭给你看。
+            // ② 反解出来的慢车油气比低于贫油下限：直接吹熄。
+            //
+            // 旧版这一段带 `&& r.Running`——它要求"这一帧还烧得着"，而油门到底烧不着
+            // 正是我们要抓的现象，条件自相矛盾，于是永远不成立，玩家什么都没看到。
+            //
+            // 还要记住自己（`_idleStarved`）：原版每帧都有机会把 `flameout` 清掉，
+            // 而状态栏会被后面的"正常"分支覆盖——不锁存就等于没做。
+            if (!EngineIgnited) _idleStarved = false;
+            bool atBottom = JetForge.Core.EngineGuard.AtBottom(currentThrottle);
+            if (!atBottom) _idleStarved = false;   // 推杆离开慢车档，就不再是"慢车供油不足"
+            if (EngineIgnited && !flameout && JetForge.Core.EngineGuard.IdleStarves(Consts, currentThrottle)
+                && !_idleStarved)
+            {
+                _idleStarved = true;
+                Debug.Log(string.Format(
+                    "[JetForge] 慢车熄火 设定={0:P1} 慢车油气比={1:F4} 贫油下限={2:F4} 给不出这一档={3}",
+                    Design.IdleThrustFrac, Consts.IdleFar, Consts.LeanFar, Consts.IdleClamped));
+            }
+
+            if (_idleStarved && EngineIgnited && atBottom)
             {
                 flameout = true;
-                SetState(Consts.IdleClamped
-                    ? string.Format("慢车熄火：设定 {0:P0} 这一档这台机器给不出来（能稳住的最低档比它高），油门到底火就留不住",
-                                    Design.IdleThrustFrac)
-                    : string.Format("慢车熄火：油气比 {0:F4} 低于贫油下限 {1:F4}（把慢车推力占比调高）",
-                                    Consts.IdleFar, Consts.LeanFar));
+                finalThrust = 0f;
+                resultingThrust = 0f;
+                readThrust = 0f;
+                ApplyStockBridge(0.0, 0.0, r.Command);
+                UpdateSound(0.0, 0.0, 0.0, false, alt);
+                SetState(Consts != null && Consts.IdleClamped
+                    ? string.Format("慢车熄火：设定 {0:P0} 这一档这台机器烧不住（能稳住的最低档比它高）｜油气比 {1:F4}",
+                                    Design.IdleThrustFrac, Consts.IdleFar)
+                    : string.Format("慢车熄火：慢车油气比 {0:F4} 低于贫油下限 {1:F4}｜把慢车推力占比调高",
+                                    Consts != null ? Consts.IdleFar : 0.0, Consts != null ? Consts.LeanFar : 0.0));
+                return;
             }
 
             // 音效跟物理量走：油门定"有没有气"、N2 定啸叫音调、加力比例多加一层轰鸣。
@@ -1491,20 +1535,6 @@ namespace JetForge.KSP
 
         private static Vector3 ToV3(Vec3 v) { return new Vector3((float)v.X, (float)v.Y, (float)v.Z); }
 
-        /// <summary>网格里没存压比，需要时补算一次（只在 UI 刷新时调用，不在每帧）。</summary>
-        public double OprAtCurrent(double alt, double mach, double thr)
-        {
-            if (UseSimple)
-            {
-                if (SimpleConsts == null) return 0.0;
-                SimpleResult o = Simple.Solve(SimpleCfg, alt, mach, thr, -1.0, SimpleConsts);
-                return o.Ok ? o.Opr : 0.0;
-            }
-            if (Consts == null) return 0.0;
-            OffDesignResult od = OffDesign.Solve(Design, alt, mach, thr, 0.0, Consts);
-            return od.Ok ? od.Opr : 0.0;
-        }
-
         /// <summary>
         /// 原版 GetCurrentThrust/GetMaxThrust 在 1.12 里被 sealed 掉了，改不了。
         /// 好在它们内部读的就是 finalThrust / maxThrust 这两个字段，所以只要在
@@ -1512,22 +1542,6 @@ namespace JetForge.KSP
         /// 这两个属性供设计器和外部代码取用。
         /// </summary>
         public float ModelCurrentThrust { get { return finalThrust; } }
-
-        /// <summary>当前状态下满油门能出多少（千牛，与 KSP 口径一致）。</summary>
-        public float ModelMaxThrust()
-        {
-            if (HighLogic.LoadedSceneIsEditor)
-                return DesignOk() ? (float)(DpThrust() / 1000.0) : maxThrust;
-            if (Sampler == null) return 0f;
-            double alt2 = FlightAltitude();
-            double mach2 = FlightMach();
-            EngineDesignData abD2 = _plumeDesign ?? Design;
-            double abT2 = AbTarget(StockBridge.FloorInput(currentThrottle), abD2);
-            double abFrac2 = ((afterburnerLit || abT2 > 0.02) && HasAfterburner()
-                              && AfterburnerLight.Check(abD2, alt2, mach2, true).Lit) ? 1.0 : 0.0;
-            PerformanceGrid.Sample s = Sampler.Sample(1.0, alt2, mach2, abFrac2);
-            return s.Valid ? (float)(s.Thrust / 1000.0) : 0f;
-        }
 
         public override string GetInfo()
         {
@@ -1673,6 +1687,7 @@ namespace JetForge.KSP
             UseSimple = false;
             GridDirty = true;
             Consts = null;
+            _idleStarved = false;   // 换了一台机器，上一台的"烧不住"不该带过来
             DesignPoint = Cycle.SolveDesignPoint(Design);
             Consts = OffDesign.DeriveDesignConstants(Design);
             if (rebuildGrid) RebuildGrid();
@@ -1736,6 +1751,7 @@ namespace JetForge.KSP
             SimpleCfg = sd;
             UseSimple = true;
             GridDirty = true;
+            _idleStarved = false;
             Consts = null;
             SimpleConsts = null;
             SimpleCfg.Normalize();

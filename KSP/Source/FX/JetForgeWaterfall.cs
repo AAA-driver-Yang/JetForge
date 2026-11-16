@@ -457,7 +457,12 @@ namespace JetForge.FX
         {
             if (d == null) return;
             if (d.Nozzle == NozzleKind.Converging) return;
-            float open = JetForgeMeshBuilder.NozzleOpenFrac(throttle, abFrac);
+            // 开度必须与花瓣网格同一个来源。以前这里用的是 NozzleOpenFrac（0.30+0.45·油门+0.35·加力
+            // 的退役近似），网格走的是 NozzleVisual.OpenFor —— 两套数不同步时，
+            // 喷管张开了羽流还卡在旧直径，玩家报的"穿模"就是这个。
+            float open = (float)JetForge.Core.NozzleVisual.OpenFor(
+                JetForgeMeshBuilder.NozzleExitRadius(d), throttle, abFrac,
+                d.Nozzle == NozzleKind.ConvergingDiverging);
             // 开度没变也要周期性重写一次缩放：Waterfall 会在自己的 Update 里重新套模板
             // 偏移，我们写进去的值会被按原值刷回去——那正是"热浪直径还是风扇那么大"。
             bool stale = Time.time - _scaleTick > 1.0f;
@@ -701,28 +706,6 @@ namespace JetForge.FX
                 return f != null ? f.GetValue(fx) as string : null;
             }
             catch { return null; }
-        }
-
-        /// <summary>自检用：某台机器现在有几层喷流是开着的（热浪不算）。</summary>
-        public static string DescribeLayers(Part part, string moduleId)
-        {
-            PartModule pm = FindModule(part, moduleId);
-            IList list = FxList(pm);
-            if (list == null) return moduleId + "：没有模块";
-            var sb = new System.Text.StringBuilder();
-            int on = 0, total = 0;
-            for (int i = 0; i < list.Count; i++)
-            {
-                object fx = list[i];
-                if (fx == null) continue;
-                total++;
-                string nm = FxName(fx);
-                bool vis = ReadVisible(fx);
-                if (vis && nm != "refraction") on++;
-                if (i > 0) sb.Append('/');
-                sb.Append(nm).Append(vis ? "+" : "-");
-            }
-            return string.Format("{0}：{1} 层里 {2} 层喷流亮着｜{3}", moduleId, total, on, sb);
         }
 
         private static bool ReadVisible(object fx)

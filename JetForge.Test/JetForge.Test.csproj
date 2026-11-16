@@ -51,6 +51,7 @@
     <Compile Include="..\KSP\Source\Core\NozzleVisual.cs" Link="Core\NozzleVisual.cs" />
     <!-- 飞行链路本身也编进来：抬底→风车→滞后→查表→自持闸→库存桥这一整段
          以前只活在 PartModule 里，命令行一行都跑不了，只能靠实飞验。 -->
+    <Compile Include="..\KSP\Source\Core\EngineGuard.cs" Link="Core\EngineGuard.cs" />
     <Compile Include="..\KSP\Source\Core\FlightStep.cs" Link="Core\FlightStep.cs" />
     <Compile Include="..\KSP\Source\Core\CycleSampler.cs" Link="Core\CycleSampler.cs" />
     <!-- 存档层也一起编进来：它只依赖 ConfigNode，而 ConfigNodeStub.cs 提供了最小实现。

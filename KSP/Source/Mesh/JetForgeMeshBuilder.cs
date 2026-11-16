@@ -114,13 +114,6 @@ namespace JetForge
             return m;
         }
 
-        /// <summary>这台机器是不是高涵道（给自检与界面读数用）。</summary>
-        public static bool IsHighBypass(EngineDesignData d)
-        {
-            if (d == null) return false;
-            try { return d.HasFan && d.BypassRatio() > 2.5; } catch { return false; }
-        }
-
         // ---------- 对外暴露的喷口几何（尾焰要挂在喷口上） ----------
 
         public static float NozzleExitY(EngineDesignData d)
@@ -415,20 +408,6 @@ namespace JetForge
             }
         }
 
-        /// <summary>
-        /// 该用多大开度。没有真 A8 读数时用这条近似：
-        /// 油门推上去喷管开，加力点亮时再张开一截——真机也是这个趋势（A8 随 T4/转速上去）。
-        /// </summary>
-        public static float NozzleOpenFrac(double throttle, double abFrac)
-        {
-            // 退役的旧近似：0.30 + 0.45·油门 + 0.35·加力。留着是因为命令行回归还在调它，
-            // 运行时已经改走 Core.NozzleVisual（加力那一份按真 A8 的 √ 比例）。
-            float v = 0.30f + 0.45f * (float)throttle + 0.35f * (float)abFrac;
-            if (v < 0.05f) v = 0.05f;
-            if (v > 1f) v = 1f;
-            return v;
-        }
-
         private static Vector3 RingPoint(float y, float r, float a)
         {
             return new Vector3(r * Mathf.Cos(a), y, r * Mathf.Sin(a));
@@ -542,24 +521,6 @@ namespace JetForge
         }
 
         /// <summary>
-        /// 进气道内壁：从唇口内缘一路收到风扇前机匣，最后留出叶尖间隙。
-        /// 这段是玩家把镜头怼到进气口时唯一看得见的东西，以前是空的（透过去看风扇背面）。
-        /// </summary>
-        private static Profile IntakeDuctProfile(Dims m)
-        {
-            Profile p = new Profile();
-            float rIn = m.RIn;
-            p.Add(m.YIn + m.L * 0.022f, rIn * 0.968f);
-            p.Add(m.YIn - m.L * 0.060f, rIn * 0.955f);
-            if (m.HasFan)
-            {
-                p.Add(m.YFan + m.L * 0.085f, rIn * 0.925f);
-                p.Add(m.YFan + m.L * 0.030f, m.RFan * 1.002f);   // 叶尖间隙
-            }
-            return p;
-        }
-
-        /// <summary>
         /// 风扇叶片数。<c>Fan.BladeCount</c> 为 0 时按直径自动估：宽弦风扇大约每米半径 28 片。
         /// 自动档只是缺省值，真机这个数跟"宽弦还是薄弦"强相关（CFM56-7B 1.55 m 只有 22 片宽弦，
         /// PW4000 2.54 m 有 38 片薄弦），所以必须允许玩家自己压过它。
@@ -617,34 +578,6 @@ namespace JetForge
                                 new Vector2(u1, chord / UvWorldSize),
                                 new Vector2(u0, chord / UvWorldSize), SubCold, flip);
                 }
-            }
-        }
-
-        /// <summary>
-        /// 外涵出口导叶（OGV）。玩家明确要求撤掉"中部叶片"，所以现在**不被调用**；
-        /// 留在文件里是因为高涵道将来要单独给外涵做一排，删掉就再也找不回来了。
-        /// </summary>
-        private static void AddOugVanes(MeshAcc acc, Dims m, EngineDesignData d, bool flip)
-        {
-            if (!m.HighBypass) return;
-            const int Vanes = 22;
-            float chord = m.L * 0.042f;
-            float y0 = m.YBypass + m.L * 0.030f;
-            float rIn = m.RCore * 1.04f;
-            float rOut = m.RBypass * 0.985f;
-            for (int i = 0; i < Vanes; i++)
-            {
-                float a = (i + 0.5f) / Vanes * Mathf.PI * 2f;
-                const float camber = 0.09f;
-                Vector3 n = new Vector3(Mathf.Cos(a) * 0.2f, 1f, Mathf.Sin(a) * 0.2f).normalized;
-                Vector3 leadIn = new Vector3(rIn * Mathf.Cos(a + camber), y0, rIn * Mathf.Sin(a + camber));
-                Vector3 leadOut = new Vector3(rOut * Mathf.Cos(a + camber), y0, rOut * Mathf.Sin(a + camber));
-                Vector3 trailIn = new Vector3(rIn * Mathf.Cos(a - camber), y0 - chord, rIn * Mathf.Sin(a - camber));
-                Vector3 trailOut = new Vector3(rOut * Mathf.Cos(a - camber), y0 - chord, rOut * Mathf.Sin(a - camber));
-                acc.AddQuad(leadIn, leadOut, trailOut, trailIn, n, n, n, n,
-                            new Vector2(0f, 0f), new Vector2(rOut / UvWorldSize, 0f),
-                            new Vector2(rOut / UvWorldSize, chord / UvWorldSize),
-                            new Vector2(0f, chord / UvWorldSize), SubCold, flip);
             }
         }
 

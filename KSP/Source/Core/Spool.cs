@@ -55,7 +55,10 @@ namespace JetForge.Core
             return Clamp(next, 0.0, 1.0);
         }
 
-        /// <summary>到目标的 95% 需要多久（秒），回归里拿来对真机数据。</summary>
+        /// <summary>
+        /// 到目标的 95% 需要多久（秒）。回归里拿它对真机的加速时间。
+        /// 一阶滞后 tau 到 95% 是 3·tau，所以这条不是公式，是把 3 这个数写在一个地方。
+        /// </summary>
         public static double Settle95(double tauUp)
         {
             return 3.0 * tauUp;

@@ -129,17 +129,9 @@ namespace JetForge.Core
 
         // ---------- 故障门槛（都是"能看见征兆之后才坏"，不做随机） ----------
 
-        /// <summary>累计多少次喘振算叶片疲劳断裂（真机几十次以内就会掉块）。</summary>
-        public const int FailSurgeEvents = 6;
-        /// <summary>超过这个过载才开始累积应变（g）。</summary>
-        public const double GBreak = 9.0;
-        /// <summary>应变累计到这个值（g·s）算轴承过载断裂。</summary>
-        public const double GBreakStrain = 1.2;
-        /// <summary>烧穿之后继续超温多少秒算叶片烧穿报废。</summary>
-        public const double BurnFailSeconds = 20.0;
-        /// <summary>持续超速多少秒算叶盘爆裂。</summary>
-        public const double SpeedFailSeconds = 25.0;
-
+        // 这四个门槛（喘振次数 / 过载 / 应变 / 烧穿秒数 / 超速秒数）以前是写死的常量。
+        // 现在由 FailureLimits.For(design, report) 从设计裕度与年代推出来，
+        // 写死的那一份留在这里只会让人以为它还在起作用——删掉。
         /// <summary>
         /// 判据不成立时给多少推力。
         ///
@@ -449,7 +441,7 @@ namespace JetForge.Core
             string s = string.Format("缺陷：{0}｜推力 ×{1:F2}｜油耗 ×{2:F2}｜损伤 {3:P0}",
                 rt.State, rt.ThrustScale, rt.FuelScale, rt.Damage);
             if (rt.SurgeEvents > 0) s += string.Format("｜喘振 {0} 次", rt.SurgeEvents);
-            if (rt.GPeak > GBreak) s += string.Format("｜峰值 {0:F1} g（应变 {1:F2}）", rt.GPeak, rt.GStrain);
+            if (rt.GPeak > rt.Limits.GBreak) s += string.Format("｜峰值 {0:F1} g（应变 {1:F2}）", rt.GPeak, rt.GStrain);
             if (rt.Cause.Length > 0) s += "｜起因：" + rt.Cause;
             return s;
         }

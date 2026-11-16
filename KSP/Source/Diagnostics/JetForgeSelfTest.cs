@@ -1001,6 +1001,21 @@ namespace JetForge.Diagnostics
                 Log(string.Format("  断言：富油线高于贫油线 {0}｜慢车落在窗口内 {1}",
                     ci.RichFar > ci.LeanFar * 3.0 ? "True" : "False",
                     (ci.IdleFar > ci.LeanFar && ci.IdleFar < ci.RichFar) ? "True" : "False"));
+
+                // 熄火判定：以前模块里写的是"给不出这一档 且 这一帧还烧得着"，
+                // 两句话互相抵消，玩家把慢车设成 2% 什么都不会发生。
+                // 判定搬到 EngineGuard 之后，这里钉三条：到底该灭、不低不该灭、推杆就活。
+                bool gStarve = JetForge.Core.EngineGuard.IdleStarves(cs, JetForge.Core.StockBridge.InputFloor);
+                bool gFine = JetForge.Core.EngineGuard.IdleStarves(ci, JetForge.Core.StockBridge.InputFloor);
+                bool gPushed = JetForge.Core.EngineGuard.IdleStarves(cs, 0.40);
+                Log(string.Format("  熄火判定：设 2% 的机 {0}｜本机型 {1}｜设 2% 的机推杆 40% {2}",
+                    JetForge.Core.EngineGuard.Describe(starve, cs),
+                    JetForge.Core.EngineGuard.Describe(design, ci),
+                    gPushed ? "仍判熄火" : "不熄火"));
+                Log(string.Format("  断言：到底该灭 {0}｜健康的机不该灭 {1}｜推杆就活 {2}",
+                    gStarve ? "True" : "False",
+                    gFine ? "False" : "True",
+                    gPushed ? "False" : "True"));
             }
             catch (Exception e) { Log("慢车口径异常: " + e.Message); }
 

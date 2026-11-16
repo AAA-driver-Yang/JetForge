@@ -27,6 +27,7 @@ namespace JetForge.Test
         private static void Main()
         {
             Console.OutputEncoding = System.Text.Encoding.UTF8;
+            if (Environment.GetEnvironmentVariable("JF_PROBE") == "idle") { IdleProbe.Run(); return; }
             EngineDesignData d = new EngineDesignData();   // 默认就是 JF-1（Python 的 Demo 2-spool）
 
             Console.WriteLine("=== 1. 设计点（对比 Python jetforge.py） ===");
@@ -289,6 +290,10 @@ namespace JetForge.Test
             Console.WriteLine();
             Console.WriteLine("== 第 48 段 慢车由玩家定：给推力占比，还是给 N2 ==");
             RunConfigurableIdleCases(d);
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 49 段 慢车档烧不住就熄火：判定只看油门到底 + 这一档给不出 ==");
+            RunIdleStarveCases(d);
 
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
@@ -4561,6 +4566,45 @@ namespace JetForge.Test
         /// 慢车口径由玩家定：给"推力占满油门多少"就按推力，给 0 就按 N2。
         /// 这条以前是写死的 0.08 —— 慢车不是热力学必然，是燃油调节器的设计选择。
         /// </summary>
+        /// <summary>
+        /// 第 49 段：慢车档烧不住 → 熄火。
+        ///
+        /// 这一段钉的是**判定本身**：以前模块里写的是"`!IdleSustainable` 且 `r.Running`"，
+        /// 而"油门到底烧不着"正是要抓的现象——条件自相矛盾，玩家设 2% 什么都不会发生。
+        /// 现在判定搬进 Core（`EngineGuard`），这里逐条验：
+        ///   ① 设 2% 的机器，油门到底必须判"留不住火"
+        ///   ② 设 12% 的机器，油门到底不能误判
+        ///   ③ 同一台 2% 的机器，油门推到 40% 不该判熄火（推杆就得能活）
+        /// </summary>
+        private static void RunIdleStarveCases(EngineDesignData d)
+        {
+            EngineDesignData lean = d.Clone();
+            lean.IdleThrustFrac = 0.02;
+            DesignConstants cl = OffDesign.DeriveDesignConstants(lean);
+
+            EngineDesignData ok = d.Clone();
+            ok.IdleThrustFrac = 0.12;
+            DesignConstants co = OffDesign.DeriveDesignConstants(ok);
+
+            Console.WriteLine("  设 2%：{0}", EngineGuard.Describe(lean, cl));
+            Console.WriteLine("  设 12%：{0}", EngineGuard.Describe(ok, co));
+
+            bool starve = EngineGuard.IdleStarves(cl, StockBridge.InputFloor);
+            bool fine = EngineGuard.IdleStarves(co, StockBridge.InputFloor);
+            bool pushed = EngineGuard.IdleStarves(cl, 0.40);
+            bool notBottom = EngineGuard.IdleStarves(cl, 0.60);
+
+            Console.WriteLine("  油门到底（命令 {0:F3}）：2% 机 {1}｜12% 机 {2}",
+                StockBridge.InputFloor, starve ? "熄火" : "不熄火", fine ? "熄火" : "不熄火");
+            Console.WriteLine("  同一台 2% 机推杆到 40%：{0}｜到 60%：{1}",
+                pushed ? "熄火" : "不熄火", notBottom ? "熄火" : "不熄火");
+
+            _fails += Expect("设 2% 油门到底判成留不住火", starve, true);
+            _fails += Expect("设 12% 油门到底不该误判", fine, false);
+            _fails += Expect("推杆到 40% 不该判熄火", pushed, false);
+            _fails += Expect("抬底带内才算到底（0.60 不算）", notBottom, false);
+        }
+
         private static void RunConfigurableIdleCases(EngineDesignData d)
         {
             foreach (double frac in new[] { 0.04, 0.12, 0.22 })
