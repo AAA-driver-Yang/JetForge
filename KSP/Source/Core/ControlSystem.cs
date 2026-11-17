@@ -18,6 +18,10 @@ namespace JetForge.Core
         public bool Primed;
 
         public bool LimitingSpeed, LimitingTemp, LimitingSurge, RateLimited;
+        /// <summary>超转保护正在切油（锁存到转速掉回 100% 以下）。</summary>
+        public bool OverspeedTripped;
+        /// <summary>超转保护的保持时间（秒）。切油不是一帧的事：收油后转子还要几秒才降下来。</summary>
+        public double OverspeedHold;
         public double Trim;
         public string Note = "无控";
 
@@ -26,6 +30,8 @@ namespace JetForge.Core
             Command = 1.0;
             Primed = false;
             LimitingSpeed = LimitingTemp = LimitingSurge = RateLimited = false;
+            OverspeedTripped = false;
+            OverspeedHold = 0.0;
             Trim = 0.0;
             Note = "无控";
         }
@@ -46,6 +52,24 @@ namespace JetForge.Core
         // 加上转子本身的惯性（SpoolDynamics 给的 3.6 s），总响应约 4.7 s，和 J79 实测同量级。
         public const double HydroSlewPerSec = 0.90;
         public const double FadecSlewPerSec = 2.20;
+
+        // 收油比推油快得多，这一条以前是"对称的"。
+        //
+        // 真机收油几乎不看加速度调度：飞行员松杆，燃油计量阀立刻关小，几秒内转子就掉下来。
+        // 推油才要看喘振裕度、要看涡轮前温度，所以慢。对称的限幅造成的是"松油门像踩刹车、
+        // 推油门也像踩刹车"——两头都钝，手感不像喷气机，像一艘船。
+        // 液压系统收油快一点（1.4/s），数字系统更快（3.5/s），但都不能一帧收到底：
+        // 燃油阀突变会让燃烧室直接吹熄，那才是"一松杆就熄火"的来路。
+        public const double HydroDecelPerSec = 1.40;
+        public const double FadecDecelPerSec = 3.50;
+
+        // 超转保护：数字控制独有的一道硬闸。
+        // 液压系统靠离心配重/机械调速器，它只能在油门上"压住"，不会切油；
+        // FADEC 读到转速过线直接砍油，砍到转子回来为止。门槛放在 102%：
+        // 100% 是设计转速，真机允许短时间 101~102%，再往上就是叶片飞出来的事了。
+        public const double OverspeedTripPct = 102.0;
+        public const double OverspeedCutFrac = 0.45;   // 触发时把指令砍到 45%
+        public const double OverspeedHoldSec = 0.60;   // 锁存这么久，防止一帧一帧地抖
 
         // 限温/限转的削油增益：超多少就收多少（每 1% 超量收 3~4% 油门）
         public const double TempGain = 3.0;
@@ -117,7 +141,11 @@ namespace JetForge.Core
             double c = cmd;
 
             // ① 加速度限幅：从"上一次到过的地方"往指令走，一帧不超过 rate·dt
-            double rate = kind == ControlKind.Fadec ? FadecSlewPerSec : HydroSlewPerSec;
+            // 加速与减速用两个不同的速率：推油要看喘振裕度与 T4，所以慢；收油只是关阀。
+            double want = cmd - prev;
+            double rate = want >= 0.0
+                ? (kind == ControlKind.Fadec ? FadecSlewPerSec : HydroSlewPerSec)
+                : (kind == ControlKind.Fadec ? FadecDecelPerSec : HydroDecelPerSec);
             double maxStep = rate * dtSafe;
 
             // ①b 软限：**在真正碰到限值之前就先把加速度收掉**。
@@ -136,13 +164,11 @@ namespace JetForge.Core
                 if (softN < 1.0) maxStep *= softN > 0.0 ? softN : 0.0;
             }
 
-            double want = cmd - prev;
             if (Math.Abs(want) > maxStep)
             {
                 c = prev + Math.Sign(want) * maxStep;
                 rt.RateLimited = true;
             }
-
             // ② 喘振抑制：只剩数字控制会做。
             // 液压系统靠机械放气阀与"飞行员别猛推"来避免失速，它自己不知道喘振裕度。
             if (kind == ControlKind.Fadec)
@@ -166,6 +192,36 @@ namespace JetForge.Core
                 rt.LimitingSpeed = true;
             }
 
+            // ③b 超转保护（数字控制独有）：转速过 102% 直接砍油，锁存 0.6 s。
+            //
+            // 上面那条比例限转是"贴着红线慢慢挪"，它挡不住突然的超转——
+            // 高空高速、来流总温很高时换算转速不高而物理转速能冲到 110%，
+            // 比例闸每帧只减一点点，转子照样往前冲。真机这道闸是硬的：切油，别讲道理。
+            if (kind == ControlKind.Fadec)
+            {
+                if (nPct > OverspeedTripPct)
+                {
+                    rt.OverspeedTripped = true;
+                    rt.OverspeedHold = OverspeedHoldSec;
+                }
+                else if (rt.OverspeedHold > 0.0)
+                {
+                    rt.OverspeedHold = Math.Max(0.0, rt.OverspeedHold - dtSafe);
+                    // 锁存期满且转速已经落回红线以内才解除，否则继续切
+                    if (rt.OverspeedHold <= 0.0 && nPct < nLimit) rt.OverspeedTripped = false;
+                }
+                else if (nPct < nLimit)
+                {
+                    rt.OverspeedTripped = false;
+                }
+
+                if (rt.OverspeedTripped)
+                {
+                    c = Math.Min(c, c * OverspeedCutFrac);
+                    rt.LimitingSpeed = true;
+                }
+            }
+
             // ④ 限温：涡轮前温度逼近限值就收油。
             // 液压系统的限温是"热电偶+机械放大"的粗活，所以给它留 2% 的余地；
             // 数字系统会真的把 T4 闭环顶在限值上（0.5% 余地）。
@@ -180,10 +236,13 @@ namespace JetForge.Core
             rt.Command = c;
             rt.Primed = true;
 
-            if (rt.LimitingSurge) rt.Note = "喘振抑制：压住油门";
+            if (rt.OverspeedTripped) rt.Note = "超转保护：切油（转速过 " + OverspeedTripPct.ToString("F0") + "%）";
+            else if (rt.LimitingSurge) rt.Note = "喘振抑制：压住油门";
             else if (rt.LimitingTemp) rt.Note = "限温：收到 T4 上限";
             else if (rt.LimitingSpeed) rt.Note = "限转：收到 " + nLimit.ToString("F1") + "%";
-            else if (rt.RateLimited) rt.Note = "加速度限幅（" + rate.ToString("F2") + "/s）";
+            else if (rt.RateLimited) rt.Note = string.Format("加速度限幅（{0:F2}/s 加／{1:F2}/s 减）",
+                kind == ControlKind.Fadec ? FadecSlewPerSec : HydroSlewPerSec,
+                kind == ControlKind.Fadec ? FadecDecelPerSec : HydroDecelPerSec);
             else rt.Note = KindName(kind) + "：跟随油门";
 
             return c;

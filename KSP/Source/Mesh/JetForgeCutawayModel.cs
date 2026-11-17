@@ -110,13 +110,16 @@ namespace JetForge
                 Band(NacelleProfile(m), t)));
 
             // ② 进气道：唇口 → 喉道 → 发动机面，型线从 IntakeGeometry 来（和网格同一份）
+            //
+            // 这一截是**发动机自带兜底外形**：真正的进气道是独立零件，装在哪、多大口径都由
+            // 零件自己决定。所以点它跳"总体"页（说明兜底口径），不再跳一个已经不存在的进气道页。
             {
                 IntakeShape ish = IntakeGeometry.Of(d);
                 Profile ip = new Profile();
                 for (int i = 0; i < ish.Duct.Count; i++)
                     ip.Add((float)ish.Duct[i].Y, Mathf.Max((float)ish.Duct[i].R, 0.004f));
-                list.Add(Shape("进气道", DesignTabs.Intake, new Color32(122, 128, 136, 255),
-                    string.Format("{0}｜捕获 R{1:F3}｜喉道 R{2:F3}｜面 R{3:F3}",
+                list.Add(Shape("进气道（兜底外形）", DesignTabs.General, new Color32(122, 128, 136, 255),
+                    string.Format("{0}｜捕获 R{1:F3}｜喉道 R{2:F3}｜面 R{3:F3}｜装了进气道零件时以零件为准",
                         IntakeSpec.KindName(sp.Kind), ish.RCapture, ish.RThroat, ish.RFace),
                     Band(ip, t)));
                 if (ish.HasCenterBody)
@@ -126,7 +129,7 @@ namespace JetForge
                         cb.Add(new Vector2((float)ish.CenterBody[i].Y, Mathf.Max((float)ish.CenterBody[i].R, 0.004f)));
                     cb.Add(new Vector2(cb[cb.Count - 1].x, 0.004f));
                     list.Add(Shape(ish.Kind == IntakeKind.Ramp ? "进气斜板" : "进气中心锥",
-                        DesignTabs.Intake, new Color32(150, 132, 116, 255),
+                        DesignTabs.General, new Color32(150, 132, 116, 255),
                         string.Format("{0:F1}° 压缩角｜长 {1:F2} m", ish.RampAngleDeg,
                             Math.Abs(ish.CenterBody[0].Y - ish.CenterBody[ish.CenterBody.Count - 1].Y)),
                         cb));

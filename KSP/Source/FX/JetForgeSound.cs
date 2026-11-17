@@ -31,7 +31,7 @@ namespace JetForge.FX
         {
             public string Clip;
             public string Name;
-            public bool UseSpool;   // 横轴用换算转速（false = 用油门）
+            public bool UseSpool;   // 横轴用换算转速（false = 用喷流状态；两者都由转子推出，不再看油门）
             public float Lag;       // 每层自己的跟随速度，越小越迟钝
             public float Scale;     // 这一层在总混音里的分量
             public float[] VolX, VolY, PitchX, PitchY;
@@ -812,19 +812,22 @@ namespace JetForge.FX
         }
 
         /// <summary>
-        /// 每帧更新。throttle = 油门 0~1，spool = 换算转速 0~1，abFrac = 加力比例 0~1。
+        /// 每帧更新。spool = 换算转速 0~1，abFrac = 加力比例 0~1，running = 火在不在烧。
+        /// <paramref name="throttle"/> 保留只是为了不改调用点：**声音不再跟油门走**，
+        /// 它跟的是转子（spool）、加力（abFrac）与当地空气密度。
         /// </summary>
         public void Update(double throttle, double spool, double abFrac, bool running, double altitude)
         {
             if (!_attached) return;
             float dt = Time.deltaTime;
-            float thr = Mathf.Clamp01((float)throttle);
             float sp = Mathf.Clamp01((float)spool);
             float ab = Mathf.Clamp01((float)abFrac);
-            // 火灭了不等于没声音：转子还在带着劲往下溜，风车声、气流声都在。
-            // 以前这里把 thr 直接置 0，宽带层立刻哑，听感上是"啪一下关机"；
-            // 现在让横轴跟着转速走——声音自己跟着掉，掉到风车才停。
-            if (!running) { thr = sp; ab = 0f; }
+            // throttle 还在签名里只是为了让调用点不用改；这一层**一格都不许读它**。
+            // 读过油门的那些曲线，推杆瞬间就到满音量，而转子还在后面慢慢爬——
+            // 玩家听到的是"声音先飞、发动机后追"。声音该由转子、加力、气流决定。
+            // 火灭了不等于没声音：转子还在带着劲往下溜，风车声、气流声都在，
+            // 让横轴跟着转速自己掉，掉到风车才停。
+            if (!running) ab = 0f;
 
             // 响度跟转速走，而且**不是线性的**：真机慢车（N2 60%）比满油门轻得多，
             // 不是"小 40%"，是听感上小一大截。喷流噪声的声功率约按速度 8 次方走，
@@ -886,7 +889,14 @@ namespace JetForge.FX
                 if (!dark)
                 {
                     // 每层横轴带独立滞后：RSE 的 spoolSpeed 就是干这个的，收放油门时各层错开动
-                    float inX = s.UseSpool ? sp : thr;
+                    // 横轴只认运行状态，**绝不认油门**。
+                    //
+                    // 以前 air/air2/fan 三层是拿油门当横轴的：推油门那一帧，声音立刻到满，
+                    // 而转子还要几秒才跟上——听着就是"声音在前面飞、发动机在后面追"。
+                    // 真机的声音是气流与转子发出来的：油门只是"下命令"，转子才是"执行"。
+                    // 所以宽带层改用喷流状态（转速推出，开加力时略高），风扇层用转速原值。
+                    float jetX = Mathf.Clamp01(sp * (1f + 0.10f * ab));
+                    float inX = s.UseSpool ? sp : jetX;
                     float tau = Mathf.Clamp(0.35f / Mathf.Max(s.Lag, 0.05f), 0.15f, 6f);
                     float k = 1f - Mathf.Exp(-dt / tau);
                     L.X += (inX - L.X) * k;
@@ -913,7 +923,7 @@ namespace JetForge.FX
                 if (L.Src.volume <= 0.0005f && L.Src.isPlaying) L.Src.Pause();
                 else if (L.Src.volume > 0.0005f && !L.Src.isPlaying) L.Src.UnPause();
             }
-            _status = Describe(thr, sp, ab);
+            _status = Describe(sp, ab);
             _tipMach = tipMach;
             _shock = shock;
         }
@@ -921,7 +931,7 @@ namespace JetForge.FX
         private float _tipMach = 1f;
         private float _shock = 1f;
 
-        private string Describe(float thr, float sp, float ab)
+        private string Describe(float sp, float ab)
         {
             int live = 0;
             float loud = 0f;
@@ -931,8 +941,9 @@ namespace JetForge.FX
                 if (_layers[i].Src.volume > 0.01f) live++;
                 if (_layers[i].Src.volume > loud) loud = _layers[i].Src.volume;
             }
-            return string.Format("分层 {0}/{1} 条在响｜最大 {2:F2}｜油门 {3:F2} 转速 {4:F2} 加力 {5:F2}｜叶尖 M{6:F2} 轰鸣 {7:F2}×｜干态 {8:P0}",
-                live, _layers.Count, loud, thr, sp, ab, _tipMach, _shock, _duckDry);
+            // 这里以前印"油门"：声音已经不吃油门了，再印它只会让人以为它还在吃。
+            return string.Format("分层 {0}/{1} 条在响｜最大 {2:F2}｜转速 {3:F2} 加力 {4:F2}｜叶尖 M{5:F2} 轰鸣 {6:F2}×｜干态 {7:P0}",
+                live, _layers.Count, loud, sp, ab, _tipMach, _shock, _duckDry);
         }
 
         public void Detach()

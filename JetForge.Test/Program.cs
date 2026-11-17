@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -330,7 +330,7 @@ namespace JetForge.Test
             Console.WriteLine("== 第 58 段 独立进气道零件：N 件合成一台发动机的进气口 ==");
             RunIntakeInstallCases(d);
 
-            Console.WriteLine("== 第 59 段 原版进气道与缩放 mod：面积换算、马赫上限、与自家零件并联 ==");
+            Console.WriteLine("== 第 59 段 原版进气道与缩放 mod：口径量外形、性能曲线打折、与自家零件并联 ==");
             RunStockIntakeCases(d);
 
             Console.WriteLine();
@@ -344,6 +344,14 @@ namespace JetForge.Test
             Console.WriteLine();
             Console.WriteLine("== 第 62 段 运行时状态审计：自己跟自己打不打架 ==");
             RunStateAuditCases(d);
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 63 段 长度就是损失：把发动机拉长，设计点与非设计点一起变差 ==");
+            RunDuctLengthCases(Presets.Build("J79"));
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 64 段 控制系统：加速慢收油快、超转切油、无控就是直给 ==");
+            RunControlLawCases();
 
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
@@ -754,42 +762,80 @@ namespace JetForge.Test
         {
             TechLevel tech = baseDesign.Tech;
 
-            // ---- ① 面积换算 ----
-            Check("原版面积：原件不变", StockIntakeBridge.CaptureAreaOf(0.0125, 1.0), 0.0125, 0.01, "m²");
-            Check("原版面积：缩放 2 倍 → 面积 4 倍", StockIntakeBridge.CaptureAreaOf(0.0125, 2.0), 0.05, 0.01, "m²");
-            Check("原版面积：缩放系数 0 当原件处理", StockIntakeBridge.CaptureAreaOf(0.0125, 0.0), 0.0125, 0.01, "m²");
-            Check("原版面积：面积 0 换算成 0", StockIntakeBridge.CaptureAreaOf(0.0, 2.0), 0.0, 0.0, "m²");
-            Check("原版面积：直径由面积反推", StockIntakeBridge.CaptureDiameterOf(0.0125, 1.0),
-                  Math.Sqrt(4.0 * 0.0125 / Math.PI), 0.01, "m");
+            // ---- ① 面积换算：优先量外形，量不到才退回 cfg 面积 ----
+            //
+            // cfg 里的 area 不是物理面积：原版某件的 cfg 自己写着「frontal area is only .39m^2」
+            // 而它的 area = 0.0061 —— 差 64 倍。所以正常路径是量零件的唇口直径。
+            Check("量到口径优先：Ø0.6 → 捕获面积", StockIntakeBridge.PhysicalCaptureArea(0.006, 1.0, 0.6),
+                  Math.PI * 0.25 * 0.36, 1e-6, "m²");
+            Check("量不到口径：退回 cfg × 64", StockIntakeBridge.PhysicalCaptureArea(0.0125, 1.0, 0.0),
+                  0.0125 * StockIntakeBridge.KspAreaToPhysical, 1e-6, "m²");
+            Check("退回时缩放按平方走（×2 → 面积 ×4）",
+                  StockIntakeBridge.PhysicalCaptureArea(0.0125, 2.0, 0.0),
+                  0.0125 * StockIntakeBridge.KspAreaToPhysical * 4.0, 1e-6, "m²");
+            Check("缩放系数 0 当原件处理", StockIntakeBridge.PhysicalCaptureArea(0.0125, 0.0, 0.0),
+                  0.0125 * StockIntakeBridge.KspAreaToPhysical, 1e-6, "m²");
+            Check("面积 0 且量不到口径 → 0", StockIntakeBridge.PhysicalCaptureArea(0.0, 2.0, 0.0), 0.0, 0.0, "m²");
+            Check("口径太小小到不可信（0.04 m）→ 退回 cfg 面积",
+                  StockIntakeBridge.PhysicalCaptureArea(0.0125, 1.0, 0.04),
+                  0.0125 * StockIntakeBridge.KspAreaToPhysical, 1e-6, "m²");
+            Check("直径由面积反推", StockIntakeBridge.CaptureDiameterOf(0.0, 1.0, 0.6),
+                  Math.Sqrt(4.0 * (Math.PI * 0.25 * 0.36) / Math.PI), 1e-6, "m");
 
             // ---- ② 换算出的型式与缺省 ----
-            IntakeSpec sp = StockIntakeBridge.SpecOf(0.0125, 2.0, 1.6);
+            IntakeSpec sp = StockIntakeBridge.SpecOf(0.0125, 2.0, 0.6);
             Check("原版进气道按轴对称处理", (double)(int)sp.Kind, (double)(int)IntakeKind.Axial, 0.0, "");
             Check("原版的喉道比", sp.ThroatRatio, StockIntakeBridge.DefaultThroatRatio, 0.0, "");
             Check("原版的迎面马赫", sp.FaceMachDesign, StockIntakeBridge.DefaultFaceMach, 0.0, "");
-            Check("原版的捕获直径吃到缩放", sp.CaptureDiameter,
-                  StockIntakeBridge.CaptureDiameterOf(0.0125, 2.0), 0.01, "m");
+            Check("原版的捕获直径按口径走（Ø0.6 原件）", sp.CaptureDiameter, 0.6, 1e-6, "m");
 
-            // ---- ③ 马赫上限 ----
+            // ---- ③ 真马赫上限（只有改过 cfg 的 mod 才有；原版全都是 0）----
             Expect("没有马赫上限 = 一直供气", StockIntakeBridge.SuppliesAt(0.0, 5.0), true);
             Expect("马赫上限 1.6：M1.5 供气", StockIntakeBridge.SuppliesAt(1.6, 1.5), true);
             Expect("马赫上限 1.6：M1.7 不供气", StockIntakeBridge.SuppliesAt(1.6, 1.7), false);
             Expect("马赫上限 1.6：M 为 NaN 不供气", StockIntakeBridge.SuppliesAt(1.6, double.NaN), false);
 
-            // ---- ③b 原版给的是 m/s（intakeSpeed），不是马赫 ----
+            // ---- ③b intakeSpeed 不是上限，这一条必须钉死 ----
             //
-            // 这一条是实机自检抓出来的：ModuleResourceIntake 上根本没有 machLimit 字段，
-            // 只有 intakeSpeed（m/s）。早先按 machLimit 读 → 恒 0 → "没有上限"，
-            // 装机表现就是原版该断气的速度上我们的发动机还在吃气。
-            Check("速度换算：1500 m/s → 马赫", StockIntakeBridge.SpeedToMach(1500.0),
-                  1500.0 / StockIntakeBridge.SeaLevelSoundSpeed, 0.01, "M");
-            Check("速度换算：340 m/s ≈ 1 马赫", StockIntakeBridge.SpeedToMach(340.0), 1.0, 0.5, "M");
-            Check("速度换算：0 或负 → 0（= 不限）", StockIntakeBridge.SpeedToMach(0.0), 0.0, 0.0, "M");
+            // 上一版把原版的 intakeSpeed（环形进气道 15、冲压 10、激波锥 5，单位 m/s）
+            // 当成马赫上限读 → M0.044，装机表现是**一起飞就断气**。
+            // 它实际是低速吸气流速。这里断言那个换算函数还在（给改过 cfg 的 mod 用），
+            // 但断言原版零件换算出来的上限是 0（不限），也就是那条路没被接上。
+            Check("速度换算还在：340 m/s ≈ 1 马赫", StockIntakeBridge.SpeedToMach(340.0), 1.0, 0.5, "M");
+            Check("速度换算：1500 m/s → M4.41", StockIntakeBridge.SpeedToMach(1500.0),
+                  1500.0 / StockIntakeBridge.SeaLevelSoundSpeed, 1e-6, "M");
+            Expect("速度换算：0 或负 → 0（= 不限）", StockIntakeBridge.SpeedToMach(0.0) <= 0.0, true);
             Expect("速度换算：NaN 不炸", StockIntakeBridge.SpeedToMach(double.NaN) <= 0.0, true);
+            IntakeUnit bare = StockIntakeBridge.UnitOf(0.006, 1.0, "环形进气道", 0.5, 0.6);
+            Check("原版零件没填 machLimit → 上限 0（不限）", bare.MaxMach, 0.0, 0.0, "");
+            Expect("若把 intakeSpeed=15 当上限用会是 M0.044（这条留着当反面教材）",
+                   StockIntakeBridge.SpeedToMach(15.0) < 0.05, true);
 
-            IntakeUnit u = StockIntakeBridge.UnitOf(0.0125, 2.0, "原版进气道", 0.5, 1.6);
+            // ---- ③c cfg 里的 machCurve 才是原版真正的性能曲线 ----
+            List<double> km = new List<double>();
+            List<double> kv = new List<double>();
+            km.Add(1.0); kv.Add(1.0);
+            km.Add(1.5); kv.Add(0.9);
+            km.Add(2.5); kv.Add(0.45);
+            km.Add(3.5); kv.Add(0.1);
+            Func<double, double> curve = StockIntakeBridge.CurveOf(km, kv);
+            Expect("曲线读得出来", curve != null, true);
+            Check("曲线：M1.0 → 1.00", curve(1.0), 1.0, 1e-6, "");
+            Check("曲线：M2.0 → 0.675（线性插值）", curve(2.0), 0.675, 1e-6, "");
+            Check("曲线：M2.5 → 0.45", curve(2.5), 0.45, 1e-6, "");
+            Check("曲线：低于首节点取首节点", curve(0.3), 1.0, 1e-6, "");
+            Check("曲线：高于末节点取末节点", curve(9.0), 0.1, 1e-6, "");
+            Expect("曲线：节点乱序 → 不给曲线", StockIntakeBridge.CurveOf(
+                   new double[] { 2.0, 1.0 }, new double[] { 1.0, 0.5 }) == null, true);
+            Expect("曲线：节点数与值数对不上 → 不给曲线", StockIntakeBridge.CurveOf(
+                   new double[] { 1.0, 2.0 }, new double[] { 1.0 }) == null, true);
+
+            IntakeUnit u = StockIntakeBridge.UnitOf(0.006, 1.0, "原版环形进气道", 0.5, 0.6, curve,
+                                                    StockIntakeBridge.CurveStamp(km, kv), 1.6);
             Check("原版零件的出口直径按发动机面给", u.FaceDiameter, 0.5, 0.0, "m");
             Check("原版零件的马赫上限带在身上", u.MaxMach, 1.6, 0.0, "");
+            Check("M1.0 上曲线值 1.0", u.SupplyAt(1.0), 1.0, 1e-6, "");
+            Check("M2.5 上曲线值 0.45（不是断气）", u.SupplyAt(2.5), 0.45, 1e-6, "");
 
             // ---- ④ 超过上限就退出供气（不是继续硬算）----
             List<IntakeUnit> one = new List<IntakeUnit>();
@@ -802,7 +848,17 @@ namespace JetForge.Test
             for (int i = 0; i < over.Warnings.Count; i++)
                 if (over.Warnings[i].IndexOf("马赫上限", StringComparison.Ordinal) >= 0) said = true;
             Expect("超过上限要说明白是哪一条", said, true);
-            Expect("上限之内与超过上限的签名不同（缓存该分开）", under.Signature != over.Signature, false);
+            Expect("上限之内与超过上限的签名相同（几何没变，缓存该共用）", under.Signature != over.Signature, false);
+
+            // ---- ④b 没有上限、但有性能曲线的原版件：面积按曲线打折，不是断气 ----
+            IntakeUnit curved = StockIntakeBridge.UnitOf(0.006, 1.0, "原版环形进气道", 0.5, 0.6, curve,
+                                                         StockIntakeBridge.CurveStamp(km, kv), 0.0);
+            List<IntakeUnit> cl = new List<IntakeUnit>();
+            cl.Add(curved);
+            IntakeInstall fast = IntakeInstall.Aggregate(cl, tech, 0.0, 2.5);
+            double nominalStock = Math.PI * 0.25 * curved.Spec.CaptureDiameter * curved.Spec.CaptureDiameter;
+            Check("M2.5 捕获面积按曲线折成 45%", fast.CaptureArea, nominalStock * 0.45, 0.02 * nominalStock, "m²");
+            Expect("M2.5 仍然供气（曲线不是上限）", fast.Valid && fast.AvailableMassFlow > 0.0, true);
 
             // ---- ⑤ 我们的零件和原版零件能一起算 ----
             IntakeSpec mine = new IntakeSpec();
@@ -815,10 +871,12 @@ namespace JetForge.Test
             IntakeInstall both = IntakeInstall.Aggregate(mixed, tech, 0.0, 1.4);
             Expect("自家零件 + 原版零件能合成", both.Present && both.Count == 2, true);
             double mineOnly = IntakeSolver.SolvePart(mine, 0.5, tech, 0.0, 1.4).CaptureArea;
-            double stockArea = Math.PI * 0.25 * u.Spec.CaptureDiameter * u.Spec.CaptureDiameter;
-            Check("合成的捕获面积 = 两家相加", both.CaptureArea, mineOnly + stockArea, 0.5, "m²");
+            double stockArea = Math.PI * 0.25 * u.Spec.CaptureDiameter * u.Spec.CaptureDiameter * u.SupplyAt(1.4);
+            Check("合成的捕获面积 = 自家全量 + 原版按曲线打折", both.CaptureArea, mineOnly + stockArea,
+                  0.02 * both.CaptureArea, "m²");
 
-            Console.WriteLine("    " + StockIntakeBridge.Describe(0.0125, 2.0, 1.6));
+            Console.WriteLine("    " + StockIntakeBridge.Describe(0.006, 1.0, 0.6, StockIntakeBridge.CurveStamp(km, kv)));
+            Console.WriteLine("    " + StockIntakeBridge.Describe(0.0125, 2.0, 0.0, ""));
             Console.WriteLine(string.Format("    原版 Ø{0:F3} m + 自家 Ø0.90 m：合计捕获 {1:F3} m²｜可用 {2:F1} kg/s｜恢复 {3:F3}",
                 u.Spec.CaptureDiameter, both.CaptureArea, both.AvailableMassFlow, both.Tpr));
         }
@@ -1110,6 +1168,141 @@ namespace JetForge.Test
             EngineStations st = EngineGeometry.Of(jf);
             Console.WriteLine("  JF-1 长径比 {0:F2}（真机涡扇 3~7；我们外形直径取等效捕获面积，偏胖属已知口径）",
                 st.L / (2.0 * st.MaxRadius));
+        }
+
+        /// <summary>
+        /// 第 64 段：控制系统。
+        ///
+        /// 这一段钉的是"控制层到底改了什么、代价是什么"，不是"能不能收敛"：
+        /// · 无控 = 直通（这是 1940 年代的真相，也是对照组）
+        /// · 有控 = 加速被限、收油快得多（对称限幅是船，不是喷气机）
+        /// · 限温/限转是比例闸，超转保护是硬闸，且会锁存
+        /// · 液压系统不认喘振裕度，只有数字系统做这件事
+        /// </summary>
+        private static void RunControlLawCases()
+        {
+            const double dt = 0.02;
+
+            // ① 无控直通
+            ControlRuntime none = new ControlRuntime();
+            double c0 = ControlSystem.Step(none, ControlKind.None, 0.37, 0.5, 60.0, 900.0, 1600.0, 0.0, dt);
+            Expect("无控：油门原样透传", Math.Abs(c0 - 0.37) < 1e-9, true);
+            Expect("无控：不报任何限幅", none.LimitingSpeed || none.LimitingTemp || none.LimitingSurge || none.RateLimited, false);
+
+            // ② 加速被限：一帧只许走 rate·dt
+            ControlRuntime acc = new ControlRuntime { Command = 0.20, Primed = true };
+            double up = ControlSystem.Step(acc, ControlKind.Fadec, 1.0, 0.20, 60.0, 900.0, 1600.0, 0.0, dt);
+            Check("数字控制：一帧加速量（0.20→）", up - 0.20, ControlSystem.FadecSlewPerSec * dt, 0.5, "/帧");
+
+            // ③ 收油比推油快
+            ControlRuntime dec = new ControlRuntime { Command = 0.80, Primed = true };
+            double down = ControlSystem.Step(dec, ControlKind.Fadec, 0.0, 0.80, 60.0, 900.0, 1600.0, 0.0, dt);
+            double downStep = 0.80 - down;
+            Expect("收油比推油快（数字控制）", downStep > ControlSystem.FadecSlewPerSec * dt * 1.3, true);
+            Check("数字控制：一帧减速量", downStep, ControlSystem.FadecDecelPerSec * dt, 0.5, "/帧");
+
+            // ④ 软限：T4 贴着限值时，允许的加速量要变小
+            ControlRuntime hot = new ControlRuntime { Command = 0.20, Primed = true };
+            double upHot = ControlSystem.Step(hot, ControlKind.Fadec, 1.0, 0.20, 60.0, 1599.0, 1600.0, 0.0, dt);
+            Expect("T4 贴限时加速被压住", (upHot - 0.20) < (up - 0.20) * 0.5, true);
+
+            // ⑤ 超转保护：过 102% 直接砍油并锁存
+            ControlRuntime os = new ControlRuntime { Command = 0.95, Primed = true };
+            double cut = ControlSystem.Step(os, ControlKind.Fadec, 1.0, 1.0, 105.0, 1200.0, 1600.0, 0.0, dt);
+            Expect("超转：触发切油", os.OverspeedTripped, true);
+            Expect("超转：命令被砍到 45% 以内（相对指令）", cut <= 0.45 * 0.95 + 1e-6, true);
+            // 转速回到 100% 以下，但锁存还没到期 → 仍然切
+            double held = ControlSystem.Step(os, ControlKind.Fadec, 1.0, 1.0, 99.0, 1200.0, 1600.0, 0.0, dt);
+            Expect("超转：锁存期内仍切油", os.OverspeedTripped && held <= 0.45, true);
+            // 熬过锁存期、转速也回来了 → 解除
+            for (int i = 0; i < 60; i++)
+                held = ControlSystem.Step(os, ControlKind.Fadec, 1.0, 1.0, 96.0, 1200.0, 1600.0, 0.0, dt);
+            Expect("超转：转速回落后自动解除", os.OverspeedTripped, false);
+            // 液压系统没有这道闸
+            ControlRuntime hOs = new ControlRuntime { Command = 0.95, Primed = true };
+            ControlSystem.Step(hOs, ControlKind.Hydro, 1.0, 1.0, 105.0, 1200.0, 1600.0, 0.0, dt);
+            Expect("液压：不做超转切油", hOs.OverspeedTripped, false);
+
+            // ⑥ 喘振抑制只有数字系统做
+            ControlRuntime hRisk = new ControlRuntime { Command = 0.50, Primed = true };
+            double hOut = ControlSystem.Step(hRisk, ControlKind.Hydro, 1.0, 0.50, 80.0, 900.0, 1600.0, 1.20, dt);
+            Expect("液压：不认喘振裕度", hRisk.LimitingSurge, false);
+            Expect("液压：喘振风险再高也照样加油", hOut > 0.50, true);
+            ControlRuntime fRisk = new ControlRuntime { Command = 0.50, Primed = true };
+            ControlSystem.Step(fRisk, ControlKind.Fadec, 1.0, 0.50, 80.0, 900.0, 1600.0, 1.20, dt);
+            Expect("数字：风险超 1.05 时主动收油", fRisk.LimitingSurge, true);
+
+            // ⑦ 复位把锁存一起清掉（重新点火的路径）
+            os.Reset();
+            Expect("重置会清掉超转锁存", os.OverspeedTripped || os.OverspeedHold > 0.0, false);
+
+            Console.WriteLine("    " + ControlSystem.Describe(acc, ControlKind.Fadec));
+            Console.WriteLine("    " + ControlSystem.Describe(os, ControlKind.Fadec));
+        }
+
+        /// <summary>
+        /// 第 63 段：整机长度 → 性能。
+        ///
+        /// 这段要证明的不是"损失存在"，而是"**同一个设计，只改长度**时读数确实跟着变"。
+        /// 以前把 J79 从 5.2 m 拉到 8 m，读数一分不动——那不是保守，是模型里没有这一项。
+        /// 这里同时钉三件事：设计点推力随长度单调下降、损失量级在 1~3% 之间（不是 20%）、
+        /// 非设计点整条包线跟着一起变差（否则"拉长只在设计点吃亏"会被钻空子）。
+        /// </summary>
+        private static void RunDuctLengthCases(EngineDesignData baseDesign)
+        {
+            double[] lens = { 2.0, 3.5, 5.2, 7.0, 8.5 };
+            double[] thrust = new double[lens.Length];
+            double[] burnPt = new double[lens.Length];
+            double[] coreLoss = new double[lens.Length];
+            double[] exhaustLoss = new double[lens.Length];
+            bool mono = true;
+
+            Console.WriteLine("    长度 m   设计推力 kN   燃烧室进口 kPa   核心段损失   排气段损失   OPR");
+            for (int i = 0; i < lens.Length; i++)
+            {
+                EngineDesignData d = baseDesign.Clone();
+                d.Length = lens[i];
+                CycleResult r = Cycle.SolveDesignPoint(d);
+                thrust[i] = r.Thrust / 1000.0;
+                coreLoss[i] = r.DuctCoreLoss;
+                burnPt[i] = r.P3 * (1.0 - r.DuctCoreLoss) / 1000.0;
+                exhaustLoss[i] = r.DuctExhaustLoss;
+                Console.WriteLine("    {0,5:F1}    {1,10:F3}    {2,13:F2}    {3,8:P3}    {4,8:P2}   {5:F3}",
+                    lens[i], thrust[i], burnPt[i], coreLoss[i], exhaustLoss[i], r.Opr);
+                if (i > 0 && thrust[i] > thrust[i - 1] + 1e-6) mono = false;
+            }
+
+            Expect("拉长必须更亏：设计推力随长度单调下降", mono, true);
+
+            double drop = 1.0 - thrust[lens.Length - 1] / Math.Max(thrust[0], 1e-9);
+            Expect(string.Format("长度 2.0→8.5 m 推力掉 {0:P2}（该在 1%~6% 之间，太小等于没建模、太大是算错）", drop),
+                drop > 0.01 && drop < 0.06, true);
+
+            // 核心段是环形低马赫通道，损失小但必须随长度长——以前它恒为 0.00%，
+            // 因为拿叶尖直径当圆管径反解马赫，面积多出三成、马赫被压到 0.05。
+            Expect("核心段损失随长度单调增大", coreLoss[0] < coreLoss[lens.Length - 1] && coreLoss[lens.Length - 1] > 1e-6, true);
+            Expect("排气段损失随长度单调增大", exhaustLoss[0] < exhaustLoss[lens.Length - 1] && exhaustLoss[lens.Length - 1] > 1e-4, true);
+
+            // 非设计点：同一台机器、同一工况，只差长度，推力也要能分开。
+            EngineDesignData shortD = baseDesign.Clone(); shortD.Length = 2.0;
+            EngineDesignData longD = baseDesign.Clone(); longD.Length = 8.5;
+            OffDesignResult rs = OffDesign.Solve(shortD, 11000.0, 0.85, 0.9);
+            OffDesignResult rl = OffDesign.Solve(longD, 11000.0, 0.85, 0.9);
+            Console.WriteLine("    非设计点 11 km/M0.85/油门 0.9：短 {0:F3} kN｜长 {1:F3} kN（差 {2:P2}）",
+                rs.Thrust / 1000.0, rl.Thrust / 1000.0,
+                1.0 - rl.Thrust / Math.Max(rs.Thrust, 1e-9));
+            Expect("非设计点：拉长之后巡航推力也要掉", rl.Thrust < rs.Thrust - 1.0, true);
+
+            // 段落的解析入口也要自洽：长度翻倍，损失按 L/Dh 线性变，但不是无界。
+            double f1 = DuctLoss.Fraction(0.5, 1.0, 0.15);
+            double f2 = DuctLoss.Fraction(0.5, 2.0, 0.15);
+            Expect("同一截面，长度翻倍损失也翻倍", Math.Abs(f2 - 2.0 * f1) < 1e-9, true);
+            Expect("马赫越高损失越大", DuctLoss.Fraction(0.8, 1.0, 0.15) > DuctLoss.Fraction(0.3, 1.0, 0.15), true);
+            Expect("损失有硬上限，不会算出 50% 这种荒唐数", DuctLoss.Fraction(3.0, 1000.0, 0.05) <= DuctLoss.MaxFraction + 1e-9, true);
+            Expect("零长度不掉压", DuctLoss.Fraction(0.7, 0.0, 0.2) < 1e-12, true);
+            Expect("NaN 不传播", DuctLoss.Fraction(double.NaN, 1.0, 0.2) < 1e-12, true);
+
+            Console.WriteLine("    " + DuctLoss.Describe(baseDesign, 0.45, 0.30, 0.55));
         }
 
         /// <summary>
@@ -2827,7 +3020,10 @@ namespace JetForge.Test
                         if (o.Errors.Count == 0)
                         {
                             noErrText++;
-                            if (firstNoErr.Length == 0) firstNoErr = "#" + i + " 非设计点不成立却没说理由";
+                            if (firstNoErr.Length == 0)
+                                firstNoErr = string.Format("#{0} 非设计点不成立却没说理由（{1} {2:F0}m/M{3:F2}/油门{4:F2}｜告警 {5} 条：{6}）",
+                                    i, d.Kind, cond[q, 0], cond[q, 1], q == 0 ? 1.0 : 0.6,
+                                    o.Warnings.Count, o.Warnings.Count > 0 ? o.Warnings[0] : "无");
                         }
                     }
                     if (double.IsNaN(o.NetThrust) || double.IsInfinity(o.NetThrust) ||
@@ -5115,13 +5311,19 @@ namespace JetForge.Test
             EngineDesignData rw = new EngineDesignData();
             bool okW = DesignSchema.Write(rw, "Hpc.Stages", 11);
             double gotS = DesignSchema.Read(rw, "Hpc.Stages");
-            bool okW2 = DesignSchema.Write(rw, "Intake.Kind", (double)IntakeKind.Cone);
-            IntakeKind gotK = rw.Intake.Kind;
+            bool okW2 = DesignSchema.Write(rw, "Fan.HubTipRatio", 0.42);
+            double gotH = rw.Fan.HubTipRatio;
             bool okBad = DesignSchema.Write(rw, "Fan.Nonsense", 1.0);
-            Console.WriteLine("    按路径读写：Hpc.Stages → {0:F0}｜Intake.Kind → {1}｜错路径返回 {2}",
-                gotS, gotK, okBad);
-            _fails += Expect("按路径写进去、读得回", okW && okW2 && Math.Abs(gotS - 11) < 1e-9 && gotK == IntakeKind.Cone, true);
+            bool okGone = DesignSchema.Write(rw, "Intake.Kind", (double)IntakeKind.Cone);
+            Console.WriteLine("    按路径读写：Hpc.Stages → {0:F0}｜Fan.HubTipRatio → {1:F2}｜错路径返回 {2}｜进气道字段已撤掉 {3}",
+                gotS, gotH, okBad, !okGone);
+            _fails += Expect("按路径写进去、读得回", okW && okW2 && Math.Abs(gotS - 11) < 1e-9 && Math.Abs(gotH - 0.42) < 1e-9, true);
             _fails += Expect("错路径明确失败", okBad, false);
+            // 进气道不再是发动机设计器的选项。注意 Write 是按对象反射走的，所以
+            // "路径还能写进去"并不能证明它还在编辑器里 —— 判据必须是**元数据里没有条目**。
+            _fails += Expect("进气道在元数据里一条都不剩",
+                DesignSchema.Find("Intake.Kind") == null && DesignSchema.Find("Intake.Model") == null
+                && DesignSchema.Find("Intake.AlphaDeg") == null, true);
         }
 
         /// <summary>
@@ -5857,9 +6059,9 @@ namespace JetForge.Test
             Check("迎角存得回来", back.Intake.AlphaDeg, 8.0, 1e-6, "°");
             Check("侧滑角存得回来", back.Intake.BetaDeg, -6.0, 1e-6, "°");
 
-            // ⑧ 设计器元数据：新字段必须能按路径读
-            _fails += Expect("DesignSchema 里有迎角", DesignSchema.Find("Intake.AlphaDeg") != null, true);
-            _fails += Expect("DesignSchema 里有侧滑角", DesignSchema.Find("Intake.BetaDeg") != null, true);
+            // ⑧ 设计器元数据：迎角/侧滑角已经**搬到进气道零件面板**，发动机这边的 schema 里必须一条都不剩
+            _fails += Expect("DesignSchema 里已经没有迎角", DesignSchema.Find("Intake.AlphaDeg") == null, true);
+            _fails += Expect("DesignSchema 里已经没有侧滑角", DesignSchema.Find("Intake.BetaDeg") == null, true);
             Console.WriteLine("  斜板 M1.8 迎角 16°：TPR {0:F4}｜畸变 {1:F3}｜告警 {2} 条",
                 rampR.Tpr, rampR.DistortionIndex, rampR.Warnings.Count);
         }

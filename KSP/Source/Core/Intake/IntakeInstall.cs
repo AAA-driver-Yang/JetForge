@@ -18,19 +18,60 @@ namespace JetForge.Core
         /// </summary>
         public double Length;
 
+        /// <summary>
+        /// 这件进气道"在这个马赫上还能不能算一件这么大的进气道"的系数。
+        ///
+        /// 我们的零件不需要它（几何是定死的，能力随马赫由求解器自己算），但**原版零件需要**：
+        /// 原版每个进气道在 cfg 里都带一条 `machCurve`（真正的性能曲线，不是上限），
+        /// 比如原版环形进气道 M1→1.0、M2.5→0.45、M3.5→0.1。以前那条曲线被完全无视，
+        /// 换成了从 `intakeSpeed` 硬读出来的"马赫上限"——那是个大错，
+        /// 详见 <see cref="StockIntakeBridge"/>。null = 全马赫 1.0（我们的零件都是 null）。
+        /// </summary>
+        public Func<double, double> Supply;
+
+        /// <summary>曲线的指纹，用来判网格缓存该不该重建（Func 本身没法比较）。</summary>
+        public string SupplyStamp;
+
         public IntakeUnit(IntakeSpec spec, double faceDiameter, string name)
         {
             Spec = spec; FaceDiameter = faceDiameter; Name = name; MaxMach = 0.0; Length = 0.0;
+            Supply = null; SupplyStamp = "";
         }
 
         public IntakeUnit(IntakeSpec spec, double faceDiameter, string name, double maxMach)
         {
             Spec = spec; FaceDiameter = faceDiameter; Name = name; MaxMach = maxMach; Length = 0.0;
+            Supply = null; SupplyStamp = "";
         }
 
         public IntakeUnit(IntakeSpec spec, double faceDiameter, string name, double maxMach, double length)
         {
             Spec = spec; FaceDiameter = faceDiameter; Name = name; MaxMach = maxMach; Length = length;
+            Supply = null; SupplyStamp = "";
+        }
+
+        public IntakeUnit(IntakeSpec spec, double faceDiameter, string name, double maxMach, double length,
+                          Func<double, double> supply, string supplyStamp)
+        {
+            Spec = spec; FaceDiameter = faceDiameter; Name = name; MaxMach = maxMach; Length = length;
+            Supply = supply; SupplyStamp = supplyStamp ?? "";
+        }
+
+        /// <summary>
+        /// 这个马赫上的供气系数。没给曲线 → 1.0（我们自己的零件走这条）。
+        /// 夹在 [0, 1.5]：曲线本身是"效率"，不该被当成"凭空多进气"用；
+        /// NaN（曲线坏了）按 1.0 处理，别让一个坏节点把整台发动机吞掉。
+        /// </summary>
+        public double SupplyAt(double mach)
+        {
+            if (Supply == null) return 1.0;
+            double v;
+            try { v = Supply(mach); }
+            catch { return 1.0; }
+            if (double.IsNaN(v)) return 1.0;
+            if (v < 0.0) return 0.0;
+            if (v > 1.5) return 1.5;
+            return v;
         }
     }
 
@@ -104,7 +145,7 @@ namespace JetForge.Core
                 IntakeUnit copy = new IntakeUnit(u.Spec != null ? u.Spec.Clone() : new IntakeSpec(),
                                                 u.FaceDiameter,
                                                 string.IsNullOrEmpty(u.Name) ? string.Format("进气道 {0}", i + 1) : u.Name,
-                                                u.MaxMach);
+                                                u.MaxMach, u.Length, u.Supply, u.SupplyStamp);
                 ins._units.Add(copy);
                 ins._names.Add(copy.Name);
 
@@ -120,7 +161,8 @@ namespace JetForge.Core
                    .Append(copy.Spec.DuctBendDeg.ToString("R")).Append('/')
                    .Append(copy.Spec.AlphaDeg.ToString("R")).Append('/')
                    .Append(copy.Spec.BetaDeg.ToString("R")).Append('/')
-                   .Append(copy.MaxMach.ToString("R")).Append(';');
+                   .Append(copy.MaxMach.ToString("R")).Append('/')
+                   .Append(copy.SupplyStamp ?? "").Append(';');
             }
             ins._signature = sig.ToString();
 
@@ -161,7 +203,28 @@ namespace JetForge.Core
                     continue;
                 }
 
-                IntakeSolution s = IntakeSolver.SolvePart(u.Spec, u.FaceDiameter, _tech, alt, mach, 0.0, double.NaN, u.Length);
+                // 原版零件的 cfg 性能曲线：曲线值就是"这件进气道此刻还算多大面积"。
+                // 归零就真的不供气了（原版环形进气道 M3.5 以上是 0.1，不是 0，所以这是兜底）。
+                double supply = u.SupplyAt(mach);
+                if (supply <= 1e-6)
+                {
+                    Warnings.Add(string.Format("{0}：M{1:F2} 上它的性能曲线归零（原版 cfg 里就这么写的），这件不供气",
+                        u.Name, mach));
+                    continue;
+                }
+
+                IntakeSpec eff = u.Spec;
+                if (supply < 0.9999)
+                {
+                    // 面积按曲线折算：曲线 0.45 等于"这件只剩 45% 的捕获面积"。
+                    // 折面积而不是折流量，是因为喉道、面马赫、畸变都是按面积推的，
+                    // 只改流量会让喉道壅塞判据与面积自相矛盾。
+                    eff = u.Spec.Clone();
+                    if (eff.CaptureDiameter > 0.0) eff.CaptureDiameter *= Math.Sqrt(supply);
+                    else eff.ThroatRatio = Math.Max(0.2, Math.Min(1.2, eff.ThroatRatio * supply));
+                }
+
+                IntakeSolution s = IntakeSolver.SolvePart(eff, u.FaceDiameter, _tech, alt, mach, 0.0, double.NaN, u.Length);
                 if (s == null || !s.Valid) continue;
 
                 CaptureArea += s.CaptureArea;

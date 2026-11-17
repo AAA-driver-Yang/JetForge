@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
@@ -1577,6 +1577,38 @@ namespace JetForge.Diagnostics
             }
             catch (Exception e) { Log("查零件异常: " + e); }
 
+            // 进气道零件的质量：以前系数按公斤写、返回值按吨交，算出来比整机重六十倍。
+            // 这里盯的是"质量随几何走、且在同一个数量级"，不是某个具体数。
+            try
+            {
+                var ip = PartLoader.getPartInfoByName("JetForgeIntake");
+                if (ip == null || ip.partPrefab == null) Log("警告：PartLoader 里找不到 JetForgeIntake 零件");
+                else
+                {
+                    ModuleJetForgeIntake im = null;
+                    for (int i = 0; i < ip.partPrefab.Modules.Count; i++)
+                    {
+                        ModuleJetForgeIntake m0 = ip.partPrefab.Modules[i] as ModuleJetForgeIntake;
+                        if (m0 != null) { im = m0; break; }
+                    }
+                    if (im == null) Log("预置零件上找不到 ModuleJetForgeIntake");
+                    else
+                    {
+                        float cfgMass = ip.partPrefab.mass;
+                        float dMass = ip.partPrefab.GetModuleMass(cfgMass, ModifierStagingSituation.CURRENT);
+                        float dCost = ip.partPrefab.GetModuleCosts(ip.partPrefab.partInfo != null ? ip.partPrefab.partInfo.cost : 0f,
+                            ModifierStagingSituation.CURRENT);
+                        ip.partPrefab.UpdateMass();
+                        Log(string.Format("进气道零件质量：cfg {0:F3} t + 模块增量 {1:+0.000;-0.000} t → {2:F3} t（几何算出 {3:F1} kg，"
+                            + "捕获 Ø{4:F2} m｜长 {5:F2} m｜造价 {6:N0}，增量造价 {7:+0;-0}）",
+                            cfgMass, dMass, ip.partPrefab.mass, im.MassKg(),
+                            im.CaptureArea > 0.0 ? Math.Sqrt(4.0 * im.CaptureArea / Math.PI) : 0.0, im.length,
+                            im.CostFunds(), dCost));
+                    }
+                }
+            }
+            catch (Exception e) { Log("查进气道零件异常: " + e); }
+
             // 原版链路：反汇编说得很清楚——飞行中 finalThrust = maxFuelFlow×油门×Isp×g，
             // 我们写的 finalThrust 会被每帧覆盖。所以真正要验的是"喂进去的这两个数对不对"。
             try
@@ -2024,6 +2056,22 @@ namespace JetForge.Diagnostics
                 GridFactory.ClearCache();
             }
             catch (Exception e) { Log("表缓存异常: " + e); }
+
+            // ---- 整机长度 → 管道损失（目标④）：长度是真的进物理，不是只改外形 ----
+            try
+            {
+                EngineDesignData shortD = Presets.Build("J79");
+                EngineDesignData longD = Presets.Build("J79");
+                longD.Length = Math.Min(longD.Length * 1.7, 8.5);
+                CycleResult rs = Cycle.SolveDesignPoint(shortD);
+                CycleResult rl = Cycle.SolveDesignPoint(longD);
+                Log(string.Format("整机长度：{0:F2} m → 推力 {1:F2} kN｜{2:F2} m → 推力 {3:F2} kN（{4:+0.00;-0.00}%）",
+                    shortD.Length, rs.Thrust / 1000.0, longD.Length, rl.Thrust / 1000.0,
+                    (rl.Thrust - rs.Thrust) / Math.Max(rs.Thrust, 1.0) * 100.0));
+                Log("  " + string.Format("设计点管道损失：进气 {0:P2}｜核心 {1:P2}｜排气 {2:P2}｜外涵 {3:P2}（整机 {4:F2} m）",
+                    rs.DuctInletLoss, rs.DuctCoreLoss, rs.DuctExhaustLoss, rs.DuctBypassLoss, shortD.Length));
+            }
+            catch (Exception e) { Log("长度影响异常: " + e); }
 
             // ---- 真机预设：设计器顶部那四个按钮背后是什么 ----
             // 与命令行第 23 段逐位对照：几何照手册抄，涡轮 psi 二分拟合到真机 OPR，
@@ -2911,10 +2959,13 @@ namespace JetForge.Diagnostics
 
                 // ---- 原版进气道桥接：读的是真模块的字段名，不是我们猜的名字 ----
                 //
-                // IntakeLink.TryStockUnit 用反射读 area / machLimit / resourceName。
+                // IntakeLink.TryStockUnit 用反射读 area / machLimit / maxIntakeSpeed / machCurve。
                 // 字段名一旦跟这个 KSP 版本对不上，它只会静默返回 false——表现是
                 // "装了原版进气道，发动机一点都不买账"，最难查的一类错。
                 // 这里不建 Part（同上面的理由），只把真类型上的字段名打出来核对。
+                //
+                // 另外钉住一条教训：intakeSpeed **不是速度上限**（环形进气道写的是 15），
+                // 拿它当上限就是 15 m/s 断气、起飞熄火。真性能曲线是 machCurve（乘子）。
                 try
                 {
                     Type mriType = typeof(ModuleResourceIntake);
@@ -2935,10 +2986,70 @@ namespace JetForge.Diagnostics
                         }
                     }
                     bool hasArea = mriType.GetField("area", pub) != null;
-                    bool hasSpeed = mriType.GetField("intakeSpeed", pub) != null;
+                    bool hasCurve = mriType.GetField("machCurve", pub) != null;
                     Log("  原版进气道字段：" + names);
-                    Log(string.Format("  断言：面积字段 area 存在 {0}｜速度上限字段 intakeSpeed 存在 {1}｜马赫/速度类字段 {2} 个｜资源类字段 {3} 个",
-                        hasArea ? "True" : "False", hasSpeed ? "True" : "False", limit + area, res));
+                    Log(string.Format("  断言：面积字段 area 存在 {0}｜性能曲线 machCurve 存在 {1}｜马赫/速度类字段 {2} 个｜资源类字段 {3} 个",
+                        hasArea ? "True" : "False", hasCurve ? "True" : "False", limit + area, res));
+                    Log("  口径：area 是游戏口径（物理面积 ≈ area×64）｜intakeSpeed 是低速吸气流速、不是上限｜machCurve 才是性能乘子");
+
+                // 拿真实的原版零件走一遍桥接：口径是量出来的还是退回 cfg、曲线读没读到、
+                // 换算出来的捕获面积是不是人话。这一条比字段列表有用——字段在、语义错，照样是坏的。
+                try
+                {
+                    string[] probes = { "CircularIntake", "ramAirIntake", "shockConeIntake", "airIntakeRadial" };
+                    for (int q = 0; q < probes.Length; q++)
+                    {
+                        AvailablePart sap = PartLoader.getPartInfoByName(probes[q]);
+                        if (sap == null || sap.partPrefab == null) { Log("  原版件 " + probes[q] + "：库里没有"); continue; }
+                        double mouth = IntakeLink.MouthDiameterOf(sap.partPrefab);
+                        List<IntakeUnit> got = new List<IntakeUnit>();
+                        int n = IntakeLink.AppendStockUnits(sap.partPrefab, null, got);
+                        string curve = "无曲线";
+                        if (got.Count > 0 && !string.IsNullOrEmpty(got[0].SupplyStamp)) curve = got[0].SupplyStamp;
+                        double sup25 = got.Count > 0 ? got[0].SupplyAt(2.5) : -1.0;
+                        // 曲线为什么没读到？把反射这一步单独摊开看，别在桥接层猜
+                        string dbg = "";
+                        for (int mi = 0; mi < sap.partPrefab.Modules.Count; mi++)
+                        {
+                            ModuleResourceIntake mri2 = sap.partPrefab.Modules[mi] as ModuleResourceIntake;
+                            if (mri2 == null) continue;
+                            List<double> km2, kv2;
+                            bool ok2 = IntakeLink.ReadCurve(mri2, "machCurve", out km2, out kv2);
+                            object raw = null;
+                            var fi = mri2.GetType().GetField("machCurve", System.Reflection.BindingFlags.Instance
+                                | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                            if (fi != null) raw = fi.GetValue(mri2);
+                            dbg += string.Format("｜[{0}] machCurve {1}｜取值 {2}｜节点 {3}",
+                                mri2.GetType().Name, ok2 ? "读到" : "没读到",
+                                raw == null ? "null" : raw.GetType().Name,
+                                ok2 ? km2.Count.ToString() : "-");
+                            if (raw != null)
+                            {
+                                System.Reflection.FieldInfo[] rfs = raw.GetType().GetFields(System.Reflection.BindingFlags.Instance
+                                    | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                                for (int k = 0; k < rfs.Length && k < 6; k++)
+                                    dbg += "｜f:" + rfs[k].Name + "=" + rfs[k].FieldType.Name;
+                            }
+                            break;
+                        }
+                        if (got.Count > 0)
+                        {
+                            double cfgArea = -1.0;
+                            for (int mi = 0; mi < sap.partPrefab.Modules.Count; mi++)
+                            {
+                                ModuleResourceIntake mri3 = sap.partPrefab.Modules[mi] as ModuleResourceIntake;
+                                if (mri3 != null) { cfgArea = mri3.area; break; }
+                            }
+                            if (cfgArea > 0.0)
+                                Log(string.Format("    ↳ 对照：cfg area = {0:F4}（×64 折算 Ø{1:F2} m）｜量外形 Ø{2:F2} m｜面积比值 {3:F1}×",
+                                    cfgArea, Math.Sqrt(4.0 * cfgArea * 64.0 / Math.PI), mouth,
+                                    mouth > 0.0 ? (Math.PI * 0.25 * mouth * mouth) / (cfgArea * 64.0) : -1.0));
+                        }
+                        Log(string.Format("  原版件 {0}：量到口径 {1:F3} m｜折进气道 {2} 个｜{3}｜M2.5 供气 {4:P0}｜捕获 {5:F3} m²{6}",
+                            probes[q], mouth, n, curve, sup25, got.Count > 0 ? got[0].Spec.CaptureDiameter : 0.0, dbg));
+                    }
+                }
+                catch (Exception e2) { Log("  原版件桥接试算异常：" + e2.Message); }
                 }
                 catch (Exception ex)
                 {
@@ -2949,13 +3060,20 @@ namespace JetForge.Diagnostics
                 Log("字段元数据：" + DesignSchema.Report());
                 EngineDesignData rw = new EngineDesignData();
                 bool w1 = DesignSchema.Write(rw, "Hpc.Stages", 11);
-                bool w2 = DesignSchema.Write(rw, "Intake.Kind", (double)IntakeKind.Cone);
-                Log(string.Format("  按路径读写：Hpc.Stages → {0:F0}｜Intake.Kind → {1}｜错路径返回 {2}",
-                    DesignSchema.Read(rw, "Hpc.Stages"), rw.Intake.Kind,
-                    DesignSchema.Write(rw, "Fan.Nonsense", 1.0)));
-                Log(string.Format("  断言：按路径存取可用 {0}",
+                bool w2 = DesignSchema.Write(rw, "Fan.HubTipRatio", 0.42);
+                bool goneMeta = DesignSchema.Find("Intake.Kind") == null
+                                && DesignSchema.Find("Intake.Model") == null
+                                && DesignSchema.Find("Intake.AlphaDeg") == null;
+                bool goneWrite = !DesignSchema.Write(rw, "Intake.Kind", (double)IntakeKind.Cone);
+                Log(string.Format("  按路径读写：Hpc.Stages → {0:F0}｜Fan.HubTipRatio → {1:F2}｜错路径返回 {2}｜进气道元数据已撤 {3}｜按路径仍能反射写到 {4}",
+                    DesignSchema.Read(rw, "Hpc.Stages"), rw.Fan.HubTipRatio,
+                    DesignSchema.Write(rw, "Fan.Nonsense", 1.0), goneMeta, !goneWrite));
+                // 判据只认 Find：Write 走的是对象反射，不查元数据表——
+                // "字段还能被写进去"根本不证明它还挂在编辑器上。这一条以前写反过。
+                Log(string.Format("  断言：按路径存取可用 {0}｜进气道选项确实不在发动机 schema 里 {1}",
                     (w1 && w2 && Math.Abs(DesignSchema.Read(rw, "Hpc.Stages") - 11) < 1e-9
-                     && rw.Intake.Kind == IntakeKind.Cone) ? "True" : "False"));
+                     && Math.Abs(rw.Fan.HubTipRatio - 0.42) < 1e-9) ? "True" : "False",
+                    goneMeta ? "True" : "False"));
             }
             catch (Exception e) { Log("  进气道异常: " + e.Message); }
 

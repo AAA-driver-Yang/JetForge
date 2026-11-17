@@ -41,6 +41,9 @@ namespace JetForge.Core
         public double VJetCore, VJetBypass, FnPerMdot;
         public bool SelfSustaining;
 
+        /// <summary>三段管道的总压损失比例（0~1，越大越亏）。长度变长时这里会跟着长。</summary>
+        public double DuctInletLoss, DuctCoreLoss, DuctExhaustLoss, DuctBypassLoss;
+
         public List<StageRow> Stages = new List<StageRow>();
         public Dictionary<string, ScaleInfo> Scale = new Dictionary<string, ScaleInfo>();
     }

@@ -138,6 +138,10 @@ namespace JetForge.Core
                         if (!Absorb(sol, n, r, ref res)) return sol;
                         cur = r.Outlet;
                         tpr = r.PressureRatio;
+                        // 机匣内那一截进气管道：法兰 → 风扇/压气机面。整机长度在这里第一次吃到亏。
+                        double dl, dd;
+                        DuctLoss.Inlet(d, out dl, out dd);
+                        res.DuctInletLoss = DuctLoss.Apply(cur, dl, dd);
                         mdotAir = cur.MassFlow;
                         res.MdotAir = mdotAir;
                         res.T1 = cur.TotalTemperature;
@@ -201,6 +205,13 @@ namespace JetForge.Core
 
                     case "BURNER":
                     {
+                        // 压气机出口 → 燃烧室入口：核心机里最细最长的一段。
+                        // 放在这里而不是压气机分支里，是为了让 HpcExit 站保持"压气机出口"的原义——
+                        // OPR 是拿 HpcExit/IntakeExit 两个站算的，先扣管道损失会把 OPR 也扣小，
+                        // 判据那边读到的"总增压比"就不再是压气机的了。
+                        double cl, cd, ca;
+                        DuctLoss.Core(d, out cl, out cd, out ca);
+                        res.DuctCoreLoss = DuctLoss.Apply(cur, cl, cd, ca);
                         BurnerComponent c = new BurnerComponent();
                         ComponentResult r = c.Solve(cur, ctx);
                         // 燃烧室失败仍带出口，接着往下算（老 Cycle 同样继续）
@@ -263,6 +274,11 @@ namespace JetForge.Core
 
                     case "NOZZLE":
                     {
+                        // 涡轮/加力出口 → 喷管喉道：排气锥那一截。长度同样按整机长度走，
+                        // 所以"把发动机拉长"在这里第二次吃到亏（第一次在进气段）。
+                        double el, ed;
+                        DuctLoss.Exhaust(d, out el, out ed);
+                        res.DuctExhaustLoss = DuctLoss.Apply(cur, el, ed);
                         pExit = cur.TotalPressure;
                         NozzleComponent c = new NozzleComponent(false);
                         ComponentResult r = c.Solve(cur, ctx);
@@ -317,6 +333,10 @@ namespace JetForge.Core
                 GasState bypIn = GasState.FromTotal(Stations.BypassExit,
                                                     p0 * res.Fpr * Intake.Recovery(d.Intake, tech, d.DesignMach),
                                                     res.T2, bypass.MassFlow, FlowRole.Bypass);
+                // 外涵道是整台机器里最长的一条管道（风扇出口一路绕到喷口）。
+                double bl, bd;
+                DuctLoss.Bypass(d, out bl, out bd);
+                res.DuctBypassLoss = DuctLoss.Apply(bypIn, bl, bd);
                 ComponentResult br = bc.Solve(bypIn, bctx);
                 Absorb(sol, sol.Path.Find("BYPASS_NOZZLE"), br, ref res);
                 sol.StationTable[Stations.BypassNozzleExit] = br.Outlet;

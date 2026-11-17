@@ -90,23 +90,41 @@ namespace JetForge.KSP
                 Part p = near[i];
                 ModuleJetForgeIntake m = p.FindModuleImplementing<ModuleJetForgeIntake>();
                 if (m != null) { units.Add(UnitOf(m)); continue; }
-
-                IntakeUnit su;
-                if (TryStockUnit(p, enginePart, out su)) units.Add(su);
+                AppendStockUnits(p, enginePart, units);
             }
             return units;
         }
 
         /// <summary>
-        /// 一件原版进气道 → 我们的口径。不是进气道、或者面积读不出来就返回 false。
-        /// 面积/马赫上限都用反射读，字段名在版本之间改过也无所谓。
+        /// 一件零件上的**所有**原版进气道 → 我们的口径。
+        ///
+        /// 一个零件挂两个 <c>ModuleResourceIntake</c> 是允许的（有的 mod 这么干），
+        /// 以前只取第一个，另一路进气凭空消失。现在逐个算、逐个加。
         /// </summary>
-        public static bool TryStockUnit(Part p, Part enginePart, out IntakeUnit unit)
+        public static int AppendStockUnits(Part p, Part enginePart, List<IntakeUnit> into)
+        {
+            if (p == null || into == null) return 0;
+            if (p.Modules == null || p.Modules.Count == 0) return 0;
+
+            int added = 0;
+            for (int i = 0; i < p.Modules.Count; i++)
+            {
+                ModuleResourceIntake mri = p.Modules[i] as ModuleResourceIntake;
+                if (mri == null) continue;
+                IntakeUnit u;
+                if (TryStockUnit(p, mri, enginePart, out u)) { into.Add(u); added++; }
+            }
+            return added;
+        }
+
+        /// <summary>
+        /// 一件原版进气道 → 我们的口径。不是进气道、或者面积读不出来就返回 false。
+        /// 面积/曲线都用反射读，字段名在版本之间改过也无所谓。
+        /// </summary>
+        public static bool TryStockUnit(Part p, ModuleResourceIntake mri, Part enginePart, out IntakeUnit unit)
         {
             unit = new IntakeUnit();
-            if (p == null) return false;
-            ModuleResourceIntake mri = p.FindModuleImplementing<ModuleResourceIntake>();
-            if (mri == null) return false;
+            if (p == null || mri == null) return false;
 
             // 只认吸空气的：原版还有吸 IntakeAtm / 其他资源的，那些不喂喷气发动机。
             string res = StringField(mri, "resourceName");
@@ -114,20 +132,27 @@ namespace JetForge.KSP
 
             double area = FloatField(mri, "area", 0.0);
             if (area <= 0.0) area = FloatField(mri, "unitScalar", 0.0);
-            if (area <= 0.0) return false;
-
-            // 速度上限：这个 KSP 版本里 ModuleResourceIntake 的字段是 **intakeSpeed**，
-            // 单位 m/s，不是马赫（自检会把这几个真字段名打进 selftest.log 核对）。
-            // 早先按 machLimit 读，字段根本不存在 → 静默变成"没有上限"，
-            // 表现是装了原版进气道以后发动机到了原版该断气的速度还在吃气。
-            // machLimit（马赫）/ maxIntakeSpeed（m/s）留着兜 mod 的改版。
-            double machLimit = 0.0;
-            double speedMS = FloatField(mri, "intakeSpeed", 0.0);
-            if (speedMS > 0.0) machLimit = StockIntakeBridge.SpeedToMach(speedMS);
-            if (machLimit <= 0.0) machLimit = FloatField(mri, "machLimit", 0.0);
-            if (machLimit <= 0.0) machLimit = StockIntakeBridge.SpeedToMach(FloatField(mri, "maxIntakeSpeed", 0.0));
 
             double scale = PartScaleOf(p);
+            double mouth = MouthDiameterOf(p);
+            if (area <= 0.0 && mouth <= StockIntakeBridge.MinMouthDiameter) return false;
+
+            // 速度上限：**只有修过 cfg 的 mod 才有**，字段名 machLimit（马赫）/ maxIntakeSpeed（m/s）。
+            // 原生 cfg 这两个字段都不存在。特别注意：绝不能把 intakeSpeed 当上限——
+            // 它是低速吸气流速（环形进气道 15、冲压 10、激波锥 5），当上限用就是 15 m/s 断气。
+            double machLimit = FloatField(mri, "machLimit", 0.0);
+            if (machLimit <= 0.0) machLimit = StockIntakeBridge.SpeedToMach(FloatField(mri, "maxIntakeSpeed", 0.0));
+
+            // 性能曲线：cfg 里的 machCurve（节点 → 乘子）。没有这一项的是"全马赫等熵"的那种零件。
+            List<double> km, kv;
+            Func<double, double> curve = null;
+            string stamp = "";
+            if (ReadCurve(mri, "machCurve", out km, out kv))
+            {
+                curve = StockIntakeBridge.CurveOf(km, kv);
+                stamp = StockIntakeBridge.CurveStamp(km, kv);
+            }
+
             string name = p.partInfo != null && !string.IsNullOrEmpty(p.partInfo.title) ? p.partInfo.title : p.partName;
 
             // 出口直径按发动机面来：原版进气道是"送多少算多少"，不限制发动机进口尺寸。
@@ -135,8 +160,101 @@ namespace JetForge.KSP
             ModuleJetForgeEngine eng = enginePart != null ? enginePart.FindModuleImplementing<ModuleJetForgeEngine>() : null;
             if (eng != null && eng.Design != null) face = eng.Design.EngineFaceDiameter();
 
-            unit = StockIntakeBridge.UnitOf(area, scale, name, face, machLimit);
+            unit = StockIntakeBridge.UnitOf(area, scale, name, face, mouth, curve, stamp, machLimit);
             return unit.Spec != null && unit.Spec.CaptureDiameter > 0.0;
+        }
+
+        /// <summary>
+        /// 零件的**唇口直径**（米，已含缩放）。
+        ///
+        /// 量外形而不是信 cfg 的 `area`，因为那个数不是物理面积（见 <see cref="StockIntakeBridge"/>）。
+        /// 取包围盒横向两维里较小的那个当口径：零件沿 Y 轴串接，X/Z 是横截面；
+        /// 径向进气道的 Z 会带上长度，取小的那个更接近唇口。
+        /// 量不到（没有 Renderer、或者数值离谱）返回 0，调用方退回 cfg 面积。
+        /// </summary>
+        public static double MouthDiameterOf(Part p)
+        {
+            if (p == null) return 0.0;
+
+            // 用**网格包围盒 × 世界缩放**量，不用 Renderer.bounds。
+            // 这一版踩过：三个不同的原版进气道在 prefab 上量出来一律是 1.250 m——
+            // Renderer.bounds 在零件 prefab 上不是几何尺寸（蒙皮/预览会把 bounds 拉成同一个数），
+            // 而 MeshFilter.sharedMesh.bounds 是模型自己的、还带上零件的缩放，逐件都不一样。
+            UnityEngine.MeshFilter[] mfs = p.GetComponentsInChildren<UnityEngine.MeshFilter>();
+            if (mfs == null || mfs.Length == 0) return 0.0;
+
+            bool any = false;
+            UnityEngine.Bounds b = new UnityEngine.Bounds();
+            for (int i = 0; i < mfs.Length; i++)
+            {
+                UnityEngine.MeshFilter mf = mfs[i];
+                if (mf == null || mf.sharedMesh == null) continue;
+                UnityEngine.Vector3 sc = mf.transform.lossyScale;
+                UnityEngine.Bounds lb = mf.sharedMesh.bounds;
+                UnityEngine.Vector3 size = new UnityEngine.Vector3(
+                    lb.size.x * Math.Abs(sc.x), lb.size.y * Math.Abs(sc.y), lb.size.z * Math.Abs(sc.z));
+                if (!any) { b = new UnityEngine.Bounds(UnityEngine.Vector3.zero, size); any = true; }
+                else b.Encapsulate(new UnityEngine.Bounds(UnityEngine.Vector3.zero, size));
+            }
+            if (!any) return 0.0;
+
+            double d = Math.Min(b.size.x, b.size.z);
+            if (double.IsNaN(d) || d <= StockIntakeBridge.MinMouthDiameter || d > 8.0) return 0.0;
+            return d;
+        }
+
+        /// <summary>
+        /// 读一个 <c>FloatCurve</c> 字段的节点。KSP 的 FloatCurve 包着一条 AnimationCurve，
+        /// 这里按字段名反射取 <c>keys</c> 数组，再读每个 key 的 time/value。
+        /// </summary>
+        public static bool ReadCurve(object owner, string field, out List<double> machs, out List<double> values)
+        {
+            machs = null; values = null;
+            if (owner == null || string.IsNullOrEmpty(field)) return false;
+
+            object curve = MemberValue(owner, field);
+            if (curve == null) return false;
+
+            UnityEngine.Keyframe[] keys = KeyframesOf(curve);
+            if (keys == null || keys.Length < 2) return false;
+
+            machs = new List<double>(keys.Length);
+            values = new List<double>(keys.Length);
+            for (int i = 0; i < keys.Length; i++)
+            {
+                machs.Add(keys[i].time);
+                values.Add(keys[i].value);
+            }
+            // 节点必须升序，否则不做曲线（宁可用恒 1.0 也别用一条乱序曲线）
+            for (int i = 1; i < machs.Count; i++)
+                if (machs[i] <= machs[i - 1]) { machs = null; values = null; return false; }
+            return true;
+        }
+
+        private static UnityEngine.Keyframe[] KeyframesOf(object curve)
+        {
+            // KSP 的 FloatCurve 里包着一条 AnimationCurve，字段名**是 fCurve**（不是 curve）。
+            // 这一版踩过：写死 "curve" 时每个原版进气道都"读不到曲线"，
+            // 而故障表现是"性能曲线恒 1.0"，看起来像原版不需要曲线。
+            object anim = null;
+            string[] names = { "fCurve", "curve", "animCurve", "Curve" };
+            for (int i = 0; i < names.Length; i++)
+            {
+                anim = MemberValue(curve, names[i]);
+                if (anim != null) break;
+            }
+            if (anim == null) anim = curve;                 // 万一直接给的就是 AnimationCurve
+
+            object keysObj = MemberValue(anim, "keys");
+            UnityEngine.Keyframe[] keys = keysObj as UnityEngine.Keyframe[];
+            if (keys != null) return keys;
+
+            // 有些版本 keys 是 IList<Keyframe>：走 IEnumerable
+            System.Collections.IEnumerable en = keysObj as System.Collections.IEnumerable;
+            if (en == null) return null;
+            List<UnityEngine.Keyframe> list = new List<UnityEngine.Keyframe>();
+            foreach (object o in en) if (o is UnityEngine.Keyframe) list.Add((UnityEngine.Keyframe)o);
+            return list.Count > 0 ? list.ToArray() : null;
         }
 
         /// <summary>
@@ -174,7 +292,8 @@ namespace JetForge.KSP
                   .Append(sp.LipRadius.ToString("R")).Append('|')
                   .Append(sp.DuctBendDeg.ToString("R")).Append('|')
                   .Append(u.FaceDiameter.ToString("R")).Append('|')
-                  .Append(u.MaxMach.ToString("R")).Append(';');
+                  .Append(u.MaxMach.ToString("R")).Append('|')
+                  .Append(u.SupplyStamp ?? "").Append(';');
             }
             return sb.ToString();
         }
@@ -223,6 +342,17 @@ namespace JetForge.KSP
                 if (v > 0.0) return v;
             }
             return 1.0;
+        }
+
+        private static object MemberValue(object o, string name)
+        {
+            if (o == null || string.IsNullOrEmpty(name)) return null;
+            Type t = o.GetType();
+            FieldInfo f = t.GetField(name, BindingFlags.Public | BindingFlags.Instance);
+            if (f != null) return f.GetValue(o);
+            PropertyInfo pr = t.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
+            if (pr != null && pr.CanRead) return pr.GetValue(o, null);
+            return null;
         }
 
         private static double NumberMember(object o, string name)

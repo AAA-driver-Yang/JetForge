@@ -130,6 +130,15 @@ namespace JetForge.Core
         /// 非设计点却仍用代数常数——同一台机器在两个模块里表现不一致，飞行中等于没罚。
         /// </summary>
         public double BurnerSigma = 0.955;
+        /// <summary>
+        /// 三段管道损失的乘子（1 = 不损失）。由设计点按几何长度与截面马赫算出来后抄进来。
+        ///
+        /// 为什么不在这里按实时马赫重算：管道截面与长度是几何，工况变化对 f 的影响是二阶
+        /// （M²/(1+0.2M²) 在 M0.3~0.6 之间只变十几个点），而每次迭代都反解一遍马赫要多算三次
+        /// 静态量。长度对整机的影响已经通过设计点进了这三个乘子——把发动机拉长，设计点先亏，
+        /// 这里的乘子跟着变小，非设计点整条包线一起变差，这就是想要的效果。
+        /// </summary>
+        public double DuctEtaIn = 1.0, DuctEtaCore = 1.0, DuctEtaExhaust = 1.0;
         /// <summary>燃烧效率（同样按形状取，不是按年代取）。</summary>
         public double BurnerEta = 0.985;
         /// <summary>
@@ -263,6 +272,12 @@ namespace JetForge.Core
             Cycle.BurnerPerf bpd = Cycle.BurnerPerformance(d.Burner);
             c.BurnerSigma = Math.Max(Math.Min(bpd.Sigma, 0.99), 0.60);
             c.BurnerEta = Math.Max(Math.Min(bpd.Eta, 0.999), 0.60);
+
+            // 管道损失：设计点已经把长度折算成三段损失，这里只是把它变成乘子。
+            // 夹到 [0.70, 1.0]：真机管道不可能吃掉三成总压，超过说明几何本身不合理。
+            c.DuctEtaIn = Math.Max(Math.Min(1.0 - r.DuctInletLoss, 1.0), 0.70);
+            c.DuctEtaCore = Math.Max(Math.Min(1.0 - r.DuctCoreLoss, 1.0), 0.70);
+            c.DuctEtaExhaust = Math.Max(Math.Min(1.0 - r.DuctExhaustLoss, 1.0), 0.70);
 
             {
                 double p0d, t0d;
@@ -544,7 +559,7 @@ namespace JetForge.Core
             {
                 pt0 = p0; tt0 = t0;
             }
-            double pt1 = pt0 * tpr, tt1 = tt0;
+            double pt1 = pt0 * tpr * consts.DuctEtaIn, tt1 = tt0;
             double v0 = mach * Gas.SoundSpeed(t0);
             res.T1 = tt1;
 
@@ -579,7 +594,7 @@ namespace JetForge.Core
                     s.Iters = it;
                     double g1 = Gas.Gamma(tt1);
                     double t3 = tt1 * Math.Pow(prat3, ((g1 - 1.0) / g1 / etaC));
-                    double pt4v = pt1 * prat3 * consts.BurnerSigma;
+                    double pt4v = pt1 * prat3 * consts.BurnerSigma * consts.DuctEtaCore;
                     double dTBurn = t4In - t3;
                     double far, t4v;
                     if (dTBurn <= 0.0)
@@ -756,7 +771,7 @@ namespace JetForge.Core
 
             double t3v = sol.T3, t4v2 = sol.T4, farv = sol.Far, wtv = sol.WT;
             double p3 = pt1 * sol.Prat3;
-            double pt4 = p3 * consts.BurnerSigma;
+            double pt4 = p3 * consts.BurnerSigma * consts.DuctEtaCore;
             double t5 = t4v2 - wtv / Math.Max(Gas.Cp(t4v2), 1e-6);
             res.Ttr = t4v2 > 0.0 ? t5 / t4v2 : consts.Ttr;
             res.Opr = sol.Prat3; res.T3 = t3v; res.P3 = p3;
@@ -775,6 +790,10 @@ namespace JetForge.Core
                     {
                         res.Warnings.Add(string.Format(
                             "油气比 f={0:F3} 超过可燃上限 {1:F3}：这段温升实际烧不出来，T4 被截断",
+                            farRaw, FarRichLimit));
+                        // 以前这里只给 Warning 就把 Ok 置 false：面板说"不成立"，
+                        // 却一条错误都列不出来，玩家/回归都只能对着空气猜。理由必须落在 Errors 里。
+                        res.Errors.Add(string.Format("富油：油气比 f={0:F3} 超过上限 {1:F3}，这段温升烧不出来",
                             farRaw, FarRichLimit));
                         res.Ok = false;
                     }
@@ -927,7 +946,9 @@ namespace JetForge.Core
             res.FuelFlow = mdotCore * farv + fuelAb;
 
             // ---- 喷管与推力 ----
-            double p5 = pt4 / Math.Max(sol.PiT, 1.0);
+            // 涡轮后 → 喷管喉道：排气锥那一截。长度在这台机器上第三次吃到亏
+            // （设计点里扣过一次，非设计点按同一个乘子扣）。
+            double p5 = pt4 / Math.Max(sol.PiT, 1.0) * consts.DuctEtaExhaust;
             res.P5 = p5;
             res.TurbineNozzleLimited = sol.TurbineLimited;
 
@@ -1082,6 +1103,9 @@ namespace JetForge.Core
             {
                 res.Warnings.Add(string.Format(
                     "涡轮出口总压 {0:F1} kPa 低于环境 {1:F1} kPa：喷管倒流，该油门点维持不住",
+                    p5 / 1000.0, p0 / 1000.0));
+                // 同样的问题：只给告警就置 Ok=false，结果"不成立"却列不出理由。
+                res.Errors.Add(string.Format("喷管倒流：涡轮出口总压 {0:F1} kPa 低于环境 {1:F1} kPa",
                     p5 / 1000.0, p0 / 1000.0));
                 res.Ok = false;
             }

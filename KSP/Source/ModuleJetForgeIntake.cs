@@ -135,22 +135,66 @@ namespace JetForge.KSP
 
         // ---------- 质量与造价：按自己的尺寸算，不跟发动机分摊 ----------
 
-        public float GetModuleMass(float defaultMass, ModifierStagingSituation sit)
+        /// <summary>
+        /// 这件进气道的干重（公斤）。
+        ///
+        /// 以前这里是 `40*捕获面积 + 60*喉道面积 + 55*捕获面积*长度` 直接当**吨**返回了——
+        /// 一个 Ø0.8 m 的进气道算出 80 t，比整台发动机重六十倍，编辑器里一挂上去
+        /// 火箭的质心就飞了。错在单位：KSP 的质量是吨，公式里那些系数是按公斤写的。
+        ///
+        /// 现在的口径按薄壁管件估：
+        /// · 蒙皮：湿表面积 × 9 kg/m²（1.2 mm 铝锂合金 + 环形加强框）
+        /// · 唇口与对接法兰：按周长各 2.5 kg/m
+        /// · 压缩面（斜板/锥体才有）：捕获面积 × 6 kg/m²，那是实心件不是薄壁
+        /// · 作动器与传感器底座：固定 6 kg
+        /// </summary>
+        public double MassKg()
         {
-            // 按表面积粗估：捕获面积 × 长度量级 —— 与发动机那套"按环面积×壁厚"同一个思路，
-    // 但进气道是薄壁管，系数低得多。
-            double capA = CaptureArea;
-            return (float)(40.0 * capA + 60.0 * ThroatArea + 55.0 * Math.Max(capA, 0.0) * Math.Max(length, 0.1));
+            double dCap = CaptureDiameter;
+            double dThroat = Math.Sqrt(4.0 * ThroatArea / Math.PI);
+            double dExit = Math.Max(FaceDiameter, 0.05);
+            double dMean = 0.25 * (dCap + dThroat + dExit + 0.5 * (dCap + dExit));
+            double wetted = Math.PI * dMean * Math.Max(length, 0.1);
+
+            double kg = 9.0 * wetted;
+            kg += 2.5 * (Math.PI * dCap + Math.PI * dExit);          // 唇口环 + 对接法兰
+            IntakeKind kind = ResolvedSpec.Kind;
+            if (kind == IntakeKind.Ramp || kind == IntakeKind.Cone)
+                kg += 6.0 * CaptureArea;                             // 压缩斜面/锥体
+            kg += 6.0;                                               // 作动器底座
+            return Math.Max(kg, 12.0);
         }
 
-        public ModifierChangeWhen GetModuleMassChangeWhen() { return ModifierChangeWhen.FIXED; }
+        /// <summary>造价（funds）。薄壁件贵在成形与检测，按湿面积与尺寸给，不按质量。</summary>
+        public double CostFunds()
+        {
+            double dCap = CaptureDiameter;
+            double dExit = Math.Max(FaceDiameter, 0.05);
+            double wetted = Math.PI * 0.5 * (dCap + dExit) * Math.Max(length, 0.1);
+            return 420.0 + 900.0 * wetted + 600.0 * CaptureArea;
+        }
+
+        /// <summary>
+        /// 这两个接口返回的是**增量**（吨 / funds），不是总量：Part.UpdateMass 会把返回值
+        /// 加到 cfg 的 `mass` 上。所以必须"算出来的总量 − 默认值"，否则同一个数会被加两遍
+        /// （发动机那边踩过一次：cfg 1.400 + 返回 1.477 = 2.877 t）。
+        ///
+        /// 用 CONSTANTLY 而不是 FIXED：玩家在面板里拖捕获直径/长度，质量要跟着动。
+        /// FIXED 只在零件被增删时刷新，拖完滑杆零件还是旧质量——这也是"质量异常"的一半。
+        /// </summary>
+        public float GetModuleMass(float defaultMass, ModifierStagingSituation sit)
+        {
+            return (float)(MassKg() / 1000.0 - defaultMass);
+        }
+
+        public ModifierChangeWhen GetModuleMassChangeWhen() { return ModifierChangeWhen.CONSTANTLY; }
 
         public float GetModuleCost(float defaultCost, ModifierStagingSituation sit)
         {
-            return (float)(1200.0 * (CaptureArea + ThroatArea) + 400.0);
+            return (float)(CostFunds() - defaultCost);
         }
 
-        public ModifierChangeWhen GetModuleCostChangeWhen() { return ModifierChangeWhen.FIXED; }
+        public ModifierChangeWhen GetModuleCostChangeWhen() { return ModifierChangeWhen.CONSTANTLY; }
 
         // ---------- 面板 ----------
 
@@ -174,9 +218,9 @@ namespace JetForge.KSP
             IntakeSpec sp = Spec != null ? Spec.Resolved() : new IntakeSpec().Resolved();
             string kind = Intake.KindNameOf(sp.Kind);
             return string.Format(
-                "进气道（独立部件）\n{0}\n捕获 Ø{1:F2} m｜喉道 {2:F3} m²（喉道/捕获 {3:F2}）\n出口 Ø{4:F2} m｜技术代 {5}\n可抽出：{6:F2} kg",
+                "进气道（独立部件）\n{0}\n捕获 Ø{1:F2} m｜喉道 {2:F3} m²（喉道/捕获 {3:F2}）\n出口 Ø{4:F2} m｜技术代 {5}\n干重 {6:F0} kg｜造价 {7:F0}", 
                 kind, CaptureDiameter, ThroatArea, sp.ThroatRatio, FaceDiameter,
-                techName, GetModuleMass(0f, ModifierStagingSituation.CURRENT));
+                techName, MassKg(), CostFunds());
         }
     }
 }
