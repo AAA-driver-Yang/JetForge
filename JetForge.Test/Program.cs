@@ -29,61 +29,6 @@ namespace JetForge.Test
             Console.OutputEncoding = System.Text.Encoding.UTF8;
             if (Environment.GetEnvironmentVariable("JF_PROBE") == "idle") { IdleProbe.Run(); return; }
             if (Environment.GetEnvironmentVariable("JF_PROBE") == "audit") { AuditProbe.Run(); return; }
-            if (Environment.GetEnvironmentVariable("JF_PROBE") == "j85d")
-            {
-                EngineDesignData j = new EngineDesignData { DesignName = "J85" };
-                j.Kind = EngineKind.Turbojet; j.TechName = "1960s";
-                j.InletDiameter = 0.50; j.CoreInletDiameter = 0.45; j.Length = 1.85;
-                j.Fan.Stages = 0; j.Lpc.Stages = 0;
-                j.Hpc.Stages = 9; j.Hpc.TipDiameter = 0.45; j.Hpc.HubTipRatio = 0.72;
-                j.Hpt.Stages = 2; j.Hpt.TipDiameter = 0.42; j.Hpt.HubTipRatio = 0.82;
-                j.Lpt.Stages = 0; j.ShaftCount = 1;
-                CycleResult jr = Cycle.SolveDesignPoint(j);
-                Console.WriteLine("ok={0} thrust={1:F1}kN mdot={2:F1} OPR={3:F2} T4={4:F0} T5={5:F0}",
-                    jr.Ok, jr.Thrust / 1000.0, jr.MdotAir, jr.Opr, jr.T4, jr.T5);
-                foreach (string e in jr.Errors) Console.WriteLine("   ! " + e);
-                foreach (string w in jr.Warnings) Console.WriteLine("   ? " + w);
-                return;
-            }
-            if (Environment.GetEnvironmentVariable("JF_PROBE") == "huge")
-            {
-                EngineDesignData huge = new EngineDesignData();
-                huge.InletDiameter = 3.0; huge.Fan.Diameter = 3.0; huge.Length = 10.0;
-                huge.Lpc.Stages = 8; huge.Hpc.Stages = 12;
-                huge.Hpt.Stages = 3; huge.Lpt.Stages = 6; huge.Ipt.Stages = 3;
-                huge.Burner.ExitTemp = 2200; huge.Afterburner.Enabled = true;
-                huge.Afterburner.ExitTemp = 2200; huge.Afterburner.FuelRatio = 0.045;
-                NetworkSolution ns = EngineNetwork.SolveDesign(huge);
-                CycleResult hr = ns.Result;
-                Console.WriteLine("ok={0} thrust={1:F1} kN core={2:F1} byp={3:F1} mdot={4:F1} mcore={5:F1} vj={6:F0}",
-                    hr.Ok, hr.Thrust / 1000.0, hr.ThrustCore / 1000.0, hr.ThrustBypass / 1000.0,
-                    hr.MdotAir, hr.MdotCore, hr.VJetCore);
-                foreach (string e in hr.Errors) Console.WriteLine("   ! " + e);
-                foreach (string w in hr.Warnings) Console.WriteLine("   ? " + w);
-                Console.WriteLine(ns.DescribeStations());
-                Console.WriteLine("path nodes={0} core={1} bypass={2} find_bnoz={3}",
-                    ns.Path.Nodes.Count, ns.Path.Core.Count, ns.Path.Bypass.Count,
-                    ns.Path.Find("BYPASS_NOZZLE") != null);
-                return;
-            }
-            if (Environment.GetEnvironmentVariable("JF_PROBE") == "design")
-            {
-                foreach (string key in new string[] { "J79", "J57", "J85", "RD-33" })
-                {
-                    EngineDesignData dd = Presets.Build(key);
-                    CycleResult rr = Cycle.SolveDesignPoint(dd);
-                    Console.WriteLine("== {0}: ok={1} OPR={2:F2} mdot={3:F1} F={4:F1}kN",
-                        key, rr.Ok, rr.Opr, rr.MdotAir, rr.Thrust / 1000.0);
-                    Console.WriteLine("   轴数={0} LPC={1}级/轴{2}/尖{3:F2}/psi{4:F2} HPC={5}级/轴{6}/尖{7:F2}/psi{8:F2} HPT={9}/轴{10} LPT={11}/轴{12} 风扇={13}",
-                        dd.ShaftCount, dd.Lpc.Stages, dd.Lpc.Shaft, dd.Lpc.TipDiameter, dd.Lpc.PsiScale,
-                        dd.Hpc.Stages, dd.Hpc.Shaft, dd.Hpc.TipDiameter, dd.Hpc.PsiScale,
-                        dd.Hpt.Stages, dd.Hpt.Shaft, dd.Lpt.Stages, dd.Lpt.Shaft, dd.HasFan);
-                    foreach (KeyValuePair<int, double> kv in rr.Rpm)
-                        Console.WriteLine("   rpm[{0}]={1:F0}", kv.Key, kv.Value);
-                    foreach (string e in rr.Errors) Console.WriteLine("   ! " + e);
-                }
-                return;
-            }
             EngineDesignData d = new EngineDesignData();   // 默认就是 JF-1（Python 的 Demo 2-spool）
 
             Console.WriteLine("=== 1. 设计点（对比 Python jetforge.py） ===");
@@ -355,6 +300,14 @@ namespace JetForge.Test
             Console.WriteLine("== 第 50 段 停车不是断电：转子往下溜，油门推不回来 ==");
             RunCoastCases(d, c);
             RunCoastThrustCases(d, c);
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 52 段 进气道几何：性能与外形吃的是同一份数 ==");
+            RunIntakeGeometryCases(d);
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 53 段 站表与逐轴状态：一条链路、一份轴账 ==");
+            RunNetworkCases(d);
 
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
@@ -4799,6 +4752,224 @@ namespace JetForge.Test
             OffDesignResult idleN = OffDesign.Solve(n, 0.0, 0.0, 0.0, 0.0, cn, 40);
             Console.WriteLine("  按 N2 定 72%：实得 N2 {0:F1}%｜T4 {1:F0} K", idleN.N2Pct, cn.T4Idle);
             _fails += Expect("慢车 N2 跟设定一致", Math.Abs(idleN.N2Pct - 72.0) < 4.0, true);
+        }
+
+        /// <summary>
+        /// 第 52 段：进气道几何。
+        ///
+        /// 这一段钉三件事：
+        ///   ① 缺省（不给捕获直径）时几何与性能是同一份数——喉道面积必须等于 `Intake.ThroatAreaOf`；
+        ///   ② 三个面积各管各的：改捕获直径不动发动机面，改喉道比不动捕获直径；
+        ///   ③ 锥体/斜板有中心锥、轴对称/皮托没有，压缩角随设计马赫变大。
+        ///
+        /// 以前这三条全都不成立：网格按 `InletDiameter` 画一圈圆唇，
+        /// 喉道比调成 0.7 性能掉了、模型一点没变——图上和账上不是同一台发动机。
+        /// </summary>
+        private static void RunIntakeGeometryCases(EngineDesignData baseDesign)
+        {
+            Console.WriteLine("进气道几何：性能与外形吃同一份数");
+            EngineDesignData d = baseDesign.Clone();
+            IntakeShape g = IntakeGeometry.Of(d);
+            EngineStations st = EngineGeometry.Of(d);
+
+            // ① 性能与几何同一个喉道
+            Check("喉道面积 = Intake.ThroatAreaOf", g.ThroatArea, Intake.ThroatAreaOf(d), 0.001, "m²");
+            Check("捕获面积 = Intake.CaptureAreaOf", g.CaptureArea, Intake.CaptureAreaOf(d), 0.001, "m²");
+            Check("喉道半径 = √(A/π)", g.RThroat, Math.Sqrt(g.ThroatArea / Math.PI), 1e-9, "m");
+            Console.WriteLine("  缺省几何：捕获 R{0:F3}｜喉道 R{1:F3}｜面 R{2:F3}｜长 {3:F2} m｜{4}",
+                g.RCapture, g.RThroat, g.RFace, g.Length, IntakeSpec.KindName(g.Kind));
+            _fails += Expect("缺省没有中心锥", g.HasCenterBody, false);
+            _fails += Expect("缺省唇口不捅穿短舱", g.RCapture <= st.RIn * 0.985 + 1e-9, true);
+            _fails += Expect("缺省唇口在机头", Math.Abs(g.YFront - st.YIn) < 1e-9, true);
+            _fails += Expect("喉道在唇口与发动机面之间",
+                g.YThroat < g.YFront && g.YThroat > g.YFace, true);
+
+            // ② 面积互不顶替
+            EngineDesignData big = d.Clone();
+            big.Intake.CaptureDiameter = d.Fan.Diameter * 1.30;
+            IntakeShape gb = IntakeGeometry.Of(big);
+            Check("改捕获直径：捕获面积 = π(capD/2)²", gb.CaptureArea,
+                Math.PI * Math.Pow(big.Intake.CaptureDiameter * 0.5, 2), 0.01);
+            Check("改捕获直径：发动机面不动", gb.FaceArea, g.FaceArea, 0.001);
+            Console.WriteLine("  捕获放大：捕获 R{0:F3}（原 {1:F3}）｜喉道 R{2:F3}（原 {3:F3}）｜面 R{4:F3}（原 {5:F3}）",
+                gb.RCapture, g.RCapture, gb.RThroat, g.RThroat, gb.RFace, g.RFace);
+
+            EngineDesignData wide = d.Clone();
+            wide.Intake.CaptureDiameter = d.Fan.Diameter;
+            wide.Intake.ThroatRatio = 0.85;
+            EngineDesignData narrow = wide.Clone();
+            narrow.Intake.ThroatRatio = 0.70;
+            IntakeShape gw = IntakeGeometry.Of(wide), gn = IntakeGeometry.Of(narrow);
+            Check("改喉道比：喉道面积按比例缩", gn.ThroatArea / gw.ThroatArea, 0.70 / 0.85, 0.5);
+            Check("改喉道比：捕获面积不动", gn.CaptureArea, gw.CaptureArea, 0.001);
+            Console.WriteLine("  喉道比 0.85 → 0.70：喉道 A{0:F3} → {1:F3} m²｜捕获 A{2:F3} 不变",
+                gw.ThroatArea, gn.ThroatArea, gn.CaptureArea);
+
+            // 短舱跟着捕获直径长（否则唇口比短舱还粗 = 穿模）
+            EngineStations stBig = EngineGeometry.Of(big);
+            _fails += Expect("捕获直径大 → 短舱半径跟着长", stBig.RIn >= gb.RCapture - 1e-9, true);
+            _fails += Expect("捕获直径大 → 唇口没被短舱夹", gb.CaptureClamped, false);
+
+            // ②b 喉道配小了，非设计点必须真的限流（不是只在面板上写一行提示）
+            {
+                EngineDesignData tight = d.Clone();
+                // 捕获直径不填时按老口径"喉道 = 风扇口径"算，喉道比根本不参与（§85 的兼容规则），
+                // 所以要把捕获直径写实了，喉道比才会真的缩喉道。
+                tight.Intake.CaptureDiameter = d.Fan.Diameter;
+                tight.Intake.ThroatRatio = 0.30;
+                // 注意：把喉道改小以后设计点自己也会变小（进气量按喉道算），两边一起缩就永远不会超限。
+                // 这里故意沿用大进气道那套设计常数，模拟"进气道的流量标定还是老的"——限流夹子就是为这种
+                // 不一致准备的：谁想吞的比喉道能给的多，就按喉道给。
+                DesignConstants ct = OffDesign.DeriveDesignConstants(d);
+                OffDesignResult rt = OffDesign.Solve(tight, 0.0, 0.8, 1.0, 0.0, ct);
+                Console.WriteLine("  小喉道 M0.8：ok={0} 限流={1} 可用 {2:F1} kg/s 实到 {3:F1} kg/s tpr {4:F3}",
+                    rt.Ok, rt.IntakeLimited, rt.IntakeCapacity, rt.MdotAir, rt.IntakeTpr);
+                _fails += Expect("小喉道 → 非设计点限流", rt.IntakeLimited, true);
+                _fails += Expect("限流后进气量不超过可用流量", rt.MdotAir <= rt.IntakeCapacity * 1.005 + 1e-6, true);
+
+                DesignConstants cd0 = OffDesign.DeriveDesignConstants(d);
+                OffDesignResult rd0 = OffDesign.Solve(d, 0.0, 0.8, 1.0, 0.0, cd0);
+                Console.WriteLine("  缺省喉道 M0.8：限流={0} 可用 {1:F1} kg/s 实到 {2:F1} kg/s",
+                    rd0.IntakeLimited, rd0.IntakeCapacity, rd0.MdotAir);
+                _fails += Expect("缺省喉道不限流", rd0.IntakeLimited, false);
+            }
+
+            // ③ 型式：中心锥与压缩角
+            Console.WriteLine("  型式几何：");
+            foreach (IntakeKind k in new[] { IntakeKind.Axial, IntakeKind.Pitot, IntakeKind.Ramp, IntakeKind.Cone })
+            {
+                EngineDesignData kd = d.Clone();
+                kd.Intake.Kind = k;
+                kd.DesignMach = 1.8;
+                IntakeShape kg = IntakeGeometry.Of(kd);
+                Console.WriteLine("    {0,-6} 中心锥 {1,-5}｜压缩角 {2,5:F1}°｜唇口 R{3:F4}｜收缩比 {4:F2}",
+                    IntakeSpec.KindName(k), kg.HasCenterBody, kg.RampAngleDeg, kg.LipRadius, kg.ContractionRatio);
+            }
+            EngineDesignData coneLo = d.Clone();
+            coneLo.Intake.Kind = IntakeKind.Cone; coneLo.DesignMach = 0.9;
+            EngineDesignData coneHi = d.Clone();
+            coneHi.Intake.Kind = IntakeKind.Cone; coneHi.DesignMach = 2.0;
+            double thLo = IntakeGeometry.Of(coneLo).RampAngleDeg;
+            double thHi = IntakeGeometry.Of(coneHi).RampAngleDeg;
+            _fails += Expect("锥体压缩角随设计马赫变大", thHi > thLo, true);
+            _fails += Expect("轴对称没有中心锥", IntakeGeometry.Of(
+                WithKind(d, IntakeKind.Axial)).HasCenterBody, false);
+            _fails += Expect("皮托没有中心锥", IntakeGeometry.Of(WithKind(d, IntakeKind.Pitot)).HasCenterBody, false);
+            _fails += Expect("斜板有中心锥", IntakeGeometry.Of(WithKind(d, IntakeKind.Ramp)).HasCenterBody, true);
+            _fails += Expect("超声速唇口要薄（斜板唇口 < 轴对称唇口）",
+                IntakeGeometry.Of(WithKind(d, IntakeKind.Ramp)).LipRadius
+                < IntakeGeometry.Of(WithKind(d, IntakeKind.Axial)).LipRadius, true);
+
+            // ④ 型线确实有单调段，能画
+            _fails += Expect("气道型线至少 3 点", g.Duct.Count >= 3, true);
+            _fails += Expect("气道从唇口一路往后", g.Duct[0].Y > g.Duct[g.Duct.Count - 1].Y, true);
+            Check("型线插值在发动机面收敛到 RFace",
+                IntakeGeometry.RadiusAt(g.Duct, g.YFace), g.RFace, 0.5);
+        }
+
+        private static EngineDesignData WithKind(EngineDesignData d, IntakeKind k)
+        {
+            EngineDesignData c = d.Clone();
+            c.Intake.Kind = k;
+            c.DesignMach = 1.8;
+            return c;
+        }
+
+        /// <summary>
+        /// 第 53 段：站表与逐轴状态。
+        ///
+        /// 设计点现在是"模板 → 部件 → 网络"跑出来的一条链路，所以有三件事可以验：
+        ///   ① 每一站的参数都是有限的、压力温度一路单调（压气机升、涡轮降）；
+        ///   ② 网络算出来的结果与 `Cycle.SolveDesignPoint` 完全一致（同一份数，不是两条路）；
+        ///   ③ 逐轴状态：每根轴有自己的惯量、转速比例，正盈余会升速、负盈余会掉速。
+        /// </summary>
+        private static void RunNetworkCases(EngineDesignData baseDesign)
+        {
+            Console.WriteLine("站表与逐轴状态：一条链路、一份轴账");
+            EngineDesignData d = baseDesign.Clone();
+            NetworkSolution net = EngineNetwork.SolveDesign(d);
+            CycleResult r = net.Result;
+
+            _fails += Expect("网络解成功", r.Ok, true);
+            _fails += Expect("站表非空", net.StationTable.Count >= 6, true);
+            Console.WriteLine("  {0}", net.Path.Describe());
+            Console.WriteLine("  {0}", net.DescribeStations());
+
+            // ① 站表：每个站的参数有限，且在合理的物理区间里
+            int bad = 0;
+            foreach (KeyValuePair<int, GasState> kv in net.StationTable)
+            {
+                GasState g = kv.Value;
+                if (g == null || !GasState.IsFinite(g.TotalPressure) || !GasState.IsFinite(g.TotalTemperature)) { bad++; continue; }
+                if (g.TotalPressure <= 0.0 || g.TotalTemperature <= 100.0) bad++;
+            }
+            _fails += Expect("每站参数都有限且在物理区间", bad == 0, true);
+
+            // 压气机出口总压必须高于风扇出口，涡轮出口必须低于燃烧室出口
+            GasState fanOut = net.Station(Stations.FanExit);
+            GasState compOut = net.Station(Stations.HpcExit);
+            GasState burnOut = net.Station(Stations.BurnerExit);
+            GasState turbOut = net.Station(Stations.TurbineExit);
+            if (fanOut != null && compOut != null && burnOut != null && turbOut != null)
+            {
+                _fails += Expect("压气机出口压力 > 风扇出口", compOut.TotalPressure > fanOut.TotalPressure, true);
+                _fails += Expect("燃烧室出口温度 > 压气机出口", burnOut.TotalTemperature > compOut.TotalTemperature, true);
+                _fails += Expect("涡轮出口压力 < 燃烧室出口", turbOut.TotalPressure < burnOut.TotalPressure, true);
+            }
+            else _fails++;
+
+            // ② 网络与旧入口同源
+            CycleResult r2 = Cycle.SolveDesignPoint(d.Clone());
+            Check("网络 vs Cycle.SolveDesignPoint 推力",
+                net.Result.Thrust, r2.Thrust, 0.001, "N");
+            Check("网络 vs Cycle.SolveDesignPoint 进气量", net.Result.MdotAir, r2.MdotAir, 0.001, "kg/s");
+
+            // ③ 逐轴状态
+            ShaftSet set = ShaftSet.Build(d);
+            _fails += Expect("轴数 = ShaftCount", set.States.Count == Math.Max(1, d.ShaftCount), true);
+            bool sane = set.States.Count > 0;
+            int minId = int.MaxValue, maxId = int.MinValue;
+            foreach (ShaftState st in set.States.Values)
+            {
+                if (st.Inertia <= 0.0 || st.OmegaDesign <= 0.0) sane = false;
+                if (st.Id < minId) minId = st.Id;
+                if (st.Id > maxId) maxId = st.Id;
+            }
+            _fails += Expect("每根轴都有惯量与设计转速", sane, true);
+            set.SyncDesignPoint(d, r);
+            Console.WriteLine("  " + set.Describe());
+            double minPct = 1e9;
+            foreach (ShaftState st in set.States.Values) minPct = Math.Min(minPct, st.Percent);
+            Check("设计点各轴都在 100%", minPct, 100.0, 2.0, "%");
+
+            // 盈余为正 → 转速往上爬；为负 → 往下溜。只动一个变量。
+            ShaftState s0 = set[minId];
+            double upFrom = s0.SpeedFraction * 0.80;
+            s0.SpeedFraction = upFrom;
+            s0.UpdatePower(s0.LoadPower * 2.0 + 5.0e4, s0.LoadPower);   // 涡轮给得比负载多
+            double dUp = s0.StepToward(1.0, 0.2);
+            _fails += Expect("涡轮盈余 → 转速上升", dUp > 0.0, true);
+
+            s0.SpeedFraction = upFrom;
+            s0.UpdatePower(s0.LoadPower * 0.30, s0.LoadPower);   // 涡轮只给负载的三成
+            double dDown = s0.StepToward(1.0, 0.2);
+            _fails += Expect("涡轮不够 → 转速下降", dDown < 0.0, true);
+
+            // 每根轴各走各的：推一根，别的轴一动不动
+            if (set.States.Count > 1)
+            {
+                ShaftState a = set[minId], b = set[maxId];
+                a.SpeedFraction = 0.70;
+                b.SpeedFraction = 0.90;
+                double bBefore = b.SpeedFraction;
+                a.UpdatePower(a.LoadPower * 1.5 + 1.0e4, a.LoadPower);
+                a.StepToward(1.0, 0.5);
+                _fails += Expect("另一根轴不会被拽着动",
+                    Math.Abs(b.SpeedFraction - bBefore) < 1e-12, true);
+                _fails += Expect("被推的那根轴确实在往上走", a.SpeedFraction > 0.70, true);
+                Console.WriteLine("  分轴：{0} {1:F1}% → {2:F2}%（另一根 {3} 保持 {4:F1}%）",
+                    a.Name, 70.0, a.Percent, b.Name, b.Percent);
+            }
         }
     }
 }

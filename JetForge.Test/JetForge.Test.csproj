@@ -70,6 +70,7 @@
     <Compile Include="..\KSP\Source\Core\Arch\ShaftSet.cs" Link="Core\Arch\ShaftSet.cs" />
     <!-- 进气道子系统：独立的性能求解器，不依赖 Cycle 的任何中间量。 -->
     <Compile Include="..\KSP\Source\Core\Intake\IntakeSolver.cs" Link="Core\Intake\IntakeSolver.cs" />
+    <Compile Include="..\KSP\Source\Core\Intake\IntakeGeometry.cs" Link="Core\Intake\IntakeGeometry.cs" />
   </ItemGroup>
 
 </Project>

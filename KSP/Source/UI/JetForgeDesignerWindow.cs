@@ -56,14 +56,11 @@ namespace JetForge.UI
         private string _cappedNote = "";
         private MassBreakdown _mass;
 
-        private static readonly string[] TabNames =
-        {
-            "总体", "风扇", "压气机", "涡轮", "燃烧室", "加力", "读数", "性能网格", "剖视"
-        };
+        private static readonly string[] TabNames = JetForge.Core.DesignTabs.Names;
 
-        /// <summary>"剖视"那一页的编号。放最后是为了不打乱已有页号——
-        /// 剖视图里的部件靠页号跳转，页号一动，所有映射都得跟着改。</summary>
-        private const int TabCutaway = 8;
+        /// <summary>"剖视"那一页的编号。页号统一定义在 Core/DesignTabs.cs，
+        /// 别在这里再写一遍数字——剖视图靠页号跳转，漏改一处就跳错页。</summary>
+        private const int TabCutaway = JetForge.Core.DesignTabs.Cutaway;
 
         private static readonly string[] TabNamesSimple =
         {
@@ -263,15 +260,16 @@ namespace JetForge.UI
             {
                 switch (_tab)
                 {
-                    case 0: DrawGeneral(); break;
-                    case 1: DrawFan(); break;
-                    case 2: DrawCompressors(); break;
-                    case 3: DrawTurbines(); break;
-                    case 4: DrawBurner(); break;
-                    case 5: DrawAfterburner(); break;
-                    case 6: DrawReadout(); break;
-                    case 7: DrawGrid(); break;
-                    case 8: break;   // 剖视走上面那条宽栏分支
+                    case JetForge.Core.DesignTabs.General: DrawGeneral(); break;
+                    case JetForge.Core.DesignTabs.Intake: DrawIntake(); break;
+                    case JetForge.Core.DesignTabs.Fan: DrawFan(); break;
+                    case JetForge.Core.DesignTabs.Compressor: DrawCompressors(); break;
+                    case JetForge.Core.DesignTabs.Turbine: DrawTurbines(); break;
+                    case JetForge.Core.DesignTabs.Burner: DrawBurner(); break;
+                    case JetForge.Core.DesignTabs.Afterburner: DrawAfterburner(); break;
+                    case JetForge.Core.DesignTabs.Readout: DrawReadout(); break;
+                    case JetForge.Core.DesignTabs.Grid: DrawGrid(); break;
+                    case JetForge.Core.DesignTabs.Cutaway: break;   // 剖视走上面那条宽栏分支
                 }
             }
             GUILayout.EndScrollView();
@@ -565,6 +563,111 @@ namespace JetForge.UI
             }
             GUILayout.Label("  慢车 T4 由核在标定设计常数时反解，飞行里油门 0 就是它。" +
                             "改这里会连同慢车转速、慢车油耗一起变。");
+        }
+
+        private static readonly string[] IntakeKindNames = { "轴对称 axial", "皮托 pitot", "斜板 ramp", "锥体 cone" };
+
+        /// <summary>
+        /// 进气道：独立零件，独立一页。
+        ///
+        /// 以前它只是"总体"页里的一个直径滑杆，性能靠 TechLevel 一个恢复系数函数顺带算出来；
+        /// 现在它是自己的零件：捕获面积/喉道面积/面马赫/抽气/唇口/弯曲各有自己的量纲，
+        /// 而且**必须**能单独看到"这个工况它能给多少气"——否则玩家改了半天喉道比，
+        /// 只会在别处看到一句"推力掉了"，根本不知道是进气道的锅。
+        /// </summary>
+        private void DrawIntake()
+        {
+            IntakeSpec sp = _edit.Intake ?? (_edit.Intake = new IntakeSpec());
+
+            GUILayout.Label("<b>进气道</b>");
+            GUILayout.Label("进气道的活是减速增压：把来流的冲压变成压气机面能吃的总压。");
+            GUILayout.Space(3f);
+
+            Selector("  型式", ref sp.Kind, IntakeKindNames);
+            GUILayout.Label("  " + Intake.KindNameOf(sp.Kind) + "：" + IntakeKindHint(sp.Kind));
+
+            GUILayout.Space(6f);
+            GUILayout.Label("尺寸");
+            Slider("  捕获直径", ref sp.CaptureDiameter, 0.0f, 3.0f, "F2", " m", true);
+            IntakeShape ish = IntakeGeometry.Of(_edit);
+            float capD = (float)ish.CaptureDiameter;
+            GUILayout.Label(string.Format("    实际捕获直径 {0:F2} m（{1}）｜喉道 Ø{2:F2}｜面 Ø{3:F2}",
+                capD, sp.CaptureDiameter > 0.0 ? "手动" : "按风扇/进气口径",
+                ish.ThroatDiameter, ish.FaceDiameter));
+
+            Slider("  喉道/捕获", ref sp.ThroatRatio, 0.0f, 1.20f, "F3", "", true);
+            double ratio = sp.ThroatRatio > 0.0 ? sp.ThroatRatio : IntakeSpec.DefaultThroatRatio(sp.Kind);
+            GUILayout.Label(string.Format("    实际喉道比 {0:F3}（{1}）", ratio,
+                sp.ThroatRatio > 0.0 ? "手动" : "按型式"));
+
+            GUILayout.Space(6f);
+            GUILayout.Label("工况");
+            Slider("  设计迎面马赫", ref sp.FaceMachDesign, 0.0f, 0.85f, "F2", " Ma", true);
+            double fm = sp.FaceMachDesign > 0.0 ? sp.FaceMachDesign : IntakeSpec.DefaultFaceMach(sp.Kind);
+            GUILayout.Label(string.Format("    实际迎面马赫 {0:F2}（{1}）", fm,
+                sp.FaceMachDesign > 0.0 ? "手动" : "按型式"));
+
+            Slider("  抽气比例", ref sp.BleedFrac, 0.0f, 0.15f, "F3", "", true);
+            Slider("  唇口半径", ref sp.LipRadius, 0.0f, 0.20f, "F3", " m", true);
+            Slider("  管道弯曲", ref sp.DuctBendDeg, 0.0f, 60.0f, "F0", " °", true);
+
+            GUILayout.Space(6f);
+            GUILayout.Label("设计点能给的");
+
+            IntakeSolution s = IntakeSolver.Solve(_edit, _edit.DesignMach, 0.0);
+            if (!s.Ok)
+            {
+                GUILayout.Label("  <color=#ff8a65>进气道解不出来：" + s.FailureCode + "</color>");
+            }
+            Row("  总压恢复", s.Tpr, "", "F4");
+            Row("  迎面马赫", s.FaceMach, " Ma", "F3");
+            Row("  捕获面积", s.CaptureArea, " m²", "F3");
+            Row("  喉道面积", s.ThroatArea, " m²", "F3");
+            Row("  发动机面", s.FaceArea, " m²", "F3");
+            Row("  需求流量", s.RequiredMassFlow, " kg/s", "F1");
+            Row("  可用流量", s.AvailableMassFlow, " kg/s", "F1");
+            Row("  溢流流量", s.SpillageMassFlow, " kg/s", "F1");
+            Row("  溢流阻力", s.InletDrag, " N", "F0");
+            Row("  进气畸变", s.DistortionIndex, "", "F3");
+            GUILayout.Label(string.Format("  {0}｜喉道/面 {1:F2}｜唇口 R{2:F3} m",
+                ish.HasCenterBody ? (ish.Kind == IntakeKind.Ramp ? "斜板 " : "中心锥 ") + ish.RampAngleDeg.ToString("F1") + "°"
+                                  : "无中心锥",
+                ish.ContractionRatio, ish.LipRadius));
+
+            string state;
+            if (s.Unstarted) state = "<color=#ff8a65>不起动：超声速正激波被顶到唇口外</color>";
+            else if (s.ThroatChoked) state = "<color=#ffd54f>喉道壅塞：再多气也进不来</color>";
+            else if (s.Spilling) state = "有溢流（唇口自己吞不下需求流量）";
+            else state = "正常：喉道没卡住，也没有溢流";
+            GUILayout.Label("  状态：" + state);
+            foreach (string w in s.Warnings) GUILayout.Label("  <color=#ffd54f>? " + w + "</color>");
+
+            string mismatch = Intake.Mismatch(_edit, sp);
+            if (!string.IsNullOrEmpty(mismatch))
+                GUILayout.Label("  <color=#ffd54f>? " + mismatch + "</color>");
+
+            GUILayout.Space(8f);
+            GUILayout.Label("<b>全包线</b>（设计高度，迎面马赫按型式/手填）");
+            GUILayout.Label("  马赫   总压恢复   可用流量 kg/s   面马赫   状态");
+            double[] probe = { 0.0, 0.6, 0.9, 1.0, 1.2, 1.6, 2.0 };
+            for (int i = 0; i < probe.Length; i++)
+            {
+                IntakeSolution sw = IntakeSolver.Solve(_edit, probe[i], 0.0);
+                string flag = sw.Unstarted ? "不起动" : (sw.ThroatChoked ? "壅塞" : (sw.Spilling ? "溢流" : "-"));
+                GUILayout.Label(string.Format("  {0,4:F1}   {1,6:F3}   {2,10:F1}   {3,6:F3}   {4}",
+                    probe[i], sw.Tpr, sw.AvailableMassFlow, sw.FaceMach, flag));
+            }
+        }
+
+        private static string IntakeKindHint(IntakeKind k)
+        {
+            switch (k)
+            {
+                case IntakeKind.Pitot: return "正激波 + 亚声速扩压，结构最简单；超声速损失大（Ma2 只剩六成总压）";
+                case IntakeKind.Ramp: return "二维斜板外压缩，靠几道斜激波把气流先压一道；Ma1.5 以上才划算";
+                case IntakeKind.Cone: return "轴对称锥体外压缩，同样吃斜激波，迎角特性比斜板好";
+                default: return "轴对称亚声速扩压，涡喷/涡扇最常用的低调方案";
+            }
         }
 
         private void DrawFan()

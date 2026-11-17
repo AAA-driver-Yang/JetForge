@@ -363,12 +363,6 @@ namespace JetForge.Core
             if (n != null && !string.IsNullOrEmpty(n.Part))
                 sol.Parts[n.Part] = r;
 
-            if (Environment.GetEnvironmentVariable("JF_DBG") == "1" && r.Outlet != null)
-                Console.WriteLine(string.Format(
-                    "  [{0}] pt={1:F0} tt={2:F0} mdot={3:F2} far={4:F4} P={5:F0} PR={6:F3}",
-                    n != null ? n.Part : "?", r.Outlet.TotalPressure, r.Outlet.TotalTemperature,
-                    r.Outlet.MassFlow, r.Outlet.FuelAirRatio, r.PowerRequired, r.PressureRatio));
-
             foreach (string w in r.Warnings) res.Warnings.Add(w);
             foreach (string e in r.Errors) { res.Errors.Add(e); res.Ok = false; }
             if (!r.Success)

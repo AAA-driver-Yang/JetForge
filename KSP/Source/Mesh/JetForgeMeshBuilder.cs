@@ -161,6 +161,10 @@ namespace JetForge
         public static float IntakeThroatRadius(EngineDesignData d)
         {
             Dims m = Measure(d);
+            // 玩家填了捕获直径，喉道就是几何里那个真喉道（可能收得很狠 → 会压住叶尖，自检会报）。
+            // 没填就还是老口径 0.968RIn，老存档的外形与读数一分不动。
+            if (d != null && d.Intake != null && d.Intake.CaptureDiameter > 0.0)
+                return (float)JetForge.Core.IntakeGeometry.Of(d).RThroat;
             return m.RIn * 0.968f;
         }
 
@@ -505,18 +509,45 @@ namespace JetForge
 // ---------- 进气口与风扇 ----------
 
         /// <summary>
-        /// 进气唇口：五点圆唇（0.968 → 1.032 RIn）。
+        /// 进气唇口：五点圆唇（喉道 → 唇口前缘 → 外唇）。
+        ///
         /// 短舱剖面原来从 RIn 一步跳到 1.03RIn，侧壁上像被刀切了一刀，圆唇才有那道高光。
+        /// 现在半径不再写死成 0.968/1.032 倍：捕获半径、喉道比、唇口倒圆
+        /// 都从 `IntakeGeometry` 读——玩家把喉道比调到 0.7，剖面里那条内壁就真的往里收。
         /// </summary>
-        private static Profile IntakeLipProfile(Dims m)
+        private static Profile IntakeLipProfile(Dims m, EngineDesignData d)
         {
             Profile p = new Profile();
-            float r = m.RIn;
-            p.Add(m.YIn + m.L * 0.022f, r * 0.968f);   // 内唇起点（往气道里收）
-            p.Add(m.YIn + m.L * 0.014f, r * 0.992f);
-            p.Add(m.YIn + m.L * 0.004f, r * 1.008f);   // 最前一点
-            p.Add(m.YIn - m.L * 0.008f, r * 1.024f);
-            p.Add(m.YIn - m.L * 0.028f, r * 1.032f);   // 外唇，交给短舱
+            var shape = JetForge.Core.IntakeGeometry.Of(d);
+            float rc = (float)shape.RCapture;
+            float rt = (float)shape.RThroat;
+            float lip = (float)Math.Max(shape.LipRadius, 0.002);
+            float y = m.YIn;
+
+            p.Add(y + m.L * 0.022f, rt);                              // 内唇起点（喉道侧）
+            p.Add(y + m.L * 0.016f, Mathf.Lerp(rt, rc, 0.45f));
+            p.Add(y + m.L * 0.008f + lip * 0.35f, rc - lip * 0.15f);   // 前缘内侧
+            p.Add(y + m.L * 0.002f, rc);                               // 最前一点（唇口）
+            p.Add(y - m.L * 0.010f - lip * 0.35f, rc + lip * 0.85f);
+            p.Add(y - m.L * 0.028f, Mathf.Max(rc + lip * 0.60f, m.RIn * 1.02f)); // 外唇，交给短舱
+            return p;
+        }
+
+        /// <summary>
+        /// 进气中心锥 / 斜板（锥体与斜板才有；轴对称与皮托没有）。
+        /// 剖面从锥尖到喉道，回转体——斜板在这里是"一圈斜板"的近似，界面上有说明。
+        /// </summary>
+        private static Profile IntakeCenterBodyProfile(Dims m, EngineDesignData d)
+        {
+            var shape = JetForge.Core.IntakeGeometry.Of(d);
+            Profile p = new Profile();
+            if (!shape.HasCenterBody || shape.CenterBody.Count < 2) return p;
+            for (int i = 0; i < shape.CenterBody.Count; i++)
+            {
+                float r = (float)shape.CenterBody[i].R;
+                // 实心体：外沿走一遍，再沿轴封回去
+                p.Add((float)shape.CenterBody[i].Y, Mathf.Max(r, 0.004f));
+            }
             return p;
         }
 
@@ -1219,7 +1250,10 @@ namespace JetForge
                 list.Add(Single("机匣对接箍", CasingJointProfile(m, d), SubHot, false, flip));
             }
             list.Add(Single("机匣箍", NacelleBandProfile(m), SubCold, false, flip));
-            list.Add(Single("进气唇口", IntakeLipProfile(m), SubCold, false, flip));
+            list.Add(Single("进气唇口", IntakeLipProfile(m, d), SubCold, false, flip));
+            // 中心锥/斜板：锥体与斜板才有，独立成件（玩家拆开看能看到它）
+            if (IntakeCenterBodyProfile(m, d).Points.Count >= 2)
+                list.Add(Single("进气中心锥", IntakeCenterBodyProfile(m, d), SubHot, false, flip));
             // 气道内壁撤掉了：有叶片之后，那层内壁挡在进气口前面，等于给风扇盖个罩子。
             // 真机从进气口看进去看到的就是叶片本身，不是一圈管子。
             if (m.HasFan) list.Add(SingleQuads("风扇叶片", delegate (MeshAcc a) { AddFanBlades(a, m, d, flip); }, SubCold));
@@ -1347,7 +1381,9 @@ namespace JetForge
             AddGroup(groups, names, subs, "短舱", SubCold, NacelleProfile(m));
             AddGroup(groups, names, subs, "机匣箍", SubCold, NacelleBandProfile(m));
             // 唇口留着，内壁撤了——有叶片之后内壁只会挡住叶片
-            AddGroup(groups, names, subs, "进气唇口", SubCold, IntakeLipProfile(m));
+            AddGroup(groups, names, subs, "进气唇口", SubCold, IntakeLipProfile(m, d));
+            if (IntakeCenterBodyProfile(m, d).Points.Count >= 2)
+                AddGroup(groups, names, subs, "进气中心锥", SubHot, IntakeCenterBodyProfile(m, d));
             if (m.HasFan)
             {
                 AddGroup(groups, names, subs, "整流罩", SubCold, SpinnerProfile(m, d));

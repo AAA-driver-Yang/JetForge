@@ -44,6 +44,10 @@ namespace JetForge.Core
         public double WHpt, WIpt, WLpt;        // 各涡轮"必须"提供的功（W）
         public double CapHpt, CapIpt, CapLpt;  // 各涡轮在当前转速/叶尖速度下"最多"能提供的功（W）
         public int LimitSpool;                 // 带不动自己压气机的那根轴号；0 = 都能带动
+        // ---- 进气道（独立部件）：这一档工况下它能给多少气 ----
+        public double IntakeTpr;               // 总压恢复（含管道弯曲损失）
+        public double IntakeCapacity;          // 喉道+捕获决定的可用进气量（kg/s）
+        public bool IntakeLimited;             // 需求超过喉道能力，进气量被压下来了
 
         /// <summary>供判据模块使用的扁平视图。</summary>
         public Dictionary<string, double> AsView()
@@ -69,6 +73,9 @@ namespace JetForge.Core
             v["governed"] = Governed ? 1.0 : 0.0;
             v["throttle"] = Throttle;
             v["alt"] = Alt; v["mach"] = Mach;
+            v["intake_tpr"] = IntakeTpr;
+            v["intake_capacity"] = IntakeCapacity;
+            v["intake_limited"] = IntakeLimited ? 1.0 : 0.0;
             return v;
         }
     }
@@ -768,6 +775,24 @@ namespace JetForge.Core
                 res.Ok = false;
                 res.Errors.Add("换算流量为零：进不去气");
                 return res;
+            }
+
+            // ---- 进气道：喉道能过多快就是多快 ----
+            // 喉道是实体尺寸，低速时面马赫低、需求流量小，喉道根本不是瓶颈；
+            // 冲压把总压顶上去以后需求流量涨，超过喉道壅塞流量时只能按壅塞值走，
+            // 多出来的空气从唇口溢流出去（真实机就是靠这个溢流阻力拖住飞机的）。
+            // 这个夹子只在超限时生效：缺省轴对称构型在常用包线内一律不触发，
+            // 所以老存档的每一档读数都不会变。
+            IntakeSolution intk = IntakeSolver.SolveAt(d.Intake, d, alt, mach, 0.0, double.NaN);
+            res.IntakeTpr = intk.Tpr;
+            res.IntakeCapacity = intk.AvailableMassFlow;
+            if (intk.Valid && intk.AvailableMassFlow > 0.0 && mdotAirCorr > intk.AvailableMassFlow * 1.0005)
+            {
+                res.IntakeLimited = true;
+                res.Warnings.Add(string.Format(
+                    "进气道喉道限流：这个工况想吞 {0:F1} kg/s，喉道只放过 {1:F1} kg/s（M={2:F2}，面马赫 {3:F2}，溢流 {4:F2} kg/s）",
+                    mdotAirCorr, intk.AvailableMassFlow, mach, intk.FaceMach, intk.SpillageMassFlow));
+                mdotAirCorr = intk.AvailableMassFlow;
             }
             double mdotCore = mdotAirCorr / (1.0 + bpr);
             double mdotCoreChoke = ChokedMassFlow(consts.ATurb, pt4, t4v2);

@@ -222,7 +222,7 @@ namespace JetForge.Diagnostics
                     int badTab = 0, degenerate = 0, clickable = 0;
                     foreach (JetForgeMeshBuilder.CutawayShape s in shapes)
                     {
-                        if (s.Tab < 0 || s.Tab > JetForge.UI.JetForgeCutaway.TabIndex) badTab++;
+                        if (s.Tab < 0 || s.Tab > JetForge.Core.DesignTabs.Cutaway) badTab++;
                         if (s.Poly == null || s.Poly.Count < 3 || Mathf.Abs(s.YFront - s.YBack) < 1e-4f) degenerate++;
                         else clickable++;
                     }

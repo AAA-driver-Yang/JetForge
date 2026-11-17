@@ -85,6 +85,11 @@ namespace JetForge.Core
                 : Math.Max((double)d.InletDiameter * 0.5, s.RCore * 0.95);
             if (d.NacelleDiameter > 0.0)
                 s.RIn = Math.Max(s.RIn, (double)d.NacelleDiameter * 0.5);
+            // 玩家给了捕获直径，短舱就得跟着长：唇口是捕获面积，短舱比唇口还细是穿模。
+            // 长到"面积口径的捕获半径"（喉道比折算后），而不是直径的一半，否则唇口还是会被短舱夹。
+            // 没填（=0）时一个数都不动，老存档外形不变。
+            if (d.Intake != null && d.Intake.CaptureDiameter > 0.0)
+                s.RIn = Math.Max(s.RIn, Math.Sqrt(Math.Max(Intake.CaptureAreaOf(d), 0.0) / Math.PI));
 
             s.YFan = s.YIn - s.L * 0.10;
             s.YCoreStart = s.YFan - s.L * (s.HasFan ? 0.14 : 0.05);

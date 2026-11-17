@@ -17,7 +17,7 @@ namespace JetForge.UI
     /// </summary>
     public static class JetForgeCutaway
     {
-        public const int TabIndex = 8;   // 设计器里"剖视"那一页
+        public const int TabIndex = JetForge.Core.DesignTabs.Cutaway;   // 设计器里"剖视"那一页
         public const int TexW = 720;
         public const int TexH = 260;
 

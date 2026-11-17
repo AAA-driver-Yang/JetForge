@@ -120,7 +120,19 @@ namespace JetForge.Core
 
             double alpha = 1.0 - Math.Exp(-dt / tau);
             double before = Omega;
-            SpeedFraction = cur + err * alpha;
+            double wanted = cur + err * alpha;
+
+            // 油门要不到它没有的功率：这一帧的转速变化受净功率限制。
+            // 涡轮给不够的时候，慢车以上再踩油门也是掉转——以前的写法只按目标比例逼近，
+            // 结果"油不够也会升速"，那是假的。
+            if (p > 1.0 && Inertia > 1e-6)
+            {
+                double rate = SurplusW / (Inertia * Math.Max(Omega, 1.0));       // rad/s²
+                double reach = cur + rate * dt / Math.Max(OmegaDesign, 1e-9);
+                wanted = err > 0.0 ? Math.Min(wanted, reach) : Math.Max(wanted, reach);
+            }
+
+            SpeedFraction = Math.Min(Math.Max(wanted, MinFraction), MaxFraction);
             return Omega - before;
         }
     }

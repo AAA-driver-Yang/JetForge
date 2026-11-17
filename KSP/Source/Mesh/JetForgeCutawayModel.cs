@@ -105,21 +105,36 @@ namespace JetForge
             IntakeSpec sp = d.Intake != null ? d.Intake.Resolved() : new IntakeSpec().Resolved();
 
             // ① 外壳：涡扇是短舱，涡喷是一根筒子
-            list.Add(Shape("机匣外壳", 0, new Color32(158, 161, 166, 255),
+            list.Add(Shape("机匣外壳", DesignTabs.General, new Color32(158, 161, 166, 255),
                 string.Format("长 {0:F2} m｜外径 {1:F2} m", m.L, m.RIn * 2f * 1.03f),
                 Band(NacelleProfile(m), t)));
 
-            // ② 进气道：唇口到风扇那段
-            if (m.HasFan)
+            // ② 进气道：唇口 → 喉道 → 发动机面，型线从 IntakeGeometry 来（和网格同一份）
             {
-                list.Add(Shape("进气道", 0, new Color32(122, 128, 136, 255),
-                    string.Format("{0}｜喉道 R{1:F3}｜进气口径 R{2:F3}",
-                        IntakeSpec.KindName(sp.Kind), sp.Resolved().ThroatRatio * m.RIn, m.RIn),
-                    Box(m.YIn, m.YFan, m.RFan * 0.985f, m.RIn)));
+                IntakeShape ish = IntakeGeometry.Of(d);
+                Profile ip = new Profile();
+                for (int i = 0; i < ish.Duct.Count; i++)
+                    ip.Add((float)ish.Duct[i].Y, Mathf.Max((float)ish.Duct[i].R, 0.004f));
+                list.Add(Shape("进气道", DesignTabs.Intake, new Color32(122, 128, 136, 255),
+                    string.Format("{0}｜捕获 R{1:F3}｜喉道 R{2:F3}｜面 R{3:F3}",
+                        IntakeSpec.KindName(sp.Kind), ish.RCapture, ish.RThroat, ish.RFace),
+                    Band(ip, t)));
+                if (ish.HasCenterBody)
+                {
+                    List<Vector2> cb = new List<Vector2>();
+                    for (int i = 0; i < ish.CenterBody.Count; i++)
+                        cb.Add(new Vector2((float)ish.CenterBody[i].Y, Mathf.Max((float)ish.CenterBody[i].R, 0.004f)));
+                    cb.Add(new Vector2(cb[cb.Count - 1].x, 0.004f));
+                    list.Add(Shape(ish.Kind == IntakeKind.Ramp ? "进气斜板" : "进气中心锥",
+                        DesignTabs.Intake, new Color32(150, 132, 116, 255),
+                        string.Format("{0:F1}° 压缩角｜长 {1:F2} m", ish.RampAngleDeg,
+                            Math.Abs(ish.CenterBody[0].Y - ish.CenterBody[ish.CenterBody.Count - 1].Y)),
+                        cb));
+                }
             }
 
             // ③ 核心机匣（压气机 → 涡轮那一整段的外壳）
-            list.Add(Shape("核心机匣", 2, new Color32(132, 136, 142, 255),
+            list.Add(Shape("核心机匣", DesignTabs.Compressor, new Color32(132, 136, 142, 255),
                 string.Format("核心 R{0:F3}｜燃烧室处 ×{1:F2}", m.RCore, BurnerShellFactor(d)),
                 Band(CoreProfile(m, d), t * 0.9f)));
 
@@ -127,7 +142,7 @@ namespace JetForge
             if (m.HasFan)
             {
                 float chord = Mathf.Clamp(m.L * 0.070f, 0.05f, 0.20f);
-                list.Add(Shape("风扇", 1, new Color32(92, 122, 152, 255),
+                list.Add(Shape("风扇", DesignTabs.Fan, new Color32(92, 122, 152, 255),
                     string.Format("直径 {0:F2} m｜{1} 片｜压比 {2:F2}",
                         m.RFan * 2f, BladesOf(d), d.Fan.PressureRatio),
                     Box(m.YFan + chord * 0.5f, m.YFan - chord * 0.5f,
@@ -171,14 +186,14 @@ namespace JetForge
                                 Mathf.Lerp(yFront, yBack, 0.5f + 0.5f * Mathf.Cos(a)),
                                 rMid + rr * Mathf.Sin(a)));
                         }
-                        list.Add(Shape("燃烧室（" + cans + " 罐）", 4, new Color32(178, 110, 66, 255),
+                        list.Add(Shape("燃烧室（" + cans + " 罐）", DesignTabs.Burner, new Color32(178, 110, 66, 255),
                             string.Format("{0}｜{1} 罐｜L/H {2:F2}", "罐式", cans,
                                 d.Burner.LinerLd > 0.0 ? d.Burner.LinerLd : 3.0), can));
                     }
                 }
                 else
                 {
-                    list.Add(Shape("燃烧室（" + BurnerTypeName(d) + "）", 4, new Color32(178, 110, 66, 255), info,
+                    list.Add(Shape("燃烧室（" + BurnerTypeName(d) + "）", DesignTabs.Burner, new Color32(178, 110, 66, 255), info,
                         Box(yFront, yBack, m.RCore * 0.42f, rShell)));
                 }
             }
@@ -191,7 +206,7 @@ namespace JetForge
             // ⑧ 加力段：筒体 + 三道火焰稳定器
             if (m.HasAb)
             {
-                list.Add(Shape("加力燃烧室", 5, new Color32(136, 112, 96, 255),
+                list.Add(Shape("加力燃烧室", DesignTabs.Afterburner, new Color32(136, 112, 96, 255),
                     string.Format("长 {0:F2} m｜{1}｜限温 {2:F0} K", m.AbLen,
                         AfterburnerTypeName(d), d.Afterburner.ExitTemp),
                     Band(AbDuctProfile(m, d), t * 0.9f)));
@@ -200,14 +215,14 @@ namespace JetForge
                 for (int i = 0; i < 3; i++)
                 {
                     float y = m.YAb - m.AbLen * (0.26f + 0.16f * i);
-                    list.Add(Shape("火焰稳定器", 5, new Color32(190, 158, 122, 255),
+                    list.Add(Shape("火焰稳定器", DesignTabs.Afterburner, new Color32(190, 158, 122, 255),
                         "加力段的 V 形环：燃气在这里二次燃烧",
                         Box(y + m.AbLen * 0.015f, y - m.AbLen * 0.015f, rHold * 0.94f, rHold)));
                 }
             }
 
             // ⑨ 尾喷管
-            list.Add(Shape("尾喷管", 6, new Color32(120, 106, 100, 255),
+            list.Add(Shape("尾喷管", DesignTabs.General, new Color32(120, 106, 100, 255),
                 string.Format("{0}｜出口 R{1:F3} m", NozzleTypeName(d), NozzleExitR(m, d)),
                 Band(NozzleProfile(m, d), t * 0.85f)));
 
@@ -217,7 +232,7 @@ namespace JetForge
                 List<Vector2> poly = new List<Vector2>();
                 for (int i = 0; i < tc.Points.Count; i++) poly.Add(tc.Points[i]);
                 poly.Add(new Vector2(tc.Points[tc.Points.Count - 1].x, 0.004f));
-                list.Add(Shape("排气锥", 6, new Color32(104, 96, 92, 255),
+                list.Add(Shape("排气锥", DesignTabs.General, new Color32(104, 96, 92, 255),
                     "把内通道封底，燃气只能从外圈走", poly));
             }
             return list;
@@ -230,7 +245,7 @@ namespace JetForge
             if (yFront - yBack < 1e-4f) return;
             float rTip = Mathf.Max((float)c.TipDiameter * 0.5f, m.RCore * 0.30f);
             float rHub = rTip * Mathf.Clamp((float)c.HubTipRatio, 0.25f, 0.85f);
-            list.Add(Shape(name, 2, fill,
+            list.Add(Shape(name, DesignTabs.Compressor, fill,
                 string.Format("{0} 级｜叶尖 R{1:F3}｜轮毂比 {2:F2}｜{3}",
                     c.Stages, rTip, c.HubTipRatio, CompressorName(c)),
                 Box(yFront, yBack, rHub, rTip)));
@@ -248,7 +263,7 @@ namespace JetForge
             for (int i = 0; i < rows; i++)
             {
                 float yy = y + (rows - 1) * pitch * 0.5f - i * pitch;
-                list.Add(Shape(name, 3, fill,
+                list.Add(Shape(name, DesignTabs.Turbine, fill,
                     string.Format("{0} 级｜叶尖 R{1:F3}｜ψ {2:F2}", t.Stages, rTip, t.PsiScale),
                     Box(yy + pitch * 0.32f, yy - pitch * 0.32f, rHub, rTip)));
             }
@@ -308,7 +323,7 @@ namespace JetForge
             for (int i = 0; i < list.Count; i++)
             {
                 CutawayShape s = list[i];
-                if (s.Tab < 0 || s.Tab > 8) badTab++;
+                if (s.Tab < 0 || s.Tab > DesignTabs.Cutaway) badTab++;
                 if (s.Poly.Count < 3) degenerate++;
                 if (s.YFront > yFront) yFront = s.YFront;
                 if (s.YBack < yBack) yBack = s.YBack;

@@ -108,6 +108,9 @@ namespace JetForge.Core
         {
             IntakeSolution s = new IntakeSolution();
             if (spec == null) { spec = new IntakeSpec().Resolved(); }
+            // 抽气比例没给（NaN）就按型式缺省：以前不挡这一下，NaN 会一路传染成"可用流量 NaN"，
+            // 于是限流判据永远不成立——面板上看着一切正常，实际上那条物理链断了。
+            if (!GasState.IsFinite(bleed)) bleed = spec.BleedFrac;
 
             // ---- 输入合法性：进气道以前无条件 Ok，非法值会一路污染到推力 ----
             if (!GasState.IsFinite(alt) || alt < -500.0 || alt > 40000.0)
@@ -169,7 +172,11 @@ namespace JetForge.Core
 
             s.CapturedMassFlow = Math.Min(s.RequiredMassFlow, throatCap);
             s.BleedMassFlow = s.CapturedMassFlow * Math.Min(Math.Max(bleed, 0.0), 0.25);
-            s.AvailableMassFlow = s.CapturedMassFlow - s.BleedMassFlow;
+            // 可用流量按**喉道能过的上限**算，不按面马赫折算：
+            // 设计面马赫只是"设计点想把气减到多慢"，发动机要吃更多的时候面马赫会自己升上去，
+            // 进气道真正的硬上限只有喉道壅塞。按面马赫算会把 11 km 静推力压掉 9.6%（实测），
+            // 那不是物理，那是把设计选择当成了运行约束。
+            s.AvailableMassFlow = Math.Max(throatCap - s.BleedMassFlow, 0.0);
 
             // 溢流：来流管里"这台机器吃不下"的那部分。静止时没有来流管，不产生溢流。
             double tubeFlow = p0 / (Gas.R * t0) * s.FlightVelocity * s.CaptureArea;

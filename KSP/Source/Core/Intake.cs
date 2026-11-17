@@ -187,6 +187,16 @@ namespace JetForge.Core
             return Math.PI * Math.Pow(dia / 2.0, 2) * Math.Max(0.2, Math.Min(1.2, sp.ThroatRatio));
         }
 
+        /// <summary>捕获直径：玩家填了就用；没填按风扇/进气口径（与 ThroatAreaOf 老口径同一个直径）。</summary>
+        public static double CaptureDiameterOf(EngineDesignData d)
+        {
+            if (d == null) return 0.0;
+            IntakeSpec sp = d.Intake != null ? d.Intake.Resolved() : new IntakeSpec().Resolved();
+            if (sp.CaptureDiameter > 0.0) return sp.CaptureDiameter;
+            double dia = d.HasFan ? d.Fan.Diameter : d.InletDiameter;
+            return dia > 0.0 ? dia : 0.5;
+        }
+
         /// <summary>唇口捕获面积（只进外形与报表，不直接决定流量）：喉道 / 喉道比。</summary>
         public static double CaptureAreaOf(EngineDesignData d)
         {
