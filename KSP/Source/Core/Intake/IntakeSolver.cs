@@ -144,7 +144,7 @@ namespace JetForge.Core
             double tpr = Intake.Recovery(spec, d != null ? d.Tech : TechLevel.Get("1970s"), mach);
             double bend = Math.Min(Math.Max(spec.DuctBendDeg, 0.0), 60.0);
             // 每 10° 弯约 0.8% 总压损失（S 形进气道是真实存在的坑，不是凑数）
-            double bendLoss = 1.0 - 0.0008 * bend;
+            double bendLoss = BendLoss(bend);
             tpr *= bendLoss;
             tpr = Math.Min(Math.Max(tpr, 0.35), 0.999);
             s.Tpr = tpr;
@@ -199,8 +199,7 @@ namespace JetForge.Core
             if (s.Unstarted) s.Warn("进气道未起动（激波贴在唇口外）：恢复系数按未起动值给");
 
             // ---- 畸变：经验指数，只给喘振裕度当输入，不直接改推力 ----
-            s.DistortionIndex = Math.Min(Math.Max(
-                0.02 + 0.35 * Math.Max(0.0, mach - 1.0) + 0.004 * bend, 0.0), 0.35);
+            s.DistortionIndex = DistortionOf(spec, mach);
 
             // ---- 老口径：喉道 + 来流总压（与旧 Cycle.MassFlow 逐位相同）----
             s.LegacyMassFlow = MassFlowAt(s.ThroatArea, pt0, tt0, faceMach)
@@ -214,6 +213,36 @@ namespace JetForge.Core
             }
 
             return s;
+        }
+
+        /// <summary>
+        /// 管道弯曲的总压损失系数（0~60°，每 10° 约 0.8%）。
+        /// 抽成函数是为了让残酷模式与简单模式吃同一份数——两处各写一遍迟早会分叉。
+        /// </summary>
+        public static double BendLoss(double ductBendDeg)
+        {
+            if (!GasState.IsFinite(ductBendDeg)) return 1.0;
+            double bend = Math.Min(Math.Max(ductBendDeg, 0.0), 60.0);
+            return 1.0 - 0.0008 * bend;
+        }
+
+        /// <summary>
+        /// 进气畸变指数（0~0.35 经验值）。畸变只给喘振裕度当输入，不直接改推力——
+        /// 真机上是"某几片叶片先失速"，不是"整台机器均匀变差"，所以它该进的是喘振风险那一项。
+        /// 单独抽成函数的原因：飞行中每帧只要这一个数，没必要为了它把整条进气道解一遍。
+        /// </summary>
+        public static double DistortionOf(IntakeSpec spec, double mach)
+        {
+            if (!GasState.IsFinite(mach) || mach <= 0.0) return 0.0;
+            double bend = spec != null ? Math.Min(Math.Max(spec.DuctBendDeg, 0.0), 60.0) : 0.0;
+            return Math.Min(Math.Max(0.02 + 0.35 * Math.Max(0.0, mach - 1.0) + 0.004 * bend, 0.0), 0.35);
+        }
+
+        /// <summary>按整机设计取畸变（型式和弯曲都从 `IntakeSpec` 来）。</summary>
+        public static double DistortionOf(EngineDesignData d, double mach)
+        {
+            IntakeSpec spec = d != null && d.Intake != null ? d.Intake.Resolved() : new IntakeSpec().Resolved();
+            return DistortionOf(spec, mach);
         }
 
         /// <summary>可压缩流量函数：给定面积、总参数、马赫，算质量流量。</summary>

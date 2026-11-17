@@ -41,6 +41,9 @@ namespace JetForge.Core
             S(node, "abThrottle", sd.AbThrottle);
             S(node, "etaOffdesignK", sd.EtaOffdesignK);
             node.SetValue("intakeKind", sd.IntakeKind.ToString(), true);
+            S(node, "intakeThroatRatio", sd.IntakeThroatRatio);
+            S(node, "intakeBleedFrac", sd.IntakeBleedFrac);
+            S(node, "intakeDuctBend", sd.IntakeDuctBendDeg);
         }
 
         public static SimpleDesign Load(ConfigNode node)
@@ -82,6 +85,9 @@ namespace JetForge.Core
                 parsed = ik != null ? (IntakeKind)System.Enum.Parse(typeof(IntakeKind), ik, true) : sd.IntakeKind;
             }
             sd.IntakeKind = parsed;
+            sd.IntakeThroatRatio = D(node, "intakeThroatRatio", sd.IntakeThroatRatio);
+            sd.IntakeBleedFrac = D(node, "intakeBleedFrac", sd.IntakeBleedFrac);
+            sd.IntakeDuctBendDeg = D(node, "intakeDuctBend", sd.IntakeDuctBendDeg);
             sd.Normalize();
             return sd;
         }

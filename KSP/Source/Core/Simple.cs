@@ -34,6 +34,28 @@ namespace JetForge.Core
         /// 想要捕获直径/喉道比/抽气这些细项，得走残酷模式（那边才有 IntakeSpec）。
         /// </summary>
         public IntakeKind IntakeKind = IntakeKind.Axial;
+        /// <summary>
+        /// 喉道/捕获面积比。**0 = 不按喉道限流**（老行为）。
+        /// 简单模式没有独立捕获直径——最大直径就是捕获直径，喉道比是它唯一能表达"进气道会憋住"的旋钮：
+        /// 真机在高马赫下喉道壅塞，再想多吞气也吞不进去，靠的就是这个小截面。
+        /// </summary>
+        public double IntakeThroatRatio = 0.0;
+        /// <summary>抽气比例 0~0.15：压气机引气去冷却涡轮，这部分空气不产生推力。</summary>
+        public double IntakeBleedFrac = 0.0;
+        /// <summary>进气道管道弯曲角 0~60°：每 10° 掉约 0.8% 总压。</summary>
+        public double IntakeDuctBendDeg = 0.0;
+
+        /// <summary>把简单模式那几项翻译成一份 IntakeSpec（残酷模式的零件），两边共用同一份物理。</summary>
+        public IntakeSpec ToIntakeSpec()
+        {
+            return new IntakeSpec
+            {
+                Kind = IntakeKind,
+                ThroatRatio = IntakeThroatRatio,
+                BleedFrac = IntakeBleedFrac,
+                DuctBendDeg = IntakeDuctBendDeg
+            };
+        }
 
         public void Normalize()
         {
@@ -222,7 +244,8 @@ namespace JetForge.Core
             double pt0 = p0, tt0 = t0;
             // 进气道型式在简单模式里也生效（只有型式，没有几何）：皮托在超声速吃亏、
             // 斜板/锥体在 M1.5 以上回血。缺省轴对称 = tech.IntakeTpr()，与老代码一致。
-            double tprSimple = Intake.Recovery(new IntakeSpec { Kind = sd.IntakeKind }, tech, mach);
+            double tprSimple = Intake.Recovery(sd.ToIntakeSpec(), tech, mach)
+                               * IntakeSolver.BendLoss(sd.IntakeDuctBendDeg);
             if (mach > 0.0)
             {
                 Gas.Total(p0, t0, mach, out pt0, out tt0);
@@ -235,6 +258,26 @@ namespace JetForge.Core
             // 因为把总压当成了可吸入的静压、还让迎面马赫直接进面积。
             double mdotAir = consts.MdotD * (pt0 / Math.Max(consts.Pt0D, 1e-6))
                              * Math.Sqrt(consts.Tt0D / Math.Max(tt0, 1.0)) * mdotScale;
+
+            // 抽气：压气机引走的那部分不产生推力（残酷模式同一口径，见 IntakeSolver）。
+            double bleed = Clamp(sd.IntakeBleedFrac, 0.0, 0.15);
+            if (bleed > 0.0) mdotAir *= 1.0 - bleed;
+
+            // 喉道壅塞：这条是简单模式唯一能表达"进气道被憋住"的机制。
+            // 0 = 玩家没填 = 不限流（老存档一个数都不动）；填了才按最小截面卡流量。
+            if (sd.IntakeThroatRatio > 0.0)
+            {
+                double throatArea = Math.PI * Math.Pow(sd.Diameter / 2.0, 2.0)
+                                    * Clamp(sd.IntakeThroatRatio, 0.2, 1.2);
+                double cap = Gas.ChokedFlow(throatArea, pt0, Math.Max(tt0, 1.0));
+                if (cap > 0.0 && mdotAir > cap * 1.0005)
+                {
+                    res.Warnings.Add(string.Format(CultureInfo.InvariantCulture,
+                        "进气道喉道壅塞：想要 {0:F1} kg/s，喉道只放过 {1:F1} kg/s（喉道/捕获 {2:F2}）",
+                        mdotAir, cap, sd.IntakeThroatRatio));
+                    mdotAir = cap;
+                }
+            }
             double bpr = sd.Bpr;
             double mdotCore = mdotAir / (1.0 + bpr);
             res.MdotAir = mdotAir; res.MdotCore = mdotCore; res.Bpr = bpr;

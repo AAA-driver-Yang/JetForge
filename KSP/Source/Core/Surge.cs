@@ -76,6 +76,18 @@ namespace JetForge.Core
         public const double WearPerEvent = 0.012;
         /// <summary>磨满之后永久掉多少推力。</summary>
         public const double WearDerate = 0.10;
+        /// <summary>
+        /// 畸变基线：进气道模型给出的最小畸变（0.02），低于它不算额外风险。
+        /// 拿"超出基线的部分"计风险，是为了让没填进气道参数的机器读数一动不动。
+        /// </summary>
+        public const double DistortionBaseline = 0.02;
+        /// <summary>
+        /// 畸变→风险的权重。取值不是凑的：进气道给的畸变在 M1.6 约 0.23，
+        /// 超出基线 0.21，乘 0.57 ≈ 0.12，和原来那句 `(M-1.2)*0.30` 的代理项刚好打平；
+        /// 换到真实畸变以后，M1.0~1.2 之间不再凭空冒风险（那里本来畸变就小），
+        /// 而弯管的额外代价这回真的能算进去。
+        /// </summary>
+        public const double DistortionWeight = 0.57;
 
         private static double Clamp01(double v) { return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v); }
 
@@ -87,15 +99,37 @@ namespace JetForge.Core
         }
 
         /// <summary>
+        /// 畸变那一项。给了真实畸变（≥0）就用它减基线，没给（NaN）才退回按马赫估的代理项——
+        /// 代理项是"还不知道进气道长什么样"时的占位，不是第二条物理。
+        /// </summary>
+        private static double PoorTerm(double mach, double distortion)
+        {
+            if (double.IsNaN(distortion) || distortion < 0.0)
+                return mach > 1.2 ? (mach - 1.2) * 0.30 : 0.0;
+            double excess = distortion - DistortionBaseline;
+            return excess > 0.0 ? excess * DistortionWeight : 0.0;
+        }
+
+        /// <summary>
         /// 风险 = 设计裕度不足 + 猛推（转子滞后）+ 超音速进气畸变。
         /// 三项都是"把工作点往喘振边界推"，所以在同一根轴上相加。
         /// </summary>
         public static double RiskOf(double throttle, double rate, double spoolFrac, double mach, double designRisk)
         {
+            return RiskOf(throttle, rate, spoolFrac, mach, designRisk, double.NaN);
+        }
+
+        /// <summary>
+        /// 同上，但用进气道实际给出的畸变（`IntakeSolver.DistortionOf`）代替马赫代理项。
+        /// distortion 传 NaN 时行为与旧版逐位相同。
+        /// </summary>
+        public static double RiskOf(double throttle, double rate, double spoolFrac, double mach, double designRisk,
+                                    double distortion)
+        {
             double slam = Clamp01(rate / SlamRate);
             // 命令跑在转速前面多少：猛推的那一瞬间 throttle 已经上去了，spoolFrac 还没动。
             double lag = Clamp01(throttle - spoolFrac - 0.02);
-            double poor = mach > 1.2 ? (mach - 1.2) * 0.30 : 0.0;
+            double poor = PoorTerm(mach, distortion);
             double baseRisk = designRisk < 0.0 ? 0.0 : (designRisk > 1.0 ? 1.0 : designRisk);
             // 权重是先算再定的：设计裕度满值(1.0)的机器稳态巡航就挂在 1.00 附近，
             // 稍一推就喘；健康机(0.10)要真猛推（变化率 >1.1/s 且转速落后 0.7）才够。
@@ -109,12 +143,19 @@ namespace JetForge.Core
         public static void Step(SurgeRuntime rt, double throttle, double rate, double spoolFrac,
                                 double mach, double designRisk, double dt)
         {
+            Step(rt, throttle, rate, spoolFrac, mach, designRisk, dt, double.NaN);
+        }
+
+        /// <summary>推进一帧，畸变由进气道给（distortion 传 NaN = 旧行为）。</summary>
+        public static void Step(SurgeRuntime rt, double throttle, double rate, double spoolFrac,
+                                double mach, double designRisk, double dt, double distortion)
+        {
             if (rt == null) return;
             double h = dt > 0.0 ? dt : 0.0;
 
             rt.ThrustFactor = 1.0;
             rt.EgtKick = 0.0;
-            rt.Risk = RiskOf(throttle, rate, spoolFrac, mach, designRisk);
+            rt.Risk = RiskOf(throttle, rate, spoolFrac, mach, designRisk, distortion);
             if (rt.Risk > rt.PeakRisk) rt.PeakRisk = rt.Risk;
 
             if (rt.Cooldown > 0.0) rt.Cooldown -= h;
@@ -192,12 +233,20 @@ namespace JetForge.Core
         /// <summary>风险从哪来（给自检与调试用）。</summary>
         public static string Explain(double throttle, double rate, double spoolFrac, double mach, double designRisk)
         {
+            return Explain(throttle, rate, spoolFrac, mach, designRisk, double.NaN);
+        }
+
+        /// <summary>风险从哪来，畸变由进气道给（NaN = 用马赫代理项）。</summary>
+        public static string Explain(double throttle, double rate, double spoolFrac, double mach, double designRisk,
+                                     double distortion)
+        {
             double slam = Clamp01(rate / SlamRate);
             double lag = Clamp01(throttle - spoolFrac - 0.02);
-            double poor = mach > 1.2 ? (mach - 1.2) * 0.30 : 0.0;
-            return string.Format("油门 {0:P0}｜变化率 {1:F2}/s（猛推项 {2:F2}）｜转速滞后 {3:F2}｜马赫畸变 {4:F2}｜设计裕度 {5:F2}｜合计 {6:F2}",
-                throttle, rate, slam, lag, poor, designRisk,
-                RiskOf(throttle, rate, spoolFrac, mach, designRisk));
+            double poor = PoorTerm(mach, distortion);
+            string src = double.IsNaN(distortion) || distortion < 0.0 ? "马赫代理" : string.Format("畸变 {0:F3}", distortion);
+            return string.Format("油门 {0:P0}｜变化率 {1:F2}/s（猛推项 {2:F2}）｜转速滞后 {3:F2}｜{4}（项 {5:F2}）｜设计裕度 {6:F2}｜合计 {7:F2}",
+                throttle, rate, slam, lag, src, poor, designRisk,
+                RiskOf(throttle, rate, spoolFrac, mach, designRisk, distortion));
         }
     }
 }

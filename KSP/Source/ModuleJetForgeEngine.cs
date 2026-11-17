@@ -1460,10 +1460,12 @@ namespace JetForge.KSP
 
             // 喘振：与上面那层分工不同——上面是"设计里带着的病"，这里是"这一手油门逼出来的"。
             // 猛推油门时命令跑在转速前面（thr - _spoolThr），压比先上去流量没跟上，就是喘振的入口；
-            // 超音速再来一笔进气畸变。设计裕度不够的机器，同一手油门余量更少。
+            // 超音速再来一笔进气畸变——这个数现在由进气道自己给（含管道弯曲），不再按马赫估。
+            // 设计裕度不够的机器，同一手油门余量更少。
             double surgeRate = _lastThrottleSurge < 0.0 ? 0.0 : Surge.Rate(_lastThrottleSurge, thr, spoolDt);
             _lastThrottleSurge = thr;
-            Surge.Step(_surge, thr, surgeRate, _spoolThr, mach, _risk != null ? _risk.Surge : 0.0, spoolDt);
+            Surge.Step(_surge, thr, surgeRate, _spoolThr, mach, _risk != null ? _risk.Surge : 0.0, spoolDt,
+                       IntakeSolver.DistortionOf(Design, mach));
             if (_surge.ThrustFactor < 1.0)
             {
                 // 喘振不掉油：燃烧没停，推力没了 → 油耗相对暴涨，这才是真机上 SFC 尖起来的样子。

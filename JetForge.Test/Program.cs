@@ -310,6 +310,14 @@ namespace JetForge.Test
             RunNetworkCases(d);
 
             Console.WriteLine();
+            Console.WriteLine("== 第 54 段 进气畸变：只进喘振风险，不改推力 ==");
+            RunDistortionCases(d);
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 55 段 简单模式的进气道：只给三个旋钮，缺省一个数都不动 ==");
+            RunSimpleIntakeCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -4970,6 +4978,147 @@ namespace JetForge.Test
                 Console.WriteLine("  分轴：{0} {1:F1}% → {2:F2}%（另一根 {3} 保持 {4:F1}%）",
                     a.Name, 70.0, a.Percent, b.Name, b.Percent);
             }
+        }
+
+        /// <summary>
+        /// 进气畸变接进喘振风险。
+        ///
+        /// 这里要钉住两件事：一是**没进阶变时读数一动不动**（飞行的每一帧都过这条路径，
+        /// 悄悄改一点就成了全包线重标定）；二是**弯管真的更危险**——畸变指数以前只算不用，
+        /// 面板上摆着一个数字，实际一点作用都没有，等于骗人。
+        ///
+        /// 畸变不进推力、不进解算器，只进风险那一项：真机上畸变伤人的方式是
+        /// "某几片叶片先失速"，不是"整台机器均匀变差"。
+        /// </summary>
+        private static void RunDistortionCases(EngineDesignData baseDesign)
+        {
+            Console.WriteLine("进气畸变：只进喘振风险，不改推力");
+            EngineDesignData d = baseDesign.Clone();
+
+            // ① 传 NaN = 老行为（按马赫估），这是全包线不动的保证
+            double oldRisk = Surge.RiskOf(1.00, 0.0, 1.00, 1.60, 0.10);
+            double nanRisk = Surge.RiskOf(1.00, 0.0, 1.00, 1.60, 0.10, double.NaN);
+            _fails += Expect("畸变 NaN 与旧版逐位同值", Math.Abs(oldRisk - nanRisk) < 1e-12, true);
+            Check("M1.6 马赫代理项 = (1.6-1.2)×0.30", oldRisk - 0.10, 0.12, 0.001, "risk");
+
+            // ② 亚声速畸变就是基线 0.02，风险项该是 0（不能凭空给亚声速加风险）
+            _fails += Expect("亚声速畸变 = 基线 0.02",
+                Math.Abs(IntakeSolver.DistortionOf(d, 0.90) - Surge.DistortionBaseline) < 1e-9, true);
+            Check("亚声速畸变项为 0", Surge.RiskOf(1.00, 0.0, 1.00, 0.90, 0.10,
+                IntakeSolver.DistortionOf(d, 0.90)), 0.10, 0.0001, "risk");
+
+            // ③ M1.6 这个锚点：真实畸变算出来的风险和老的马赫代理项打平（权重就是这么定的）
+            double dist16 = IntakeSolver.DistortionOf(d, 1.60);
+            Check("M1.6 畸变指数 0.23", dist16, 0.23, 2.0, "");
+            Check("M1.6 真实畸变与代理项打平",
+                Surge.RiskOf(1.00, 0.0, 1.00, 1.60, 0.10, dist16), oldRisk, 3.0, "risk");
+
+            // ④ 弯管：同马赫同油门，畸变更大、风险更高
+            EngineDesignData bent = d.Clone();
+            bent.Intake.DuctBendDeg = 45.0;
+            double distStraight = IntakeSolver.DistortionOf(d, 1.30);
+            double distBent = IntakeSolver.DistortionOf(bent, 1.30);
+            _fails += Expect("弯 45° 的畸变明显更大", distBent > distStraight + 0.10, true);
+            double riskStraight = Surge.RiskOf(0.90, 0.0, 0.90, 1.30, 0.85, distStraight);
+            double riskBent = Surge.RiskOf(0.90, 0.0, 0.90, 1.30, 0.85, distBent);
+            _fails += Expect("同一手油门弯管风险更高", riskBent > riskStraight, true);
+            Console.WriteLine("  M1.30 直管畸变 {0:F3}→风险 {1:F3}｜弯 45° 畸变 {2:F3}→风险 {3:F3}",
+                distStraight, riskStraight, distBent, riskBent);
+
+            // ⑤ 畸变有上限：马赫再高也不无限涨（老的马赫代理项没有上限，这是它作为临时占位的味道）
+            Check("M3.0 畸变封顶", IntakeSolver.DistortionOf(d, 3.00), 0.35, 0.001, "");
+
+            // ⑥ 真的会因此喘：同一台机器，弯管这一帧喘了，直管没喘
+            SurgeRuntime rtStraight = new SurgeRuntime();
+            SurgeRuntime rtBent = new SurgeRuntime();
+            Surge.Step(rtStraight, 0.90, 0.0, 0.90, 1.30, 0.85, 1.0 / 60.0, distStraight);
+            Surge.Step(rtBent, 0.90, 0.0, 0.90, 1.30, 0.85, 1.0 / 60.0, distBent);
+            _fails += Expect("直管不喘", rtStraight.Events == 0, true);
+            _fails += Expect("弯管喘了", rtBent.Events == 1, true);
+            Console.WriteLine("  " + Surge.Explain(0.90, 0.0, 0.90, 1.30, 0.85, distBent));
+        }
+
+        /// <summary>
+        /// 简单模式的进气道。
+        ///
+        /// 简单模式没有几何，只有三个旋钮：喉道/捕获、抽气、管道弯曲。
+        /// 这里要钉住的还是那条老规矩——**填 0 的时候一个数都不许动**：
+        /// 简单模式的老存档满地都是，缺省悄悄换个口径就等于给所有人重标定一遍。
+        /// </summary>
+        private static void RunSimpleIntakeCases()
+        {
+            Console.WriteLine("简单模式进气道：三个旋钮，缺省不动");
+            var sd = new SimpleDesign();
+            sd.Normalize();
+            SimpleConstants c = Simple.DesignConstants(sd);
+            _fails += Expect("简单模式设计点能解", c.Ok, true);
+
+            SimpleResult baseR = Simple.Solve(sd, 0.0, 0.90, 1.0, -1.0, c);
+            _fails += Expect("基准工况能解", baseR.Ok, true);
+
+            // ① 缺省：喉道比 0 = 不限流，一个数都不动
+            SimpleDesign same = sd.Clone();
+            SimpleResult sameR = Simple.Solve(same, 0.0, 0.90, 1.0, -1.0, c);
+            Check("缺省进气量不动", sameR.MdotAir, baseR.MdotAir, 1e-9, "kg/s");
+            Check("缺省推力不动", sameR.NetThrust, baseR.NetThrust, 1e-9, "N");
+            bool chokedWarn = false;
+            foreach (string w in sameR.Warnings) if (w.Contains("壅塞")) chokedWarn = true;
+            _fails += Expect("缺省不报喉道壅塞", chokedWarn, false);
+
+            // ② 喉道比 0.5：高马赫下被憋住，流量与推力一起掉，而且要说清楚为什么
+            SimpleDesign th = sd.Clone();
+            th.IntakeThroatRatio = 0.50;
+            SimpleResult thR = Simple.Solve(th, 0.0, 0.90, 1.0, -1.0, c);
+            _fails += Expect("喉道比 0.5 → 流量确实被卡住", thR.MdotAir < baseR.MdotAir * 0.995, true);
+            _fails += Expect("喉道比 0.5 → 推力跟着掉", thR.NetThrust < baseR.NetThrust, true);
+            chokedWarn = false;
+            foreach (string w in thR.Warnings) if (w.Contains("壅塞")) chokedWarn = true;
+            _fails += Expect("限流时给出壅塞告警", chokedWarn, true);
+            Console.WriteLine("  喉道/捕获 0.50：进气 {0:F1} → {1:F1} kg/s（{2:P1}）｜推力 {3:F2} → {4:F2} kN",
+                baseR.MdotAir, thR.MdotAir, thR.MdotAir / Math.Max(baseR.MdotAir, 1e-9),
+                baseR.NetThrust / 1000.0, thR.NetThrust / 1000.0);
+
+            // ③ 抽气：多抽多少就少多少推力用的空气（乘性，不玩花样）
+            SimpleDesign bl = sd.Clone();
+            bl.IntakeBleedFrac = 0.10;
+            SimpleResult blR = Simple.Solve(bl, 0.0, 0.90, 1.0, -1.0, c);
+            Check("抽气 10% → 进气量 ×0.90", blR.MdotAir, baseR.MdotAir * 0.90, 0.5, "kg/s");
+            _fails += Expect("抽气 10% → 推力下降", blR.NetThrust < baseR.NetThrust, true);
+
+            // ④ 弯管：每 10° 掉 0.8% 总压，60° 就是 4.8%，一个系数两处共用
+            Check("60° 弯管损失系数", IntakeSolver.BendLoss(60.0), 0.952, 0.1, "");
+            SimpleDesign bd = sd.Clone();
+            bd.IntakeDuctBendDeg = 60.0;
+            SimpleResult bdR = Simple.Solve(bd, 0.0, 0.90, 1.0, -1.0, c);
+            _fails += Expect("弯管 → 推力下降", bdR.NetThrust < baseR.NetThrust, true);
+            // 4.8% 的总压损失换来 15% 的净推力损失，不是算错了：M0.9 下净推力是
+            // ṁ(v_jet − v_0) 两个大数相减，v_jet 掉一点点，差值就掉一大截。
+            // 这正是"高速巡航对进气道恢复异常敏感"的来源，别把它当 bug 抹平。
+            double bendDrop = 1.0 - bdR.NetThrust / Math.Max(baseR.NetThrust, 1e-9);
+            _fails += Expect("弯管 60° 净推力掉在 8%~25%（高速下被放大）",
+                bendDrop > 0.08 && bendDrop < 0.25, true);
+            _fails += Expect("弯管比抽气更伤（4.8% 总压 > 10% 空气在高速下的等价）",
+                bdR.NetThrust < blR.NetThrust, true);
+            Console.WriteLine("  抽气 10%：{0:F2} kN｜弯 60°：{1:F2} kN｜直管：{2:F2} kN",
+                blR.NetThrust / 1000.0, bdR.NetThrust / 1000.0, baseR.NetThrust / 1000.0);
+
+            // ⑤ 型式在简单模式也真的生效：皮托在 M1.6 比轴对称吃亏
+            SimpleDesign pit = sd.Clone();
+            pit.IntakeKind = IntakeKind.Pitot;
+            SimpleResult pitR = Simple.Solve(pit, 0.0, 1.60, 1.0, -1.0, c);
+            SimpleDesign ax = sd.Clone();
+            SimpleResult axR = Simple.Solve(ax, 0.0, 1.60, 1.0, -1.0, c);
+            _fails += Expect("M1.6 皮托比轴对称吃亏", pitR.MdotAir < axR.MdotAir, true);
+            Console.WriteLine("  M1.60 轴对称 {0:F1} kg/s｜皮托 {1:F1} kg/s", axR.MdotAir, pitR.MdotAir);
+
+            // ⑥ 存档：三个新字段必须存得回来（反射扫描在别处已覆盖，这里点一次名）
+            var node = new ConfigNode(SimpleDesign.NodeName);
+            SimpleDesignPersistence.Save(bd, node);
+            SimpleDesign back = SimpleDesignPersistence.Load(node);
+            Check("管道弯曲角存得回来", back.IntakeDuctBendDeg, 60.0, 1e-6, "°");
+            _fails += Expect("喉道比与抽气也回来了",
+                Math.Abs(back.IntakeThroatRatio - bd.IntakeThroatRatio) < 1e-9
+                && Math.Abs(back.IntakeBleedFrac - bd.IntakeBleedFrac) < 1e-9, true);
         }
     }
 }

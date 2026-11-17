@@ -991,6 +991,21 @@ namespace JetForge.UI
             Slider("发动机直径", ref _simpleEdit.Diameter, 0.2f, 3.0f, "F2", " m", true);
 
             GUILayout.Space(6f);
+            GUILayout.Label("<b>进气道</b>");
+            if (Selector("  型式", ref _simpleEdit.IntakeKind, IntakeKindNames))
+            {
+                _simpleEdit.Normalize();
+                Recompute();
+            }
+            GUILayout.Label("  " + IntakeKindHint(_simpleEdit.IntakeKind));
+            Slider("喉道/捕获（0=不限流）", ref _simpleEdit.IntakeThroatRatio, 0.0f, 1.2f, "F2", "", true);
+            GUILayout.Label("　简单模式没有独立捕获直径——最大直径就是捕获直径。"
+                            + "填了喉道比才会在高马赫下按最小截面卡流量（真机就是这么被憋住的）。");
+            Slider("抽气比例", ref _simpleEdit.IntakeBleedFrac, 0.0f, 0.15f, "F3", "", true);
+            Slider("管道弯曲角", ref _simpleEdit.IntakeDuctBendDeg, 0.0f, 60.0f, "F0", "°", true);
+            GUILayout.Label("　每 10° 弯曲掉约 0.8% 总压：S 形进气道是真实的坑，不是凑数。");
+
+            GUILayout.Space(6f);
             GUILayout.Label("<b>循环目标</b>");
             if (_simpleEdit.Kind == EngineKind.Turbofan)
             {
