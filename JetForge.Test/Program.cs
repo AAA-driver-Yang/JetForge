@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using JetForge.Core;
+using JetForge.Core.Diagnostics;
 
 namespace JetForge.Test
 {
@@ -335,6 +336,14 @@ namespace JetForge.Test
             Console.WriteLine();
             Console.WriteLine("== 第 60 段 形状就是性能：管长了、喉道细了、直径大了，账上都要变 ==");
             RunShapePerformanceCases(d);
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 61 段 真激波：正激波/斜激波/锥激波，脱体判得起动 ==");
+            RunShockCases(d);
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 62 段 运行时状态审计：自己跟自己打不打架 ==");
+            RunStateAuditCases(d);
 
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
@@ -1101,6 +1110,267 @@ namespace JetForge.Test
             EngineStations st = EngineGeometry.Of(jf);
             Console.WriteLine("  JF-1 长径比 {0:F2}（真机涡扇 3~7；我们外形直径取等效捕获面积，偏胖属已知口径）",
                 st.L / (2.0 * st.MaxRadius));
+        }
+
+        /// <summary>
+        /// 第 61 段：真激波模型。
+        ///
+        /// 这一段的期望值有两类来源：一类是教科书数（正激波 M2 = 0.5774、pt 比 0.7209），
+        /// 另一类是关系（斜板比皮托强、激波模式随马赫单调掉、超过 θmax 就脱体）。
+        /// 关系和常数一起钉，才挡得住"公式抄错但单调性还在"这种错。
+        /// </summary>
+        private static void RunShockCases(EngineDesignData baseDesign)
+        {
+            // ---- 正激波：两个数直接对教科书 ----
+            double pt2 = Shock.NormalShockPtRatio(2.0);
+            double m2 = Shock.NormalShockMach(2.0);
+            Console.WriteLine("  M2 正激波：总压比 {0:F4}（教科书 0.7209）｜波后马赫 {1:F4}（教科书 0.5774）", pt2, m2);
+            Check("正激波 M2 总压比", pt2, 0.7209, 0.5);
+            Check("正激波 M2 波后马赫", m2, 0.5774, 0.5);
+            Check("马赫 1 处不该有损失", Shock.NormalShockPtRatio(1.0), 1.0, 0.01);
+            _fails += Expect("亚声速不产生激波", Shock.NormalShockPtRatio(0.6) >= 0.9999, true);
+            _fails += Expect("正激波损失随马赫单调变大",
+                Shock.NormalShockPtRatio(2.5) < Shock.NormalShockPtRatio(2.0) &&
+                Shock.NormalShockPtRatio(2.0) < Shock.NormalShockPtRatio(1.5), true);
+
+            // ---- θ-β-M：脱体门槛与弱解 ----
+            double thetaMax2 = Shock.MaxDeflectionDeg(2.0);
+            double thetaMax15 = Shock.MaxDeflectionDeg(1.5);
+            Console.WriteLine("  最大偏转角：M2 {0:F2}°（教科书 22.97）｜M1.5 {1:F2}°", thetaMax2, thetaMax15);
+            Check("M2 最大偏转角", thetaMax2, 22.97, 2.0);
+            _fails += Expect("偏转角随马赫单调升", thetaMax2 > thetaMax15, true);
+
+            double beta, mOut, ptOut;
+            bool ok = Shock.ObliqueShock(2.0, 10.0, out beta, out mOut, out ptOut);
+            Console.WriteLine("  M2 / 10° 斜激波：β {0:F2}°（教科书 39.3）｜波后 {1:F3}｜总压比 {2:F4}", beta, mOut, ptOut);
+            _fails += Expect("10° 偏转有弱解", ok, true);
+            Check("弱解激波角", beta, 39.3, 5.0);
+            _fails += Expect("斜激波后仍是超声速", mOut > 1.0, true);
+            _fails += Expect("斜激波比正激波便宜", ptOut > Shock.NormalShockPtRatio(2.0), true);
+            _fails += Expect("超过 θmax 就脱体", Shock.ObliqueShock(2.0, thetaMax2 + 5.0, out beta, out mOut, out ptOut), false);
+
+            // ---- 多级压缩：斜板该比皮托强 ----
+            double ratio;
+            // half 是**总**转角：两级 13° = 每级 6.5°。第一版按"每级都转 13°"算，
+            // 第二级正好压在 θmax 上返回 false，而 out 参数里留着第一级的值，
+            // 断言不查 bool 就会拿到一个"看起来更好"的假数。
+            bool compressionOk = Shock.CompressionsTotal(2.0, 13.0, 2, out mOut, out ratio);
+            Console.WriteLine("  M2 两级共 13° 压缩 + 结尾正激波：总压比 {0:F4}（纯正激波只剩 {1:F4}）｜有解 {2}",
+                ratio, Shock.NormalShockPtRatio(2.0), compressionOk);
+            _fails += Expect("两级压缩有弱解", compressionOk, true);
+            _fails += Expect("两级压缩优于纯正激波", ratio > Shock.NormalShockPtRatio(2.0) * 1.05, true);
+
+            // ---- 锥激波：损失按同偏角斜激波再乘一点 ----
+            double coneM, conePt = Shock.ConeShockPtRatio(2.0, 10.0, out coneM);
+            _fails += Expect("锥激波有解", conePt > 0.0, true);
+            _fails += Expect("锥激波比同偏角斜激波更亏", conePt < ptOut, true);
+
+            // ---- 接进进气道恢复：型式与模式的差异要真的显出来 ----
+            TechLevel tech = baseDesign.Tech;
+            IntakeSpec pitot = new IntakeSpec { Kind = IntakeKind.Pitot, Model = RecoveryModel.Shock };
+            IntakeSpec ramp = new IntakeSpec { Kind = IntakeKind.Ramp, Model = RecoveryModel.Shock, ThroatRatio = 0.90 };
+            double pitot2 = Intake.Recovery(pitot, tech, 2.0, 2.0);
+            double ramp2 = Intake.Recovery(ramp, tech, 2.0, 2.0);
+            Console.WriteLine("  M2 恢复系数：皮托 {0:F4}｜斜板 {1:F4}（经验曲线斜板 {2:F4}）",
+                pitot2, ramp2, Intake.Recovery(new IntakeSpec { Kind = IntakeKind.Ramp, ThroatRatio = 0.90 }, tech, 2.0, 2.0));
+            _fails += Expect("M2 斜板优于皮托", ramp2 > pitot2, true);
+            _fails += Expect("激波模式比经验曲线保守（超声速）", ramp2 < Intake.Recovery(new IntakeSpec { Kind = IntakeKind.Ramp, ThroatRatio = 0.90 }, tech, 2.0, 2.0), true);
+
+            // M=1.0 两侧必须接得上，否则面板上滑一下马赫会跳一个数
+            IntakeSpec ax = new IntakeSpec { Kind = IntakeKind.Axial, Model = RecoveryModel.Shock };
+            double below = Intake.Recovery(ax, tech, 0.999, 2.0);
+            double above = Intake.Recovery(ax, tech, 1.001, 2.0);
+            Check("跨声速两侧连续", above, below, 1.0);
+
+            // ---- 单调性：激波模式随马赫一路往下，不许中间抬头 ----
+            bool mono = true;
+            double prev = 2.0;
+            for (double mm = 1.2; mm <= 3.0; mm += 0.2)
+            {
+                double cur = Intake.Recovery(pitot, tech, mm, 2.0);
+                if (cur > prev) mono = false;
+                prev = cur;
+            }
+            _fails += Expect("皮托激波模式随马赫单调降", mono, true);
+
+            // ---- 未起动：压缩角超过这个马赫的 θmax 就脱体 ----
+            // 设计马赫 5.0 的斜板在 M1.5 上：几何角 20°，而 M1.5 的 θmax 只有 12° 上下
+            IntakeSpec steep = new IntakeSpec { Kind = IntakeKind.Ramp, Model = RecoveryModel.Shock, ThroatRatio = 0.90 };
+            double mA = Intake.RampHalfAngleDeg(IntakeKind.Ramp, 5.0);
+            bool started15 = Intake.Started(steep, 1.5, 5.0);
+            double tprUnstart = Intake.Recovery(steep, tech, 1.5, 5.0);
+            double tprShallow = Intake.Recovery(new IntakeSpec { Kind = IntakeKind.Ramp, Model = RecoveryModel.Shock, ThroatRatio = 0.90 }, tech, 1.5, 1.5);
+            Console.WriteLine("  设计 M5 的斜板几何角 {0:F1}°｜M1.5 起动 {1}｜恢复 {2:F4}（几何角合适的同型 {3:F4}）",
+                mA, started15, tprUnstart, tprShallow);
+            _fails += Expect("陡斜板在低速未起动", started15, false);
+            _fails += Expect("未起动比正常起动更亏", tprUnstart < tprShallow, true);
+            _fails += Expect("缓斜板在同马赫起动", Intake.Started(steep, 1.5, 1.5), true);
+            _fails += Expect("经验模式不报未起动", Intake.Started(new IntakeSpec { Kind = IntakeKind.Ramp }, 1.5, 5.0), true);
+
+            // ---- 交错的两次评估不许串型（P1-1 那条静态字段的虫）----
+            EngineDesignData r = baseDesign.Clone();
+            r.Intake = new IntakeSpec { Kind = IntakeKind.Ramp, CaptureDiameter = 0.9, Model = RecoveryModel.Empirical };
+            EngineDesignData p = baseDesign.Clone();
+            p.Intake = new IntakeSpec { Kind = IntakeKind.Pitot, CaptureDiameter = 0.9, Model = RecoveryModel.Empirical };
+            IntakeState sR = Intake.Evaluate(r, 2.0, 0.0);
+            IntakeState sP = Intake.Evaluate(p, 2.0, 0.0);
+            _fails += Expect("交错评估不串型式", sR.Kind == IntakeKind.Ramp && sP.Kind == IntakeKind.Pitot, true);
+
+            // ---- 状态表达：面积算不出来时不许说 Ok ----
+            EngineDesignData bad = baseDesign.Clone();
+            bad.Intake = new IntakeSpec { Kind = IntakeKind.Axial, ThroatRatio = double.NaN, CaptureDiameter = 0.8 };
+            IntakeState sBad = Intake.Evaluate(bad, 2.0, 0.0);
+            Console.WriteLine("  非法喉道比 → Ok={0}｜告警：{1}", sBad.Ok, sBad.Warning);
+            _fails += Expect("面积算不出来就 Ok=false", sBad.Ok, false);
+            _fails += Expect("失败必须带一句话", !string.IsNullOrEmpty(sBad.Warning), true);
+
+            EngineDesignData good = baseDesign.Clone();
+            good.Intake = new IntakeSpec { Kind = IntakeKind.Axial, CaptureDiameter = 0.8, ThroatRatio = 0.85 };
+            IntakeState sGood = Intake.Evaluate(good, 2.0, 0.0);
+            _fails += Expect("正常构型 Ok=true", sGood.Ok, true);
+
+            // ---- 存档：模式要能存回来 ----
+            IntakeSpec src = new IntakeSpec { Kind = IntakeKind.Cone, Model = RecoveryModel.Shock, CaptureDiameter = 0.72, ThroatRatio = 0.88 };
+            ConfigNode cn = new ConfigNode("INTAKE");
+            IntakeSpecCodec.Save(cn, src);
+            IntakeSpec back = IntakeSpecCodec.Load(cn, new IntakeSpec());
+            ExpectEq("存档回来的模型", back.Model, RecoveryModel.Shock);
+            ExpectEq("存档回来的型式", back.Kind, IntakeKind.Cone);
+        }
+
+        /// <summary>
+        /// 第 62 段：运行时状态审计。
+        ///
+        /// 这一段不验物理，只验"一份结果自己跟自己对得上吗"。以前这些矛盾一个都不会报：
+        /// `Ok=true` 时带着错误、喉道面积 0 却算出了流量、涡喷报了涵道比、NaN 让所有
+        /// `&gt; 0` 判断同时失效——面板上都是"一切正常"。
+        ///
+        /// 所以正向要跑遍所有预设（真实构型不许有一条矛盾），反向要故意造几份烂结果
+        /// （审计必须抓得住）。只做正向的话，一个永远返回空列表的审计也能全过。
+        /// </summary>
+        private static void RunStateAuditCases(EngineDesignData baseDesign)
+        {
+            // ---- 正向：全部预设的设计点 ----
+            int presets = 0, designIssues = 0, offIssues = 0, intakeIssues = 0;
+            string firstProblem = null;
+            IList<PresetInfo> all = Presets.All;
+            for (int i = 0; i < all.Count; i++)
+            {
+                EngineDesignData pd = all[i].Key == "JF-1" ? new EngineDesignData() : Presets.Build(all[i].Key);
+                if (pd == null) continue;
+                presets++;
+
+                CycleResult r = Cycle.SolveDesignPoint(pd);
+                List<StateAudit.Issue> di = StateAudit.AuditDesign(r, pd);
+                int errs = StateAudit.ErrorCount(di);
+                if (errs > 0)
+                {
+                    designIssues += errs;
+                    if (firstProblem == null)
+                        firstProblem = all[i].Key + " 设计点：" + di[0].What;
+                }
+
+                // 非设计点：低空高速到高空静止，四档
+                double[][] pts = { new[] { 0.0, 0.0 }, new[] { 0.0, 0.9 }, new[] { 8000.0, 0.8 }, new[] { 14000.0, 2.0 } };
+                for (int k = 0; k < pts.Length; k++)
+                {
+                    OffDesignResult od = OffDesign.Solve(pd, pts[k][0], pts[k][1], 1.0, 0.0);
+                    List<StateAudit.Issue> oi = StateAudit.AuditOffDesign(od, pd);
+                    int oe = StateAudit.ErrorCount(oi);
+                    if (oe > 0)
+                    {
+                        offIssues += oe;
+                        if (firstProblem == null)
+                            firstProblem = string.Format("{0} {1:F0}m/M{2:F1}：{3}", all[i].Key, pts[k][0], pts[k][1], oi[0].What);
+                        if (offIssues <= 3) Console.WriteLine(string.Format("  [非设计点] {0} {1:F0}m/M{2:F1}：{3}", all[i].Key, pts[k][0], pts[k][1], oi[0].What));
+                    }
+                }
+
+                // 进气道：四种型式 × 五档马赫（含超声速，激波模式也过一遍）
+                IntakeKind[] kinds = { IntakeKind.Axial, IntakeKind.Pitot, IntakeKind.Ramp, IntakeKind.Cone };
+                double[] machs = { 0.0, 0.6, 1.0, 1.6, 2.2 };
+                for (int ki = 0; ki < kinds.Length; ki++)
+                {
+                    for (int mi = 0; mi < machs.Length; mi++)
+                    {
+                        IntakeSpec sp = new IntakeSpec { Kind = kinds[ki], CaptureDiameter = 0.8 };
+                        IntakeSolution s = IntakeSolver.SolveAt(sp, pd, 0.0, machs[mi], 0.0, 0.0);
+                        List<StateAudit.Issue> ii = StateAudit.AuditIntake(s);
+                        int ie = StateAudit.ErrorCount(ii);
+                        if (ie > 0)
+                        {
+                            intakeIssues += ie;
+                            if (firstProblem == null)
+                                firstProblem = string.Format("{0} 进气道 {1}/M{2:F1}：{3}", all[i].Key, kinds[ki], machs[mi], ii[0].What);
+                        }
+                    }
+                }
+            }
+            Console.WriteLine("  扫了 {0} 个预设 × (设计点 + 4 档非设计点 + 20 档进气道)", presets);
+            Console.WriteLine("  矛盾条数：设计点 {0}｜非设计点 {1}｜进气道 {2}", designIssues, offIssues, intakeIssues);
+            if (firstProblem != null) Console.WriteLine("  第一条：" + firstProblem);
+            _fails += Expect("真机构型的设计点自洽", designIssues == 0, true);
+            _fails += Expect("真机构型的非设计点自洽", offIssues == 0, true);
+            _fails += Expect("真机构型的进气道自洽", intakeIssues == 0, true);
+
+            // ---- 反向：故意造烂结果，审计必须抓得住 ----
+            CycleResult okButErrors = new CycleResult();
+            okButErrors.Ok = true;
+            okButErrors.Errors.Add("故意留一条");
+            _fails += Expect("抓住「Ok 了但还带着错误」", StateAudit.ErrorCount(StateAudit.AuditDesign(okButErrors, baseDesign)) > 0, true);
+
+            CycleResult nanThrust = CycleResultLike(baseDesign);
+            nanThrust.Thrust = double.NaN;
+            _fails += Expect("抓住「推力是 NaN」", StateAudit.ErrorCount(StateAudit.AuditDesign(nanThrust, baseDesign)) > 0, true);
+
+            CycleResult phantomBypass = CycleResultLike(baseDesign);
+            phantomBypass.MdotAir = 100.0; phantomBypass.MdotCore = 100.0;
+            phantomBypass.Bpr = 0.6; phantomBypass.Thrust = 50000.0;
+            EngineDesignData turbojet = new EngineDesignData();
+            turbojet.Kind = EngineKind.Turbojet;
+            turbojet.Fan.Diameter = 0.0;
+            _fails += Expect("抓住「涡喷报涵道比」", StateAudit.ErrorCount(StateAudit.AuditDesign(phantomBypass, turbojet)) > 0, true);
+
+            IntakeSolution deadThroat = new IntakeSolution();
+            deadThroat.Valid = true;
+            deadThroat.ThroatArea = 0.0;
+            deadThroat.CaptureArea = 0.5;
+            deadThroat.FaceArea = 0.4;
+            deadThroat.Tpr = 0.95;
+            deadThroat.FaceMach = 0.5;
+            _fails += Expect("抓住「喉道面积 0 还标 Valid」", StateAudit.ErrorCount(StateAudit.AuditIntake(deadThroat)) > 0, true);
+
+            IntakeSolution overUnity = new IntakeSolution();
+            overUnity.Valid = true;
+            overUnity.Tpr = 1.20;
+            overUnity.ThroatArea = 0.4;
+            overUnity.CaptureArea = 0.6;
+            overUnity.FaceArea = 0.4;
+            overUnity.FaceMach = 0.5;
+            _fails += Expect("抓住「总压恢复大于 1」", StateAudit.ErrorCount(StateAudit.AuditIntake(overUnity)) > 0, true);
+
+            IntakeSolution freeAir = new IntakeSolution();
+            freeAir.Valid = true;
+            freeAir.Tpr = 0.95;
+            freeAir.ThroatArea = 0.4;
+            freeAir.CaptureArea = 0.6;
+            freeAir.FaceArea = 0.4;
+            freeAir.FaceMach = 0.5;
+            freeAir.RequiredMassFlow = 50.0;
+            freeAir.CapturedMassFlow = 80.0;   // 比需求还多
+            freeAir.AvailableMassFlow = 90.0;
+            _fails += Expect("抓住「捕获超过需求」", StateAudit.ErrorCount(StateAudit.AuditIntake(freeAir)) > 0, true);
+
+            // 审计自己不许造假：干净的结果必须一条都不报
+            IntakeSolution clean = IntakeSolver.SolveAt(new IntakeSpec { Kind = IntakeKind.Ramp, CaptureDiameter = 0.8 }, baseDesign, 0.0, 2.0, 0.0, 0.0);
+            _fails += Expect("干净结果不许误报", StateAudit.ErrorCount(StateAudit.AuditIntake(clean)) == 0, true);
+            Console.WriteLine("  " + StateAudit.Summarize(StateAudit.AuditIntake(clean)));
+        }
+
+        /// <summary>造一份"看着像正常解"的 CycleResult，只改要测的那一项。</summary>
+        private static CycleResult CycleResultLike(EngineDesignData d)
+        {
+            return Cycle.SolveDesignPoint(d) ?? new CycleResult();
         }
 
         private static int Expect(string label, bool got, bool want)

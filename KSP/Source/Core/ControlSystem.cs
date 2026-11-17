@@ -84,12 +84,8 @@ namespace JetForge.Core
             return want > max ? max : want;
         }
 
-        /// <summary>设计要的控制系统这个年代做不出来吗（用于判据）。</summary>
-        public static bool OutOfEra(EngineDesignData d)
-        {
-            if (d == null) return false;
-            return d.Control > Allowed(d.Tech);
-        }
+        // 这儿曾有个 `OutOfEra(d)`：`d.Control > Allowed(d.Tech)`。判据里 `Criteria.CheckControl`
+// 早就自己写成同一个比较（还顺手给出人话解释），这个副本永远没人调，删掉省得两处各走各的。
 
         /// <summary>
         /// 走一步控制。返回真正送进解算器的油门。

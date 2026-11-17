@@ -566,6 +566,7 @@ namespace JetForge.UI
         }
 
         private static readonly string[] IntakeKindNames = { "轴对称 axial", "皮托 pitot", "斜板 ramp", "锥体 cone" };
+        private static readonly string[] RecoveryModelNames = { "经验曲线（老口径）", "真激波（θ-β-M）" };
 
         /// <summary>
         /// 进气道：独立零件，独立一页。
@@ -585,6 +586,23 @@ namespace JetForge.UI
 
             Selector("  型式", ref sp.Kind, IntakeKindNames);
             GUILayout.Label("  " + Intake.KindNameOf(sp.Kind) + "：" + IntakeKindHint(sp.Kind));
+
+            // 超声速模型：缺省经验曲线是为了让老存档读数一个数都不动，
+            // 想按真激波算得玩家自己按一下——换了之后 Ma1.5 以上的恢复会明显低一截，那是物理。
+            Selector("  超声速模型", ref sp.Model, RecoveryModelNames);
+            double dMach = Intake.DesignMachOf(sp, _edit.DesignMach);
+            if (sp.Model == RecoveryModel.Shock)
+            {
+                double halfDeg = Intake.RampHalfAngleDeg(sp.Kind, dMach);
+                GUILayout.Label(string.Format("    真激波：正激波 + 斜激波系（θ-β-M）+ 结尾正激波。压缩角 {0:F1}°（按设计 M{1:F2} 定）",
+                    halfDeg, dMach));
+                GUILayout.Label(string.Format("    θmax：M1.5 {0:F1}°｜M2 {1:F1}°｜M3 {2:F1}°——压缩角超过它激波就脱体，恢复按正激波算",
+                    Shock.MaxDeflectionDeg(1.5), Shock.MaxDeflectionDeg(2.0), Shock.MaxDeflectionDeg(3.0)));
+            }
+            else
+            {
+                GUILayout.Label("    经验曲线：MIL-E-5008B 拟合。Ma1.5 以上偏乐观（真激波会低一截），但老存档读数逐位不变");
+            }
 
             GUILayout.Space(6f);
             GUILayout.Label("尺寸");

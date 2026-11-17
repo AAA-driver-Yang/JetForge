@@ -149,8 +149,11 @@ namespace JetForge.Core
             s.Pt0 = pt0; s.Tt0 = tt0;
 
             // ---- 恢复系数：老口径原封不动，只在这里叠一层"管道弯了多少"的损失 ----
+            // 设计马赫要递给恢复函数：真激波模式下压缩角由**设计**马赫定（几何是死的），
+            // 不能拿当前马赫当几何角，否则同一台机器在不同速度上会"变形"。
+            double designMach = Intake.DesignMachOf(spec, d != null ? d.DesignMach : double.NaN);
             double tpr = Intake.Recovery(spec, techOverride != null ? techOverride
-                                                           : (d != null ? d.Tech : TechLevel.Get("1970s")), mach);
+                                                           : (d != null ? d.Tech : TechLevel.Get("1970s")), mach, designMach);
             double bend = Math.Min(Math.Max(spec.DuctBendDeg, 0.0), 60.0);
             // 每 10° 弯约 0.8% 总压损失（S 形进气道是真实存在的坑，不是凑数）
             double bendLoss = BendLoss(bend);
@@ -212,10 +215,17 @@ namespace JetForge.Core
                 s.Warn(string.Format("喉道壅塞：要 {0:F1} kg/s，喉道只能过 {1:F1} kg/s（面马赫 {2:F2} 太高或喉道比太小）",
                     s.RequiredMassFlow, throatCap, faceMach));
 
-            // ---- 起动状态：只在有真实激波模型之前做一个保守判定 ----
-            s.Started = !(mach > 2.0 && (spec.Kind == IntakeKind.Pitot || spec.Kind == IntakeKind.Cone) && tpr < 0.72);
+            // ---- 起动状态 ----
+            // 真激波模式用几何判据：压缩角超过 θmax 就是脱体（这才是"未起动"的物理含义）。
+            // 经验模式保留老口径（M>2 且皮托/锥体且恢复低于 0.72），一个字都不改——
+            // 老存档的每一条读数都得跟 381182e 逐位相同，包括这条保守判定。
+            s.Started = spec.Model == RecoveryModel.Shock
+                ? Intake.Started(spec, mach, designMach)
+                : !(mach > 2.0 && (spec.Kind == IntakeKind.Pitot || spec.Kind == IntakeKind.Cone) && tpr < 0.72);
             s.Unstarted = !s.Started;
-            if (s.Unstarted) s.Warn("进气道未起动（激波贴在唇口外）：恢复系数按未起动值给");
+            if (s.Unstarted)
+                s.Warn(string.Format("进气道未起动：几何压缩角 {0:F1}° 超过 M{1:F2} 的 θmax {2:F1}°，激波脱体（恢复按正激波 {3:F3}）",
+                    Intake.RampHalfAngleDeg(spec.Kind, designMach), mach, Shock.MaxDeflectionDeg(mach), tpr));
             string incWarn = Intake.IncidenceWarning(spec.Kind, cross, mach);
             if (incWarn != null) s.Warn(incWarn);
 

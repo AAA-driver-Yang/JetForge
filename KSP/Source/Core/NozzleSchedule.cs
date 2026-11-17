@@ -39,12 +39,9 @@ namespace JetForge.Core
             return c.A8 * (1.0 + AbAreaGain * f);
         }
 
-        /// <summary>收扩喷管的出口面积按同一比例跟着开，面积比保持不变。</summary>
-        public static double AreaRatio(EngineDesignData d, DesignConstants c, double abFrac)
-        {
-            if (c == null) return 1.0;
-            return Math.Max(c.NozzleAreaRatio, 1.0);
-        }
+        // 这里曾有一个 `AreaRatio(d, c, abFrac)`：签名带 `abFrac` 却完全不看它，
+// 永远返回 `max(NozzleAreaRatio, 1)`。名字像"随加力变的面积比"，实际是个常量 getter，
+// 谁调谁误会，已删。要看面积比直接读 `DesignConstants.NozzleAreaRatio`。
 
         /// <summary>给判据/状态栏用的一句话。</summary>
         public static string Describe(EngineDesignData d)

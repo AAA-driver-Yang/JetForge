@@ -98,6 +98,20 @@ namespace JetForge.UI
             GUILayout.EndHorizontal();
             Row("  " + HintOf(sp.Kind));
 
+            // ---- 超声速模型 ----
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("超声速模型", GUILayout.Width(90f));
+            bool empirical = sp.Model == RecoveryModel.Empirical;
+            if (GUILayout.Toggle(empirical, "经验曲线", GUILayout.Width(100f))) sp.Model = RecoveryModel.Empirical;
+            if (GUILayout.Toggle(!empirical, "真激波", GUILayout.Width(100f))) sp.Model = RecoveryModel.Shock;
+            GUILayout.EndHorizontal();
+            double dm = Intake.DesignMachOf(sp, double.NaN);
+            Row(sp.Model == RecoveryModel.Shock
+                ? string.Format("  真激波：压缩角 {0:F1}°（按设计 M{1:F2} 定）｜M2 的 θmax {2:F1}°、M1.5 只有 {3:F1}°，超了就脱体",
+                    Intake.RampHalfAngleDeg(sp.Kind, dm), dm,
+                    Shock.MaxDeflectionDeg(2.0), Shock.MaxDeflectionDeg(1.5))
+                : "  经验曲线：MIL-E-5008B 拟合，Ma1.5 以上明显偏乐观（真激波会低一截）");
+
             // ---- 几何与损失 ----
             Slider("捕获直径 m", 0.0, 3.0, ref sp.CaptureDiameter, "F2", "（0 = 缺省 0.6 m）");
             Slider("喉道/捕获", 0.0, 1.2, ref sp.ThroatRatio, "F2", "（0 = 按型式：皮托 0.95/斜板 0.90/锥体 0.88/轴对称 0.85）");
@@ -138,6 +152,12 @@ namespace JetForge.UI
             Row(string.Format("  总压恢复 {0:F3}｜面马赫 {1:F2}｜畸变 {2:F3}", s.Tpr, s.FaceMach, s.DistortionIndex));
             Row(string.Format("  需求 {0:F1} kg/s｜可用 {1:F1} kg/s｜溢流 {2:F1} kg/s",
                 s.RequiredMassFlow, s.AvailableMassFlow, s.SpillageMassFlow));
+            // 这三个数以前算完就扔掉：喉道余量（负 = 喉道跟不上需求）、
+            // 喉道/出口面积比（面马赫是被它卡住的）、进气道阻力（溢流按动量估的）。
+            // 玩家看到"推力掉了"，答案多半在这三行里。
+            Row(string.Format("  喉道余量 {0:P1}（{1}）｜喉道/出口 {2:F2}｜溢流阻力 {3:F0} N",
+                s.ThroatMargin, s.ThroatChoked ? "壅塞" : "不壅塞",
+                s.AreaRatioThroatFace, s.InletDrag));
             Row("  状态：" + StateText(s));
             for (int i = 0; i < s.Warnings.Count; i++) Row("  · " + s.Warnings[i]);
 

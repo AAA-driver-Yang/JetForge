@@ -79,16 +79,6 @@ namespace JetForge.Core
             get { return Findings.Where(f => f.LevelValue == JetForge.Core.Level.Warn).ToList(); }
         }
 
-        public Dictionary<string, List<Finding>> ByLevel()
-        {
-            Dictionary<string, List<Finding>> d = new Dictionary<string, List<Finding>>();
-            d[JetForge.Core.Level.Fail] = new List<Finding>();
-            d[JetForge.Core.Level.Warn] = new List<Finding>();
-            d[JetForge.Core.Level.Ok] = new List<Finding>();
-            foreach (Finding f in Findings) d[f.LevelValue].Add(f);
-            return d;
-        }
-
         public List<string> Lines(bool showOk = true)
         {
             List<string> o = new List<string>();

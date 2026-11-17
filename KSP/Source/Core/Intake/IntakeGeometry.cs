@@ -190,7 +190,7 @@ namespace JetForge.Core
             double outerR = Math.Max(s.RCapture + s.LipRadius * 1.2, s.RFace * 0.98);
             BuildDuct(s, sp);
             BuildCowl(s, sp, outerR);
-            BuildCenterBody(s, sp, sp.FaceMachDesign > 0.0 ? 1.0 + sp.FaceMachDesign : 0.9);
+            BuildCenterBody(s, sp, Intake.DesignMachOf(sp, double.NaN));
             return s;
         }
 

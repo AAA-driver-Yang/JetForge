@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace JetForge.Core
@@ -84,11 +84,8 @@ namespace JetForge.Core
         /// · 火焰筒太短 → 驻留时间不够，燃烧效率掉（L/H &lt; 1.6 开始罚，1.0 时约 0.83 倍）
         /// · 火焰筒太长 → 摩擦与掺混损失上来（L/H &gt; 3.5 之后每 0.5 加 0.6 点压损）
         /// · 罐式/罐环 → 各罐之间存在温度不均，涡轮进口热点更明显（pattern factor 更大）
+        /// 实现在下方 `BurnerPerformance`。（原先还有一层 `BurnerPerfOf` 纯转发，已删。）
         /// </summary>
-        public static BurnerPerf BurnerPerfOf(BurnerSpec b)
-        {
-            return BurnerPerformance(b);
-        }
 
         private static readonly Dictionary<AfterburnerKind, double[]> AbTypes =
             new Dictionary<AfterburnerKind, double[]>

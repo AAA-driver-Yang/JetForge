@@ -31,6 +31,8 @@ namespace JetForge.Core
             node.SetValue("ductBend", F(sp.DuctBendDeg), true);
             node.SetValue("alpha", F(sp.AlphaDeg), true);
             node.SetValue("beta", F(sp.BetaDeg), true);
+            // 新键：老存档里没有它 = 走 Empirical（缺省），所以读回来还是老曲线，读数不变
+            node.SetValue("recoveryModel", sp.Model.ToString(), true);
         }
 
         /// <summary>
@@ -50,7 +52,15 @@ namespace JetForge.Core
             sp.DuctBendDeg = D(node, "ductBend", sp.DuctBendDeg);
             sp.AlphaDeg = D(node, "alpha", sp.AlphaDeg);
             sp.BetaDeg = D(node, "beta", sp.BetaDeg);
+            sp.Model = ParseModel(node.GetValue("recoveryModel"), sp.Model);
             return sp;
+        }
+
+        public static RecoveryModel ParseModel(string s, RecoveryModel fallback)
+        {
+            if (string.IsNullOrEmpty(s)) return fallback;
+            try { return (RecoveryModel)Enum.Parse(typeof(RecoveryModel), s.Trim(), true); }
+            catch { return fallback; }
         }
 
         public static IntakeKind ParseKind(string s, IntakeKind fallback)

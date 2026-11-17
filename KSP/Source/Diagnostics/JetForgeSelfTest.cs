@@ -6,6 +6,7 @@ using System.IO;
 using System.Text;
 using UnityEngine;
 using JetForge.Core;
+using JetForge.Core.Diagnostics;
 using JetForge.FX;
 using JetForge.KSP;
 using JetForge.UI;
@@ -159,6 +160,25 @@ namespace JetForge.Diagnostics
                     od.N2Pct, od.NCorrected * 100.0, od.MdotAir, od.Opr, od.T4, od.Thrust / 1000.0, od.Sfc, od.Governed));
             }
             catch (Exception e) { Log("非设计点异常: " + e); }
+
+            yield return null;
+
+            try
+            {
+                // 运行时状态审计：看结果自己跟自己对不对得上，不改任何物理。
+                // "Ok 了却带着错误"、"推力是 NaN"、"涡喷报了涵道比"、"喉道面积 0 还算出流量"
+                // 这类自相矛盾以前在面板上都长得像"一切正常"，所以这一行必须每天自检时念一遍。
+                List<StateAudit.Issue> di = StateAudit.AuditDesign(dp, design);
+                OffDesignResult odAudit = OffDesign.Solve(design, 0.0, 0.0, 1.0, 0.0, c);
+                List<StateAudit.Issue> oi = StateAudit.AuditOffDesign(odAudit, design);
+                IntakeSolution isl = IntakeSolver.SolveAt(design.Intake, design, 0.0, 2.0, 0.0, 0.0);
+                List<StateAudit.Issue> ii = StateAudit.AuditIntake(isl);
+                Log(string.Format("状态审计：设计点 {0}｜非设计点 {1}｜进气道 M2 {2}｜算错共 {3} 条",
+                    StateAudit.Summarize(di), StateAudit.Summarize(oi), StateAudit.Summarize(ii),
+                    StateAudit.ErrorCount(di) + StateAudit.ErrorCount(oi) + StateAudit.ErrorCount(ii)));
+                foreach (string ln in StateAudit.Lines(ii)) Log("  " + ln);
+            }
+            catch (Exception e) { Log("状态审计异常: " + e.Message); }
 
             yield return null;
 

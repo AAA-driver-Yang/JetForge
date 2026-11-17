@@ -180,10 +180,8 @@ namespace JetForge.Core
             return Math.PI / 4.0 * tipDiameter * tipDiameter * (1.0 - hubTipRatio * hubTipRatio);
         }
 
-        public static double TurbineThroatArea(TurbineSpec spec, double hubTipRatio = 0.75)
-        {
-            return AnnulusArea(spec.TipDiameter, hubTipRatio) * 0.8;
-        }
+        // 涡轮喉道面积在这里没有单列函数：喉道由 `Sections` 与设计常量反解，
+        // 曾经那个 `TurbineThroatArea`（环形面积 ×0.8）从来没被调用，已删。
 
         // ------------------------------------------------------------------
 
@@ -1062,6 +1060,17 @@ namespace JetForge.Core
             res.N1Pct = ReadNamed(named, "N1%");
             res.N2Pct = ReadNamed(named, "N2%");
             res.N3Pct = ReadNamed(named, "N3%");
+
+            // 物理转速超 105% 时把话说清楚（不改数）：部件特性按换算转速限，
+            // 高空高速来流总温高，物理转速本来就会高过 100%。但真机还有一道
+            // 物理超转限油，本模型没有——所以要明确告诉玩家"这不是限住了"。
+            foreach (KeyValuePair<int, double> kv in res.SpeedPct)
+            {
+                if (kv.Value > 105.0 && GasState.IsFinite(kv.Value))
+                    res.Warnings.Add(string.Format(
+                        "轴 {0} 物理转速 {1:F1}%（设计点 100%）：模型限的是换算转速 N/√θ，真机会限油；长时间这样飞等于超转",
+                        kv.Key, kv.Value));
+            }
 
             // ---- 判据 ----
             if (t4v2 > tech.T4Limit + 1.0)

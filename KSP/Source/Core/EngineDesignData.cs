@@ -395,18 +395,9 @@ namespace JetForge.Core
             return dc > 0.0 ? dc : Math.Max(InletDiameter * 0.7, 0.05);
         }
 
-        /// <summary>轴上挂的所有叶轮的总直径上限（判据与转速用的粗几何量）。</summary>
-        public double MaxTipDiameterOnShaft(int shaft)
-        {
-            double m = 0.0;
-            if (HasFan && Fan.Shaft == shaft) m = Math.Max(m, Fan.Diameter);
-            if (Lpc.Stages > 0 && Lpc.Shaft == shaft) m = Math.Max(m, Lpc.TipDiameter);
-            if (Hpc.Stages > 0 && Hpc.Shaft == shaft) m = Math.Max(m, Hpc.TipDiameter);
-            if (Hpt.Stages > 0 && Hpt.Shaft == shaft) m = Math.Max(m, Hpt.TipDiameter);
-            if (Ipt.Stages > 0 && Ipt.Shaft == shaft) m = Math.Max(m, Ipt.TipDiameter);
-            if (Lpt.Stages > 0 && Lpt.Shaft == shaft) m = Math.Max(m, Lpt.TipDiameter);
-            return m;
-        }
+        // `MaxTipDiameterOnShaft(shaft)` 曾放在这里：逐部件取同轴最大直径。
+        // 现在这件事由 `Core/Arch/ShaftSet.cs` 与 `Core/EngineGeometry.cs` 各按自己的口径做，
+        // 这个副本没人调用（也没覆盖分流环/加力段），留着只会让人以为它才是准的，已删。
 
         public EngineDesignData Clone()
         {

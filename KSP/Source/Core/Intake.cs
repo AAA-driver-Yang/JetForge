@@ -24,6 +24,16 @@ namespace JetForge.Core
         Cone = 3,
     }
 
+    /// <summary>超声速段的总压恢复模型。</summary>
+    public enum RecoveryModel
+    {
+        /// <summary>MIL-E-5008B 经验曲线 + 型式增益。老口径，缺省。</summary>
+        Empirical = 0,
+
+        /// <summary>真激波解：正激波 / 斜激波 θ-β-M / 锥激波，含脱体（未起动）判定。</summary>
+        Shock = 1,
+    }
+
     /// <summary>
     /// 一台发动机的进气道参数。
     ///
@@ -76,6 +86,17 @@ namespace JetForge.Core
 
         /// <summary>侧滑角（度，-20~20）。同迎角，但权重打个七折——侧滑对流场的不对称影响小一些。</summary>
         public double BetaDeg = 0.0;
+
+        /// <summary>
+        /// 超声速段用哪套模型算总压恢复。
+        ///
+        /// Empirical（缺省）是 MIL-E-5008B 那条经验曲线 + 型式增益，**老存档、老预设的全包线读数靠它保持一分不变**。
+        /// Shock 是 `Core/Intake/Shock.cs` 里的真激波解：正激波、斜激波 θ-β-M、锥激波。
+        ///
+        /// 为什么不直接把 Shock 设成缺省：两套模型在 M2 上差得很多（皮托 0.72 对 0.93），
+        /// 一换，所有超声速预设的推力会集体掉一截。这种"改物理"的事得让玩家自己按下按钮。
+        /// </summary>
+        public RecoveryModel Model = RecoveryModel.Empirical;
 
         public IntakeSpec Clone() { return (IntakeSpec)MemberwiseClone(); }
 
@@ -133,6 +154,9 @@ namespace JetForge.Core
     public struct IntakeState
     {
         public bool Ok;
+        public IntakeKind Kind;     // 这份结果对应哪种型式（以前是静态字段，交错评估会串型）
+        public RecoveryModel Model; // 这份结果的超声速段用的是哪套模型
+        public bool Started;        // 激波挂住了没有（Empirical 模式恒 true）
         public double Tpr;          // 总压恢复系数
         public double FaceMach;     // 迎面马赫（决定流量）
         public double ThroatArea;   // 喉道面积 m²（决定流量）
@@ -143,15 +167,12 @@ namespace JetForge.Core
 
         public string Describe()
         {
-            return string.Format("进气道 {0}｜恢复 {1:F3}｜迎面 Ma {2:F2}｜喉道 ⌀{3:F2} m｜捕获 ⌀{4:F2} m｜流量 ×{5:F2}{6}",
-                Intake.KindNameOf(_kind), Tpr, FaceMach,
+            return string.Format("进气道 {0}｜恢复 {1:F3}｜迎面 Ma {2:F2}｜喉道 ⌀{3:F2} m｜捕获 ⌀{4:F2} m｜流量 ×{5:F2}{6}{7}",
+                Intake.KindNameOf(Kind), Tpr, FaceMach,
                 Math.Sqrt(4.0 * ThroatArea / Math.PI), Math.Sqrt(4.0 * CaptureArea / Math.PI), FlowFactor,
+                Started ? "" : "｜未起动",
                 string.IsNullOrEmpty(Warning) ? "" : "｜" + Warning);
         }
-
-        // Describe 要报型式名，但结构体里不该再存一份 spec；用静态字段记住最近一次的类型即可
-        // （只在日志/自检里用，不参与计算）。这样 struct 保持可复制、不引引用。
-        internal static IntakeKind _kind;
     }
 
     /// <summary>
@@ -259,22 +280,143 @@ namespace JetForge.Core
             return string.Format("横向角 {0:F0}°：喉道一侧的唇口内壁开始分离，进气道在吞自己的尾流", x);
         }
 
+        /// <summary>亚声速（含 M=1.0 那一点）的管道恢复。四型式共用一份，Shock 模式也拿它当管道项。</summary>
+        private static double DuctRecovery(IntakeSpec sp, TechLevel tech)
+        {
+            switch (sp.Kind)
+            {
+                case IntakeKind.Pitot: return tech.IntakeTprSub * 0.995;   // 0.985 左右
+                case IntakeKind.Ramp: return tech.IntakeTprSub * 0.975;
+                case IntakeKind.Cone: return tech.IntakeTprSub * 0.975;
+                default: return tech.IntakeTprSub;                          // 轴对称：旧行为
+            }
+        }
+
+        /// <summary>
+        /// 压缩面每级的偏转角（度）。由**设计马赫**定，与 `IntakeGeometry.BuildCenterBody` 画外形用的是同一个公式——
+        /// 图上画的锥角必须就是性能里算的那个角，否则"按形状算性能"是假的。
+        /// </summary>
+        public static double RampHalfAngleDeg(IntakeKind kind, double designMach)
+        {
+            if (kind == IntakeKind.Pitot) return 0.0;      // 皮托没有压缩面
+            // 0 或非有限 = 没给设计马赫：与 BuildCenterBody 一样按 0.9 处理，
+            // 不在这里另编一个缺省值，否则图和数就是两个角。
+            double md = GasState.IsFinite(designMach) && designMach > 0.0 ? designMach : 0.9;
+            return Math.Min(Math.Max(8.0 + 5.0 * (md - 1.0), 6.0), 20.0);
+        }
+
+        /// <summary>
+        /// 这台机器该按哪个马赫定压缩角。整机用 `DesignMach`；**独立零件没有设计马赫**，
+        /// 就只能拿它自己的设计迎面马赫反推一个（`1 + FaceMach`）——这样画的锥角和算的锥角
+        /// 是同一个数，不会出现"图上 12°、性能里当 15°"。
+        /// </summary>
+        public static double DesignMachOf(IntakeSpec spec, double engineDesignMach)
+        {
+            // 整机把真实的设计马赫原样传进来（哪怕是 0 = 没设），RampHalfAngleDeg 自己会落到 0.9。
+            if (GasState.IsFinite(engineDesignMach)) return engineDesignMach;
+            IntakeSpec sp = (spec ?? new IntakeSpec()).Resolved();
+            double face = sp.FaceMachDesign > 0.0 ? sp.FaceMachDesign : 0.5;
+            return Math.Min(Math.Max(1.0 + face, 1.05), 2.6);
+        }
+
+        /// <summary>
+        /// 激波挂住了没有。挂不住 = 未起动/亚临界：气流在唇口外就怂了，多余的那部分流量只能溢掉。
+        /// Empirical 模式恒 true（那条曲线里没有"起动"这个概念，别凭空给老口径加戏）。
+        /// </summary>
+        public static bool Started(IntakeSpec spec, double mach, double designMach)
+        {
+            IntakeSpec sp = (spec ?? new IntakeSpec()).Resolved();
+            if (sp.Model != RecoveryModel.Shock || mach <= 1.0) return true;
+            if (sp.Kind == IntakeKind.Pitot) return true;   // 只吃正激波，没有"脱体"这回事
+            double md = GasState.IsFinite(designMach) && designMach > 1.0 ? designMach : mach;
+            double half = RampHalfAngleDeg(sp.Kind, md);
+            double thetaMax = Shock.MaxDeflectionDeg(mach);
+            return thetaMax > 1e-3 && half <= thetaMax;
+        }
+
+        /// <summary>
+        /// 真激波解。流程：
+        ///   皮托   → 一道正激波
+        ///   轴对称 → 单锥激波 + 结尾正激波
+        ///   锥体   → 锥激波 + 唇口再压一次（0.6 倍角）+ 结尾正激波
+        ///   斜板   → 两级斜激波 + 结尾正激波
+        /// 最后统一乘亚声速管道项，这样 M=1.0 两侧严丝合缝（M=1 时激波损失为 1）。
+        /// 几何角挂不住（`half > θmax`）→ 按脱体处理：正激波 + 额外 8% 损失。
+        /// </summary>
+        public static double ShockRecovery(IntakeSpec spec, TechLevel tech, double mach, double designMach)
+        {
+            IntakeSpec sp = (spec ?? new IntakeSpec()).Resolved();
+            if (tech == null) tech = new TechLevel();
+            double duct = DuctRecovery(sp, tech);
+            if (!GasState.IsFinite(mach) || mach <= 1.0) return duct;
+
+            double md = GasState.IsFinite(designMach) && designMach > 1.0 ? designMach : mach;
+            double half = RampHalfAngleDeg(sp.Kind, md);
+            // 脱体：正激波 + 溢流/分离的额外损失。
+            // 那个额外损失必须随马赫长出来：M→1 时正激波本身几乎没有损失，
+            // 写死 0.92 会让 0.999→1.001 之间凭空跳掉 8%（面板上滑一下马赫就掉一格恢复）。
+            double bowPenalty = 1.0 - 0.10 * Math.Min(Math.Max((mach - 1.0) / 1.0, 0.0), 1.0);
+            double bow = Shock.NormalShockPtRatio(mach) * bowPenalty;
+            double pt;
+
+            if (sp.Kind == IntakeKind.Pitot)
+            {
+                pt = Shock.NormalShockPtRatio(mach);
+            }
+            else if (!Started(sp, mach, md))
+            {
+                pt = bow;
+            }
+            else if (sp.Kind == IntakeKind.Ramp)
+            {
+                double mAt, ratio;
+                // half 是这套压缩面的**总**转角，两级按级均分（每级 6.5° 而不是每级 13°）
+                pt = Shock.CompressionsTotal(mach, half, 2, out mAt, out ratio) ? ratio : bow;
+            }
+            else if (sp.Kind == IntakeKind.Cone)
+            {
+                double m2, cone = Shock.ConeShockPtRatio(mach, half, out m2);
+                if (cone < 0.0) { pt = bow; }
+                else
+                {
+                    // 唇口那道二级压缩：锥后流场还没完全对正，再压 0.6 倍角
+                    double beta, m3, pt3;
+                    if (m2 > 1.05 && Shock.ObliqueShock(m2, half * 0.6, out beta, out m3, out pt3))
+                    {
+                        cone *= pt3; m2 = m3;
+                    }
+                    pt = cone * Shock.NormalShockPtRatio(m2);
+                }
+            }
+            else   // Axial：一根固定中心锥，单级
+            {
+                double m2, cone = Shock.ConeShockPtRatio(mach, half, out m2);
+                pt = cone < 0.0 ? bow : cone * Shock.NormalShockPtRatio(m2);
+            }
+
+            double tpr = pt * duct;
+            if (tpr > 0.99) tpr = 0.99;
+            if (tpr < 0.30) tpr = 0.30;      // 比 0.30 低已经不是"恢复差"，是这台机器根本不该在这里飞
+            return tpr;
+        }
+
         /// <summary>总压恢复系数（随马赫连续）。`null` 的 spec 走轴对称缺省，等价于旧行为。</summary>
         public static double Recovery(IntakeSpec spec, TechLevel tech, double mach)
+        {
+            return Recovery(spec, tech, mach, double.NaN);
+        }
+
+        /// <summary>
+        /// 同上，额外给一个**设计马赫**：Shock 模式要靠它定压缩角（几何是死的，来流是活的）。
+        /// 传 NaN = 按当前马赫当设计点，等于"这台机器就是为这个马赫设计的"（零件没有设计马赫时用这个）。
+        /// </summary>
+        public static double Recovery(IntakeSpec spec, TechLevel tech, double mach, double designMach)
         {
             IntakeSpec sp = (spec ?? new IntakeSpec()).Resolved();
             if (tech == null) tech = new TechLevel();
 
-            if (mach <= 1.0)
-            {
-                switch (sp.Kind)
-                {
-                    case IntakeKind.Pitot: return tech.IntakeTprSub * 0.995;   // 0.985 左右
-                    case IntakeKind.Ramp: return tech.IntakeTprSub * 0.975;
-                    case IntakeKind.Cone: return tech.IntakeTprSub * 0.975;
-                    default: return tech.IntakeTprSub;                          // 轴对称：旧行为
-                }
-            }
+            if (mach <= 1.0) return DuctRecovery(sp, tech);
+            if (sp.Model == RecoveryModel.Shock) return ShockRecovery(sp, tech, mach, designMach);
 
             double baseRec = tech.IntakeTpr(mach);
             double x = mach - 1.0;
@@ -307,17 +449,55 @@ namespace JetForge.Core
             IntakeState st = new IntakeState();
             IntakeSpec sp = d != null && d.Intake != null ? d.Intake.Resolved() : new IntakeSpec().Resolved();
             TechLevel tech = d != null && d.Tech != null ? d.Tech : new TechLevel();
-            IntakeState._kind = sp.Kind;
+            double md = d != null ? d.DesignMach : double.NaN;
 
-            st.Ok = true;
-            st.Tpr = Recovery(sp, tech, mach);
+            st.Kind = sp.Kind;
+            st.Model = sp.Model;
+            st.Tpr = Recovery(sp, tech, mach, md);
             st.FaceMach = faceMachOverride > 0.0 ? faceMachOverride : sp.FaceMachDesign;
             st.ThroatArea = d != null ? ThroatAreaOf(d) : 0.0;
             st.CaptureArea = d != null ? CaptureAreaOf(d) : 0.0;
             double bleed = sp.BleedFrac < 0.0 ? 0.0 : (sp.BleedFrac > 0.15 ? 0.15 : sp.BleedFrac);
             st.FlowFactor = 1.0 - bleed;
-            st.Note = string.Format("{0}｜喉道/捕获 {1:F2}", IntakeSpec.KindName(sp.Kind), sp.ThroatRatio);
-            st.Warning = Mismatch(d, sp);
+            st.Started = Started(sp, mach, md);
+            st.Note = string.Format("{0}｜喉道/捕获 {1:F2}{2}", IntakeSpec.KindName(sp.Kind), sp.ThroatRatio,
+                sp.Model == RecoveryModel.Shock
+                    ? string.Format("｜激波 {0:F1}° / θmax {1:F1}°", RampHalfAngleDeg(sp.Kind, md), Shock.MaxDeflectionDeg(mach))
+                    : "｜经验曲线");
+
+            // 合法性：以前这里无条件 Ok=true，于是"面积算成 0"和"一切都好"长得一模一样，
+            // 下游拿着 0 面积去算流量，算出 0 推力，报表上只说"飞不动"。现在把话说清楚。
+            st.Ok = true;
+            if (d != null)
+            {
+                if (!GasState.IsFinite(st.ThroatArea) || st.ThroatArea <= 0.0)
+                {
+                    st.Ok = false;
+                    st.Warning = string.Format("喉道面积 {0:F3} m²（不是正数），进气道吞不了任何流量", st.ThroatArea);
+                }
+                else if (!GasState.IsFinite(st.CaptureArea) || st.CaptureArea <= 0.0)
+                {
+                    st.Ok = false;
+                    st.Warning = string.Format("捕获面积 {0:F3} m²（不是正数），唇口没张开", st.CaptureArea);
+                }
+                else if (!GasState.IsFinite(st.Tpr) || st.Tpr <= 0.0 || st.Tpr > 1.0)
+                {
+                    st.Ok = false;
+                    st.Warning = string.Format("总压恢复 {0:F3} 不在 (0,1] 里，这是个算错而不是性能差", st.Tpr);
+                }
+                else if (!GasState.IsFinite(st.FaceMach) || st.FaceMach <= 0.0)
+                {
+                    st.Ok = false;
+                    st.Warning = string.Format("迎面马赫 {0:F3}（不是正数），流量公式没法用", st.FaceMach);
+                }
+            }
+            if (st.Ok)
+            {
+                st.Warning = Mismatch(d, sp);
+                if (!st.Started)
+                    st.Warning = string.Format("进气道未起动：几何压缩角 {0:F1}° 超过这个马赫的 θmax {1:F1}°，激波脱体，恢复按正激波算（{2:F3}）",
+                        RampHalfAngleDeg(sp.Kind, md), Shock.MaxDeflectionDeg(mach), st.Tpr);
+            }
             return st;
         }
 
