@@ -62,9 +62,10 @@ namespace JetForge.Core
         /// <summary>控制指令为正时对应的力矩方向要不要取反。真机可调，留一个开关。</summary>
         public static bool InvertPitch = false;
         public static bool InvertYaw = false;
+        public static bool InvertRoll = false;
 
         /// <summary>
-        /// 偏转后的推力方向（单位向量）。
+        /// 偏转后的推力方向（单位向量）。两轴版：滚转按 0 处理，三个轴开关全开。
         /// </summary>
         /// <param name="thrustAxis">当前推力方向（已含安装角），单位向量。</param>
         /// <param name="r">力作用点相对质心的位置。</param>
@@ -75,6 +76,24 @@ namespace JetForge.Core
         /// <param name="maxDeg">最大偏转角（度）。</param>
         public static Vec3 Direction(Vec3 thrustAxis, Vec3 r, Vec3 pitchAxis, Vec3 yawAxis,
                                      double pitch, double yaw, double maxDeg, out double angleDeg)
+        {
+            return Direction(thrustAxis, r, pitchAxis, yawAxis, pitch, yaw, 0.0,
+                             true, true, true, maxDeg, out angleDeg);
+        }
+
+        /// <summary>
+        /// 三轴版：俯仰、偏航、滚转，外加三个方向的开关。
+        ///
+        /// 滚转在物理上是成立的，但**有条件**：力矩 τ = r × F 沿推力轴 â 的分量是
+        ///     (r × F)·â = |F|·(r 在侧向力方向上的投影)
+        /// 所以只有当喷口**不在质心中轴线上**（r 有横向分量）时，单台喷口才滚得动机身。
+        /// 真机单发斜置喷口、或双发差动，都是这个道理。发动机正好装在轴线上时
+        /// 侧向力穿过轴线、力臂为零，滚转开关就只能是"没效果"——这一点不假装。
+        /// </summary>
+        public static Vec3 Direction(Vec3 thrustAxis, Vec3 r, Vec3 pitchAxis, Vec3 yawAxis,
+                                     double pitch, double yaw, double roll,
+                                     bool allowPitch, bool allowYaw, bool allowRoll,
+                                     double maxDeg, out double angleDeg)
         {
             angleDeg = 0.0;
             Vec3 axis = thrustAxis.Normalized;
@@ -87,19 +106,29 @@ namespace JetForge.Core
 
             if (InvertPitch) pitch = -pitch;
             if (InvertYaw) yaw = -yaw;
+            if (InvertRoll) roll = -roll;
+
+            // 轴开关：关掉的那一轴当 0 处理。死区与限速率在 VectorCommand 里，
+            // 这里只负责"这一轴听不听话"。
+            if (!allowPitch) pitch = 0.0;
+            if (!allowYaw) yaw = 0.0;
+            if (!allowRoll) roll = 0.0;
+
             if (pitch > 1.0) pitch = 1.0;
             if (pitch < -1.0) pitch = -1.0;
             if (yaw > 1.0) yaw = 1.0;
             if (yaw < -1.0) yaw = -1.0;
+            if (roll > 1.0) roll = 1.0;
+            if (roll < -1.0) roll = -1.0;
 
-            double mag = Math.Sqrt(pitch * pitch + yaw * yaw);
+            double mag = Math.Sqrt(pitch * pitch + yaw * yaw + roll * roll);
             if (mag < 1e-4)
             {
                 angleDeg = 0.0;
                 return axis;
             }
             // 指令超过 1 时按合向量截断，不要出现"斜着推比正着推偏得多"
-            if (mag > 1.0) { pitch /= mag; yaw /= mag; mag = 1.0; }
+            if (mag > 1.0) { pitch /= mag; yaw /= mag; roll /= mag; mag = 1.0; }
 
             // 想要的力矩方向。
             //
@@ -111,7 +140,11 @@ namespace JetForge.Core
             //
             // 偏航不带负号：`ctrlState.yaw` 为正 = 右偏，绕 +up 正转让 forward 转向 +right，
             // 正好是右偏。两轴不对称这件事记在这里，别再"统一乘个 -1"。
-            Vec3 tau = (pitchAxis.Normalized * (-pitch) + yawAxis.Normalized * yaw).Normalized;
+            //
+            // 滚转绕推力轴本身：τ = â * roll。侧向力要取在"垂直于轴、也垂直于力臂"的
+            // 切向上，才给得出绕轴的力矩（推导见上）。喷口在轴线上时 r × â = 0，
+            // 这一项自然解不出方向 → 不偏，这是正确结果，不是 bug。
+            Vec3 tau = (pitchAxis.Normalized * (-pitch) + yawAxis.Normalized * yaw + axis * roll).Normalized;
             if (tau.Length < 0.5)
             {
                 angleDeg = 0.0;

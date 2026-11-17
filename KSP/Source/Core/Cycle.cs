@@ -321,12 +321,13 @@ namespace JetForge.Core
 
         // ------------------------------------------------------------------
 
-        public static CycleResult SolveDesignPoint(EngineDesignData d)
+        /// <param name="install">机上装的独立进气道合计口径；null = 吃设计自带的那份 IntakeSpec。</param>
+        public static CycleResult SolveDesignPoint(EngineDesignData d, IntakeInstall install = null)
         {
             // 架构升级：设计点不再是一个 311 行的函数，而是
             // 气路模板（GasPathTemplate）→ 逐部件求解（Components.cs）→ 汇总（EngineNetwork）。
             // 公式一行没改，所以设计点数值与改造前逐位相同——回归第 1 段就是钉这个的。
-            return EngineNetwork.SolveDesign(d).Result;
+            return EngineNetwork.SolveDesign(d, install).Result;
         }
 
     }

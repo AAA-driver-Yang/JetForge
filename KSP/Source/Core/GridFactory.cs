@@ -49,7 +49,8 @@ namespace JetForge.Core
         /// </para>
         /// </summary>
         public static PerformanceGrid Build(EngineDesignData d, DesignConstants c,
-            double[] throttles = null, double[] alts = null, double[] machs = null, double abFrac = 0.0)
+            double[] throttles = null, double[] alts = null, double[] machs = null, double abFrac = 0.0,
+            IntakeInstall install = null)
         {
             double[] ths = throttles ?? DefaultThrottles;
             double[] als = alts ?? DefaultAlts;
@@ -67,7 +68,7 @@ namespace JetForge.Core
                 for (int a = 0; a < als.Length; a++)
                     for (int m = 0; m < mcs.Length; m++)
                     {
-                        OffDesignResult o = OffDesign.Solve(d, als[a], mcs[m], ths[t], abFrac, c);
+                        OffDesignResult o = OffDesign.Solve(d, als[a], mcs[m], ths[t], abFrac, c, 40, -1.0, 0.0, 1.0, 0, install);
                         int i = g.Index(t, a, m);
                         g.Thrust[i] = o.Ok ? o.NetThrust : 0.0;
                         g.Sfc[i] = o.Ok ? o.Sfc : 0.0;
@@ -174,10 +175,11 @@ namespace JetForge.Core
             _stamp = 0;
         }
 
-        private static string KeyOf(string tag, object design, object consts, double extra)
+        private static string KeyOf(string tag, object design, object consts, double extra, string extra2 = "")
         {
             return tag + "|" + DesignSignature.Of(design) + "|" + DesignSignature.Of(consts)
-                + "|" + extra.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+                + "|" + extra.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+                + "|" + (extra2 ?? "");
         }
 
         private static PerformanceGrid Cached(string key, Func<PerformanceGrid> build)
@@ -208,10 +210,13 @@ namespace JetForge.Core
         }
 
         /// <summary>带缓存的残酷模式构表（同设计 + 同加力档位只算一次）。</summary>
-        public static PerformanceGrid BuildCached(EngineDesignData d, DesignConstants c, double abFrac = 0.0)
+        public static PerformanceGrid BuildCached(EngineDesignData d, DesignConstants c, double abFrac = 0.0,
+            IntakeInstall install = null)
         {
-            string key = KeyOf("D", d, c, abFrac);
-            return Cached(key, delegate { return Build(d, c, null, null, null, abFrac); });
+            // 进气道零件的几何也要进缓存键：同一台发动机接两件大进气道与不接进气道，
+            // 是两张不同的表（捕获面积、恢复系数都不一样）。
+            string key = KeyOf("D", d, c, abFrac, install != null ? install.Signature : "");
+            return Cached(key, delegate { return Build(d, c, null, null, null, abFrac, install); });
         }
 
         /// <summary>带缓存的简单模式构表。</summary>

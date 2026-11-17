@@ -63,8 +63,13 @@ namespace JetForge.Core
     /// </summary>
     public static class EngineNetwork
     {
-        /// <summary>设计点求解：环境 → 进气道 → 风扇 → 分流 → 压气机 → 燃烧室 → 涡轮 → 加力 → 喷管。</summary>
-        public static NetworkSolution SolveDesign(EngineDesignData d)
+        /// <summary>
+        /// 设计点求解：环境 → 进气道 → 风扇 → 分流 → 压气机 → 燃烧室 → 涡轮 → 加力 → 喷管。
+        ///
+        /// <paramref name="install"/> 是机上装的**独立进气道零件**的合计口径；没装就传 null，
+        /// 整条链路照旧吃设计里那份 IntakeSpec（老存档/单件装机一字不动）。
+        /// </summary>
+        public static NetworkSolution SolveDesign(EngineDesignData d, IntakeInstall install = null)
         {
             NetworkSolution sol = new NetworkSolution();
             CycleResult res = sol.Result;
@@ -93,6 +98,11 @@ namespace JetForge.Core
                 FlightVelocity = v0, SpeedFrac = 1.0,
                 RpmDesign = Cycle.DesignShaftSpeeds(d, tt0),
             };
+
+            // 独立进气道：有就整段换掉，没有就 null（IntakeComponent 自己走老路）
+            IntakeSolution intakePreset = (install != null && install.Present && install.Valid)
+                ? install.ToSolution(d.DesignAlt, d.DesignMach)
+                : null;
             res.Rpm = ctx.RpmDesign;
 
             // ---- 拓扑：先校验，再照表走 ----
@@ -122,7 +132,7 @@ namespace JetForge.Core
                 {
                     case "INTAKE":
                     {
-                        IntakeComponent c = new IntakeComponent();
+                        IntakeComponent c = new IntakeComponent { Installed = intakePreset };
                         ComponentResult r = c.Solve(cur, ctx);
                         sol.Intake = c.Last;
                         if (!Absorb(sol, n, r, ref res)) return sol;

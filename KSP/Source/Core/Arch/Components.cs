@@ -19,6 +19,12 @@ namespace JetForge.Core
         /// <summary>最近一次求解的完整结果（界面与诊断直接读它，不用再求一遍）。</summary>
         public IntakeSolution Last;
 
+        /// <summary>
+        /// 装在上游的独立进气道（没有就 null）。给了它，进气道这一段就不看整机设计里的
+        /// IntakeSpec，改吃零件合计出来的那份解——这是"独立部件但仍有联系"的接线点。
+        /// </summary>
+        public IntakeSolution Installed;
+
         public IntakeComponent()
         {
             ComponentId = "INTAKE";
@@ -29,7 +35,9 @@ namespace JetForge.Core
 
         public override ComponentResult Solve(GasState inlet, SolverContext ctx)
         {
-            IntakeSolution s = IntakeSolver.Solve(ctx.Design, ctx.Mach, 0.0, ctx.Altitude);
+            IntakeSolution s = Installed != null
+                ? Installed
+                : IntakeSolver.Solve(ctx.Design, ctx.Mach, 0.0, ctx.Altitude);
             Last = s;
             if (!s.Valid)
                 return ComponentResult.Failed(s.FailureCode, s.Describe());

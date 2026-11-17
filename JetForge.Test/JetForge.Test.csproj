@@ -50,6 +50,7 @@
     <Compile Include="..\KSP\Source\Core\DetailSpec.cs" Link="Core\DetailSpec.cs" />
     <Compile Include="..\KSP\Source\Core\NozzleVisual.cs" Link="Core\NozzleVisual.cs" />
     <Compile Include="..\KSP\Source\Core\CoastThrust.cs" Link="Core\CoastThrust.cs" />
+    <Compile Include="..\KSP\Source\Core\VectorCommand.cs" Link="Core\VectorCommand.cs" />
     <!-- 飞行链路本身也编进来：抬底→风车→滞后→查表→自持闸→库存桥这一整段
          以前只活在 PartModule 里，命令行一行都跑不了，只能靠实飞验。 -->
     <Compile Include="..\KSP\Source\Core\EngineGuard.cs" Link="Core\EngineGuard.cs" />
@@ -71,6 +72,8 @@
     <!-- 进气道子系统：独立的性能求解器，不依赖 Cycle 的任何中间量。 -->
     <Compile Include="..\KSP\Source\Core\Intake\IntakeSolver.cs" Link="Core\Intake\IntakeSolver.cs" />
     <Compile Include="..\KSP\Source\Core\Intake\IntakeGeometry.cs" Link="Core\Intake\IntakeGeometry.cs" />
+    <Compile Include="..\KSP\Source\Core\Intake\IntakeSpecCodec.cs" Link="Core\Intake\IntakeSpecCodec.cs" />
+    <Compile Include="..\KSP\Source\Core\Intake\IntakeInstall.cs" Link="Core\Intake\IntakeInstall.cs" />
   </ItemGroup>
 
 </Project>

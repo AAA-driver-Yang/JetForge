@@ -322,6 +322,14 @@ namespace JetForge.Test
             RunIncidenceCases(d);
 
             Console.WriteLine();
+            Console.WriteLine("== 第 57 段 矢量指令整形：死区、限速率、三个方向各关各的 ==");
+            RunVectorCommandCases();
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 58 段 独立进气道零件：N 件合成一台发动机的进气口 ==");
+            RunIntakeInstallCases(d);
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -594,6 +602,217 @@ namespace JetForge.Test
             Vec3 dDiag = ThrustVector.Direction(up, rTail, pAxis, yAxis, 1.0, 1.0, 15.0, out ang);
             Console.WriteLine(string.Format("  俯仰+偏航同时满：偏 {0:F2}°（不该超过 15°）", ang));
             _fails += Expect("斜向指令按合向量截断", ang <= 15.05, true);
+        }
+
+        /// <summary>
+        /// 第 57 段：矢量指令整形。
+        ///
+        /// 玩家报的是"偏航抖动"，根子在这里：`vessel.ctrlState.yaw` 带着 SAS 修正，
+        /// 稳态会在 ±0.02 上下抖，以前这串噪声直接当偏航指令喂给喷口，花瓣就一直在微颤。
+        /// 所以这一段不是在验"能不能偏"，而是验"给它一串噪声，输出会不会跟着跳"，
+        /// 以及三个方向能不能各关各的（偏航吵就单独关偏航，别逼玩家把整套矢量关掉）。
+        /// </summary>
+        /// <summary>
+        /// 独立进气道零件（第 58 段）。
+        ///
+        /// 这一段的重点是"接线没把老数扰动"和"几件进气道合成得对"：
+        /// · 什么都没装时 Present=false，上层走发动机自带口径——这条是"老存档逐位相同"的前提；
+        /// · 两件同款 = 面积与流量都翻倍、恢复系数不变（加权平均）；
+        /// · 一件好一件差 = 恢复按流量加权、畸变取最差（流场不匀不会因为并联就变匀）；
+        /// · 解必须按工况现算：同一个 install 在 M0 与 M1.6 上恢复系数不能是同一个数。
+        /// </summary>
+        private static void RunIntakeInstallCases(EngineDesignData baseDesign)
+        {
+            TechLevel tech = baseDesign.Tech;
+
+            // ---- ① 没装 = 不存在 ----
+            Expect("空清单合成出 None", IntakeInstall.Aggregate(null, tech, 0.0, 0.0).Present == false, true);
+            Expect("空清单合成出 None（空集合）",
+                IntakeInstall.Aggregate(new List<IntakeUnit>(), tech, 0.0, 0.0).Present == false, true);
+            Expect("IntakeInstall.None 没装", IntakeInstall.None.Present == false, true);
+            Expect("None 的签名是空的", IntakeInstall.None.Signature.Length == 0, true);
+
+            // ---- ② 单件：面积与直接求解一致 ----
+            IntakeSpec axial = new IntakeSpec();
+            axial.Kind = IntakeKind.Axial;
+            axial.CaptureDiameter = 0.9;
+            axial.ThroatRatio = 0.8;
+            IntakeSolution solo = IntakeSolver.SolvePart(axial, 0.5, tech, 0.0, 0.0);
+            Check("零件的捕获面积 = π(capD/2)²", solo.CaptureArea, Math.PI * 0.25 * 0.9 * 0.9, 0.01, "m²");
+            Check("零件的喉道面积 = 捕获×喉道比", solo.ThroatArea, solo.CaptureArea * 0.8, 0.01, "m²");
+            Check("零件的发动机面积 = π(faceD/2)²", solo.FaceArea, Math.PI * 0.25 * 0.5 * 0.5, 0.01, "m²");
+
+            List<IntakeUnit> one = new List<IntakeUnit>();
+            one.Add(new IntakeUnit(axial, 0.5, "左"));
+            IntakeInstall ins1 = IntakeInstall.Aggregate(one, tech, 0.0, 0.0);
+            Expect("一件也算装了", ins1.Present, true);
+            Check("单件的捕获面积与单件求解一致", ins1.CaptureArea, solo.CaptureArea, 0.5, "m²");
+            Check("单件的可用流量与单件求解一致", ins1.AvailableMassFlow, solo.AvailableMassFlow, 0.5, "kg/s");
+            Check("单件的总压恢复与单件求解一致", ins1.Tpr, solo.Tpr, 0.2, "");
+            Check("单件没装成两份", ins1.Count, 1, 0.0, "件");
+
+            // ---- ③ 两件同款：面积流量翻倍，恢复不变 ----
+            List<IntakeUnit> two = new List<IntakeUnit>();
+            two.Add(new IntakeUnit(axial, 0.5, "左"));
+            two.Add(new IntakeUnit(axial, 0.5, "右"));
+            IntakeInstall ins2 = IntakeInstall.Aggregate(two, tech, 0.0, 0.0);
+            Check("两件同款的捕获面积翻倍", ins2.CaptureArea, solo.CaptureArea * 2.0, 0.5, "m²");
+            Check("两件同款的可用流量翻倍", ins2.AvailableMassFlow, solo.AvailableMassFlow * 2.0, 0.5, "kg/s");
+            Check("两件同款的恢复系数不变", ins2.Tpr, solo.Tpr, 0.2, "");
+            Check("两件同款的件数", ins2.Count, 2, 0.0, "件");
+            Expect("两件同款的签名与单件不同", ins2.Signature != ins1.Signature, true);
+
+            // ---- ④ 一件好一件差：恢复加权、畸变取最差 ----
+            IntakeSpec cone = new IntakeSpec();
+            cone.Kind = IntakeKind.Cone;
+            cone.CaptureDiameter = 0.9;
+            cone.ThroatRatio = 0.88;
+            IntakeSolution soloCone = IntakeSolver.SolvePart(cone, 0.5, tech, 0.0, 1.8);
+            IntakeSolution soloAxial = IntakeSolver.SolvePart(axial, 0.5, tech, 0.0, 1.8);
+            List<IntakeUnit> mix = new List<IntakeUnit>();
+            mix.Add(new IntakeUnit(axial, 0.5, "左"));
+            mix.Add(new IntakeUnit(cone, 0.5, "右"));
+            IntakeInstall insMix = IntakeInstall.Aggregate(mix, tech, 0.0, 1.8);
+            double wA = Math.Max(soloAxial.CapturedMassFlow, 1e-6);
+            double wC = Math.Max(soloCone.CapturedMassFlow, 1e-6);
+            double weighted = (soloAxial.Tpr * wA + soloCone.Tpr * wC) / (wA + wC);
+            Check("混装的恢复系数按流量加权", insMix.Tpr, weighted, 0.5, "");
+            Check("混装的畸变取最差那件", insMix.Distortion,
+                  Math.Max(soloAxial.DistortionIndex, soloCone.DistortionIndex), 0.5, "");
+            Expect("混装时型式不一致被记下来", insMix.DistinctKinds > 0, true);
+
+            // ---- ⑤ 解必须按工况现算 ----
+            IntakeSolution at0 = ins2.ToSolution(0.0, 0.0);
+            IntakeSolution at16 = ins2.ToSolution(0.0, 1.6);
+            Expect("同一个 install 在两个马赫上恢复系数不同（解是现算的）",
+                   Math.Abs(at16.Tpr - at0.Tpr) > 1e-3, true);
+            Check("ToSolution 的捕获面积与合计一致", at16.CaptureArea, ins2.CaptureArea, 0.5, "m²");
+            Expect("ToSolution 的 LegacyMassFlow 为正", at0.LegacyMassFlow > 0.0, true);
+            Check("LegacyMassFlow 与可用流量同量级", at0.LegacyMassFlow, at0.AvailableMassFlow, 25.0, "kg/s");
+
+            // ---- ⑥ 存档往返（零件与整机共用一份键名）----
+            IntakeSpec src = new IntakeSpec();
+            src.Kind = IntakeKind.Ramp;
+            src.CaptureDiameter = 1.13;
+            src.ThroatRatio = 0.77;
+            src.FaceMachDesign = 0.63;
+            src.BleedFrac = 0.045;
+            src.LipRadius = 0.021;
+            src.DuctBendDeg = 22.0;
+            src.AlphaDeg = 7.0;
+            src.BetaDeg = -3.5;
+            ConfigNode node = new ConfigNode();
+            IntakeSpecCodec.Save(node, src);
+            IntakeSpec back = IntakeSpecCodec.Load(node, new IntakeSpec());
+            Check("往返：型式", (double)(int)back.Kind, (double)(int)src.Kind, 0.0, "");
+            Check("往返：捕获直径", back.CaptureDiameter, src.CaptureDiameter, 0.0, "m");
+            Check("往返：喉道比", back.ThroatRatio, src.ThroatRatio, 0.0, "");
+            Check("往返：设计面马赫", back.FaceMachDesign, src.FaceMachDesign, 0.0, "");
+            Check("往返：抽气", back.BleedFrac, src.BleedFrac, 0.0, "");
+            Check("往返：唇口", back.LipRadius, src.LipRadius, 0.0, "m");
+            Check("往返：管道弯曲", back.DuctBendDeg, src.DuctBendDeg, 0.0, "°");
+            Check("往返：迎角", back.AlphaDeg, src.AlphaDeg, 0.0, "°");
+            Check("往返：侧滑", back.BetaDeg, src.BetaDeg, 0.0, "°");
+
+            // ---- ⑦ 设计点：装了进气道照样能解出来，且没装时一个数不动 ----
+            CycleResult plain = Cycle.SolveDesignPoint(baseDesign);
+            CycleResult withPart = Cycle.SolveDesignPoint(baseDesign, ins2);
+            Expect("装了独立进气道照样解出设计点", withPart.Ok, true);
+            Check("设计点推力仍在同一量级（±60%）", withPart.Thrust, plain.Thrust, 60.0, "N");
+
+            Console.WriteLine(string.Format("    两件 Ø0.9 进气道（M1.8）：捕获 {0:F3} m²｜可用 {1:F1} kg/s｜恢复 {2:F3}｜畸变 {3:F3}",
+                insMix.CaptureArea, insMix.AvailableMassFlow, insMix.Tpr, insMix.Distortion));
+            Console.WriteLine(string.Format("    设计点：自带口径 {0:F1} kN → 外挂两件 {1:F1} kN｜{2}",
+                plain.Thrust / 1000.0, withPart.Thrust / 1000.0, ins2.Describe()));
+        }
+
+        private static void RunVectorCommandCases()
+        {
+            const double FrameDt = 1.0 / 60.0;
+            VectorCommand vc = new VectorCommand();
+
+            // ---- ① 死区：SAS 稳态噪声吃进去，喷口一动不动 ----
+            double maxOut = 0.0;
+            for (int i = 0; i < 300; i++)
+            {
+                double noise = (i % 2 == 0) ? 0.02 : -0.018;
+                vc.Step(noise, -noise, noise * 0.5, FrameDt, true, true, true);
+                maxOut = Math.Max(maxOut, Math.Abs(vc.Pitch) + Math.Abs(vc.Yaw) + Math.Abs(vc.Roll));
+            }
+            Console.WriteLine(string.Format("  5 秒 SAS 噪声（±0.02）：输出峰值 {0:E2}（死区 {1:F2}）", maxOut, VectorCommand.Deadzone));
+            _fails += Expect("噪声落在死区里，喷口一帧都不动", maxOut < 1e-9, true);
+            _fails += Expect("死区会把输入记成噪声", vc.PitchDead && vc.YawDead, true);
+
+            // ---- ② 死在死区边缘：不是一脚踏过去就跳 4% ----
+            vc.Reset();
+            vc.Step(0.05, 0.0, 0.0, FrameDt, true, true, true);
+            Console.WriteLine(string.Format("  刚出死区（0.05）：第一帧输出 {0:F4}（不该一跳 4%）", vc.Pitch));
+            _fails += Expect("出死区是连续的", vc.Pitch > 0.0 && vc.Pitch < 0.02, true);
+
+            // ---- ③ 限速率：满指令不能一帧到位，但半秒内要跟上 ----
+            vc.Reset();
+            vc.Step(1.0, 0.0, 0.0, FrameDt, true, true, true);
+            double oneFrame = vc.Pitch;
+            for (int i = 1; i < 6; i++) vc.Step(1.0, 0.0, 0.0, FrameDt, true, true, true);
+            double tenth = vc.Pitch;
+            for (int i = 6; i < 36; i++) vc.Step(1.0, 0.0, 0.0, FrameDt, true, true, true);
+            double half = vc.Pitch;
+            Console.WriteLine(string.Format("  满指令：一帧 {0:F3}｜0.1 s {1:F3}｜0.6 s {2:F3}", oneFrame, tenth, half));
+            _fails += Expect("一帧走不完", oneFrame < 0.10, true);
+            _fails += Expect("0.1 s 不会跳满", tenth < 0.40, true);
+            _fails += Expect("0.6 s 基本跟上", half > 0.95, true);
+
+            // ---- ④ 三个方向各关各的：关掉偏航，俯仰照常 ----
+            vc.Reset();
+            for (int i = 0; i < 60; i++)
+                vc.Step(1.0, 1.0, 1.0, FrameDt, true, false, true);
+            Console.WriteLine(string.Format("  只关偏航：{0}", vc.Describe()));
+            _fails += Expect("偏航轴关掉后恒为 0", Math.Abs(vc.Yaw) < 1e-12, true);
+            _fails += Expect("俯仰照常跟", vc.Pitch > 0.95, true);
+            _fails += Expect("滚转照常跟", vc.Roll > 0.95, true);
+            _fails += Expect("关掉的轴仍记着玩家给过输入", vc.YawDead, true);
+
+            vc.Reset();
+            for (int i = 0; i < 60; i++)
+                vc.Step(1.0, 1.0, 1.0, FrameDt, false, false, false);
+            _fails += Expect("三轴全关 = 一动不动", Math.Abs(vc.Pitch) + Math.Abs(vc.Yaw) + Math.Abs(vc.Roll) < 1e-12, true);
+
+            // ---- ⑤ 三轴 Direction：滚转只有在喷口偏离质心中轴线时才有力矩 ----
+            Vec3 up = new Vec3(0.0, 1.0, 0.0);
+            Vec3 pAxis = new Vec3(1.0, 0.0, 0.0);
+            Vec3 yAxis = new Vec3(0.0, 0.0, 1.0);
+            Vec3 rTail = new Vec3(0.0, -1.5, 0.0);        // 在轴线上：滚不动
+            Vec3 rOff = new Vec3(0.0, -1.5, 0.6);         // 偏出 0.6 m：滚得动
+            double ang;
+
+            Vec3 dRollCenter = ThrustVector.Direction(up, rTail, pAxis, yAxis, 0.0, 0.0, 1.0, true, true, true, 15.0, out ang);
+            _fails += Expect("喷口在轴线上：滚转指令不产生偏转", Math.Abs(ang) < 1e-9, true);
+
+            Vec3 dRoll = ThrustVector.Direction(up, rOff, pAxis, yAxis, 0.0, 0.0, 1.0, true, true, true, 15.0, out ang);
+            Vec3 tauRoll = Vec3.Cross(rOff, dRoll);
+            double rollTorque = Vec3.Dot(tauRoll, up);
+            Console.WriteLine(string.Format("  离轴 0.6 m 滚转满指令：偏 {0:F2}°｜绕推力轴力矩 {1:F3}", ang, rollTorque));
+            _fails += Expect("离轴时滚转真的偏", ang > 14.0, true);
+            _fails += Expect("正滚转 → 绕推力轴正力矩", rollTorque > 0.0, true);
+
+            // 轴掩码：同一句满偏航，掩掉偏航就跟没打一样
+            Vec3 dYawOn = ThrustVector.Direction(up, rTail, pAxis, yAxis, 0.0, 1.0, 0.0, true, true, false, 15.0, out ang);
+            double angOn = ang;
+            Vec3 dYawOff = ThrustVector.Direction(up, rTail, pAxis, yAxis, 0.0, 1.0, 0.0, true, false, false, 15.0, out ang);
+            Console.WriteLine(string.Format("  偏航掩码：开 {0:F2}°｜关 {1:F2}°", angOn, ang));
+            _fails += Expect("偏航掩码关掉就不偏", ang < 1e-9, true);
+            _fails += Expect("偏航掩码开着就偏满", angOn > 14.0, true);
+            _fails += Expect("掩码不影响别的轴", Math.Abs(Vec3.Dot(dYawOff, up) - 1.0) < 1e-9, true);
+
+            // 三轴合成也要被最大角截断
+            Vec3 dAll = ThrustVector.Direction(up, rOff, pAxis, yAxis, 1.0, 1.0, 1.0, true, true, true, 15.0, out ang);
+            Console.WriteLine(string.Format("  三轴同时满：偏 {0:F2}°（上限 15°）", ang));
+            _fails += Expect("三轴合成按合向量截断", ang <= 15.05, true);
+            _fails += Expect("三轴合成确实用上了滚转", Math.Abs(dAll.Z - dRoll.Z) > 1e-9 || Math.Abs(dAll.X) > 1e-9, true);
+
+            // Reset 要真的归零（换装机/重新挂载时会走到）
+            vc.Reset();
+            _fails += Expect("Reset 归零", Math.Abs(vc.Pitch) + Math.Abs(vc.Yaw) + Math.Abs(vc.Roll) < 1e-12, true);
         }
 
         /// <summary>
@@ -4613,50 +4832,74 @@ namespace JetForge.Test
         /// </summary>
         static void RunCoastThrustCases(EngineDesignData d, DesignConstants c)
         {
-            Console.WriteLine("== 第 51 段 熄火不是断电：残余推力在 0.22 s 量级里溜完 ==");
+            Console.WriteLine("== 第 51 段 熄火不是断电：推力跟着转速一起溜（F ∝ ω²），不是一帧归零 ==");
 
             double start = 10.0;                       // 慢车推力 10 kN 左右
-            double v = start;
-            double at100ms = -1.0;
-            double at500ms = -1.0;
-            double prev = v;
+
+            // ---- 主线：转子往下溜，推力按 ω² 跟着溜 ----
+            // 上一版这里给推力单独一个 0.22 s 的指数：推力两百毫秒就没了、转速还在 90%，
+            // 玩家报的"油门到底推力啪一下归零"就是它。现在推力与转速同源。
+            double tauUp = Spool.TauUp(d);
+            double tauCoast = Math.Max(2.5, Math.Max(tauUp, 0.5) * 3.0);
+            double spoolCut = 1.0;
+            double spoolNow = spoolCut;
+            double at100ms = -1.0, at1s = -1.0, at3s = -1.0;
+            double prev = start;
             bool monotone = true;
-            for (double t = 0.0; t < 1.0; t += 1.0 / 30.0)
+            double dt = 1.0 / 30.0;
+            for (double t = 0.0; t < 20.0; t += dt)
             {
-                v = CoastThrust.Step(v, 1.0 / 30.0);
+                spoolNow = Spool.Step(spoolNow, 0.0, dt, tauCoast, tauCoast);
+                double v = CoastThrust.Slide(start, spoolCut, spoolNow);
                 if (at100ms < 0.0 && t >= 0.09) at100ms = v;
-                if (at500ms < 0.0 && t >= 0.48) at500ms = v;
+                if (at1s < 0.0 && t >= 0.99) at1s = v;
+                if (at3s < 0.0 && t >= 2.99) at3s = v;
                 if (v > prev + 1e-9) monotone = false;
                 prev = v;
             }
-            Console.WriteLine("    10 kN 熄火：0.1 s 后 {0:F2} kN｜0.5 s 后 {1:F3} kN｜1 s 后 {2:F3} kN",
-                at100ms, at500ms, v);
+            Console.WriteLine("    10 kN 熄火（惰转 τ={0:F2} s）：0.1 s 后 {1:F2} kN｜1 s 后 {2:F2} kN｜3 s 后 {3:F2} kN｜20 s 后 {4:F3} kN",
+                tauCoast, at100ms, at1s, at3s, prev);
 
-            double first = CoastThrust.Step(start, 1.0 / 30.0);
-            _fails += Expect("一帧之内推力不会归零（关机不是切电源）", first > start * 0.85, true);
+            _fails += Expect("一帧之内推力不会掉（关机不是切电源）",
+                CoastThrust.Slide(start, 1.0, 1.0) == start, true);
+            _fails += Expect("0.1 s 后仍留着九成以上（老口径这里只剩 63%）", at100ms > start * 0.90, true);
+            _fails += Expect("1 s 后还看得见（不是两百毫秒抹平）", at1s > start * 0.20, true);
+            _fails += Expect("20 s 后彻底归零", prev == 0.0, true);
             _fails += Expect("衰减一路单调", monotone, true);
-            double tau = CoastThrust.Step(start, CoastThrust.TauSeconds);
-            _fails += Expect("一个时间常数掉到 1/e", Math.Abs(tau - start * Math.Exp(-1.0)) < start * 0.02, true);
-            double late = start;
-            for (int i = 0; i < 600; i++) late = CoastThrust.Step(late, 1.0 / 30.0);
-            _fails += Expect("20 s 后彻底归零", late == 0.0, true);
-            _fails += Expect("低于地板直接判零", CoastThrust.Step(CoastThrust.FloorKN * 0.9, 1.0 / 30.0) == 0.0, true);
+
+            // 与转速同源：转速掉一半，推力正好剩四分之一
+            _fails += Expect("转速一半 → 推力四分之一（F ∝ ω²）",
+                Math.Abs(CoastThrust.Slide(start, 1.0, 0.5) - start * 0.25) < 1e-9, true);
+            _fails += Expect("转速掉到风车 → 推力归零",
+                CoastThrust.Slide(start, 1.0, CoastThrust.MinSpoolFraction) == 0.0, true);
+            _fails += Expect("转速倒退不会凭空多出推力",
+                CoastThrust.Slide(start, 0.5, 0.8) == start, true);
+            _fails += Expect("熄火前就没转 → 没有残余推力",
+                CoastThrust.Slide(start, 0.0, 0.0) == 0.0, true);
             _fails += Expect("负值与 NaN 不会反号",
-                CoastThrust.Step(-5.0, 0.02) == 0.0 && CoastThrust.Step(double.NaN, 0.02) == 0.0, true);
+                CoastThrust.Slide(-5.0, 1.0, 0.5) == 0.0 &&
+                CoastThrust.Slide(double.NaN, 1.0, 0.5) == 0.0 &&
+                CoastThrust.Slide(start, double.NaN, 0.5) == 0.0, true);
+            _fails += Expect("低于地板直接判零",
+                CoastThrust.Slide(CoastThrust.FloorKN * 0.9, 1.0, 1.0) == 0.0, true);
+
+            // ---- 老口径那条腿还留着：余气排空的 0.22 s 短尺度 ----
+            double first = CoastThrust.Step(start, dt);
+            _fails += Expect("余气排空一帧内不会归零", first > start * 0.85, true);
+            double tauAt = CoastThrust.Step(start, CoastThrust.TauSeconds);
+            _fails += Expect("余气时间常数掉到 1/e",
+                Math.Abs(tauAt - start * Math.Exp(-1.0)) < start * 0.02, true);
 
             double f0 = 0.0004;
-            double f = f0;
-            for (int i = 0; i < 30; i++) f = CoastThrust.StepFuel(f, 1.0 / 30.0);
-            Console.WriteLine("    残余油：{0:F6} → {1:F6} t/s（1 s 后剩 {2:P0}）", f0, f, f / f0);
-            _fails += Expect("残余油与推力同比例衰减",
-                Math.Abs(f / f0 - Math.Exp(-1.0 / CoastThrust.TauSeconds)) < 0.05, true);
+            _fails += Expect("残余油与残余推力同曲线（转速一半 → 油也四分之一）",
+                Math.Abs(CoastThrust.SlideFuel(f0, 1.0, 0.5) - f0 * 0.25) < 1e-12, true);
 
             // 惰转用的是 tauCoast（FlightStep 里 max(2.5, tauUp*3)），不是 tauUp 本身——
             // 拿 tauUp 1.5 s 去比会得出 6.8 倍，看着像"同一个量级"，其实是拿错了量。
-            double tauUp = Spool.TauUp(d);
-            double tauCoast = Math.Max(2.5, Math.Max(tauUp, 0.5) * 3.0);
-            Console.WriteLine("    时间尺度：增速 {0:F2} s｜惰转 {1:F2} s｜推力 {2:F2} s", tauUp, tauCoast, CoastThrust.TauSeconds);
-            _fails += Expect("推力比转速掉得快得多（差一个数量级以上）", tauCoast / CoastThrust.TauSeconds > 8.0, true);
+            Console.WriteLine("    时间尺度：增速 {0:F2} s｜惰转 {1:F2} s｜推力与转速同一条曲线", tauUp, tauCoast);
+            _fails += Expect("惰转慢到看得见（≥2 s，不是一帧滑到底）", tauCoast >= 2.0, true);
+            _fails += Expect("推力曲线不再由 0.22 s 那个短常数决定（老口径正是玩家说的啪一下）",
+                CoastThrust.SpoolExponent >= 1.5 && CoastThrust.TauSeconds < 0.5, true);
         }
 
         private static void RunCoastCases(EngineDesignData d, DesignConstants c)

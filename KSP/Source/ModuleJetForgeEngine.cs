@@ -47,6 +47,15 @@ namespace JetForge.KSP
         /// <summary>设计变了就把网格标脏，编辑器与飞行中都生效。</summary>
         public bool GridDirty = true;
 
+        // ---- 独立进气道零件（气从哪来）----
+        //
+        // 进气道是**另一个零件**：它有自己的 cfg、存档、质量、造价和面板。这里只做一件事——
+        // 每隔一会儿看看"我附近那几件进气道是谁、参数是什么"，合成一份合计口径喂进解算器。
+        // 一件都没装时 Install 为 null，解算器退回发动机自己设计里那份 IntakeSpec，
+        // 也就是老存档一个数都不动。
+        private IntakeInstall _install;
+        private string _installStamp = null;
+
         // ---------- 可调 ----------
         [KSPField] public bool autoRebuild = true;
         // 原来这里有个 gridBuildBudgetSeconds，从来没被读过——全表构建实测 0.20 s，
@@ -132,11 +141,17 @@ namespace JetForge.KSP
         /// </summary>
         private bool _idleStarved;
 
-        // 停车那一下的残余推力：火灭了，但燃烧室里已经在往外冲的那股气还在。
-        // 真机从 10 kN 掉到 0 大约两三百毫秒，不是同帧归零——同帧归零在 30 Hz 下
-        // 就是一帧的事，玩家看到的是"啪"的一下。这里用指数衰减把这一瞬铺开。
+        // 惰转让残余推力跟着转子一起溜：火没了，能吹出来的就只剩转子储的那点动能，
+        // 所以 F ∝ ω²（见 Core/CoastThrust.cs）。这里只记住"熄火那一刻"的起点，
+        // 之后每一帧按当时的转速比例折——推力表与转速表从此说的是同一件事。
+        //
+        // 上一版给推力单独一个 0.22 s 的指数衰减：推力两百毫秒就没了，转速却还在 90%，
+        // 玩家报的"油门到底推力啪一下归零、转速表还在高位"就是它。
         private double _coastThrustKN;
         private double _coastFuelTps;
+        private double _coastThrust0KN;
+        private double _coastFuel0Tps;
+        private double _coastSpoolAtCut;
         private bool _wasCoasting;
 
         /// <summary>上一帧真正交给原版链路的推力（kN）与油耗（t/s），突发熄火时当惰转起点。</summary>
@@ -350,6 +365,12 @@ namespace JetForge.KSP
         /// <summary>矢量喷口当前偏转角（度）。正负号由 ThrustVector 的力学解算出，不是猜的。</summary>
         private float _vecPitch, _vecYaw;
 
+        /// <summary>磨过的三轴指令：死区、轴开关、限速率都在里面（Core/VectorCommand.cs）。</summary>
+        private readonly JetForge.Core.VectorCommand _vecCmd = new JetForge.Core.VectorCommand();
+
+        /// <summary>这一帧实际偏了多少度（解算结果，含滚转项）。</summary>
+        private double _vecAngleDeg;
+
         /// <summary>花瓣开度的抹平结果（0~1）。</summary>
         private float _petalOpen = -1f;
 
@@ -379,7 +400,8 @@ namespace JetForge.KSP
             _lagEgt.Reset(); _lagMax.Reset(); _lagFuel.Reset();
             _lagThr.Reset(); _lagAb.Reset();
             _lagPetal.Reset(); _lagVecP.Reset(); _lagVecY.Reset();
-            _petalOpen = -1f; _vecPitch = 0f; _vecYaw = 0f;
+            _petalOpen = -1f; _vecPitch = 0f; _vecYaw = 0f; _vecAngleDeg = 0.0;
+            _vecCmd.Reset();
             // 控制系统也要清：否则换一台机器/重新点火时，限幅会从上一台留下的 Command 往下走，
             // 表现是"刚点火就自己收了一下油"。
             _control.Reset();
@@ -520,6 +542,7 @@ namespace JetForge.KSP
         /// <summary>设计、常数、网格这一串依赖关系，一处算错全盘皆错，所以收在一个入口里。</summary>
         public void EnsureReady()
         {
+            RefreshIntake();
             if (UseSimple)
             {
                 if (SimpleCfg == null) SimpleCfg = new SimpleDesign();
@@ -536,8 +559,9 @@ namespace JetForge.KSP
             {
                 if (Consts == null || GridDirty)
                 {
-                    DesignPoint = Cycle.SolveDesignPoint(Design);
-                    Consts = OffDesign.DeriveDesignConstants(Design);
+                    RefreshIntake();
+                    DesignPoint = Cycle.SolveDesignPoint(Design, _install);
+                    Consts = OffDesign.DeriveDesignConstants(Design, _install);
                     Grid = null;
                     GridDirty = Consts == null || !Consts.Ok;
                 }
@@ -769,6 +793,53 @@ namespace JetForge.KSP
             // 没有自绘尾焰可退：Waterfall 硬依赖，挂不上就是没羽流（状态栏会写原因）。
         }
 
+        /// <summary>这台发动机现在接的是哪些进气道（合成后的合计口径；没装就是 null）。</summary>
+        public IntakeInstall Install { get { return _install; } }
+
+        /// <summary>
+        /// 重新扫一遍附近的进气道零件。
+        /// 编辑器里按**设计点**工况算（面板上显示的就是"设计这东西时它有多少气"），
+        /// 飞行里按当前高度马赫算（每帧都在变，所以这张表每帧重算一次——两件进气道、
+        /// 一次 SolvePart 是微秒级的，比缓存失效判断还便宜）。
+        /// </summary>
+        public IntakeInstall RefreshIntake()
+        {
+            if (part == null) { _install = null; _installStamp = null; return null; }
+
+            double alt, mach;
+            if (HighLogic.LoadedSceneIsFlight && vessel != null && vessel.situation != Vessel.Situations.PRELAUNCH)
+            {
+                alt = vessel.altitude;
+                mach = vessel.mach;
+            }
+            else
+            {
+                alt = Design != null ? Design.DesignAlt : 0.0;
+                mach = Design != null ? Design.DesignMach : 0.0;
+            }
+
+            _installStamp = IntakeLink.Stamp(part);
+            IntakeInstall ins = IntakeLink.For(part, Design != null ? Design.Tech : TechLevel.Get("1970s"), alt, mach);
+            _install = ins != null && ins.Present ? ins : null;
+            return _install;
+        }
+
+        /// <summary>
+        /// 装/拆/改进气道之后要让网格重算。用指纹比而不是每帧重建：
+        /// 飞行中每帧扫船是几千个零件的遍历，只该在几十帧一次。
+        /// </summary>
+        private void CheckIntakeStamp()
+        {
+            if (part == null || part.vessel == null) return;
+            if (Time.frameCount % 30 != 0) return;
+            string now = IntakeLink.Stamp(part);
+            if (now != _installStamp)
+            {
+                _installStamp = now;
+                GridDirty = true;
+            }
+        }
+
         public void RebuildGrid()
         {
             if (UseSimple)
@@ -789,7 +860,7 @@ namespace JetForge.KSP
                 // 残酷模式改现算：网格把"喘振边缘、加力刚点着那半秒、叶尖刚过音速"
                 // 全抹成了格点之间的直线，而那几处正是玩家想看的地方。
                 // 代价是每秒十几次 Solve，所以频率可调（RealtimeHz）。
-                RealtimeSampler rs = new RealtimeSampler(Design, Consts, 24);
+                RealtimeSampler rs = new RealtimeSampler(Design, Consts, 24, _install);
                 rs.Hz = RealtimeHz;
                 Sampler = rs;
                 // 网格不再建：省下 0.2 s 载入时间，也免得两套数在状态栏里打架。
@@ -799,8 +870,8 @@ namespace JetForge.KSP
             else
             {
                 if (Consts == null || !Consts.Ok) return;
-                Grid = GridFactory.BuildCached(Design, Consts);
-                GridAb = HasAfterburner() ? GridFactory.BuildCached(Design, Consts, 1.0) : null;
+                Grid = GridFactory.BuildCached(Design, Consts, 0.0, _install);
+                GridAb = HasAfterburner() ? GridFactory.BuildCached(Design, Consts, 1.0, _install) : null;
                 Sampler = new GridSampler(Grid, GridAb);
             }
             GridDirty = false;
@@ -1143,6 +1214,8 @@ namespace JetForge.KSP
 
             // 时间步先算出来：抹平层要用它，转子滞后也要用它。
             double spoolDt = TimeWarp.fixedDeltaTime;
+            // 装/拆/改了进气道零件 → 性能网格得重算（每 30 帧查一次指纹）。
+            CheckIntakeStamp();
             if (spoolDt <= 0.0 || spoolDt > 1.0) spoolDt = Time.fixedDeltaTime;
 
             // 输入先抹平：高度与马赫是刚体物理解出来的，帧与帧之间有微小振荡，
@@ -1302,19 +1375,22 @@ namespace JetForge.KSP
                     _lastThrottleSurge = -1.0;
                     readSurge = "已停车";
 
-                    // 残余推力：进惰转的第一帧取"熄火前那一刻"的推力，之后按 0.22 s 衰减。
-                    // 燃料在这里其实已经断了，我们仍然喂一小股衰减中的油——因为 KSP 的推力
-                    // 只能由「油量 × Isp × g」算出来，不给油就没有推力可显示。
-                    // 这点油总共不到几十克，换来的是"推力是溜下去的"而不是"一帧之间没了"。
+                    // 残余推力：进惰转的第一帧记住"熄火前那一帧"的推力、油耗与转速，
+                    // 之后按 (当前转速 / 熄火转速)² 折下去——推力不再是"啪一下没了"，
+                    // 而是跟着转速表一起往下溜。燃料在这里其实已经断了，我们仍然喂一小股
+                    // 衰减中的油——因为 KSP 的推力只能由「油量 × Isp × g」算出来。
                     if (!_wasCoasting)
                     {
-                        _coastThrustKN = _lastOutKN;
-                        _coastFuelTps = _lastOutFuelTps;
+                        _coastThrust0KN = _lastOutKN;
+                        _coastFuel0Tps = _lastOutFuelTps;
+                        _coastSpoolAtCut = Math.Max(r.Spool, JetForge.Core.CoastThrust.MinSpoolFraction);
+                        _coastThrustKN = _coastThrust0KN;
+                        _coastFuelTps = _coastFuel0Tps;
                         _wasCoasting = true;
                     }
-                    _coastThrustKN = JetForge.Core.CoastThrust.Step(_coastThrustKN, spoolDt);
+                    _coastThrustKN = JetForge.Core.CoastThrust.Slide(_coastThrust0KN, _coastSpoolAtCut, r.Spool);
                     _coastFuelTps = _coastThrustKN > 0.0
-                        ? JetForge.Core.CoastThrust.StepFuel(_coastFuelTps, spoolDt)
+                        ? JetForge.Core.CoastThrust.SlideFuel(_coastFuel0Tps, _coastSpoolAtCut, r.Spool)
                         : 0.0;
 
                     finalThrust = (float)_coastThrustKN;
@@ -1581,13 +1657,17 @@ namespace JetForge.KSP
             bool canVector = d.ThrustVectoring && d.Nozzle != NozzleKind.Converging
                              && EngineIgnited && !flameout && vessel != null && maxDeg > 0.05f;
 
-            float cmdP = 0f, cmdY = 0f;
+            float cmdP = 0f, cmdY = 0f, cmdR = 0f;
             if (canVector)
             {
                 FlightCtrlState cs = vessel.ctrlState;
                 cmdP = cs.pitch;
                 cmdY = cs.yaw;
+                cmdR = cs.roll;
             }
+            // 死区 + 轴开关 + 限速率：SAS 稳态下 ctrlState 在 ±0.02 抖，
+            // 以前这个抖直接当偏航指令使，花瓣每帧来回颤——玩家报的"偏航抖动"。
+            _vecCmd.Step(cmdP, cmdY, cmdR, dt, d.VectorPitch, d.VectorYaw, d.VectorRoll);
 
             Transform t = (thrustTransforms != null && thrustTransforms.Count > 0) ? thrustTransforms[0] : null;
             if (t == null) return;
@@ -1599,7 +1679,9 @@ namespace JetForge.KSP
             Vec3 yAxis = vessel != null ? ToVec(vessel.ReferenceTransform.up) : new Vec3(0.0, 1.0, 0.0);
 
             double angleDeg;
-            Vec3 dir = ThrustVector.Direction(axis, r, pAxis, yAxis, cmdP, cmdY, maxDeg, out angleDeg);
+            Vec3 dir = ThrustVector.Direction(axis, r, pAxis, yAxis,
+                _vecCmd.Pitch, _vecCmd.Yaw, _vecCmd.Roll, true, true, true, maxDeg, out angleDeg);
+            _vecAngleDeg = angleDeg;
             Vector3 fdir = ToV3(dir);
             JetForgeMeshBuilder.SetThrustDirection(t, fdir);
 
@@ -1618,8 +1700,18 @@ namespace JetForge.KSP
 
             if (!d.ThrustVectoring) readVector = "固定";
             else if (d.Nozzle == NozzleKind.Converging) readVector = "收敛喷管不可偏";
+            else if (!d.VectorPitch && !d.VectorYaw && !d.VectorRoll) readVector = "三轴都关";
             else if (!canVector) readVector = "待机";
-            else readVector = _vecPitch.ToString("F1") + "° / " + _vecYaw.ToString("F1") + "°";
+            else
+            {
+                // 滚转这一轴要单独说一句：喷口在质心轴线上时它就没力臂，
+                // 玩家打开开关看到"没反应"不能算 bug，得当场讲清楚。
+                bool rollLive = d.VectorRoll && (r - axis * Vec3.Dot(r, axis)).Length > 0.02;
+                readVector = string.Format("{0:F1}° / {1:F1}°{2}{3}",
+                    _vecPitch, _vecYaw,
+                    d.VectorRoll ? (rollLive ? "｜滚转" : "｜滚转无力臂") : "",
+                    _vecAngleDeg < 0.05 ? "（指令在死区内）" : "");
+            }
         }
 
         private static Vec3 ToVec(Vector3 v) { return new Vec3(v.x, v.y, v.z); }

@@ -30,6 +30,9 @@ namespace JetForge.Core
             node.SetValue("nozzle", Nozzle.ToString(), true);
             node.SetValue("vectoring", ThrustVectoring.ToString(), true);
             node.SetValue("gimbalMax", F(GimbalMaxDeg), true);
+            node.SetValue("vecPitch", VectorPitch.ToString(), true);
+            node.SetValue("vecYaw", VectorYaw.ToString(), true);
+            node.SetValue("vecRoll", VectorRoll.ToString(), true);
             node.SetValue("control", ((int)Control).ToString(), true);
             node.SetValue("detail", ((int)Detail).ToString(), true);
             node.SetValue("soundGain", F(SoundGain), true);
@@ -69,17 +72,8 @@ namespace JetForge.Core
             ab.SetValue("lightThrottle", F(Afterburner.LightThrottle), true);
             ab.SetValue("length", F(Afterburner.Length), true);
 
-            ConfigNode inl = node.AddNode("INTAKE");
-            IntakeSpec isp = Intake ?? new IntakeSpec();
-            inl.SetValue("kind", isp.Kind.ToString(), true);
-            inl.SetValue("captureDiameter", F(isp.CaptureDiameter), true);
-            inl.SetValue("throatRatio", F(isp.ThroatRatio), true);
-            inl.SetValue("faceMach", F(isp.FaceMachDesign), true);
-            inl.SetValue("bleed", F(isp.BleedFrac), true);
-            inl.SetValue("lipRadius", F(isp.LipRadius), true);
-            inl.SetValue("ductBend", F(isp.DuctBendDeg), true);
-            inl.SetValue("alpha", F(isp.AlphaDeg), true);
-            inl.SetValue("beta", F(isp.BetaDeg), true);
+            ConfigNode inl = node.AddNode(IntakeSpecCodec.NodeName);
+            IntakeSpecCodec.Save(inl, Intake ?? new IntakeSpec());
         }
 
         /// <summary>逐级表存成逗号串（空表存空串）。分隔符用逗号而不是空格：ConfigNode 的值按空格切。</summary>
@@ -159,6 +153,9 @@ namespace JetForge.Core
             d.Nozzle = ParseEnum(node.GetValue("nozzle"), NozzleKind.Converging);
             d.ThrustVectoring = GetB(node, "vectoring", false);
             d.GimbalMaxDeg = GetD(node, "gimbalMax", 15.0);
+            d.VectorPitch = GetB(node, "vecPitch", true);
+            d.VectorYaw = GetB(node, "vecYaw", true);
+            d.VectorRoll = GetB(node, "vecRoll", false);
             d.Control = (ControlKind)(int)GetD(node, "control", 0.0);
             d.Detail = DetailSpec.Parse((int)GetD(node, "detail", 1.0));
             d.SoundGain = GetD(node, "soundGain", 1.0);
@@ -206,19 +203,11 @@ namespace JetForge.Core
             }
             // 老存档没有 INTAKE 节点：保持 EngineDesignData 构造里那份缺省（轴对称、与老行为相同），
             // 不要在这里用 `new IntakeSpec()` 覆盖——那样会悄悄清掉玩家刚填的值。
-            ConfigNode inl = node.GetNode("INTAKE");
+            ConfigNode inl = node.GetNode(IntakeSpecCodec.NodeName);
             if (inl != null)
             {
                 if (d.Intake == null) d.Intake = new IntakeSpec();
-                d.Intake.Kind = ParseEnum(inl.GetValue("kind"), IntakeKind.Axial);
-                d.Intake.CaptureDiameter = GetD(inl, "captureDiameter", 0.0);
-                d.Intake.ThroatRatio = GetD(inl, "throatRatio", 0.0);
-                d.Intake.FaceMachDesign = GetD(inl, "faceMach", 0.0);
-                d.Intake.BleedFrac = GetD(inl, "bleed", 0.0);
-                d.Intake.LipRadius = GetD(inl, "lipRadius", 0.0);
-                d.Intake.DuctBendDeg = GetD(inl, "ductBend", 0.0);
-                d.Intake.AlphaDeg = GetD(inl, "alpha", 0.0);
-                d.Intake.BetaDeg = GetD(inl, "beta", 0.0);
+                IntakeSpecCodec.Load(inl, d.Intake);
             }
             return d;
         }

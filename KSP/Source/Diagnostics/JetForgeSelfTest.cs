@@ -2818,6 +2818,42 @@ namespace JetForge.Diagnostics
                 Log(string.Format("  断言：缺省不改老口径 {0}｜皮托更差、斜板更好 {1}",
                     okLeg ? "True" : "False", okKind ? "True" : "False"));
 
+                // ---- 独立进气道零件：它自己的那套数是不是跟求解器一致 ----
+                //
+                // 这里不建 Part（自检跑在 KSP 主线程里，凭空 new Part 会带出模型与资源依赖），
+                // 只 new 一个模块、塞一份 Spec 进去，看它自己算出来的面积/直径与
+                // IntakeSolver 对同一份 Spec 的结果是否一致。零件与整机共用一份求解，
+                // 这条断言就是"共用"的凭据。
+                try
+                {
+                    JetForge.KSP.ModuleJetForgeIntake part = new JetForge.KSP.ModuleJetForgeIntake();
+                    part.Spec = new IntakeSpec { Kind = IntakeKind.Cone, CaptureDiameter = 0.80, ThroatRatio = 0.86 };
+                    part.techName = "1970s";
+                    IntakeSolution solo = IntakeSolver.SolvePart(part.Spec, part.FaceDiameter, part.Tech, 0.0, 0.0);
+                    bool okArea = Math.Abs(part.CaptureArea - solo.CaptureArea) < 1e-6
+                               && Math.Abs(part.ThroatArea - solo.ThroatArea) < 1e-6;
+                    bool okFace = Math.Abs(part.FaceDiameter - Math.Sqrt(4.0 * solo.ThroatArea / Math.PI)) < 1e-6;
+                    Log(string.Format("  独立进气道零件：捕获 Ø{0:F2} m（{1:F3} m²）｜喉道 {2:F3} m²｜出口 Ø{3:F2} m｜恢复 {4:F3}",
+                        part.CaptureDiameter, part.CaptureArea, part.ThroatArea, part.FaceDiameter, solo.Tpr));
+                    Log(string.Format("  断言：零件面积与求解器一致 {0}｜出口直径按喉道反推 {1}",
+                        okArea ? "True" : "False", okFace ? "True" : "False"));
+
+                    // 两件同款合成：面积与流量翻倍、恢复不变
+                    List<IntakeUnit> units = new List<IntakeUnit>();
+                    units.Add(new IntakeUnit(part.Spec, part.FaceDiameter, "左"));
+                    units.Add(new IntakeUnit(part.Spec, part.FaceDiameter, "右"));
+                    IntakeInstall two = IntakeInstall.Aggregate(units, part.Tech, 0.0, 0.0);
+                    Log(string.Format("  两件合成：捕获 {0:F3} m²｜喉道 {1:F3} m²｜可用 {2:F1} kg/s｜恢复 {3:F3}",
+                        two.CaptureArea, two.ThroatArea, two.AvailableMassFlow, two.Tpr));
+                    Log(string.Format("  断言：两件面积翻倍 {0}｜恢复不变 {1}｜件数 {2}",
+                        Math.Abs(two.CaptureArea - solo.CaptureArea * 2.0) < 1e-6 ? "True" : "False",
+                        Math.Abs(two.Tpr - solo.Tpr) < 1e-3 ? "True" : "False", two.Count));
+                }
+                catch (Exception ex)
+                {
+                    Log("  独立进气道零件：自检抛异常 " + ex.Message);
+                }
+
                 // 字段元数据：可视化编辑器以后按这张表铺控件
                 Log("字段元数据：" + DesignSchema.Report());
                 EngineDesignData rw = new EngineDesignData();

@@ -308,6 +308,18 @@ namespace JetForge.Core
         /// <summary>喷口最大偏转角（度）。真机 15~20°；超过 25° 的只有试验机。</summary>
         public double GimbalMaxDeg = 15.0;
         /// <summary>
+        /// 矢量的三个方向开关。偏航抖就关偏航——不是"修好了抖动"，而是把那一轴的选择权
+        /// 交给装机的人：同一台发动机装在长机身、短机身、双发差动的机器上，
+        /// 对哪一轴需要灵敏、哪一轴需要稳，答案不一样。
+        /// </summary>
+        public bool VectorPitch = true;
+        public bool VectorYaw = true;
+        /// <summary>
+        /// 滚转。物理上只有喷口**不在质心中轴线上**（r 有横向分量）时才滚得动机身，
+        /// 所以缺省关闭——轴线上装一台、按了滚转没反应，比按了有反应但要解释半天更好。
+        /// </summary>
+        public bool VectorRoll = false;
+        /// <summary>
         /// 发动机控制系统档次。按年代解锁：1940s 只有无控，1990s 之后才有全权限数字。
         ///
         /// 无控的机器里，油门就是油量——推多少烧多少，超温、超转、喘振全靠飞行员自己躲；

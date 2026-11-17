@@ -107,7 +107,11 @@ namespace JetForge.Core
         }
 
         public static IntakeSolution SolveAt(IntakeSpec spec, EngineDesignData d, double alt, double mach,
-                                             double faceMachOverride, double bleed)
+                                             double faceMachOverride, double bleed,
+                                             double captureAreaOverride = double.NaN,
+                                             double throatAreaOverride = double.NaN,
+                                             double faceAreaOverride = double.NaN,
+                                             TechLevel techOverride = null)
         {
             IntakeSolution s = new IntakeSolution();
             if (spec == null) { spec = new IntakeSpec().Resolved(); }
@@ -144,7 +148,8 @@ namespace JetForge.Core
             s.Pt0 = pt0; s.Tt0 = tt0;
 
             // ---- 恢复系数：老口径原封不动，只在这里叠一层"管道弯了多少"的损失 ----
-            double tpr = Intake.Recovery(spec, d != null ? d.Tech : TechLevel.Get("1970s"), mach);
+            double tpr = Intake.Recovery(spec, techOverride != null ? techOverride
+                                                           : (d != null ? d.Tech : TechLevel.Get("1970s")), mach);
             double bend = Math.Min(Math.Max(spec.DuctBendDeg, 0.0), 60.0);
             // 每 10° 弯约 0.8% 总压损失（S 形进气道是真实存在的坑，不是凑数）
             double bendLoss = BendLoss(bend);
@@ -166,11 +171,11 @@ namespace JetForge.Core
             faceMach = Math.Min(Math.Max(faceMach, FaceMachMin), FaceMachMax);
             s.FaceMach = faceMach;
 
-            // ---- 三块面积 ----
-            s.ThroatArea = Intake.ThroatAreaOf(d);
-            s.CaptureArea = Intake.CaptureAreaOf(d);
+            // ---- 三块面积：默认由整机设计推；独立进气道零件会把自己的三块面积直接递进来 ----
+            s.ThroatArea = GasState.IsFinite(throatAreaOverride) ? throatAreaOverride : Intake.ThroatAreaOf(d);
+            s.CaptureArea = GasState.IsFinite(captureAreaOverride) ? captureAreaOverride : Intake.CaptureAreaOf(d);
             double faceD = d != null ? d.EngineFaceDiameter() : 1.0;
-            s.FaceArea = Math.PI * 0.25 * faceD * faceD;
+            s.FaceArea = GasState.IsFinite(faceAreaOverride) ? faceAreaOverride : Math.PI * 0.25 * faceD * faceD;
             s.AreaRatioThroatFace = s.FaceArea > 1e-9 ? s.ThroatArea / s.FaceArea : 0.0;
 
             // ---- 流量：发动机要吃的 / 喉道能过的 / 唇口能兜的 ----
@@ -224,6 +229,28 @@ namespace JetForge.Core
             }
 
             return s;
+        }
+
+        /// <summary>
+        /// 独立进气道零件：三块面积由**它自己**的设计给，不看整机设计。
+        ///
+        /// 为什么要有这个入口：进气道装成独立零件以后，它的捕获直径、喉道比跟发动机的
+        /// 外形尺度没有关系（一架飞机可以挂两个 Ø1.2 的大进气道去喂一台 Ø0.6 的核心机）。
+        /// 硬拿整机设计去推面积，等于给独立零件又套了一层"其实还是发动机的一部分"。
+        /// </summary>
+        public static IntakeSolution SolvePart(IntakeSpec spec, double faceDiameter, TechLevel tech,
+                                               double alt, double mach, double faceMachOverride = 0.0,
+                                               double bleed = double.NaN)
+        {
+            IntakeSpec sp = spec != null ? spec.Resolved() : new IntakeSpec().Resolved();
+            double faceD = GasState.IsFinite(faceDiameter) && faceDiameter > 0.0 ? faceDiameter : 0.5;
+            double capD = sp.CaptureDiameter > 0.0 ? sp.CaptureDiameter : faceD * 1.10;
+            double ratio = Math.Min(Math.Max(sp.ThroatRatio, 0.2), 1.2);
+            double capture = Math.PI * 0.25 * capD * capD;
+            double throat = capture * ratio;
+            double face = Math.PI * 0.25 * faceD * faceD;
+            double bl = GasState.IsFinite(bleed) ? bleed : sp.BleedFrac;
+            return SolveAt(sp, null, alt, mach, faceMachOverride, bl, capture, throat, face, tech);
         }
 
         /// <summary>

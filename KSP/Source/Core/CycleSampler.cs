@@ -78,6 +78,8 @@ namespace JetForge.Core
         private readonly EngineDesignData _design;
         private readonly DesignConstants _consts;
         private readonly int _maxIter;
+        /// <summary>机上装的独立进气道合计口径（没装为 null）。</summary>
+        public IntakeInstall Install;
         private readonly object _lock = new object();
 
         private PerformanceGrid.Sample _last = new PerformanceGrid.Sample();
@@ -103,9 +105,11 @@ namespace JetForge.Core
         public double LastMs;
         public string LastError = "";
 
-        public RealtimeSampler(EngineDesignData d, DesignConstants c, int maxIter = 24)
+        public RealtimeSampler(EngineDesignData d, DesignConstants c, int maxIter = 24,
+                               IntakeInstall install = null)
         {
             _design = d;
+            Install = install;
             _consts = c;
             _maxIter = maxIter;
         }
@@ -153,7 +157,8 @@ namespace JetForge.Core
             PerformanceGrid.Sample s = new PerformanceGrid.Sample();
             try
             {
-                OffDesignResult o = OffDesign.Solve(_design, alt, mach, throttle, abFrac, _consts, _maxIter);
+                OffDesignResult o = OffDesign.Solve(_design, alt, mach, throttle, abFrac, _consts, _maxIter,
+                                                    -1.0, 0.0, 1.0, 0, Install);
                 s.Thrust = o.Ok ? o.NetThrust : 0.0;
                 s.Sfc = o.Ok ? o.Sfc : 0.0;
                 s.MassFlow = o.MdotAir;

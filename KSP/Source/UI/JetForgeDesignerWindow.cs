@@ -916,6 +916,18 @@ namespace JetForge.UI
             if (_edit.ThrustVectoring && _edit.Nozzle != NozzleKind.Converging)
             {
                 Slider("最大偏转角", ref _edit.GimbalMaxDeg, 0.0f, 25.0f, "F0", " °", true);
+                // 三个方向的开关：偏航那一轴最容易被 SAS 噪声带得发抖，
+                // 关掉它喷口就只做俯仰。装在轴线上时滚转本来就没有力臂，开关留着但会写明。
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("  跟着偏的轴", GUILayout.Width(96f));
+                bool vp = GUILayout.Toggle(_edit.VectorPitch, " 俯仰", GUILayout.Width(70f));
+                if (vp != _edit.VectorPitch) _edit.VectorPitch = vp;
+                bool vy = GUILayout.Toggle(_edit.VectorYaw, " 偏航", GUILayout.Width(70f));
+                if (vy != _edit.VectorYaw) _edit.VectorYaw = vy;
+                bool vr = GUILayout.Toggle(_edit.VectorRoll, " 滚转", GUILayout.Width(70f));
+                if (vr != _edit.VectorRoll) _edit.VectorRoll = vr;
+                GUILayout.EndHorizontal();
+                GUILayout.Label("指令带 4% 死区与限速率：SAS 的微抖不会再让花瓣颤。滚转只有喷口偏离质心轴线时才有力矩。");
                 GUILayout.Label(string.Format(
                     "偏满时轴向推力 {0:P1}、侧向 {1:P1}——偏转只换方向，不增加推力。",
                     System.Math.Cos(_edit.GimbalMaxDeg * System.Math.PI / 180.0),

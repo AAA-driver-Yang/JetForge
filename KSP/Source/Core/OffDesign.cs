@@ -47,7 +47,9 @@ namespace JetForge.Core
         // ---- 进气道（独立部件）：这一档工况下它能给多少气 ----
         public double IntakeTpr;               // 总压恢复（含管道弯曲损失）
         public double IntakeCapacity;          // 喉道+捕获决定的可用进气量（kg/s）
-        public bool IntakeLimited;             // 需求超过喉道能力，进气量被压下来了
+        public bool IntakeLimited;
+        /// <summary>这一帧的进气道是不是来自独立进气道零件（面板/日志要能说清楚到底接的哪一套）。</summary>
+        public bool IntakeFromPart;             // 需求超过喉道能力，进气量被压下来了
 
         /// <summary>供判据模块使用的扁平视图。</summary>
         public Dictionary<string, double> AsView()
@@ -185,10 +187,10 @@ namespace JetForge.Core
 
         // ------------------------------------------------------------------
 
-        public static DesignConstants DeriveDesignConstants(EngineDesignData d)
+        public static DesignConstants DeriveDesignConstants(EngineDesignData d, IntakeInstall install = null)
         {
             DesignConstants c = new DesignConstants();
-            CycleResult r = Cycle.SolveDesignPoint(d);
+            CycleResult r = Cycle.SolveDesignPoint(d, install);
             c.Errors.AddRange(r.Errors);
             c.Warnings.AddRange(r.Warnings);
             c.Ok = r.Ok;
@@ -222,7 +224,7 @@ namespace JetForge.Core
             {
                 EngineDesignData dry = d.Clone();
                 dry.Afterburner.Enabled = false;
-                CycleResult rd = Cycle.SolveDesignPoint(dry);
+                CycleResult rd = Cycle.SolveDesignPoint(dry, install);
                 if (rd.Ok && rd.MdotCore > 0.0 && rd.P5 > 0.0 && rd.T7 > 0.0)
                 {
                     a8Mdot = rd.MdotCore; a8P = rd.P5; a8T = rd.T7; a8Far = rd.Far;
@@ -491,7 +493,8 @@ namespace JetForge.Core
                                             double t4Override = -1.0,
                                             double abFuelRatio = 0.0,
                                             double flowCapScale = 1.0,
-                                            int capPasses = 0)
+                                            int capPasses = 0,
+                                            IntakeInstall install = null)
         {
             OffDesignResult res = new OffDesignResult { Alt = alt, Mach = mach, Throttle = throttle };
             TechLevel tech = d.Tech;
@@ -518,6 +521,21 @@ namespace JetForge.Core
             // 进气道走对象：型式决定恢复系数（皮托吃正激波、斜板/锥体在 M1.5 以上回血），
             // 抽气比例在这里直接折流量。缺省轴对称与老代码逐位相同。
             IntakeState inl = Intake.Evaluate(d, mach, 0.0);
+            // 装了独立进气道零件：总压恢复与可用流量都由零件合计给，不再看发动机自带的那份 IntakeSpec。
+            // 没装（install 为 null / 没解出来）时这一行不改任何数，老存档逐位相同。
+            bool fromPart = install != null && install.Present;
+            // 零件求一次，恢复/流量全用这一份；没装或没解出来就退回发动机自带口径。
+            IntakeSolution partSol = fromPart ? install.ToSolution(alt, mach) : null;
+            if (partSol != null && partSol.Valid)
+            {
+                inl.Tpr = partSol.Tpr;
+                inl.Ok = true;
+                res.IntakeFromPart = true;
+            }
+            else
+            {
+                fromPart = false;
+            }
             double pt0, tt0;
             double tpr = inl.Tpr;
             if (mach > 0.0)
@@ -783,7 +801,9 @@ namespace JetForge.Core
             // 多出来的空气从唇口溢流出去（真实机就是靠这个溢流阻力拖住飞机的）。
             // 这个夹子只在超限时生效：缺省轴对称构型在常用包线内一律不触发，
             // 所以老存档的每一档读数都不会变。
-            IntakeSolution intk = IntakeSolver.SolveAt(d.Intake, d, alt, mach, 0.0, double.NaN);
+            IntakeSolution intk = fromPart
+                ? partSol
+                : IntakeSolver.SolveAt(d.Intake, d, alt, mach, 0.0, double.NaN);
             res.IntakeTpr = intk.Tpr;
             res.IntakeCapacity = intk.AvailableMassFlow;
             if (intk.Valid && intk.AvailableMassFlow > 0.0 && mdotAirCorr > intk.AvailableMassFlow * 1.0005)
