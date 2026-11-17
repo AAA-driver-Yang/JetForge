@@ -318,6 +318,10 @@ namespace JetForge.Test
             RunSimpleIntakeCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 56 段 迎角与侧滑：进气道不再永远正对来流 ==");
+            RunIncidenceCases(d);
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -5119,6 +5123,86 @@ namespace JetForge.Test
             _fails += Expect("喉道比与抽气也回来了",
                 Math.Abs(back.IntakeThroatRatio - bd.IntakeThroatRatio) < 1e-9
                 && Math.Abs(back.IntakeBleedFrac - bd.IntakeBleedFrac) < 1e-9, true);
+        }
+
+        /// <summary>
+        /// 迎角/侧滑：进气道作为独立部件，得能吃"来流不直"这件事。
+        ///
+        /// 这条路的底线和前面几条一样：**缺省 0° 必须逐位不变**。
+        /// 所以断言分成两半——先钉住"不动"，再钉住"动了多少、为什么动"。
+        /// </summary>
+        private static void RunIncidenceCases(EngineDesignData baseDesign)
+        {
+            Console.WriteLine("迎角/侧滑：0° 一个数都不动，斜了才掉");
+
+            EngineDesignData d0 = baseDesign.Clone();
+            d0.Intake.Kind = IntakeKind.Axial;
+            IntakeSolution zero = IntakeSolver.Solve(d0, 0.90, 0.0);
+            _fails += Expect("缺省迎角为 0", d0.Intake.AlphaDeg == 0.0, true);
+
+            // ① 0° / 0°：横向角 0，折减系数正好 1.0，读数逐位相同
+            _fails += Expect("横向角 0°", zero.CrossflowDeg == 0.0, true);
+            EngineDesignData d0b = d0.Clone();
+            d0b.Intake.AlphaDeg = 0.0;
+            d0b.Intake.BetaDeg = 0.0;
+            IntakeSolution zero2 = IntakeSolver.Solve(d0b, 0.90, 0.0);
+            Check("0° 总压恢复逐位不动", zero2.Tpr, zero.Tpr, 1e-12, "");
+            Check("0° 畸变逐位不动", zero2.DistortionIndex, zero.DistortionIndex, 1e-12, "");
+            _fails += Expect("折减系数正好是 1", Intake.IncidenceLossFactor(IntakeKind.Axial, 0.0) == 1.0, true);
+
+            // ② 迎角 10°：亚声速型式每度 0.12%，10° 就是 1.2%
+            EngineDesignData a10 = d0.Clone();
+            a10.Intake.AlphaDeg = 10.0;
+            IntakeSolution a10R = IntakeSolver.Solve(a10, 0.90, 0.0);
+            Check("10° 迎角 → 横向角 10°", a10R.CrossflowDeg, 10.0, 1e-9, "°");
+            Check("10° 迎角 → 总压恢复 ×0.988", Intake.IncidenceLossFactor(IntakeKind.Axial, 10.0), 0.988, 0.05, "");
+            _fails += Expect("10° 迎角 → 总压恢复确实降", a10R.Tpr < zero.Tpr * 0.999, true);
+            _fails += Expect("10° 迎角 → 畸变升高", a10R.DistortionIndex > zero.DistortionIndex, true);
+
+            // ③ 侧滑打七折：10° 侧滑不如 10° 迎角伤
+            EngineDesignData b10 = d0.Clone();
+            b10.Intake.BetaDeg = 10.0;
+            IntakeSolution b10R = IntakeSolver.Solve(b10, 0.90, 0.0);
+            _fails += Expect("10° 侧滑的横向角小于 10° 迎角", b10R.CrossflowDeg < a10R.CrossflowDeg, true);
+            _fails += Expect("10° 侧滑比 10° 迎角少吃一点", b10R.Tpr > a10R.Tpr, true);
+            Console.WriteLine("  10° 迎角：横向角 {0:F1}°｜TPR {1:F4}｜10° 侧滑：横向角 {2:F1}°｜TPR {3:F4}",
+                a10R.CrossflowDeg, a10R.Tpr, b10R.CrossflowDeg, b10R.Tpr);
+
+            // ④ 斜板/锥体对角度更敏感：同样的 10°，压缩型式掉得比亚声速型式多
+            Check("斜板 10° 折减 0.965", Intake.IncidenceLossFactor(IntakeKind.Ramp, 10.0), 0.965, 0.05, "");
+            _fails += Expect("同样 10°：斜板比亚轴对称掉得多",
+                Intake.IncidenceLossFactor(IntakeKind.Ramp, 10.0) < Intake.IncidenceLossFactor(IntakeKind.Axial, 10.0), true);
+
+            // ⑤ 大横向角要说人话：超过阈值必须有一条告警，阈值之下不许念
+            _fails += Expect("5° 不报警", Intake.IncidenceWarning(IntakeKind.Axial, 5.0, 0.9) == null, true);
+            _fails += Expect("20° 亚声速要报警", Intake.IncidenceWarning(IntakeKind.Axial, 20.0, 0.9) != null, true);
+            _fails += Expect("M1.8 斜板 14° 要报警", Intake.IncidenceWarning(IntakeKind.Ramp, 14.0, 1.8) != null, true);
+            EngineDesignData ramp = d0.Clone();
+            ramp.Intake.Kind = IntakeKind.Ramp;
+            ramp.Intake.AlphaDeg = 16.0;
+            IntakeSolution rampR = IntakeSolver.Solve(ramp, 1.80, 0.0);
+            bool incWarned = false;
+            foreach (string w in rampR.Warnings) if (w.Contains("横向角")) incWarned = true;
+            _fails += Expect("解算器把横向角告警带出来了", incWarned, true);
+
+            // ⑥ 折减系数有下限：再斜也不至于把总压掐死（那是"没起动"，不是"迎角大"）
+            _fails += Expect("折减系数不低于 0.80", Intake.IncidenceLossFactor(IntakeKind.Cone, 60.0) >= 0.80 - 1e-9, true);
+
+            // ⑦ 存盘：两个新字段往返
+            EngineDesignData save = baseDesign.Clone();
+            save.Intake.AlphaDeg = 8.0;
+            save.Intake.BetaDeg = -6.0;
+            ConfigNode node = new ConfigNode("JETFORGE_DESIGN");
+            save.Save(node);
+            EngineDesignData back = EngineDesignData.Load(node);
+            Check("迎角存得回来", back.Intake.AlphaDeg, 8.0, 1e-6, "°");
+            Check("侧滑角存得回来", back.Intake.BetaDeg, -6.0, 1e-6, "°");
+
+            // ⑧ 设计器元数据：新字段必须能按路径读
+            _fails += Expect("DesignSchema 里有迎角", DesignSchema.Find("Intake.AlphaDeg") != null, true);
+            _fails += Expect("DesignSchema 里有侧滑角", DesignSchema.Find("Intake.BetaDeg") != null, true);
+            Console.WriteLine("  斜板 M1.8 迎角 16°：TPR {0:F4}｜畸变 {1:F3}｜告警 {2} 条",
+                rampR.Tpr, rampR.DistortionIndex, rampR.Warnings.Count);
         }
     }
 }

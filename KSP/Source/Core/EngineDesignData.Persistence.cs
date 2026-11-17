@@ -78,6 +78,8 @@ namespace JetForge.Core
             inl.SetValue("bleed", F(isp.BleedFrac), true);
             inl.SetValue("lipRadius", F(isp.LipRadius), true);
             inl.SetValue("ductBend", F(isp.DuctBendDeg), true);
+            inl.SetValue("alpha", F(isp.AlphaDeg), true);
+            inl.SetValue("beta", F(isp.BetaDeg), true);
         }
 
         /// <summary>逐级表存成逗号串（空表存空串）。分隔符用逗号而不是空格：ConfigNode 的值按空格切。</summary>
@@ -215,6 +217,8 @@ namespace JetForge.Core
                 d.Intake.BleedFrac = GetD(inl, "bleed", 0.0);
                 d.Intake.LipRadius = GetD(inl, "lipRadius", 0.0);
                 d.Intake.DuctBendDeg = GetD(inl, "ductBend", 0.0);
+                d.Intake.AlphaDeg = GetD(inl, "alpha", 0.0);
+                d.Intake.BetaDeg = GetD(inl, "beta", 0.0);
             }
             return d;
         }

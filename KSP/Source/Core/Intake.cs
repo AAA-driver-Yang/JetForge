@@ -64,6 +64,19 @@ namespace JetForge.Core
         /// </summary>
         public double DuctBendDeg = 0.0;
 
+        /// <summary>
+        /// 迎角（度，抬机头为正，-20~20）。0 = 正对来流。
+        ///
+        /// 真实飞行里进气道几乎从不正对来流：机翼要产生升力就得有迎角，
+        /// 而进气道对着斜着来的气流，捕获管是斜的、唇口内壁一侧分离、总压恢复掉。
+        /// 这里是经验系数，不是求解出来的：亚声速型式每度约 0.12%，压缩型式每度约 0.35%
+        /// （斜板/锥体的激波系对来流方向更敏感）。
+        /// </summary>
+        public double AlphaDeg = 0.0;
+
+        /// <summary>侧滑角（度，-20~20）。同迎角，但权重打个七折——侧滑对流场的不对称影响小一些。</summary>
+        public double BetaDeg = 0.0;
+
         public IntakeSpec Clone() { return (IntakeSpec)MemberwiseClone(); }
 
         /// <summary>唇口倒圆的实际半径：没填就按捕获直径的 4%。</summary>
@@ -204,6 +217,46 @@ namespace JetForge.Core
             IntakeSpec sp = d.Intake != null ? d.Intake.Resolved() : new IntakeSpec().Resolved();
             double ratio = Math.Max(0.2, Math.Min(1.2, sp.ThroatRatio));
             return ThroatAreaOf(d) / ratio;
+        }
+
+        /// <summary>
+        /// 横向角（度）：迎角与侧滑合成一个角度。侧滑打七折——侧滑的流场不对称度比抬头小。
+        /// 0 = 正对来流，这也是缺省，所以老存档这条路一个数都不动。
+        /// </summary>
+        public static double CrossflowDeg(double alphaDeg, double betaDeg)
+        {
+            double a = GasState.IsFinite(alphaDeg) ? alphaDeg : 0.0;
+            double b = GasState.IsFinite(betaDeg) ? betaDeg : 0.0;
+            double x = Math.Sqrt(a * a + 0.7 * b * b);
+            return Math.Min(Math.Max(x, 0.0), MaxIncidenceDeg);
+        }
+
+        /// <summary>横向角的量程上限（度）。再往上不是"性能下降"，是"这台发动机在飞一个进气道不该飞的姿势"。</summary>
+        public const double MaxIncidenceDeg = 24.0;
+
+        /// <summary>
+        /// 横向角带来的总压恢复折减。**0° 必须返回正好 1.0**（乘 1 是精确的，读数逐位不变）。
+        /// 亚声速型式每度 0.12%（薄唇口还能兜住斜着来的气流）；
+        /// 斜板/锥体每度 0.35%（激波系跟来流方向走，斜一点就撞车）。
+        /// </summary>
+        public static double IncidenceLossFactor(IntakeKind kind, double crossflowDeg)
+        {
+            double x = GasState.IsFinite(crossflowDeg) ? Math.Max(crossflowDeg, 0.0) : 0.0;
+            if (x <= 0.0) return 1.0;
+            double perDeg = (kind == IntakeKind.Ramp || kind == IntakeKind.Cone) ? 0.0035 : 0.0012;
+            return Math.Min(Math.Max(1.0 - perDeg * x, 0.80), 1.0);
+        }
+
+        /// <summary>横向角过大时的提示。只在真的会咬人的时候说，别每条都念一遍。</summary>
+        public static string IncidenceWarning(IntakeKind kind, double crossflowDeg, double mach)
+        {
+            double x = GasState.IsFinite(crossflowDeg) ? crossflowDeg : 0.0;
+            bool compress = kind == IntakeKind.Ramp || kind == IntakeKind.Cone;
+            double limit = compress ? 12.0 : 18.0;
+            if (x < limit) return null;
+            if (mach > 1.2 && compress)
+                return string.Format("横向角 {0:F0}°：斜板/锥体的激波系已经对不上来流，唇口一侧会分离——这个姿态下别指望恢复系数", x);
+            return string.Format("横向角 {0:F0}°：喉道一侧的唇口内壁开始分离，进气道在吞自己的尾流", x);
         }
 
         /// <summary>总压恢复系数（随马赫连续）。`null` 的 spec 走轴对称缺省，等价于旧行为。</summary>
