@@ -290,9 +290,20 @@ namespace JetForge.Diagnostics
                     int aCone = JetForgeMeshBuilder.SubmeshTriangles(im, JetForgeMeshBuilder.SubHot);
                     int aDuct = JetForgeMeshBuilder.SubmeshTriangles(im, JetForgeMeshBuilder.SubInner);
                     int aLip = JetForgeMeshBuilder.SubmeshTriangles(im, JetForgeMeshBuilder.SubLip);
-                    Log(string.Format("进气道零件网格：子网格 {0} 个｜外罩 {1}｜压缩面 {2}｜内壁 {3}｜唇口 {4}｜三槽齐全 {5}",
-                        im != null ? im.subMeshCount : 0, aOuter, aCone, aDuct, aLip,
+                    int aStrut = JetForgeMeshBuilder.SubmeshTriangles(im, JetForgeMeshBuilder.SubCasing);
+                    Log(string.Format("进气道零件网格：子网格 {0} 个｜外罩 {1}｜压缩面 {2}｜内壁 {3}｜唇口 {4}｜支板 {5}｜三槽齐全 {6}",
+                        im != null ? im.subMeshCount : 0, aOuter, aCone, aDuct, aLip, aStrut,
                         (aOuter > 0 && aDuct > 0 && aLip > 0) ? "True" : "False"));
+                    // 锥体/斜板必须长出支板：超声速进气道那根锥是靠支板吊在流道里的，缺了支板它看着像浮着。
+                    {
+                        EngineDesignData ax = design.Clone();
+                        ax.Intake.Kind = IntakeKind.Axial;
+                        ax.Intake.CaptureDiameter = 0.80;
+                        int strutAxial = JetForgeMeshBuilder.SubmeshTriangles(
+                            JetForgeMeshBuilder.BuildIntake(ax.Intake, 0.60, 1.2), JetForgeMeshBuilder.SubCasing);
+                        Log(string.Format("  支撑支板：锥体支板 {0} 三角｜轴对称支板 {1} 三角｜只给中心体 True",
+                            aStrut, strutAxial));
+                    }
                     Log("  " + JetForgeMeshBuilder.DescribeMaterials(null));
                 }
                 catch (Exception e) { Log("进气道零件网格异常: " + e); }

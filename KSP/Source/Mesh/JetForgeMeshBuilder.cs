@@ -506,9 +506,15 @@ namespace JetForge
             float r = CasingAt(CoreProfile(m, d), y) * Grow;
             Profile p = new Profile();
             float h = m.L * 0.009f;
+            // 两道法兰盘 + 中间一道槽：真机对接是两片法兰拿一圈螺栓夹起来的，中间那道槽
+            // 就是夹缝。以前只有一个鼓包，配上机匣的砂面贴图看着像个胀起来的环。
             p.Add(y + h, r * 0.985f);
-            p.Add(y + h * 0.35f, r);
-            p.Add(y - h * 0.35f, r);
+            p.Add(y + h * 0.78f, r);
+            p.Add(y + h * 0.30f, r);
+            p.Add(y + h * 0.16f, r * 0.972f);        // 槽口
+            p.Add(y - h * 0.16f, r * 0.972f);
+            p.Add(y - h * 0.30f, r);
+            p.Add(y - h * 0.78f, r);
             p.Add(y - h, r * 0.985f);
             return p;
         }
@@ -686,9 +692,15 @@ namespace JetForge
             float y = Mathf.Lerp(m.YIn, m.HasFan ? m.YFan : m.YOut, 0.62f);
             float r = m.HighBypass ? m.RBypass * 1.02f : (m.HasFan ? m.RFan * 1.03f : m.RCore * 1.08f);
             float h = m.L * 0.010f;
+            // 卡箍带宽 + 中间一道凸筋：以前是个光滑鼓包，跟短舱的弧度连在一起看不出来是箍。
+            // 现在有 0.016R 的台阶落差，掠射角下能看见一条硬边，材质又和蒙皮不同，就分得开了。
             p.Add(y + h, r * 0.995f);
-            p.Add(y + h * 0.3f, r * 1.012f);
-            p.Add(y - h * 0.3f, r * 1.012f);
+            p.Add(y + h * 0.74f, r * 1.010f);
+            p.Add(y + h * 0.30f, r * 1.010f);
+            p.Add(y + h * 0.20f, r * 1.028f);        // 凸筋
+            p.Add(y - h * 0.20f, r * 1.028f);
+            p.Add(y - h * 0.30f, r * 1.010f);
+            p.Add(y - h * 0.74f, r * 1.010f);
             p.Add(y - h, r * 0.995f);
             return p;
         }

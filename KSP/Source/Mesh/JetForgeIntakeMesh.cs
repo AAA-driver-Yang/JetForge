@@ -60,6 +60,64 @@ namespace JetForge
             return p;
         }
 
+        /// <summary>
+        /// 支撑支板：中心锥/斜板到外罩之间的几片径向板。
+        ///
+        /// 为什么只给锥体和斜板：超声速进气道那根锥（或那排斜板）得靠支板吊在流道里，
+        /// 亚声速的皮托/轴对称进气道本来就没有中心体，凭空加几片板只会让人问"这板子撑着什么"。
+        ///
+        /// 板厚与弦长按零件长度缩放，所以把长度滑杆从 0.6 拖到 3 m，
+        /// 支板不会变成两张比头发还薄的纸片。走机匣材质（脏金属），和内壁的衬里区分开。
+        /// </summary>
+        private static void AddStruts(MeshAcc acc, IntakeShape s, bool flip)
+        {
+            if (!s.HasCenterBody || s.CenterBody == null || s.CenterBody.Count < 2) return;
+            if (s.Duct == null || s.Duct.Count < 2) return;
+
+            double yStrut = s.YThroat - s.Length * 0.02;
+            double hubR = IntakeGeometry.RadiusAt(s.CenterBody, yStrut);
+            double wallR = IntakeGeometry.RadiusAt(s.Duct, yStrut);
+            if (hubR <= 0.0 || wallR <= hubR * 1.05) return;
+
+            int count = s.Kind == IntakeKind.Ramp ? 4 : 3;
+            float yF = (float)(yStrut + s.Length * 0.09);
+            float yB = (float)(yStrut - s.Length * 0.09);
+            float half = (float)Math.Max(s.Length * 0.012, 0.004);   // 板厚的一半
+            float r0 = (float)hubR, r1 = (float)wallR;
+            float span = r1 - r0;
+            float uSpan = span / UvWorldSize;
+            float vSpan = Math.Max(yF - yB, 0.001f) / UvWorldSize;
+
+            for (int i = 0; i < count; i++)
+            {
+                float a = (i + 0.5f) / count * Mathf.PI * 2f;
+                Vector3 u = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));   // 径向
+                Vector3 v = new Vector3(-Mathf.Sin(a), 0f, Mathf.Cos(a));  // 周向
+
+                Vector3 At(float r, float y, float side) => u * r + v * (half * side) + Vector3.up * y;
+
+                Vector3 aFp = At(r0, yF, +1f), aFm = At(r0, yF, -1f);
+                Vector3 aBp = At(r0, yB, +1f), aBm = At(r0, yB, -1f);
+                Vector3 bFp = At(r1, yF, +1f), bFm = At(r1, yF, -1f);
+                Vector3 bBp = At(r1, yB, +1f), bBm = At(r1, yB, -1f);
+
+                Vector2 z = Vector2.zero;
+                Vector2 u0 = new Vector2(0f, 0f), u1 = new Vector2(uSpan, 0f);
+                Vector2 u2 = new Vector2(uSpan, vSpan), u3 = new Vector2(0f, vSpan);
+
+                // 两面大板
+                acc.AddQuad(aFp, bFp, bBp, aBp, v, v, v, v, u0, u1, u2, u3, SubCasing, flip);
+                acc.AddQuad(aBm, bBm, bFm, aFm, -v, -v, -v, -v, u0, u1, u2, u3, SubCasing, flip);
+                // 前缘、后缘、根部、尖部（薄边）
+                acc.AddQuad(aFm, bFm, bFp, aFp, Vector3.up, Vector3.up, Vector3.up, Vector3.up,
+                            z, z, z, z, SubCasing, flip);
+                acc.AddQuad(aBp, bBp, bBm, aBm, Vector3.down, Vector3.down, Vector3.down, Vector3.down,
+                            z, z, z, z, SubCasing, flip);
+                acc.AddQuad(aBp, aFp, aFm, aBm, -u, -u, -u, -u, z, z, z, z, SubCasing, flip);
+                acc.AddQuad(bFp, bBp, bBm, bFm, u, u, u, u, z, z, z, z, SubCasing, flip);
+            }
+        }
+
         /// <summary>按 Spec 生成进气道外形网格（不含材质）。</summary>
         public static Mesh BuildIntake(IntakeSpec spec, double faceDiameter, double length, bool flip = false)
         {
@@ -80,6 +138,8 @@ namespace JetForge
                 Profile cb = ProfileOf(s.CenterBody);
                 if (cb.Points.Count >= 2) acc.Revolve(cb, Segments, SubHot, false, flip);
             }
+
+            AddStruts(acc, s, flip);
 
             return acc.ToMesh("JetForgeIntake");
         }

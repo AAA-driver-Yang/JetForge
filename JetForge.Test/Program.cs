@@ -5265,6 +5265,7 @@ namespace JetForge.Test
             _fails += Expect("气道从唇口一路往后", g.Duct[0].Y > g.Duct[g.Duct.Count - 1].Y, true);
             Check("型线插值在发动机面收敛到 RFace",
                 IntakeGeometry.RadiusAt(g.Duct, g.YFace), g.RFace, 0.5);
+
         }
 
         private static EngineDesignData WithKind(EngineDesignData d, IntakeKind k)
