@@ -1,0 +1,563 @@
+using System;
+using System.Collections.Generic;
+
+namespace JetForge.Core
+{
+    // ==========================================================================
+    // 部件求解器。每个部件只干一件事：吃一个 GasState，吐一个 GasState，
+    // 外加"我吃了多少轴功 / 放了多少热 / 我把气流加了多少温"。
+    //
+    // 这里的公式**逐行搬自 Cycle.SolveDesignPoint**——设计点数值必须一分不差，
+    // 否则这一整轮重构就只是把 671 行的函数拆成了 8 个 671 行的函数。
+    // 新物理（进气道三面积、逐轴转速、流量匹配）以后只能**新增**路径，
+    // 不许顺手改这里的算式。
+    // ==========================================================================
+
+    /// <summary>进气道。输出站 1 的气流（总压恢复后），并把三面积/限流/溢流一起报出来。</summary>
+    public sealed class IntakeComponent : EngineComponentBase
+    {
+        /// <summary>最近一次求解的完整结果（界面与诊断直接读它，不用再求一遍）。</summary>
+        public IntakeSolution Last;
+
+        public IntakeComponent()
+        {
+            ComponentId = "INTAKE";
+            Kind = ComponentKind.Intake;
+            Port(new ComponentPort("ram", PortRole.Inlet, FlowRole.Core, Stations.Ambient));
+            Port(new ComponentPort("face", PortRole.Outlet, FlowRole.Core, Stations.IntakeExit));
+        }
+
+        public override ComponentResult Solve(GasState inlet, SolverContext ctx)
+        {
+            IntakeSolution s = IntakeSolver.Solve(ctx.Design, ctx.Mach, 0.0, ctx.Altitude);
+            Last = s;
+            if (!s.Valid)
+                return ComponentResult.Failed(s.FailureCode, s.Describe());
+
+            ComponentResult r = new ComponentResult();
+            foreach (string w in s.Warnings) r.Warn(w);
+
+            // 设计点走老口径（喉道 + 来流总压），与改造前逐位相同。
+            double mdot = s.LegacyMassFlow;
+            GasState o = GasState.FromTotal(Stations.IntakeExit, s.Pt2, s.Tt2, mdot, FlowRole.Core);
+            o.Mach = s.FaceMach;
+            o.SolveStaticFromArea(s.FaceArea);
+            r.Outlets.Add(o);
+
+            r.PressureRatio = s.Tpr;
+            r.TemperatureRise = 0.0;
+            r.Put("tpr", s.Tpr);
+            r.Put("face_mach", s.FaceMach);
+            r.Put("capture_area", s.CaptureArea);
+            r.Put("throat_area", s.ThroatArea);
+            r.Put("face_area", s.FaceArea);
+            r.Put("captured", s.CapturedMassFlow);
+            r.Put("available", s.AvailableMassFlow);
+            r.Put("spillage", s.SpillageMassFlow);
+            r.Put("inlet_drag", s.InletDrag);
+            r.Put("distortion", s.DistortionIndex);
+            r.Put("legacy_mdot", s.LegacyMassFlow);
+            return r;
+        }
+
+        public override void Validate(EngineDesignData d, List<string> errors)
+        {
+            if (d.Intake == null) return;
+            IntakeSpec sp = d.Intake.Resolved();
+            if (sp.ThroatRatio < 0.35 || sp.ThroatRatio > 1.20)
+                errors.Add(string.Format("进气道喉道比 {0:F2} 超出可行范围 0.35~1.20", sp.ThroatRatio));
+            if (sp.BleedFrac < 0.0 || sp.BleedFrac > 0.25)
+                errors.Add(string.Format("进气道抽气比例 {0:P0} 超出 0~25%", sp.BleedFrac));
+            if (sp.DuctBendDeg < 0.0 || sp.DuctBendDeg > 60.0)
+                errors.Add(string.Format("进气道管道弯曲 {0:F0}° 超出 0~60°", sp.DuctBendDeg));
+        }
+    }
+
+    /// <summary>风扇/第一级压气机（外涵那台）。没有风扇时退化为直通，fpr=1。</summary>
+    public sealed class FanComponent : EngineComponentBase
+    {
+        public FanComponent()
+        {
+            ComponentId = "FAN";
+            Kind = ComponentKind.Fan;
+            Port(new ComponentPort("core_in", PortRole.Inlet, FlowRole.Core, Stations.IntakeExit));
+            Port(new ComponentPort("core_out", PortRole.Outlet, FlowRole.Core, Stations.FanExit));
+        }
+
+        public override ComponentResult Solve(GasState inlet, SolverContext ctx)
+        {
+            EngineDesignData d = ctx.Design;
+            TechLevel tech = ctx.Tech;
+            ComponentResult r = new ComponentResult();
+
+            double tt1 = inlet.TotalTemperature, pt1 = inlet.TotalPressure;
+            double fpr = 1.0, etaFan = tech.FanEtaPol;
+            if (d.HasFan)
+            {
+                double rpm = ctx.ShaftRpm(d.Fan.Shaft);
+                double u = Cycle.TipSpeed(d.Fan.Diameter, rpm);
+                ScaleInfo si;
+                etaFan = Cycle.ScaleEta(d.Fan.Diameter, d.Fan.HubTipRatio, u, tt1, pt1,
+                                        tech.FanEtaPol, tech, 0.80, out si);
+                if (si != null) r.Scale["FAN"] = si;
+                double piF = Math.Pow(Cycle.StagePi(u, tt1, etaFan, tech.FanPsi), d.Fan.Stages);
+                fpr = d.Fan.PressureRatio > 0.0 ? d.Fan.PressureRatio : piF;
+            }
+
+            double g1 = Gas.Gamma(tt1);
+            double tt2 = tt1 + (Math.Pow(fpr, (g1 - 1.0) / g1) - 1.0) * tt1 / etaFan;
+            double pt2 = pt1 * fpr;
+
+            GasState o = GasState.FromTotal(Stations.FanExit, pt2, tt2, inlet.MassFlow, FlowRole.Core);
+            r.Outlets.Add(o);
+            r.PressureRatio = fpr;
+            r.TemperatureRise = tt2 - tt1;
+
+            if (d.HasFan && fpr > 1.0001)
+                r.PowerRequired = inlet.MassFlow * Gas.Cp(tt2) * (tt2 - tt1) / tech.MechEfficiency;
+
+            r.Put("fpr", fpr);
+            r.Put("eta", etaFan);
+            r.Put("work", r.PowerRequired);
+            return r;
+        }
+    }
+
+    /// <summary>轴流/离心压气机。逐级算，级数 0 时直通且不耗功。</summary>
+    public sealed class CompressorComponent : EngineComponentBase
+    {
+        private readonly CompressorSpec _spec;
+        private readonly string _name;      // "LPC" / "HPC"
+        private readonly int _outStation;
+        private readonly bool _lowPressure;
+
+        public CompressorComponent(CompressorSpec spec, string name, int outStation, bool lowPressure)
+        {
+            _spec = spec; _name = name; _outStation = outStation; _lowPressure = lowPressure;
+            ComponentId = name;
+            Kind = ComponentKind.Compressor;
+            Port(new ComponentPort("in", PortRole.Inlet, FlowRole.Core, -1));
+            Port(new ComponentPort("out", PortRole.Outlet, FlowRole.Core, outStation));
+        }
+
+        public override ComponentResult Solve(GasState inlet, SolverContext ctx)
+        {
+            EngineDesignData d = ctx.Design;
+            TechLevel tech = ctx.Tech;
+            ComponentResult r = new ComponentResult();
+            double pt = inlet.TotalPressure, tt = inlet.TotalTemperature;
+            double tIn = tt;
+            double etaPol = (_lowPressure ? tech.LpcEtaPol : tech.HpcEtaPol)
+                            + CompressorPhysics.EtaDelta(_spec.Kind);
+
+            if (_spec.Stages > 0)
+            {
+                double rpm = ctx.ShaftRpm(_spec.Shaft);
+                double u = Cycle.TipSpeed(_spec.MaxTip(), rpm);
+                ScaleInfo si;
+                etaPol = Cycle.ScaleEta(_spec.MaxTip(), _spec.HubTipRatio, u, tt, pt,
+                                        etaPol, tech, 0.55, out si);
+                if (si != null) r.Scale[_name] = si;
+            }
+
+            for (int i = 0; i < _spec.Stages; i++)
+            {
+                double rpm = ctx.ShaftRpm(_spec.Shaft);
+                double u = Cycle.TipSpeed(_spec.TipOf(i), rpm);
+                double psi = tech.CompressorPsi * _spec.PsiOf(i) * CompressorPhysics.PsiFactor(_spec.Kind);
+                double piS = Cycle.StagePi(u, tt, etaPol, psi);
+                double tPrev = tt;
+                tt = tPrev + Cycle.StageDTComp(u, tPrev, psi);
+                r.Stages.Add(new StageRow
+                {
+                    Part = _name, Index = i + 1, Pi = piS, TIn = tPrev, TOut = tt, PIn = pt
+                });
+                pt *= piS;
+            }
+
+            GasState o = GasState.FromTotal(_outStation, pt, tt, inlet.MassFlow, inlet.Role);
+            r.Outlets.Add(o);
+            r.PressureRatio = inlet.TotalPressure > 1e-9 ? pt / inlet.TotalPressure : 1.0;
+            r.TemperatureRise = tt - tIn;
+            r.PowerRequired = inlet.MassFlow * Gas.Cp(tt) * (tt - tIn) / tech.MechEfficiency;
+            r.Put("opr", r.PressureRatio);
+            r.Put("work", r.PowerRequired);
+            return r;
+        }
+
+        public override void Validate(EngineDesignData d, List<string> errors)
+        {
+            if (_spec.Stages < 0) errors.Add(_name + " 级数为负");
+            if (_spec.Stages > 20) errors.Add(_name + " 级数超过 20（不是发动机，是一台风机）");
+        }
+    }
+
+    /// <summary>风扇出口的分流器：按涵道比把一股气切成核心 + 涵道两股。</summary>
+    public sealed class SplitterComponent : EngineComponentBase
+    {
+        public SplitterComponent()
+        {
+            ComponentId = "SPLITTER";
+            Kind = ComponentKind.Splitter;
+            Port(new ComponentPort("in", PortRole.Inlet, FlowRole.Core, Stations.FanExit));
+            Port(new ComponentPort("core", PortRole.Outlet, FlowRole.Core, Stations.FanExit));
+            Port(new ComponentPort("bypass", PortRole.Outlet, FlowRole.Bypass, Stations.BypassExit, double.NaN));
+        }
+
+        public override ComponentResult Solve(GasState inlet, SolverContext ctx)
+        {
+            ComponentResult r = new ComponentResult();
+            double bpr = Math.Max(ctx.Design.BypassRatio(), 0.0);
+            double mdotCore = inlet.MassFlow / (1.0 + bpr);
+            double mdotByp = inlet.MassFlow - mdotCore;
+
+            GasState core = GasState.FromTotal(Stations.FanExit, inlet.TotalPressure, inlet.TotalTemperature,
+                                               mdotCore, FlowRole.Core);
+            GasState byp = GasState.FromTotal(Stations.BypassExit, inlet.TotalPressure, inlet.TotalTemperature,
+                                              mdotByp, FlowRole.Bypass);
+            r.Outlets.Add(core);
+            r.Outlets.Add(byp);
+            r.Put("bpr", bpr);
+            r.Put("mdot_core", mdotCore);
+            r.Put("mdot_bypass", mdotByp);
+            if (mdotCore <= 0.0)
+                return ComponentResult.Failed("CORE_FLOW_ZERO", "核心机流量为零：检查风扇轮毂比 / 涵道比");
+            return r;
+        }
+    }
+
+    /// <summary>燃烧室：总压损失 + 加热。油气比由能量平衡反解，不是玩家填的。</summary>
+    public sealed class BurnerComponent : EngineComponentBase
+    {
+        public BurnerComponent()
+        {
+            ComponentId = "BURNER";
+            Kind = ComponentKind.Burner;
+            Port(new ComponentPort("in", PortRole.Inlet, FlowRole.Core, Stations.HpcExit));
+            Port(new ComponentPort("out", PortRole.Outlet, FlowRole.Core, Stations.BurnerExit));
+        }
+
+        public override ComponentResult Solve(GasState inlet, SolverContext ctx)
+        {
+            EngineDesignData d = ctx.Design;
+            TechLevel tech = ctx.Tech;
+            ComponentResult r = new ComponentResult();
+
+            Cycle.BurnerPerf bp = Cycle.BurnerPerformance(d.Burner);
+            double pt4 = inlet.TotalPressure * bp.Sigma;
+            double t4 = Math.Min(d.Burner.ExitTemp, tech.T4Limit);
+            if (d.Burner.ExitTemp > tech.T4Limit)
+                r.Warn(string.Format("设定 T4={0:F0} K 超过技术上限 {1:F0} K，已按上限",
+                    d.Burner.ExitTemp, tech.T4Limit));
+
+            r.Put("sigma", bp.Sigma);
+            r.Put("eta", bp.Eta);
+            r.Put("pattern", bp.PatternFactor);
+            r.Put("t4", t4);
+
+            if (t4 <= inlet.TotalTemperature)
+            {
+                ComponentResult bad = ComponentResult.Failed("T4_BELOW_COMPRESSOR",
+                    string.Format("T4={0:F0}K 不高于压气机出口 {1:F0}K：无法加热", t4, inlet.TotalTemperature));
+                foreach (string w in r.Warnings) bad.Warn(w);
+                bad.Put("t4", t4);
+                bad.Put("far", 0.0);
+                // 仍给出口（未加热）——老 Cycle 在报错之后也照样往下算喷管，
+                // 设计器要靠这份结果告诉玩家"错在哪一步"，而不是一片空白。
+                bad.Outlets.Add(GasState.FromTotal(Stations.BurnerExit, pt4, t4, inlet.MassFlow,
+                                                   FlowRole.Core, inlet.FuelAirRatio));
+                return bad;
+            }
+
+            double cp3 = Gas.Cp(inlet.TotalTemperature), cp4 = Gas.Cp(t4);
+            double dT = t4 - inlet.TotalTemperature;
+            double den = Gas.LhvJet * bp.Eta - cp4 * dT;
+            if (den <= 0.0)
+            {
+                ComponentResult bad = ComponentResult.Failed("BURNER_ENERGY",
+                    "燃烧室温升过高，能量不守恒（检查 T4 与 LHV 模型）");
+                foreach (string w in r.Warnings) bad.Warn(w);
+                bad.Put("t4", t4);
+                bad.Put("far", 0.0);
+                bad.Outlets.Add(GasState.FromTotal(Stations.BurnerExit, pt4, t4, inlet.MassFlow,
+                                                   FlowRole.Core, inlet.FuelAirRatio));
+                return bad;
+            }
+
+            double far = cp3 * dT / den;
+            if (far > 0.08)
+                r.Warn(string.Format("油气比 f={0:F3} 偏高（典型上限 ~0.068），燃烧室可能熄火", far));
+
+            double fuel = inlet.MassFlow * far;
+            GasState o = GasState.FromTotal(Stations.BurnerExit, pt4, t4, inlet.MassFlow + fuel,
+                                            FlowRole.Core, far);
+            r.Outlets.Add(o);
+            r.PressureRatio = bp.Sigma;
+            r.TemperatureRise = dT;
+            r.FuelFlow = fuel;
+            r.Put("far", far);
+            r.Put("fuel", fuel);
+            r.Put("mdot_out", o.MassFlow);
+            return r;
+        }
+
+        public override void Validate(EngineDesignData d, List<string> errors)
+        {
+            if (d.Burner.ExitTemp <= 0.0) errors.Add("燃烧室出口温度未设定（必须 > 0）");
+            if (d.Burner.Length <= 0.0) errors.Add("燃烧室长度必须为正");
+        }
+    }
+
+    /// <summary>
+    /// 涡轮。它**不自己决定能发多少功**：轴功需求由轴上的负载（风扇/压气机）给出，
+    /// 涡轮只负责"把气流降到能满足这份需求的温度"；降不下来就是级数不足。
+    /// 这正是"轴系"存在的地方——`ctx.ShaftDemand[shaft]` 是轴的总账。
+    /// </summary>
+    public sealed class TurbineComponent : EngineComponentBase
+    {
+        private readonly TurbineSpec _spec;
+        private readonly string _name;   // HPT / IPT / LPT
+        private readonly int _outStation;
+
+        public TurbineComponent(TurbineSpec spec, string name, int outStation)
+        {
+            _spec = spec; _name = name; _outStation = outStation;
+            ComponentId = name;
+            Kind = ComponentKind.Turbine;
+            Port(new ComponentPort("in", PortRole.Inlet, FlowRole.Core, -1));
+            Port(new ComponentPort("out", PortRole.Outlet, FlowRole.Core, outStation));
+        }
+
+        public override ComponentResult Solve(GasState inlet, SolverContext ctx)
+        {
+            TechLevel tech = ctx.Tech;
+            ComponentResult r = new ComponentResult();
+
+            if (_spec.Stages <= 0)
+            {
+                // 没这台涡轮：直通，不取功。网络靠"需/供"表判它该不该存在。
+                r.Outlets.Add(GasState.FromTotal(_outStation, inlet.TotalPressure, inlet.TotalTemperature,
+                                                 inlet.MassFlow, inlet.Role, inlet.FuelAirRatio));
+                r.PressureRatio = 1.0;
+                return r;
+            }
+
+            double rpm = ctx.ShaftRpm(_spec.Shaft);
+            double u = Cycle.TipSpeed(_spec.MaxTip(), rpm);
+            double etaT = _name == "LPT" ? tech.LptEtaPol : tech.HptEtaPol;
+            ScaleInfo si;
+            etaT = Cycle.ScaleEta(_spec.MaxTip(), _spec.HubTipRatio, u,
+                                  inlet.TotalTemperature, inlet.TotalPressure, etaT, tech, 1.40, out si);
+            if (si != null) r.Scale[_name] = si;
+
+            double maxDT = 0.0;
+            for (int i = 0; i < _spec.Stages; i++)
+            {
+                double ui = Cycle.TipSpeed(_spec.TipOf(i), rpm);
+                maxDT += Cycle.TurbineDT(ui, etaT, tech.TurbinePsi * _spec.PsiOf(i));
+            }
+
+            double wDem = ctx.ShaftDemand.ContainsKey(_spec.Shaft) ? ctx.ShaftDemand[_spec.Shaft] : 0.0;
+            double tCur = inlet.TotalTemperature, pCur = inlet.TotalPressure;
+            double dTNeed = wDem / Math.Max(inlet.MassFlow * Gas.Cp(tCur), 1e-9);
+
+            r.Put("demand", wDem);
+            r.Put("capacity", maxDT);
+            r.Put("dT_need", dTNeed);
+
+            if (dTNeed > maxDT * 1.02)
+            {
+                // 报错但**夹到容量上限继续算**：老 Cycle 就是这么干的，
+                // 设计器要显示"这台机器大概能到哪儿"，不是显示 NaN。
+                r.Fail(string.Format(
+                    "{0} 级数不足：需要 ΔT={1:F1}K，{2} 级只能提供 {3:F1}K",
+                    _name, dTNeed, _spec.Stages, maxDT));
+                dTNeed = maxDT;
+                r.Put("stage_short", 1.0);
+            }
+
+            double tNext = tCur - dTNeed;
+            double piT = Cycle.PrFromTr(tCur, tNext, etaT);
+            double piMax = Math.Pow(tech.TurbStagePrMax, _spec.Stages);
+            if (piT > piMax)
+            {
+                r.Fail(string.Format(
+                    "{0} 落压比 {1:F2} 超过 {2} 级的极限 {3:F2}", _name, piT, _spec.Stages, piMax));
+            }
+            if (tNext < 0.4 * tCur)
+                r.Warn(string.Format("{0} 温降过大（{1:F0}→{2:F0}K），涡轮可能超负荷", _name, tCur, tNext));
+
+            GasState o = GasState.FromTotal(_outStation, pCur / Math.Max(piT, 1e-9), tNext,
+                                            inlet.MassFlow, inlet.Role, inlet.FuelAirRatio);
+            r.Outlets.Add(o);
+            r.PowerProduced = wDem;
+            r.PressureRatio = piT;
+            r.TemperatureRise = tNext - tCur;
+            r.Put("pi", piT);
+            r.Put("t_out", tNext);
+            return r;
+        }
+
+        public override void Validate(EngineDesignData d, List<string> errors)
+        {
+            if (_spec.Stages > 0 && _spec.Shaft < 1)
+                errors.Add(_name + " 没有挂在任何轴上");
+        }
+    }
+
+    /// <summary>加力燃烧室。未启用时直通。</summary>
+    public sealed class AfterburnerComponent : EngineComponentBase
+    {
+        public AfterburnerComponent()
+        {
+            ComponentId = "AFTERBURNER";
+            Kind = ComponentKind.Afterburner;
+            Port(new ComponentPort("in", PortRole.Inlet, FlowRole.Core, Stations.TurbineExit));
+            Port(new ComponentPort("out", PortRole.Outlet, FlowRole.Core, Stations.AfterburnerExit));
+        }
+
+        public override ComponentResult Solve(GasState inlet, SolverContext ctx)
+        {
+            EngineDesignData d = ctx.Design;
+            TechLevel tech = ctx.Tech;
+            ComponentResult r = new ComponentResult();
+            AfterburnerSpec ab = d.Afterburner;
+
+            if (!ab.Enabled)
+            {
+                r.Outlets.Add(GasState.FromTotal(Stations.AfterburnerExit, inlet.TotalPressure,
+                                                 inlet.TotalTemperature, inlet.MassFlow, inlet.Role,
+                                                 inlet.FuelAirRatio));
+                r.PressureRatio = 1.0;
+                r.Put("far_ab", 0.0);
+                return r;
+            }
+
+            double etaAb, dpAb;
+            Cycle.AbPerformance(ab.Kind, out etaAb, out dpAb);
+
+            double tCur = inlet.TotalTemperature, pCur = inlet.TotalPressure;
+            double t7 = tCur, farAb = 0.0;
+            if (ab.FuelRatio > 0.0)
+            {
+                double fAb = Math.Min(ab.FuelRatio, 0.045);
+                double added = fAb * Gas.LhvJet * etaAb;
+                t7 = tCur + added / Gas.Cp(tCur) / Math.Max(1.0 + fAb, 1e-6);
+                t7 = Math.Min(t7, Cycle.AbMaxTemp(tech));
+                farAb = fAb;
+            }
+            else if (ab.ExitTemp > tCur)
+            {
+                t7 = Math.Min(ab.ExitTemp, Cycle.AbMaxTemp(tech));
+                double dT7 = t7 - tCur;
+                double den = Gas.LhvJet * etaAb - Gas.Cp(t7) * dT7;
+                farAb = den > 0.0 ? Gas.Cp(tCur) * dT7 / den : 0.0;
+            }
+
+            double fuelAb = 0.0;
+            if (farAb > 0.0)
+            {
+                fuelAb = inlet.MassFlow * farAb;
+                pCur = pCur * (1.0 - dpAb);
+            }
+
+            GasState o = GasState.FromTotal(Stations.AfterburnerExit, pCur, t7, inlet.MassFlow + fuelAb,
+                                            inlet.Role, inlet.FuelAirRatio + farAb);
+            r.Outlets.Add(o);
+            r.PressureRatio = (1.0 - dpAb);
+            r.TemperatureRise = t7 - tCur;
+            r.FuelFlow = fuelAb;
+            r.Put("far_ab", farAb);
+            r.Put("eta", etaAb);
+            r.Put("dp", dpAb);
+            r.Put("t7", t7);
+            return r;
+        }
+    }
+
+    /// <summary>喷管。核心与涵道共用：压比不同、落压比不同，公式是同一套。</summary>
+    public sealed class NozzleComponent : EngineComponentBase
+    {
+        private readonly bool _bypass;
+
+        public NozzleComponent(bool bypass)
+        {
+            _bypass = bypass;
+            ComponentId = bypass ? "BYPASS_NOZZLE" : "NOZZLE";
+            Kind = ComponentKind.Nozzle;
+            Port(new ComponentPort("in", PortRole.Inlet, bypass ? FlowRole.Bypass : FlowRole.Core,
+                                   bypass ? Stations.BypassExit : Stations.AfterburnerExit));
+            Port(new ComponentPort("out", PortRole.Outlet, bypass ? FlowRole.Bypass : FlowRole.Core,
+                                   bypass ? Stations.BypassNozzleExit : Stations.NozzleExit));
+        }
+
+        public override ComponentResult Solve(GasState inlet, SolverContext ctx)
+        {
+            EngineDesignData d = ctx.Design;
+            TechLevel tech = ctx.Tech;
+            ComponentResult r = new ComponentResult();
+
+            double pAmb = ctx.AmbientPressure;
+            double pt = inlet.TotalPressure, tt = inlet.TotalTemperature;
+            double mdot = inlet.MassFlow;
+            double ve, ae, pe, gross;
+            bool choked;
+            double machE = 0.0, areaRatio = 1.0;
+
+            if (!_bypass && d.Nozzle == NozzleKind.ConvergingDiverging)
+            {
+                areaRatio = Gas.DesignAreaRatio(pt, pAmb, tt);
+                double aThroat = mdot / Math.Max(Gas.ChokedFlow(1.0, pt, tt, 0.0), 1e-9);
+                Gas.NozzleState ns = Gas.NozzleFlow(mdot, pt, tt, pAmb, tech.NozzleEta,
+                                                    NozzleKind.ConvergingDiverging, aThroat, areaRatio);
+                ve = ns.Ve; ae = ns.Ae; pe = ns.Pe; gross = ns.Thrust; choked = ns.Choked;
+                machE = ns.MachE;
+            }
+            else
+            {
+                Gas.Nozzle(mdot, pt, tt, pAmb, tech.NozzleEta,
+                           out ve, out ae, out pe, out gross, out choked);
+            }
+
+            int st = _bypass ? Stations.BypassNozzleExit : Stations.NozzleExit;
+            GasState o = GasState.FromTotal(st, pt, tt, mdot, inlet.Role, inlet.FuelAirRatio);
+            o.Mach = machE > 0.0 ? machE : Math.Sqrt(Math.Max(mdot * mdot / Math.Max(pt * pt * ae * ae, 1e-12) - 1.0, 0.0) * 2.0);
+            r.Outlets.Add(o);
+
+            r.Put("ve", ve);
+            r.Put("ae", ae);
+            r.Put("pe", pe);
+            r.Put("gross", gross);
+            r.Put("choked", choked ? 1.0 : 0.0);
+            r.Put("mach_e", machE);
+            r.Put("area_ratio", areaRatio);
+            r.Put("pt", pt);
+            return r;
+        }
+    }
+
+    /// <summary>管道：直通（外涵道）。面积/弯曲以后再挂损失，现在保号。</summary>
+    public sealed class DuctComponent : EngineComponentBase
+    {
+        private readonly int _in, _out;
+        private readonly FlowRole _flow;
+
+        public DuctComponent(string id, int stationIn, int stationOut, FlowRole flow)
+        {
+            ComponentId = id;
+            Kind = ComponentKind.Duct;
+            _in = stationIn; _out = stationOut; _flow = flow;
+            Port(new ComponentPort("in", PortRole.Inlet, flow, stationIn));
+            Port(new ComponentPort("out", PortRole.Outlet, flow, stationOut));
+        }
+
+        public override ComponentResult Solve(GasState inlet, SolverContext ctx)
+        {
+            ComponentResult r = new ComponentResult();
+            r.Outlets.Add(GasState.FromTotal(_out, inlet.TotalPressure, inlet.TotalTemperature,
+                                             inlet.MassFlow, _flow, inlet.FuelAirRatio));
+            r.PressureRatio = 1.0;
+            return r;
+        }
+    }
+}

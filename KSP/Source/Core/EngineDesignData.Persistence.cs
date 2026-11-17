@@ -76,6 +76,8 @@ namespace JetForge.Core
             inl.SetValue("throatRatio", F(isp.ThroatRatio), true);
             inl.SetValue("faceMach", F(isp.FaceMachDesign), true);
             inl.SetValue("bleed", F(isp.BleedFrac), true);
+            inl.SetValue("lipRadius", F(isp.LipRadius), true);
+            inl.SetValue("ductBend", F(isp.DuctBendDeg), true);
         }
 
         /// <summary>逐级表存成逗号串（空表存空串）。分隔符用逗号而不是空格：ConfigNode 的值按空格切。</summary>
@@ -211,6 +213,8 @@ namespace JetForge.Core
                 d.Intake.ThroatRatio = GetD(inl, "throatRatio", 0.0);
                 d.Intake.FaceMachDesign = GetD(inl, "faceMach", 0.0);
                 d.Intake.BleedFrac = GetD(inl, "bleed", 0.0);
+                d.Intake.LipRadius = GetD(inl, "lipRadius", 0.0);
+                d.Intake.DuctBendDeg = GetD(inl, "ductBend", 0.0);
             }
             return d;
         }

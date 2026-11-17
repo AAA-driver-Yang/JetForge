@@ -29,6 +29,61 @@ namespace JetForge.Test
             Console.OutputEncoding = System.Text.Encoding.UTF8;
             if (Environment.GetEnvironmentVariable("JF_PROBE") == "idle") { IdleProbe.Run(); return; }
             if (Environment.GetEnvironmentVariable("JF_PROBE") == "audit") { AuditProbe.Run(); return; }
+            if (Environment.GetEnvironmentVariable("JF_PROBE") == "j85d")
+            {
+                EngineDesignData j = new EngineDesignData { DesignName = "J85" };
+                j.Kind = EngineKind.Turbojet; j.TechName = "1960s";
+                j.InletDiameter = 0.50; j.CoreInletDiameter = 0.45; j.Length = 1.85;
+                j.Fan.Stages = 0; j.Lpc.Stages = 0;
+                j.Hpc.Stages = 9; j.Hpc.TipDiameter = 0.45; j.Hpc.HubTipRatio = 0.72;
+                j.Hpt.Stages = 2; j.Hpt.TipDiameter = 0.42; j.Hpt.HubTipRatio = 0.82;
+                j.Lpt.Stages = 0; j.ShaftCount = 1;
+                CycleResult jr = Cycle.SolveDesignPoint(j);
+                Console.WriteLine("ok={0} thrust={1:F1}kN mdot={2:F1} OPR={3:F2} T4={4:F0} T5={5:F0}",
+                    jr.Ok, jr.Thrust / 1000.0, jr.MdotAir, jr.Opr, jr.T4, jr.T5);
+                foreach (string e in jr.Errors) Console.WriteLine("   ! " + e);
+                foreach (string w in jr.Warnings) Console.WriteLine("   ? " + w);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("JF_PROBE") == "huge")
+            {
+                EngineDesignData huge = new EngineDesignData();
+                huge.InletDiameter = 3.0; huge.Fan.Diameter = 3.0; huge.Length = 10.0;
+                huge.Lpc.Stages = 8; huge.Hpc.Stages = 12;
+                huge.Hpt.Stages = 3; huge.Lpt.Stages = 6; huge.Ipt.Stages = 3;
+                huge.Burner.ExitTemp = 2200; huge.Afterburner.Enabled = true;
+                huge.Afterburner.ExitTemp = 2200; huge.Afterburner.FuelRatio = 0.045;
+                NetworkSolution ns = EngineNetwork.SolveDesign(huge);
+                CycleResult hr = ns.Result;
+                Console.WriteLine("ok={0} thrust={1:F1} kN core={2:F1} byp={3:F1} mdot={4:F1} mcore={5:F1} vj={6:F0}",
+                    hr.Ok, hr.Thrust / 1000.0, hr.ThrustCore / 1000.0, hr.ThrustBypass / 1000.0,
+                    hr.MdotAir, hr.MdotCore, hr.VJetCore);
+                foreach (string e in hr.Errors) Console.WriteLine("   ! " + e);
+                foreach (string w in hr.Warnings) Console.WriteLine("   ? " + w);
+                Console.WriteLine(ns.DescribeStations());
+                Console.WriteLine("path nodes={0} core={1} bypass={2} find_bnoz={3}",
+                    ns.Path.Nodes.Count, ns.Path.Core.Count, ns.Path.Bypass.Count,
+                    ns.Path.Find("BYPASS_NOZZLE") != null);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("JF_PROBE") == "design")
+            {
+                foreach (string key in new string[] { "J79", "J57", "J85", "RD-33" })
+                {
+                    EngineDesignData dd = Presets.Build(key);
+                    CycleResult rr = Cycle.SolveDesignPoint(dd);
+                    Console.WriteLine("== {0}: ok={1} OPR={2:F2} mdot={3:F1} F={4:F1}kN",
+                        key, rr.Ok, rr.Opr, rr.MdotAir, rr.Thrust / 1000.0);
+                    Console.WriteLine("   轴数={0} LPC={1}级/轴{2}/尖{3:F2}/psi{4:F2} HPC={5}级/轴{6}/尖{7:F2}/psi{8:F2} HPT={9}/轴{10} LPT={11}/轴{12} 风扇={13}",
+                        dd.ShaftCount, dd.Lpc.Stages, dd.Lpc.Shaft, dd.Lpc.TipDiameter, dd.Lpc.PsiScale,
+                        dd.Hpc.Stages, dd.Hpc.Shaft, dd.Hpc.TipDiameter, dd.Hpc.PsiScale,
+                        dd.Hpt.Stages, dd.Hpt.Shaft, dd.Lpt.Stages, dd.Lpt.Shaft, dd.HasFan);
+                    foreach (KeyValuePair<int, double> kv in rr.Rpm)
+                        Console.WriteLine("   rpm[{0}]={1:F0}", kv.Key, kv.Value);
+                    foreach (string e in rr.Errors) Console.WriteLine("   ! " + e);
+                }
+                return;
+            }
             EngineDesignData d = new EngineDesignData();   // 默认就是 JF-1（Python 的 Demo 2-spool）
 
             Console.WriteLine("=== 1. 设计点（对比 Python jetforge.py） ===");

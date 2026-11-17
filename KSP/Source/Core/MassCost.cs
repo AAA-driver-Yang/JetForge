@@ -13,6 +13,11 @@ namespace JetForge.Core
         public double EntryCost;         // 解锁费
         public string Note = "";
         public List<string> Lines = new List<string>();
+        /// <summary>
+        /// 逐转子的质量 kg（键 "FAN"/"LPC"/"HPC"/"HPT"/"IPT"/"LPT"）。
+        /// 各轴惯量要按"这台轴上到底挂了哪些转子"分开算，只有汇总数是不够的。
+        /// </summary>
+        public Dictionary<string, double> RotorParts = new Dictionary<string, double>();
     }
 
     /// <summary>
@@ -68,6 +73,7 @@ namespace JetForge.Core
                 double per0 = a * FanT * FanDensity / Math.Sqrt(Math.Max(d.Fan.Stages, 1));
                 double per = per0 + DiskKFan * d.Fan.Diameter * d.Fan.Diameter;
                 m.Fan = per * Math.Max(d.Fan.Stages, 1);
+                m.RotorParts["FAN"] = m.Fan;
             }
             foreach (CompressorSpec c in new[] { d.Lpc, d.Hpc })
             {
@@ -75,6 +81,7 @@ namespace JetForge.Core
                 double a = Annulus(c.TipDiameter, c.HubTipRatio);
                 double per = a * Taper * RotorT * RotorDensity * ScaleF(c.TipDiameter) + DiskKComp * c.TipDiameter * c.TipDiameter;
                 m.Compressor += per * c.Stages;
+                m.RotorParts[c == d.Lpc ? "LPC" : "HPC"] = per * c.Stages;
             }
             foreach (TurbineSpec t in new[] { d.Hpt, d.Ipt, d.Lpt })
             {
@@ -83,6 +90,7 @@ namespace JetForge.Core
                 double per = a * TurbTaper * RotorT * RotorDensity * TurbineFactor * ScaleF(t.TipDiameter)
                              + DiskKTurb * t.TipDiameter * t.TipDiameter;
                 m.Turbine += per * t.Stages;
+                m.RotorParts[t == d.Hpt ? "HPT" : (t == d.Ipt ? "IPT" : "LPT")] = per * t.Stages;
             }
 
             // ---------- 静子 ----------

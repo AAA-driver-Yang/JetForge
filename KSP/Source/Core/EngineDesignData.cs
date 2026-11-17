@@ -371,6 +371,18 @@ namespace JetForge.Core
             return Math.Max((dFan * dFan - dCore * dCore) / (dCore * dCore), 0.0);
         }
 
+        /// <summary>
+        /// 发动机进口截面当量直径——进气道输出这一头对着的那个面的直径。
+        /// 有风扇就是风扇直径（外涵也要吃这股气），没风扇就是核心机进口口径。
+        /// 进气道三块面积里的"面"用这个，不是唇口也不是喉道。
+        /// </summary>
+        public double EngineFaceDiameter()
+        {
+            if (HasFan) return Fan.Diameter;
+            double dc = CoreInletD;
+            return dc > 0.0 ? dc : Math.Max(InletDiameter * 0.7, 0.05);
+        }
+
         /// <summary>轴上挂的所有叶轮的总直径上限（判据与转速用的粗几何量）。</summary>
         public double MaxTipDiameterOnShaft(int shaft)
         {

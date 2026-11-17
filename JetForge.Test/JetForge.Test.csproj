@@ -59,6 +59,17 @@
          这样"设计参数存得回来吗"就能在命令行里验，不用进游戏。 -->
     <Compile Include="..\KSP\Source\Core\EngineDesignData.Persistence.cs" Link="Core\EngineDesignData.Persistence.cs" />
     <Compile Include="..\KSP\Source\Core\SimpleDesign.Persistence.cs" Link="Core\SimpleDesign.Persistence.cs" />
+    <!-- 架构层：数据契约（GasState/测站）、部件接口、气路模板、轴系、整机网络。
+         这一层就是"设计点怎么走"的新骨架，必须和命令行回归一起编，否则
+         "逐位相同"这条断言没法验。 -->
+    <Compile Include="..\KSP\Source\Core\Arch\GasState.cs" Link="Core\Arch\GasState.cs" />
+    <Compile Include="..\KSP\Source\Core\Arch\EngineComponent.cs" Link="Core\Arch\EngineComponent.cs" />
+    <Compile Include="..\KSP\Source\Core\Arch\GasPath.cs" Link="Core\Arch\GasPath.cs" />
+    <Compile Include="..\KSP\Source\Core\Arch\Components.cs" Link="Core\Arch\Components.cs" />
+    <Compile Include="..\KSP\Source\Core\Arch\EngineNetwork.cs" Link="Core\Arch\EngineNetwork.cs" />
+    <Compile Include="..\KSP\Source\Core\Arch\ShaftSet.cs" Link="Core\Arch\ShaftSet.cs" />
+    <!-- 进气道子系统：独立的性能求解器，不依赖 Cycle 的任何中间量。 -->
+    <Compile Include="..\KSP\Source\Core\Intake\IntakeSolver.cs" Link="Core\Intake\IntakeSolver.cs" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,407 @@
+using System;
+using System.Collections.Generic;
+
+namespace JetForge.Core
+{
+    /// <summary>
+    /// 一次整机求解的完整现场：每个测站上的气流、每个部件的产物、进气道解、
+    /// 以及给老接口用的 <see cref="CycleResult"/>。
+    ///
+    /// 以前"设计点算完了"只有一个扁平的 CycleResult：你只能知道 T3=..., OPR=...，
+    /// 想知道"这股气是从哪一步过来的"只能回去读 671 行。现在站表是全的。
+    /// </summary>
+    public sealed class NetworkSolution
+    {
+        public CycleResult Result = new CycleResult();
+        public GasPathTemplate Path;
+        public Dictionary<int, GasState> StationTable = new Dictionary<int, GasState>();
+        public Dictionary<string, ComponentResult> Parts = new Dictionary<string, ComponentResult>();
+        public IntakeSolution Intake;
+        /// <summary>全链路是否真的走完了（进气道→喷管）。</summary>
+        public bool Complete;
+
+        public GasState Station(int id)
+        {
+            GasState g;
+            return StationTable.TryGetValue(id, out g) ? g : null;
+        }
+
+        public ComponentResult Of(string part)
+        {
+            ComponentResult r;
+            return Parts.TryGetValue(part.ToUpperInvariant(), out r) ? r : null;
+        }
+
+        public double Value(string part, string key, double fallback = 0.0)
+        {
+            ComponentResult r = Of(part);
+            return r == null ? fallback : r.Get(key, fallback);
+        }
+
+        /// <summary>站表一行一站，给自检日志与界面读数用。</summary>
+        public string DescribeStations()
+        {
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            List<int> keys = new List<int>(StationTable.Keys);
+            keys.Sort();
+            foreach (int k in keys)
+            {
+                GasState g = StationTable[k];
+                sb.AppendLine(string.Format("{0,-10} Pt={1,10:F0}Pa Tt={2,7:F1}K mdot={3,7:F2}kg/s",
+                    Stations.Label(k), g.TotalPressure, g.TotalTemperature, g.MassFlow));
+            }
+            return sb.ToString();
+        }
+    }
+
+    /// <summary>
+    /// 整机网络：按气路模板逐站求解，把部件产物汇总成老的 <see cref="CycleResult"/>。
+    ///
+    /// 这一段是" архитектура 升级"的落点——以前 `Cycle.SolveDesignPoint` 里那串
+    /// 语句顺序，现在变成 `GasPathTemplate` 的一张表 + 这里的一个 switch。
+    /// 新插一个部件（比如中压压气机）只需要改模板，不用改这里。
+    /// </summary>
+    public static class EngineNetwork
+    {
+        /// <summary>设计点求解：环境 → 进气道 → 风扇 → 分流 → 压气机 → 燃烧室 → 涡轮 → 加力 → 喷管。</summary>
+        public static NetworkSolution SolveDesign(EngineDesignData d)
+        {
+            NetworkSolution sol = new NetworkSolution();
+            CycleResult res = sol.Result;
+            if (d == null)
+            {
+                res.Ok = false;
+                res.Errors.Add("没有设计");
+                return sol;
+            }
+
+            TechLevel tech = d.Tech;
+            double p0, t0;
+            Gas.Isa(d.DesignAlt, out p0, out t0);
+
+            double pt0, tt0;
+            if (d.DesignMach > 0.0) Gas.Total(p0, t0, d.DesignMach, out pt0, out tt0);
+            else { pt0 = p0; tt0 = t0; }
+            double v0 = d.DesignMach * Gas.SoundSpeed(t0);
+            res.T1 = tt0;
+
+            SolverContext ctx = new SolverContext
+            {
+                Design = d, Tech = tech,
+                Altitude = d.DesignAlt, Mach = d.DesignMach,
+                AmbientPressure = p0, AmbientTemperature = t0,
+                FlightVelocity = v0, SpeedFrac = 1.0,
+                RpmDesign = Cycle.DesignShaftSpeeds(d, tt0),
+            };
+            res.Rpm = ctx.RpmDesign;
+
+            // ---- 拓扑：先校验，再照表走 ----
+            sol.Path = GasPathTemplate.ForDesign(d);
+            List<string> topo = new List<string>();
+            sol.Path.Validate(d, topo, res.Warnings);
+            foreach (string e in topo) { res.Errors.Add(e); res.Ok = false; }
+
+            GasState cur = GasState.FromTotal(Stations.Ambient, pt0, tt0, 0.0, FlowRole.Core);
+            sol.StationTable[Stations.Ambient] = cur;
+
+            GasState bypass = null;
+            double mdotAir = 0.0, mdotCore = 0.0, mdotByp = 0.0;
+            double fpr = 1.0, tpr = 1.0;
+            double fuelMain = 0.0, fuelAb = 0.0, far = 0.0, farAb = 0.0;
+            double veCore = 0.0, veByp = 0.0, pExit = 0.0;
+            double grossCore = 0.0, grossByp = 0.0;
+            double wFan = 0.0, wLpc = 0.0, wHpc = 0.0;
+            bool demandChecked = false;
+            bool hasCoreNozzle = false;
+
+            foreach (PathNode n in sol.Path.Core)
+            {
+                if (cur == null) break;
+
+                switch (n.Part)
+                {
+                    case "INTAKE":
+                    {
+                        IntakeComponent c = new IntakeComponent();
+                        ComponentResult r = c.Solve(cur, ctx);
+                        sol.Intake = c.Last;
+                        if (!Absorb(sol, n, r, ref res)) return sol;
+                        cur = r.Outlet;
+                        tpr = r.PressureRatio;
+                        mdotAir = cur.MassFlow;
+                        res.MdotAir = mdotAir;
+                        res.T1 = cur.TotalTemperature;
+                        if (!d.HasFan)
+                        {
+                            // 涡喷没有风扇：进气道出口就是压气机进口，测站 2 = 测站 1。
+                            // 老 Cycle 里这是"tt2=tt1、pt2=pt1"两行，这里必须显式补上——
+                            // 否则 res.MdotCore 留在 0，判据算流量系数时 φ=0，会误判"已进失速区"，
+                            // 然后 FitSurge 把叶尖直径一路缩到 0.10 m（J79 就是这么塌的）。
+                            mdotCore = mdotAir;
+                            mdotByp = 0.0;
+                            res.MdotCore = mdotAir;
+                            res.Bpr = 0.0;
+                            res.T2 = cur.TotalTemperature;
+                            res.Fpr = 1.0;
+                        }
+                        break;
+                    }
+
+                    case "FAN":
+                    {
+                        FanComponent c = new FanComponent();
+                        ComponentResult r = c.Solve(cur, ctx);
+                        if (!Absorb(sol, n, r, ref res)) return sol;
+                        cur = r.Outlet;
+                        fpr = r.PressureRatio;
+                        wFan = r.PowerRequired;
+                        ctx.AddDemand(d.Fan.Shaft, wFan);
+                        res.Fpr = fpr;
+                        res.T2 = cur.TotalTemperature;
+                        break;
+                    }
+
+                    case "SPLIT":
+                    {
+                        SplitterComponent c = new SplitterComponent();
+                        ComponentResult r = c.Solve(cur, ctx);
+                        if (!Absorb(sol, n, r, ref res)) return sol;
+                        cur = r.Outlets[0];
+                        if (r.Outlets.Count > 1) bypass = r.Outlets[1];
+                        mdotCore = r.Get("mdot_core");
+                        mdotByp = r.Get("mdot_bypass");
+                        res.Bpr = r.Get("bpr");
+                        res.MdotCore = mdotCore;
+                        break;
+                    }
+
+                    case "LPC":
+                    case "HPC":
+                    {
+                        bool low = n.Part == "LPC";
+                        CompressorSpec spec = low ? d.Lpc : d.Hpc;
+                        CompressorComponent c = new CompressorComponent(spec, n.Part, n.OutletStation, low);
+                        ComponentResult r = c.Solve(cur, ctx);
+                        if (!Absorb(sol, n, r, ref res)) return sol;
+                        cur = r.Outlet;
+                        if (low) wLpc = r.PowerRequired; else wHpc = r.PowerRequired;
+                        ctx.AddDemand(spec.Shaft, r.PowerRequired);
+                        break;
+                    }
+
+                    case "BURNER":
+                    {
+                        BurnerComponent c = new BurnerComponent();
+                        ComponentResult r = c.Solve(cur, ctx);
+                        // 燃烧室失败仍带出口，接着往下算（老 Cycle 同样继续）
+                        Absorb(sol, n, r, ref res);
+                        if (r.Outlet == null) return sol;
+                        cur = r.Outlet;
+                        far = r.Get("far");
+                        fuelMain = r.FuelFlow;
+                        res.T4 = r.Get("t4", cur.TotalTemperature);
+                        res.Far = far;
+                        res.Ok = res.Ok && r.Success;
+
+                        // 轴功需求 vs 驱动：这一步必须在涡轮之前做完，
+                        // 否则"轴上有负载没涡轮"会一路算到喷管才露出怪数。
+                        CheckShaftDemand(d, ctx, res);
+                        demandChecked = true;
+                        break;
+                    }
+
+                    case "HPT":
+                    case "IPT":
+                    case "LPT":
+                    {
+                        TurbineSpec spec = n.Part == "HPT" ? d.Hpt : (n.Part == "IPT" ? d.Ipt : d.Lpt);
+                        if (spec == null || spec.Stages <= 0) { cur = cur.Clone(); break; }
+                        TurbineComponent c = new TurbineComponent(spec, n.Part, n.OutletStation);
+                        ComponentResult r = c.Solve(cur, ctx);
+                        if (!Absorb(sol, n, r, ref res)) return sol;
+                        cur = r.Outlet;
+                        res.Opr = sol.Station(Stations.HpcExit) != null && sol.Station(Stations.IntakeExit) != null
+                            ? sol.Station(Stations.HpcExit).TotalPressure / sol.Station(Stations.IntakeExit).TotalPressure
+                            : res.Opr;
+                        if (n.Part == "HPT") { res.PiHpt = r.PressureRatio; res.WTurbHpt = r.PowerProduced; }
+                        else if (n.Part == "IPT") { res.PiIpt = r.PressureRatio; res.WTurbIpt = r.PowerProduced; }
+                        else { res.PiLpt = r.PressureRatio; res.WTurbLpt = r.PowerProduced; }
+                        res.T5 = cur.TotalTemperature;
+                        res.P5 = cur.TotalPressure;
+                        // 涡轮后总温就是喷管进口温度；开加力时 AFTERBURNER 分支会覆盖它。
+                        // 必须写：DeriveDesignConstants 拿 T7 反解干态喉道 A8 与喷管面积比，
+                        // 涡喷/未开加力时 T7 恒 0 → A8=0、面积比卡在 1.0，喷管型式这一维就废了。
+                        res.T7 = cur.TotalTemperature;
+                        break;
+                    }
+
+                    case "AFTERBURNER":
+                    {
+                        if (d.Afterburner.Enabled && d.Nozzle == NozzleKind.Converging)
+                            res.Warnings.Add("配了加力却用固定收敛喷管：加力后落压比升到 5–6，欠膨胀损失会吃掉不少推力，"
+                                             + "真实加力机都用可变面积喷管");
+                        AfterburnerComponent c = new AfterburnerComponent();
+                        ComponentResult r = c.Solve(cur, ctx);
+                        if (!Absorb(sol, n, r, ref res)) return sol;
+                        cur = r.Outlet;
+                        farAb = r.Get("far_ab");
+                        fuelAb = r.FuelFlow;
+                        res.T7 = r.Get("t7", cur.TotalTemperature);
+                        res.FarAb = farAb;
+                        break;
+                    }
+
+                    case "NOZZLE":
+                    {
+                        pExit = cur.TotalPressure;
+                        NozzleComponent c = new NozzleComponent(false);
+                        ComponentResult r = c.Solve(cur, ctx);
+                        if (!Absorb(sol, n, r, ref res)) return sol;
+                        cur = r.Outlet;
+                        grossCore = r.Get("gross");
+                        veCore = r.Get("ve");
+                        hasCoreNozzle = true;
+                        if (d.Nozzle == NozzleKind.ConvergingDiverging)
+                        {
+                            res.NozzleAreaRatio = r.Get("area_ratio", 1.0);
+                            res.NozzleMachE = r.Get("mach_e");
+                        }
+                        break;
+                    }
+
+                    default:
+                        // 未知部件：不静默跳过（静默跳过等于悄悄少算一段物理）
+                        res.Warnings.Add("模板里有未知部件 " + n.Part + "，已跳过");
+                        break;
+                }
+
+                if (n.OutletStation >= 0 && cur != null) sol.StationTable[n.OutletStation] = cur.Clone();
+            }
+
+            if (!demandChecked) CheckShaftDemand(d, ctx, res);
+
+            // ---- 压气机总压比/出口状态（与老 Cycle 同一口径）----
+            GasState st1 = sol.Station(Stations.IntakeExit);
+            GasState st3 = sol.Station(Stations.HpcExit) ?? sol.Station(Stations.LpcExit);
+            if (st1 != null && st3 != null)
+            {
+                res.Opr = st3.TotalPressure / st1.TotalPressure;
+                res.T3 = st3.TotalTemperature;
+                res.P3 = st3.TotalPressure;
+            }
+            if (d.Hpc.Stages == 0 && d.Lpc.Stages == 0)
+            {
+                res.Errors.Add("没有任何压气机级：这只是一台冲压发动机，不是涡喷/涡扇");
+                res.Ok = false;
+            }
+
+            // ---- 外涵喷管（只有涡扇才有）----
+            if (bypass != null && sol.Path.Find("BYPASS_NOZZLE") != null)
+            {
+                SolverContext bctx = ctx;
+                NozzleComponent bc = new NozzleComponent(true);
+                // 口径：外涵喷管进口总压 = p0 × fpr × tpr —— 与老 Cycle 逐位相同
+                // （老代码注释原话："fpr*tpr 是压比，要乘 p0 才是指定压"）。
+                // 更"物理"的做法是直接用风扇出口总压 pt2（含冲压压升），但那会抬高全包线巡航推力，
+                // 属于改物理而不是搬架构，留到进气道子系统那一轮统一改、统一标定。
+                GasState bypIn = GasState.FromTotal(Stations.BypassExit,
+                                                    p0 * res.Fpr * Intake.Recovery(d.Intake, tech, d.DesignMach),
+                                                    res.T2, bypass.MassFlow, FlowRole.Bypass);
+                ComponentResult br = bc.Solve(bypIn, bctx);
+                Absorb(sol, sol.Path.Find("BYPASS_NOZZLE"), br, ref res);
+                sol.StationTable[Stations.BypassNozzleExit] = br.Outlet;
+                grossByp = br.Get("gross");
+                veByp = br.Get("ve");
+            }
+
+            // ---- 推力合成（与老 Cycle 逐项相同）----
+            double fCore = grossCore - mdotCore * v0;
+            double fByp = grossByp - mdotByp * v0;
+            res.VJetCore = veCore;
+            res.VJetBypass = veByp;
+            res.ThrustCore = fCore;
+            res.ThrustBypass = fByp;
+            res.Thrust = fCore + fByp;
+            res.WComp = wLpc + wHpc;
+            res.WFan = wFan;
+            res.WLpc = wLpc;
+            res.WHpc = wHpc;
+
+            if (p0 > 0.0 && pExit / p0 < 1.0)
+            {
+                res.Errors.Add("涡轮出口总压低于环境压力：喷管会倒流，设计不可行");
+                res.Ok = false;
+            }
+            if (res.Thrust <= 0.0 && hasCoreNozzle)
+            {
+                res.Errors.Add(string.Format(
+                    "设计点净推力 {0:F1} kN ≤ 0：排气速度比来流还慢，这组参数飞不动（喷口 Vj={1:F0} m/s，来流 {2:F0} m/s）",
+                    res.Thrust / 1000.0, veCore, v0));
+                res.Ok = false;
+            }
+
+            double fuelTotal = fuelMain + fuelAb;
+            res.FuelFlow = fuelTotal;
+            res.Sfc = fuelTotal * 3600.0 / Math.Max(res.Thrust, 1e-9);
+            res.FnPerMdot = res.Thrust / Math.Max(mdotAir, 1e-9);
+            res.SelfSustaining = res.Ok && res.T4 <= tech.T4Limit && res.Thrust > 0.0;
+
+            Dictionary<int, double> pct = new Dictionary<int, double>();
+            foreach (KeyValuePair<int, double> kv in ctx.RpmDesign) pct[kv.Key] = 100.0;
+            res.Spool = Cycle.SpoolReadout(d, ctx.RpmDesign, pct);
+
+            sol.Complete = true;
+            return sol;
+        }
+
+        /// <summary>
+        /// 把部件产物并进总账：站表、站号、软错误、告警、逐级表、尺度修正。
+        /// 返回 false = 硬失败（没有出口，链路断了）。
+        /// </summary>
+        private static bool Absorb(NetworkSolution sol, PathNode n, ComponentResult r, ref CycleResult res)
+        {
+            if (n != null && !string.IsNullOrEmpty(n.Part))
+                sol.Parts[n.Part] = r;
+
+            if (Environment.GetEnvironmentVariable("JF_DBG") == "1" && r.Outlet != null)
+                Console.WriteLine(string.Format(
+                    "  [{0}] pt={1:F0} tt={2:F0} mdot={3:F2} far={4:F4} P={5:F0} PR={6:F3}",
+                    n != null ? n.Part : "?", r.Outlet.TotalPressure, r.Outlet.TotalTemperature,
+                    r.Outlet.MassFlow, r.Outlet.FuelAirRatio, r.PowerRequired, r.PressureRatio));
+
+            foreach (string w in r.Warnings) res.Warnings.Add(w);
+            foreach (string e in r.Errors) { res.Errors.Add(e); res.Ok = false; }
+            if (!r.Success)
+            {
+                res.Errors.Add(r.FailureCode + ": " + r.FailureMessage);
+                res.Ok = false;
+            }
+            foreach (KeyValuePair<string, ScaleInfo> kv in r.Scale) res.Scale[kv.Key] = kv.Value;
+            foreach (StageRow s in r.Stages) res.Stages.Add(s);
+
+            if (r.Outlet != null && n != null && n.OutletStation >= 0)
+                sol.StationTable[n.OutletStation] = r.Outlet;
+
+            return r.Outlet != null;
+        }
+
+        private static void CheckShaftDemand(EngineDesignData d, SolverContext ctx, CycleResult res)
+        {
+            HashSet<int> driven = new HashSet<int>();
+            if (d.Hpt != null && d.Hpt.Stages > 0) driven.Add(d.Hpt.Shaft);
+            if (d.Ipt != null && d.Ipt.Stages > 0) driven.Add(d.Ipt.Shaft);
+            if (d.Lpt != null && d.Lpt.Stages > 0) driven.Add(d.Lpt.Shaft);
+
+            foreach (KeyValuePair<int, double> kv in ctx.ShaftDemand)
+            {
+                if (kv.Value > 1.0 && !driven.Contains(kv.Key))
+                {
+                    res.Errors.Add(string.Format(
+                        "轴 {0} 上有 {1:F2} MW 的压气机负载，但没有涡轮驱动它 → 转不起来",
+                        kv.Key, kv.Value / 1e6));
+                    res.Ok = false;
+                }
+            }
+        }
+    }
+}

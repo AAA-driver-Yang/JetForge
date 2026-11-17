@@ -50,7 +50,28 @@ namespace JetForge.Core
         /// <summary>附面层抽吸 / 放气比例（0~0.15）。抽掉的气不参与做功，等于进气量打个折。</summary>
         public double BleedFrac = 0.0;
 
+        /// <summary>
+        /// 唇口倒圆半径（米）。&lt;=0 按捕获直径自动（直径的 4%）。
+        /// **只进外形**：唇口是圆钝还是薄刃，决定网格好不好看、也决定大迎角时唇口会不会分离，
+        /// 但不改设计点流量——那是喉道的事。
+        /// </summary>
+        public double LipRadius = 0.0;
+
+        /// <summary>
+        /// 进气道管道弯曲角（度，0~60）。0 = 直的（皮托/轴对称常见），
+        /// 30° 以上是 S 形进气道。每 10° 弯约 0.8% 总压损失 + 一点畸变，
+        /// 隐身机那种"拐个弯把风扇藏起来"的代价就记在这儿。
+        /// </summary>
+        public double DuctBendDeg = 0.0;
+
         public IntakeSpec Clone() { return (IntakeSpec)MemberwiseClone(); }
+
+        /// <summary>唇口倒圆的实际半径：没填就按捕获直径的 4%。</summary>
+        public double ResolvedLipRadius(double captureDiameter)
+        {
+            if (LipRadius > 0.0) return LipRadius;
+            return Math.Max(captureDiameter * 0.04, 0.004);
+        }
 
         /// <summary>没填的项按型式补缺省，返回"实际用到的"那一份（不改自己）。</summary>
         public IntakeSpec Resolved()
