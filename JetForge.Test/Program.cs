@@ -299,6 +299,7 @@ namespace JetForge.Test
             Console.WriteLine();
             Console.WriteLine("== 第 50 段 停车不是断电：转子往下溜，油门推不回来 ==");
             RunCoastCases(d, c);
+            RunCoastThrustCases(d, c);
 
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
@@ -4585,6 +4586,59 @@ namespace JetForge.Test
         /// 第 50 段：停车以后转子要一直往下溜，而不是瞬间归零；
         /// 这期间油门推到底也点不着（没有火，只有重新点火才行）。
         /// </summary>
+        /// <summary>
+        /// 第 51 段：熄火那一刻的残余推力。
+        /// 第 50 段验的是"转速往下溜"，这一段验"推力也是溜下去的"——
+        /// 上一版把推力一帧抹平，玩家看到的就是转速不降、推力突变。
+        /// </summary>
+        static void RunCoastThrustCases(EngineDesignData d, DesignConstants c)
+        {
+            Console.WriteLine("== 第 51 段 熄火不是断电：残余推力在 0.22 s 量级里溜完 ==");
+
+            double start = 10.0;                       // 慢车推力 10 kN 左右
+            double v = start;
+            double at100ms = -1.0;
+            double at500ms = -1.0;
+            double prev = v;
+            bool monotone = true;
+            for (double t = 0.0; t < 1.0; t += 1.0 / 30.0)
+            {
+                v = CoastThrust.Step(v, 1.0 / 30.0);
+                if (at100ms < 0.0 && t >= 0.09) at100ms = v;
+                if (at500ms < 0.0 && t >= 0.48) at500ms = v;
+                if (v > prev + 1e-9) monotone = false;
+                prev = v;
+            }
+            Console.WriteLine("    10 kN 熄火：0.1 s 后 {0:F2} kN｜0.5 s 后 {1:F3} kN｜1 s 后 {2:F3} kN",
+                at100ms, at500ms, v);
+
+            double first = CoastThrust.Step(start, 1.0 / 30.0);
+            _fails += Expect("一帧之内推力不会归零（关机不是切电源）", first > start * 0.85, true);
+            _fails += Expect("衰减一路单调", monotone, true);
+            double tau = CoastThrust.Step(start, CoastThrust.TauSeconds);
+            _fails += Expect("一个时间常数掉到 1/e", Math.Abs(tau - start * Math.Exp(-1.0)) < start * 0.02, true);
+            double late = start;
+            for (int i = 0; i < 600; i++) late = CoastThrust.Step(late, 1.0 / 30.0);
+            _fails += Expect("20 s 后彻底归零", late == 0.0, true);
+            _fails += Expect("低于地板直接判零", CoastThrust.Step(CoastThrust.FloorKN * 0.9, 1.0 / 30.0) == 0.0, true);
+            _fails += Expect("负值与 NaN 不会反号",
+                CoastThrust.Step(-5.0, 0.02) == 0.0 && CoastThrust.Step(double.NaN, 0.02) == 0.0, true);
+
+            double f0 = 0.0004;
+            double f = f0;
+            for (int i = 0; i < 30; i++) f = CoastThrust.StepFuel(f, 1.0 / 30.0);
+            Console.WriteLine("    残余油：{0:F6} → {1:F6} t/s（1 s 后剩 {2:P0}）", f0, f, f / f0);
+            _fails += Expect("残余油与推力同比例衰减",
+                Math.Abs(f / f0 - Math.Exp(-1.0 / CoastThrust.TauSeconds)) < 0.05, true);
+
+            // 惰转用的是 tauCoast（FlightStep 里 max(2.5, tauUp*3)），不是 tauUp 本身——
+            // 拿 tauUp 1.5 s 去比会得出 6.8 倍，看着像"同一个量级"，其实是拿错了量。
+            double tauUp = Spool.TauUp(d);
+            double tauCoast = Math.Max(2.5, Math.Max(tauUp, 0.5) * 3.0);
+            Console.WriteLine("    时间尺度：增速 {0:F2} s｜惰转 {1:F2} s｜推力 {2:F2} s", tauUp, tauCoast, CoastThrust.TauSeconds);
+            _fails += Expect("推力比转速掉得快得多（差一个数量级以上）", tauCoast / CoastThrust.TauSeconds > 8.0, true);
+        }
+
         private static void RunCoastCases(EngineDesignData d, DesignConstants c)
         {
             PerformanceGrid g = GridFactory.Build(d, c);

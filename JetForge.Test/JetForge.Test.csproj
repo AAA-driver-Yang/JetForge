@@ -49,6 +49,7 @@
     <Compile Include="..\KSP\Source\Core\ControlSystem.cs" Link="Core\ControlSystem.cs" />
     <Compile Include="..\KSP\Source\Core\DetailSpec.cs" Link="Core\DetailSpec.cs" />
     <Compile Include="..\KSP\Source\Core\NozzleVisual.cs" Link="Core\NozzleVisual.cs" />
+    <Compile Include="..\KSP\Source\Core\CoastThrust.cs" Link="Core\CoastThrust.cs" />
     <!-- 飞行链路本身也编进来：抬底→风车→滞后→查表→自持闸→库存桥这一整段
          以前只活在 PartModule 里，命令行一行都跑不了，只能靠实飞验。 -->
     <Compile Include="..\KSP\Source\Core\EngineGuard.cs" Link="Core\EngineGuard.cs" />

@@ -132,6 +132,20 @@ namespace JetForge.KSP
         /// </summary>
         private bool _idleStarved;
 
+        // 停车那一下的残余推力：火灭了，但燃烧室里已经在往外冲的那股气还在。
+        // 真机从 10 kN 掉到 0 大约两三百毫秒，不是同帧归零——同帧归零在 30 Hz 下
+        // 就是一帧的事，玩家看到的是"啪"的一下。这里用指数衰减把这一瞬铺开。
+        private double _coastThrustKN;
+        private double _coastFuelTps;
+        private bool _wasCoasting;
+
+        /// <summary>上一帧真正交给原版链路的推力（kN）与油耗（t/s），突发熄火时当惰转起点。</summary>
+        private double _lastOutKN;
+        private double _lastOutFuelTps;
+
+        /// <summary>这一次熄火的原因（惰转段状态栏用）。</summary>
+        private string _idleNote = "";
+
         /// <summary>热端累计损伤 0~1（1 = 涡轮烧蚀，永久降额 15%）。</summary>
         [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "热损伤", guiUnits = "%", guiFormat = "F0")]
         public float readDamage;
@@ -1196,9 +1210,35 @@ namespace JetForge.KSP
                 _risk != null ? _risk.Surge : 0.0, spoolDt);
             readControl = JetForge.Core.ControlSystem.KindName(ctlKind) + "｜" + _control.Note;
 
+            // ---- 慢车供油不足：判定必须发生在"解算之前" ----
+            // 旧版在解算之后才拦：这一帧先按"还在转"解出 10 kN，再把它抹成 0 然后 return。
+            // 于是转速一个数都没往下走（FlightStep 拿到的 flameout 一直是 false），
+            // 推力却每帧跳一次——玩家看到的就是"转速不降、推力突变"。
+            // 判定用的命令值从 thrCtl 就地算：它进 FlightStep 之前要被抬底到 InputFloor，
+            // 而"是不是到底"只能按抬底后的数说，不能自己拍一个 0.03。
+            bool idleStarvedNow = false;
+            if (!EngineIgnited) _idleStarved = false;
+            else
+            {
+                double cmdFloor = JetForge.Core.StockBridge.FloorInput(thrCtl);
+                bool bottom = JetForge.Core.EngineGuard.AtBottom(cmdFloor);
+                if (!bottom) _idleStarved = false;          // 推杆离开慢车档
+                else if (_idleStarved) idleStarvedNow = true;   // 锁存：灭了就一直灭，直到重新点火
+                else if (JetForge.Core.EngineGuard.IdleStarves(Consts, cmdFloor))
+                {
+                    _idleStarved = true;
+                    idleStarvedNow = true;
+                    Debug.Log(string.Format(
+                        "[JetForge] 慢车熄火 设定={0:P1} 慢车油气比={1:F4} 贫油下限={2:F4} 给不出这一档={3}",
+                        Design.IdleThrustFrac, Consts != null ? Consts.IdleFar : 0.0,
+                        Consts != null ? Consts.LeanFar : 0.0, Consts != null && Consts.IdleClamped));
+                }
+            }
+            bool flameoutNow = flameout || idleStarvedNow;
+
             FlightStepResult r = FlightStep.Compute(
                 Sampler, thrCtl, spoolDt, alt, mach,
-                EngineIgnited, flameout, SolverOk(),
+                EngineIgnited, flameoutNow, SolverOk(),
                 UseSimple ? SimplePoint.SelfSustaining : DesignPoint.SelfSustaining,
                 ref _spoolThr, ref _spoolInit,
                 tauUpNow, tauDownNow,
@@ -1232,32 +1272,15 @@ namespace JetForge.KSP
             //
             // 还要记住自己（`_idleStarved`）：原版每帧都有机会把 `flameout` 清掉，
             // 而状态栏会被后面的"正常"分支覆盖——不锁存就等于没做。
-            if (!EngineIgnited) _idleStarved = false;
-            bool atBottom = JetForge.Core.EngineGuard.AtBottom(currentThrottle);
-            if (!atBottom) _idleStarved = false;   // 推杆离开慢车档，就不再是"慢车供油不足"
-            if (EngineIgnited && !flameout && JetForge.Core.EngineGuard.IdleStarves(Consts, currentThrottle)
-                && !_idleStarved)
+            // 熄火原因记在锁存上：解算已经按"灭了"走过一遍，这里只负责说清为什么。
+            if (idleStarvedNow && r.Coasting)
             {
-                _idleStarved = true;
-                Debug.Log(string.Format(
-                    "[JetForge] 慢车熄火 设定={0:P1} 慢车油气比={1:F4} 贫油下限={2:F4} 给不出这一档={3}",
-                    Design.IdleThrustFrac, Consts.IdleFar, Consts.LeanFar, Consts.IdleClamped));
-            }
-
-            if (_idleStarved && EngineIgnited && atBottom)
-            {
-                flameout = true;
-                finalThrust = 0f;
-                resultingThrust = 0f;
-                readThrust = 0f;
-                ApplyStockBridge(0.0, 0.0, r.Command);
-                UpdateSound(0.0, 0.0, 0.0, false, alt);
-                SetState(Consts != null && Consts.IdleClamped
-                    ? string.Format("慢车熄火：设定 {0:P0} 这一档这台机器烧不住（能稳住的最低档比它高）｜油气比 {1:F4}",
-                                    Design.IdleThrustFrac, Consts.IdleFar)
+                _idleNote = Consts != null && Consts.IdleClamped
+                    ? string.Format("慢车熄火：设定 {0:P0} 这一档这台机器烧不住（能稳住的最低档比它高）",
+                                    Design.IdleThrustFrac)
                     : string.Format("慢车熄火：慢车油气比 {0:F4} 低于贫油下限 {1:F4}｜把慢车推力占比调高",
-                                    Consts != null ? Consts.IdleFar : 0.0, Consts != null ? Consts.LeanFar : 0.0));
-                return;
+                                    Consts != null ? Consts.IdleFar : 0.0,
+                                    Consts != null ? Consts.LeanFar : 0.0);
             }
 
             // 音效跟物理量走：油门定"有没有气"、N2 定啸叫音调、加力比例多加一层轰鸣。
@@ -1278,21 +1301,41 @@ namespace JetForge.KSP
                     _surge.Reset();
                     _lastThrottleSurge = -1.0;
                     readSurge = "已停车";
+
+                    // 残余推力：进惰转的第一帧取"熄火前那一刻"的推力，之后按 0.22 s 衰减。
+                    // 燃料在这里其实已经断了，我们仍然喂一小股衰减中的油——因为 KSP 的推力
+                    // 只能由「油量 × Isp × g」算出来，不给油就没有推力可显示。
+                    // 这点油总共不到几十克，换来的是"推力是溜下去的"而不是"一帧之间没了"。
+                    if (!_wasCoasting)
+                    {
+                        _coastThrustKN = _lastOutKN;
+                        _coastFuelTps = _lastOutFuelTps;
+                        _wasCoasting = true;
+                    }
+                    _coastThrustKN = JetForge.Core.CoastThrust.Step(_coastThrustKN, spoolDt);
+                    _coastFuelTps = _coastThrustKN > 0.0
+                        ? JetForge.Core.CoastThrust.StepFuel(_coastFuelTps, spoolDt)
+                        : 0.0;
+
+                    finalThrust = (float)_coastThrustKN;
+                    resultingThrust = (float)(_coastThrustKN * 1000.0);
+                    readThrust = (float)_coastThrustKN;
                     readN1 = (float)_lagN1.Step(r.N1, spoolDt, 0.30);
                     readN2 = (float)_lagN2.Step(r.N2, spoolDt, 0.30);
                     readN3 = (float)_lagN3.Step(r.N3, spoolDt, 0.30);
                     readEgt = (float)_lagEgt.Step(r.Egt, spoolDt, 0.60);
                     readMassFlow = (float)_lagMdot.Step(r.MassFlow, spoolDt, 0.30);
-                    readFuelFlow = 0f;
+                    readFuelFlow = (float)(_coastFuelTps * 1000.0);
                     readSfc = 0f;
                     readWindmill = r.Windmill.Valid && r.Windmill.DragN > 1.0
                         ? string.Format("{0:F2} kN（风车 N2 {1:F0}%）", r.Windmill.DragN / 1000.0, r.Windmill.N2Pct)
                         : "";
-                    ApplyStockBridge(0.0, 0.0, r.Command);
-                    // 声音跟着转子走：音量随转速平方往下掉，而不是切掉。
+                    ApplyStockBridge(_coastThrustKN, _coastFuelTps, r.Command);
+                    // 声音跟着转子走：音量随转速往下掉，而不是切掉。
                     UpdateSound(r.Spool, r.Spool, 0.0, false, alt);
-                    UpdatePlume(0.0, 0.0, r.Sample, 0.0);
-                    SetState(string.Format("停车惯性：转速 {0:F0}%（在掉）｜油门推不回来了，要重新点火",
+                    UpdatePlume(0.0, _coastThrustKN * 1000.0, r.Sample, 0.0);
+                    SetState(string.Format("{0}转速 {1:F0}%（在掉，掉到风车才停）｜油门推不回来了，要重新点火",
+                        string.IsNullOrEmpty(_idleNote) ? "停车惯性：" : _idleNote + "｜",
                         Math.Max(readN2, readN1)));
                     return;
                 }
@@ -1451,6 +1494,19 @@ namespace JetForge.KSP
             // 求解器内部一律用牛顿，KSP 这边一律用千牛。这条边界只在这里跨一次。
             finalThrust = (float)(thrustOut / 1000.0);
             resultingThrust = finalThrust;
+
+            // 记住这一帧交出去的推力与油耗：突发熄火时惰转段的衰减就从这个值起步。
+            _lastOutKN = thrustOut / 1000.0;
+            _lastOutFuelTps = fuelOutTps;
+            if (_wasCoasting)
+            {
+                // 重新点火成功（或从惰转里恢复）：残余推力与熄火原因都清掉，
+                // 不然下一次熄火会从上一次的残值接着往下溜。
+                _wasCoasting = false;
+                _coastThrustKN = 0.0;
+                _coastFuelTps = 0.0;
+                _idleNote = "";
+            }
 
             // 原版用 maxThrust 做面板显示与 dv 估算，给它「当前状态下满油门」的值，
             // 这样大气层里推重比不会显示成海平面那个数。maxThrust 同样是千牛。
