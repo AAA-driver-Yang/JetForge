@@ -10,10 +10,27 @@ namespace JetForge.Core
         public IntakeSpec Spec;
         public double FaceDiameter;   // 这件进气道出口（发动机面）直径
         public string Name;
+        /// <summary>这件进气道自己的马赫上限（原版进气道才填；0 = 不限）。超过就退出供气。</summary>
+        public double MaxMach;
+        /// <summary>
+        /// 唇口到发动机面的管道长度（米）。0 = 不按形状扣管道损失。
+        /// 原版零件读不到内部管长，就给 0——它的面积已经由 cfg 自己声明了。
+        /// </summary>
+        public double Length;
 
         public IntakeUnit(IntakeSpec spec, double faceDiameter, string name)
         {
-            Spec = spec; FaceDiameter = faceDiameter; Name = name;
+            Spec = spec; FaceDiameter = faceDiameter; Name = name; MaxMach = 0.0; Length = 0.0;
+        }
+
+        public IntakeUnit(IntakeSpec spec, double faceDiameter, string name, double maxMach)
+        {
+            Spec = spec; FaceDiameter = faceDiameter; Name = name; MaxMach = maxMach; Length = 0.0;
+        }
+
+        public IntakeUnit(IntakeSpec spec, double faceDiameter, string name, double maxMach, double length)
+        {
+            Spec = spec; FaceDiameter = faceDiameter; Name = name; MaxMach = maxMach; Length = length;
         }
     }
 
@@ -86,7 +103,8 @@ namespace JetForge.Core
                 IntakeUnit u = units[i];
                 IntakeUnit copy = new IntakeUnit(u.Spec != null ? u.Spec.Clone() : new IntakeSpec(),
                                                 u.FaceDiameter,
-                                                string.IsNullOrEmpty(u.Name) ? string.Format("进气道 {0}", i + 1) : u.Name);
+                                                string.IsNullOrEmpty(u.Name) ? string.Format("进气道 {0}", i + 1) : u.Name,
+                                                u.MaxMach);
                 ins._units.Add(copy);
                 ins._names.Add(copy.Name);
 
@@ -101,7 +119,8 @@ namespace JetForge.Core
                    .Append(copy.Spec.LipRadius.ToString("R")).Append('/')
                    .Append(copy.Spec.DuctBendDeg.ToString("R")).Append('/')
                    .Append(copy.Spec.AlphaDeg.ToString("R")).Append('/')
-                   .Append(copy.Spec.BetaDeg.ToString("R")).Append(';');
+                   .Append(copy.Spec.BetaDeg.ToString("R")).Append('/')
+                   .Append(copy.MaxMach.ToString("R")).Append(';');
             }
             ins._signature = sig.ToString();
 
@@ -133,7 +152,16 @@ namespace JetForge.Core
             for (int i = 0; i < _units.Count; i++)
             {
                 IntakeUnit u = _units[i];
-                IntakeSolution s = IntakeSolver.SolvePart(u.Spec, u.FaceDiameter, _tech, alt, mach, 0.0, double.NaN);
+
+                // 原版进气道自带马赫上限：过了这个数它原本就不进气了，我们不替它硬撑。
+                if (u.MaxMach > 0.0 && !StockIntakeBridge.SuppliesAt(u.MaxMach, mach))
+                {
+                    Warnings.Add(string.Format("{0}：M{1:F2} 超过它的马赫上限 M{2:F2}，这件不供气",
+                        u.Name, mach, u.MaxMach));
+                    continue;
+                }
+
+                IntakeSolution s = IntakeSolver.SolvePart(u.Spec, u.FaceDiameter, _tech, alt, mach, 0.0, double.NaN, u.Length);
                 if (s == null || !s.Valid) continue;
 
                 CaptureArea += s.CaptureArea;

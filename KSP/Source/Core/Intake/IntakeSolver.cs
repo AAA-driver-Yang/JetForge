@@ -111,7 +111,8 @@ namespace JetForge.Core
                                              double captureAreaOverride = double.NaN,
                                              double throatAreaOverride = double.NaN,
                                              double faceAreaOverride = double.NaN,
-                                             TechLevel techOverride = null)
+                                             TechLevel techOverride = null,
+                                             double ductLoss = 1.0)
         {
             IntakeSolution s = new IntakeSolution();
             if (spec == null) { spec = new IntakeSpec().Resolved(); }
@@ -159,6 +160,10 @@ namespace JetForge.Core
             double cross = Intake.CrossflowDeg(spec.AlphaDeg, spec.BetaDeg);
             double crossLoss = Intake.IncidenceLossFactor(spec.Kind, cross);
             tpr *= crossLoss;
+            // ---- 管道本身的损失：又长又细的进气道真的更吃亏 ----
+            // 只有独立零件会给这个数（它知道自己多长）；整机设计里长度是外形参数，
+            // 传 1.0 就是老口径，一个数都不动。
+            if (GasState.IsFinite(ductLoss) && ductLoss > 0.0 && ductLoss < 1.0) tpr *= ductLoss;
             tpr = Math.Min(Math.Max(tpr, 0.35), 0.999);
             s.CrossflowDeg = cross;
             s.Tpr = tpr;
@@ -240,7 +245,7 @@ namespace JetForge.Core
         /// </summary>
         public static IntakeSolution SolvePart(IntakeSpec spec, double faceDiameter, TechLevel tech,
                                                double alt, double mach, double faceMachOverride = 0.0,
-                                               double bleed = double.NaN)
+                                               double bleed = double.NaN, double length = 0.0)
         {
             IntakeSpec sp = spec != null ? spec.Resolved() : new IntakeSpec().Resolved();
             double faceD = GasState.IsFinite(faceDiameter) && faceDiameter > 0.0 ? faceDiameter : 0.5;
@@ -250,7 +255,11 @@ namespace JetForge.Core
             double throat = capture * ratio;
             double face = Math.PI * 0.25 * faceD * faceD;
             double bl = GasState.IsFinite(bleed) ? bleed : sp.BleedFrac;
-            return SolveAt(sp, null, alt, mach, faceMachOverride, bl, capture, throat, face, tech);
+            // 长度 > 0 才谈管道损失：零件知道自己多长，整机设计里没有这个概念。
+            double ductLoss = 1.0;
+            if (GasState.IsFinite(length) && length > 0.01)
+                ductLoss = IntakeGeometry.DuctLossFactor(IntakeGeometry.OfPart(sp, faceD, length));
+            return SolveAt(sp, null, alt, mach, faceMachOverride, bl, capture, throat, face, tech, ductLoss);
         }
 
         /// <summary>

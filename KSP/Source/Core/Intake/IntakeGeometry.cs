@@ -148,8 +148,49 @@ namespace JetForge.Core
             s.LipRadius = Math.Max(lip, 0.002);
 
             BuildDuct(s, sp);
-            BuildCowl(s, st);
-            BuildCenterBody(s, sp, d);
+            BuildCowl(s, sp, st.RIn);
+            BuildCenterBody(s, sp, d.DesignMach);
+            return s;
+        }
+
+        /// <summary>
+        /// 独立零件用的几何：没有整机，只有它自己的参数。
+        ///
+        /// 与 <see cref="Of(EngineDesignData)"/> 是同一套型线生成，
+        /// 区别只在于"短舱半径"和"设计马赫"由调用方给：
+        /// 零件自己就是外壳，所以外罩半径按捕获半径算，长度由面板给。
+        /// 性能那边（<see cref="IntakeSolver.SolvePart"/>）用的是同一组三块面积，不许各推一套。
+        /// </summary>
+        public static IntakeShape OfPart(IntakeSpec spec, double faceDiameter, double length)
+        {
+            IntakeShape s = new IntakeShape();
+            IntakeSpec sp = (spec ?? new IntakeSpec()).Resolved();
+            s.Kind = sp.Kind;
+
+            double faceD = faceDiameter > 0.0 ? faceDiameter : 0.5;
+            double capD = sp.CaptureDiameter > 0.0 ? sp.CaptureDiameter : faceD * 1.10;
+            double ratio = Math.Max(0.2, Math.Min(1.2, sp.ThroatRatio > 0.0 ? sp.ThroatRatio : IntakeSpec.DefaultThroatRatio(sp.Kind)));
+
+            s.CaptureArea = Math.PI * 0.25 * capD * capD;
+            s.ThroatArea = s.CaptureArea * ratio;
+            s.RCapture = Math.Max(Math.Sqrt(s.CaptureArea / Math.PI), 0.02);
+            s.RThroat = Math.Max(Math.Sqrt(s.ThroatArea / Math.PI), 0.02);
+            s.RFace = Math.Max(faceD * 0.5, 0.02);
+            s.FaceArea = Math.PI * s.RFace * s.RFace;
+
+            s.Length = Math.Max(length, 0.10);
+            s.YFront = s.Length * 0.5;          // 零件坐标系：以零件原点为中心
+            s.YThroat = s.YFront - s.Length * ThroatFrac;
+            s.YFace = s.YFront - s.Length;
+
+            double lip = sp.ResolvedLipRadius(capD);
+            if (sp.Kind != IntakeKind.Axial) lip = Math.Min(lip, capD * 0.015);
+            s.LipRadius = Math.Max(lip, 0.002);
+
+            double outerR = Math.Max(s.RCapture + s.LipRadius * 1.2, s.RFace * 0.98);
+            BuildDuct(s, sp);
+            BuildCowl(s, sp, outerR);
+            BuildCenterBody(s, sp, sp.FaceMachDesign > 0.0 ? 1.0 + sp.FaceMachDesign : 0.9);
             return s;
         }
 
@@ -174,13 +215,14 @@ namespace JetForge.Core
         }
 
         /// <summary>外罩：唇口外缘往后交给短舱（短舱自己的型线在网格那边）。</summary>
-        private static void BuildCowl(IntakeShape s, EngineStations st)
+        private static void BuildCowl(IntakeShape s, IntakeSpec sp, double outerRadius)
         {
             double rOut = s.RCapture + s.LipRadius;
+            double rTube = Math.Max(outerRadius, 0.02);
             s.Cowl.Add(new IntakePoint(s.YFront, rOut, "唇口外缘"));
-            s.Cowl.Add(new IntakePoint(s.YFront - s.Length * 0.08, Math.Max(rOut * 1.004, st.RIn), "外罩肩"));
-            s.Cowl.Add(new IntakePoint(s.YFront - s.Length * 0.45, Math.Max(rOut * 0.99, st.RIn), "外罩中段"));
-            s.Cowl.Add(new IntakePoint(s.YFace, st.RIn, "外罩后端"));
+            s.Cowl.Add(new IntakePoint(s.YFront - s.Length * 0.08, Math.Max(rOut * 1.004, rTube), "外罩肩"));
+            s.Cowl.Add(new IntakePoint(s.YFront - s.Length * 0.45, Math.Max(rOut * 0.99, rTube), "外罩中段"));
+            s.Cowl.Add(new IntakePoint(s.YFace, rTube, "外罩后端"));
         }
 
         /// <summary>
@@ -193,11 +235,11 @@ namespace JetForge.Core
         /// 压缩角由设计马赫定：Ma1 附近 ~8°，Ma2 附近 ~18°，
         /// 太小的角度压不出激波、太大角度激波太强总压亏得多。
         /// </summary>
-        private static void BuildCenterBody(IntakeShape s, IntakeSpec sp, EngineDesignData d)
+        private static void BuildCenterBody(IntakeShape s, IntakeSpec sp, double designMach)
         {
             if (sp.Kind != IntakeKind.Cone && sp.Kind != IntakeKind.Ramp) return;
 
-            double m = d.DesignMach > 0.0 ? d.DesignMach : 0.9;
+            double m = designMach > 0.0 ? designMach : 0.9;
             double theta = Math.Max(6.0, Math.Min(20.0, 8.0 + 5.0 * (m - 1.0)));
             s.RampAngleDeg = theta;
             s.HasCenterBody = true;
@@ -224,6 +266,26 @@ namespace JetForge.Core
                 s.CenterBody.Add(new IntakePoint(yTip - len, rMax, "第二道斜板"));
                 s.CenterBody.Add(new IntakePoint(s.YFace, rMax * 0.95, "斜板后"));
             }
+        }
+
+        /// <summary>
+        /// 管道总压损失系数（&lt;1）。这是"形状 → 性能"那条链的另一半：
+        /// 面积决定能吃多少气，形状决定这些气到发动机面还剩多少压力。
+        ///
+        /// 两项，都是公开文献里的量级，没有拿任何一台真机标定过：
+        ///   摩擦 —— 按 L/(2R_喉道) 算；同样的长度，喉道细一倍损失翻倍。
+        ///   扩压 —— 面/喉道面积比越大，气流减速越多，附面层越容易顶不住。
+        /// 下限 0.80：再烂的进气道也不至于丢掉两成总压，真到那一步该看的是溢流和畸变。
+        /// </summary>
+        public static double DuctLossFactor(IntakeShape s)
+        {
+            if (s == null) return 1.0;
+            double rThroat = Math.Max(s.RThroat, 0.01);
+            double ld = Math.Max(s.Length, 0.0) / (2.0 * rThroat);
+            double friction = 0.0060 * ld;
+            double areaRatio = s.FaceArea / Math.Max(s.ThroatArea, 1e-6);
+            double diffuser = 0.030 * Math.Max(0.0, Math.Sqrt(areaRatio) - 1.0);
+            return Math.Min(1.0, Math.Max(0.80, 1.0 - friction - diffuser));
         }
 
         /// <summary>型线在某个轴向位置的半径（线性插值，两端夹住）。</summary>

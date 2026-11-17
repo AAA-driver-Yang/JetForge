@@ -74,6 +74,7 @@
     <Compile Include="..\KSP\Source\Core\Intake\IntakeGeometry.cs" Link="Core\Intake\IntakeGeometry.cs" />
     <Compile Include="..\KSP\Source\Core\Intake\IntakeSpecCodec.cs" Link="Core\Intake\IntakeSpecCodec.cs" />
     <Compile Include="..\KSP\Source\Core\Intake\IntakeInstall.cs" Link="Core\Intake\IntakeInstall.cs" />
+    <Compile Include="..\KSP\Source\Core\Intake\StockIntakeBridge.cs" Link="Core\Intake\StockIntakeBridge.cs" />
   </ItemGroup>
 
 </Project>

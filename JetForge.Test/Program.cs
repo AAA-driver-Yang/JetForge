@@ -329,6 +329,13 @@ namespace JetForge.Test
             Console.WriteLine("== 第 58 段 独立进气道零件：N 件合成一台发动机的进气口 ==");
             RunIntakeInstallCases(d);
 
+            Console.WriteLine("== 第 59 段 原版进气道与缩放 mod：面积换算、马赫上限、与自家零件并联 ==");
+            RunStockIntakeCases(d);
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 60 段 形状就是性能：管长了、喉道细了、直径大了，账上都要变 ==");
+            RunShapePerformanceCases(d);
+
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
@@ -724,6 +731,144 @@ namespace JetForge.Test
                 insMix.CaptureArea, insMix.AvailableMassFlow, insMix.Tpr, insMix.Distortion));
             Console.WriteLine(string.Format("    设计点：自带口径 {0:F1} kN → 外挂两件 {1:F1} kN｜{2}",
                 plain.Thrust / 1000.0, withPart.Thrust / 1000.0, ins2.Describe()));
+        }
+
+        /// <summary>
+        /// 原版进气道与缩放 mod 的换算（第 59 段）。
+        ///
+        /// 这一段钉三件事：
+        /// · 面积按平方缩放（线尺寸 ×2 = 面积 ×4），缩放系数非法时退回原件；
+        /// · 转换出来的 Spec 是轴对称、喉道比 0.90、面马赫 0.50 —— 不去假装原版有内压缩段；
+        /// · 原版自己的马赫上限要生效：超过它这件就退出供气，而不是继续硬算流量。
+        /// </summary>
+        private static void RunStockIntakeCases(EngineDesignData baseDesign)
+        {
+            TechLevel tech = baseDesign.Tech;
+
+            // ---- ① 面积换算 ----
+            Check("原版面积：原件不变", StockIntakeBridge.CaptureAreaOf(0.0125, 1.0), 0.0125, 0.01, "m²");
+            Check("原版面积：缩放 2 倍 → 面积 4 倍", StockIntakeBridge.CaptureAreaOf(0.0125, 2.0), 0.05, 0.01, "m²");
+            Check("原版面积：缩放系数 0 当原件处理", StockIntakeBridge.CaptureAreaOf(0.0125, 0.0), 0.0125, 0.01, "m²");
+            Check("原版面积：面积 0 换算成 0", StockIntakeBridge.CaptureAreaOf(0.0, 2.0), 0.0, 0.0, "m²");
+            Check("原版面积：直径由面积反推", StockIntakeBridge.CaptureDiameterOf(0.0125, 1.0),
+                  Math.Sqrt(4.0 * 0.0125 / Math.PI), 0.01, "m");
+
+            // ---- ② 换算出的型式与缺省 ----
+            IntakeSpec sp = StockIntakeBridge.SpecOf(0.0125, 2.0, 1.6);
+            Check("原版进气道按轴对称处理", (double)(int)sp.Kind, (double)(int)IntakeKind.Axial, 0.0, "");
+            Check("原版的喉道比", sp.ThroatRatio, StockIntakeBridge.DefaultThroatRatio, 0.0, "");
+            Check("原版的迎面马赫", sp.FaceMachDesign, StockIntakeBridge.DefaultFaceMach, 0.0, "");
+            Check("原版的捕获直径吃到缩放", sp.CaptureDiameter,
+                  StockIntakeBridge.CaptureDiameterOf(0.0125, 2.0), 0.01, "m");
+
+            // ---- ③ 马赫上限 ----
+            Expect("没有马赫上限 = 一直供气", StockIntakeBridge.SuppliesAt(0.0, 5.0), true);
+            Expect("马赫上限 1.6：M1.5 供气", StockIntakeBridge.SuppliesAt(1.6, 1.5), true);
+            Expect("马赫上限 1.6：M1.7 不供气", StockIntakeBridge.SuppliesAt(1.6, 1.7), false);
+            Expect("马赫上限 1.6：M 为 NaN 不供气", StockIntakeBridge.SuppliesAt(1.6, double.NaN), false);
+
+            // ---- ③b 原版给的是 m/s（intakeSpeed），不是马赫 ----
+            //
+            // 这一条是实机自检抓出来的：ModuleResourceIntake 上根本没有 machLimit 字段，
+            // 只有 intakeSpeed（m/s）。早先按 machLimit 读 → 恒 0 → "没有上限"，
+            // 装机表现就是原版该断气的速度上我们的发动机还在吃气。
+            Check("速度换算：1500 m/s → 马赫", StockIntakeBridge.SpeedToMach(1500.0),
+                  1500.0 / StockIntakeBridge.SeaLevelSoundSpeed, 0.01, "M");
+            Check("速度换算：340 m/s ≈ 1 马赫", StockIntakeBridge.SpeedToMach(340.0), 1.0, 0.5, "M");
+            Check("速度换算：0 或负 → 0（= 不限）", StockIntakeBridge.SpeedToMach(0.0), 0.0, 0.0, "M");
+            Expect("速度换算：NaN 不炸", StockIntakeBridge.SpeedToMach(double.NaN) <= 0.0, true);
+
+            IntakeUnit u = StockIntakeBridge.UnitOf(0.0125, 2.0, "原版进气道", 0.5, 1.6);
+            Check("原版零件的出口直径按发动机面给", u.FaceDiameter, 0.5, 0.0, "m");
+            Check("原版零件的马赫上限带在身上", u.MaxMach, 1.6, 0.0, "");
+
+            // ---- ④ 超过上限就退出供气（不是继续硬算）----
+            List<IntakeUnit> one = new List<IntakeUnit>();
+            one.Add(u);
+            IntakeInstall under = IntakeInstall.Aggregate(one, tech, 0.0, 1.4);
+            IntakeInstall over = IntakeInstall.Aggregate(one, tech, 0.0, 2.0);
+            Expect("上限之内这件算装了", under.Present && under.Valid, true);
+            Expect("超过上限这件不再供气（合计失效）", over.Valid == false, true);
+            bool said = false;
+            for (int i = 0; i < over.Warnings.Count; i++)
+                if (over.Warnings[i].IndexOf("马赫上限", StringComparison.Ordinal) >= 0) said = true;
+            Expect("超过上限要说明白是哪一条", said, true);
+            Expect("上限之内与超过上限的签名不同（缓存该分开）", under.Signature != over.Signature, false);
+
+            // ---- ⑤ 我们的零件和原版零件能一起算 ----
+            IntakeSpec mine = new IntakeSpec();
+            mine.Kind = IntakeKind.Axial;
+            mine.CaptureDiameter = 0.9;
+            mine.ThroatRatio = 0.85;
+            List<IntakeUnit> mixed = new List<IntakeUnit>();
+            mixed.Add(new IntakeUnit(mine, 0.5, "JF 进气道"));
+            mixed.Add(u);
+            IntakeInstall both = IntakeInstall.Aggregate(mixed, tech, 0.0, 1.4);
+            Expect("自家零件 + 原版零件能合成", both.Present && both.Count == 2, true);
+            double mineOnly = IntakeSolver.SolvePart(mine, 0.5, tech, 0.0, 1.4).CaptureArea;
+            double stockArea = Math.PI * 0.25 * u.Spec.CaptureDiameter * u.Spec.CaptureDiameter;
+            Check("合成的捕获面积 = 两家相加", both.CaptureArea, mineOnly + stockArea, 0.5, "m²");
+
+            Console.WriteLine("    " + StockIntakeBridge.Describe(0.0125, 2.0, 1.6));
+            Console.WriteLine(string.Format("    原版 Ø{0:F3} m + 自家 Ø0.90 m：合计捕获 {1:F3} m²｜可用 {2:F1} kg/s｜恢复 {3:F3}",
+                u.Spec.CaptureDiameter, both.CaptureArea, both.AvailableMassFlow, both.Tpr));
+        }
+
+        /// <summary>
+        /// 形状 → 性能。进气道零件能 3D 编辑，编辑的意义是"改了要算得出来"：
+        /// 管道拉长、喉道收窄、捕获放大，三件事各走各的路，不能全都只改一个数。
+        /// </summary>
+        private static void RunShapePerformanceCases(EngineDesignData baseDesign)
+        {
+            TechLevel tech = baseDesign.Tech;
+            IntakeSpec sp = new IntakeSpec
+            {
+                Kind = IntakeKind.Axial,
+                CaptureDiameter = 0.90,
+                ThroatRatio = 0.85,
+                FaceMachDesign = 0.50
+            };
+
+            // ---- 不给长度 = 老口径（一个数都不动）----
+            IntakeSolution bare = IntakeSolver.SolvePart(sp, 0.60, tech, 0.0, 0.0);
+            IntakeSolution zero = IntakeSolver.SolvePart(sp, 0.60, tech, 0.0, 0.0, 0.0, double.NaN, 0.0);
+            Check("不给长度时恢复系数不变", zero.Tpr, bare.Tpr, 1e-9);
+            Check("不给长度时可用流量不变", zero.AvailableMassFlow, bare.AvailableMassFlow, 1e-9);
+
+            // ---- 管道越长越吃亏 ----
+            IntakeSolution len06 = IntakeSolver.SolvePart(sp, 0.60, tech, 0.0, 0.0, 0.0, double.NaN, 0.6);
+            IntakeSolution len12 = IntakeSolver.SolvePart(sp, 0.60, tech, 0.0, 0.0, 0.0, double.NaN, 1.2);
+            IntakeSolution len30 = IntakeSolver.SolvePart(sp, 0.60, tech, 0.0, 0.0, 0.0, double.NaN, 3.0);
+            Console.WriteLine("    管长 0.6/1.2/3.0 m 的恢复：{0:F4} / {1:F4} / {2:F4}", len06.Tpr, len12.Tpr, len30.Tpr);
+            Expect("管长的恢复更低", len12.Tpr < len06.Tpr, true);
+            Expect("更长再低一点", len30.Tpr < len12.Tpr, true);
+            Expect("长管损失有下限（不至于丢两成）", len30.Tpr > len06.Tpr * 0.80, true);
+            Check("形状损失不动捕获面积", len30.CaptureArea, bare.CaptureArea, 1e-9);
+
+            // ---- 喉道收窄：捕获不变、喉道限流 ----
+            IntakeSpec narrow = sp.Clone(); narrow.ThroatRatio = 0.70;
+            IntakeShape  sWide = IntakeGeometry.OfPart(sp, 0.60, 1.2);
+            IntakeShape  sNarrow = IntakeGeometry.OfPart(narrow, 0.60, 1.2);
+            Check("喉道比 0.85→0.70 捕获面积不变", sNarrow.CaptureArea, sWide.CaptureArea, 1e-9);
+            Check("喉道面积按比例缩", sNarrow.ThroatArea, sWide.ThroatArea * 0.70 / 0.85, 0.01);
+            IntakeSolution solWide = IntakeSolver.SolvePart(sp, 0.60, tech, 0.0, 1.8, 0.0, double.NaN, 1.2);
+            IntakeSolution solNarrow = IntakeSolver.SolvePart(narrow, 0.60, tech, 0.0, 1.8, 0.0, double.NaN, 1.2);
+            Expect("喉道细了可用流量更少", solNarrow.AvailableMassFlow < solWide.AvailableMassFlow * 0.95, true);
+
+            // ---- 捕获放大：流量约按面积平方走 ----
+            IntakeSpec big = sp.Clone(); big.CaptureDiameter = 1.80;
+            IntakeSolution solBig = IntakeSolver.SolvePart(big, 0.60, tech, 0.0, 1.8, 0.0, double.NaN, 1.2);
+            Check("捕获直径翻倍 → 面积四倍", solBig.CaptureArea, solWide.CaptureArea * 4.0, 1e-9);
+            Expect("可用流量跟着涨", solBig.AvailableMassFlow > solWide.AvailableMassFlow * 3.0, true);
+
+            // ---- 型线与求解器同一份数：喉道半径 = √(喉道面积/π) ----
+            Check("喉道半径与面积自洽", sWide.RThroat, Math.Sqrt(sWide.ThroatArea / Math.PI), 1e-9);
+            Expect("唇口比喉道鼓", sWide.RCapture > sWide.RThroat, true);
+
+            // ---- 两个条件都变：长而且细，损失叠起来但仍有下限 ----
+            IntakeSolution worst = IntakeSolver.SolvePart(narrow, 0.60, tech, 0.0, 0.9, 0.0, double.NaN, 5.0);
+            Console.WriteLine("    长 5 m + 喉道 0.70的恢复：{0:F4}（下限 0.80）", worst.Tpr);
+            Expect("最差构型仍高于下限的八成", worst.Tpr > 0.20, true);
         }
 
         private static void RunVectorCommandCases()

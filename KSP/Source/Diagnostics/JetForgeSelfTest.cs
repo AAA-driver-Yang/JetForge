@@ -277,6 +277,26 @@ namespace JetForge.Diagnostics
                 }
                 catch (Exception e) { Log("进气道四连拍异常: " + e); }
 
+                // 进气道零件自己的网格与材质槽：唇口、内壁、外罩都必须有东西。
+                // 这三个槽只要有一个是 0，零件在机库里就会缺一圈（看着像"少了个唇口"），
+                // 而 Unity 对空子网格不报任何错。
+                try
+                {
+                    IntakeSpec ip = design.Intake.Clone();
+                    ip.Kind = IntakeKind.Cone;
+                    ip.CaptureDiameter = 0.80;
+                    Mesh im = JetForgeMeshBuilder.BuildIntake(ip, 0.60, 1.2);
+                    int aOuter = JetForgeMeshBuilder.SubmeshTriangles(im, JetForgeMeshBuilder.SubCold);
+                    int aCone = JetForgeMeshBuilder.SubmeshTriangles(im, JetForgeMeshBuilder.SubHot);
+                    int aDuct = JetForgeMeshBuilder.SubmeshTriangles(im, JetForgeMeshBuilder.SubInner);
+                    int aLip = JetForgeMeshBuilder.SubmeshTriangles(im, JetForgeMeshBuilder.SubLip);
+                    Log(string.Format("进气道零件网格：子网格 {0} 个｜外罩 {1}｜压缩面 {2}｜内壁 {3}｜唇口 {4}｜三槽齐全 {5}",
+                        im != null ? im.subMeshCount : 0, aOuter, aCone, aDuct, aLip,
+                        (aOuter > 0 && aDuct > 0 && aLip > 0) ? "True" : "False"));
+                    Log("  " + JetForgeMeshBuilder.DescribeMaterials(null));
+                }
+                catch (Exception e) { Log("进气道零件网格异常: " + e); }
+
                 // 加力段几何：独立筒体多长、排气锥是不是收在加力段之前
                 {
                     EngineDesignData ab = design.Clone();
@@ -315,15 +335,19 @@ namespace JetForge.Diagnostics
                     // 绕序：写反了整台机器就内翻（Unity 剔背面），从外面看是透明的。
                     // 这条检查本该在贴图阶段一开始就有——省掉两轮"用户截图才发现"的返工。
                     Log("  " + JetForgeMeshBuilder.DescribeSubmeshes(merged));
-                    // 冷/热/内壁三套都得分到东西：热端为 0 说明核心机后段没切成 SubHot，
-                    // 内壁为 0 说明喷管内通道丢了。两种错都不会报错，只会"颜色不对"。
+                    // 冷/热/内壁/机匣/唇口五套都得分到东西：热端为 0 说明核心机后段没切成 SubHot，
+                    // 内壁为 0 说明喷管内通道丢了，机匣为 0 说明箍和法兰还挂在蒙皮上。
+                    // 这几种错都不会报错，只会"某个部件看起来和隔壁一样"。
                     int scTri = JetForgeMeshBuilder.SubmeshTriangles(merged, JetForgeMeshBuilder.SubCold);
                     int shTri = JetForgeMeshBuilder.SubmeshTriangles(merged, JetForgeMeshBuilder.SubHot);
                     int siTri = JetForgeMeshBuilder.SubmeshTriangles(merged, JetForgeMeshBuilder.SubInner);
-                    Log(string.Format("  冷热分配：冷 {0}｜热 {1}｜内壁 {2}｜热端占 {3:P0}｜三套都非空 {4}",
-                        scTri, shTri, siTri,
-                        (scTri + shTri + siTri) > 0 ? (double)shTri / (scTri + shTri + siTri) : 0.0,
-                        (scTri > 0 && shTri > 0 && siTri > 0) ? "True" : "False"));
+                    int skTri = JetForgeMeshBuilder.SubmeshTriangles(merged, JetForgeMeshBuilder.SubCasing);
+                    int slTri = JetForgeMeshBuilder.SubmeshTriangles(merged, JetForgeMeshBuilder.SubLip);
+                    Log(string.Format("  冷热分配：冷 {0}｜热 {1}｜内壁 {2}｜机匣 {3}｜唇口 {4}｜热端占 {5:P0}｜五套都非空 {6}",
+                        scTri, shTri, siTri, skTri, slTri,
+                        (scTri + shTri + siTri + skTri + slTri) > 0
+                            ? (double)shTri / (scTri + shTri + siTri + skTri + slTri) : 0.0,
+                        (scTri > 0 && shTri > 0 && siTri > 0 && skTri > 0 && slTri > 0) ? "True" : "False"));
                     Log("  " + JetForgeMeshBuilder.DescribeWinding(merged));
                     Log("  " + JetForgeMeshBuilder.DescribeMirrorSymmetry(merged));
                     Log("  " + JetForgeMeshBuilder.DescribeCentering(merged, design));
@@ -2852,6 +2876,42 @@ namespace JetForge.Diagnostics
                 catch (Exception ex)
                 {
                     Log("  独立进气道零件：自检抛异常 " + ex.Message);
+                }
+
+                // ---- 原版进气道桥接：读的是真模块的字段名，不是我们猜的名字 ----
+                //
+                // IntakeLink.TryStockUnit 用反射读 area / machLimit / resourceName。
+                // 字段名一旦跟这个 KSP 版本对不上，它只会静默返回 false——表现是
+                // "装了原版进气道，发动机一点都不买账"，最难查的一类错。
+                // 这里不建 Part（同上面的理由），只把真类型上的字段名打出来核对。
+                try
+                {
+                    Type mriType = typeof(ModuleResourceIntake);
+                    BindingFlags pub = BindingFlags.Public | BindingFlags.Instance;
+                    var names = new StringBuilder();
+                    int area = 0, limit = 0, res = 0;
+                    foreach (FieldInfo f in mriType.GetFields(pub))
+                    {
+                        string low = f.Name.ToLowerInvariant();
+                        if (low.Contains("area")) area++;
+                        if (low.Contains("mach") || low.Contains("speed")) limit++;
+                        if (low.Contains("resource")) res++;
+                        if (low.Contains("area") || low.Contains("mach") || low.Contains("speed")
+                            || low.Contains("scalar") || low.Contains("resource"))
+                        {
+                            if (names.Length > 0) names.Append("｜");
+                            names.Append(f.Name).Append(':').Append(f.FieldType.Name);
+                        }
+                    }
+                    bool hasArea = mriType.GetField("area", pub) != null;
+                    bool hasSpeed = mriType.GetField("intakeSpeed", pub) != null;
+                    Log("  原版进气道字段：" + names);
+                    Log(string.Format("  断言：面积字段 area 存在 {0}｜速度上限字段 intakeSpeed 存在 {1}｜马赫/速度类字段 {2} 个｜资源类字段 {3} 个",
+                        hasArea ? "True" : "False", hasSpeed ? "True" : "False", limit + area, res));
+                }
+                catch (Exception ex)
+                {
+                    Log("  原版进气道字段：自检抛异常 " + ex.Message);
                 }
 
                 // 字段元数据：可视化编辑器以后按这张表铺控件

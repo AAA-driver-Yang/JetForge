@@ -40,6 +40,13 @@ namespace JetForge
         public const int SubCold = 0;
         public const int SubHot = 1;
         public const int SubInner = 2;
+        // 机匣（砂面铸铁 + 螺栓圈 + 油迹）与进气唇口（抛光钢 + 车削纹）单开两槽。
+        //
+        // 为什么值得多开两个子网格：以前"机匣箍、机匣对接箍、机匣法兰、进气唇口、短舱、核心机"
+        // 全是同一张冷端蒙皮图，整台机器糊成一根灰管子，玩家看不出这台机器有几层结构。
+        // 子网格多两个的代价是索引多存几 KB，换来的是"一眼分得清哪段是壳、哪段是箍、哪圈是唇口"。
+        public const int SubCasing = 3;
+        public const int SubLip = 4;
 
         /// <summary>
         /// ToMesh 在出口处掰正的三角累计数。这个数字说明"有多少生成器的绕序写反了"，
@@ -1006,7 +1013,10 @@ namespace JetForge
             public readonly List<Vector3> N = new List<Vector3>();
             public readonly List<Vector2> Uv = new List<Vector2>();
             /// <summary>三套三角：0 冷端、1 热端、2 喷管内壁。分开是为了让它们各用一张贴图。</summary>
-            public readonly List<int>[] Subs = { new List<int>(), new List<int>(), new List<int>() };
+            public readonly List<int>[] Subs =
+            {
+                new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>()
+            };
 
             /// <summary>
             /// 绕零件的 Y 轴回转。剖面点 (y, r)：y 是轴向位置，r 是半径。
@@ -1180,11 +1190,13 @@ namespace JetForge
                 m.SetVertices(V);
                 m.SetNormals(N);
                 m.SetUVs(0, Uv);
-                int subs = Subs[SubInner].Count > 0 ? 3 : (Subs[SubHot].Count > 0 ? 2 : 1);
+                // 槽位顺序必须与 PickMaterials 返回的材质数组一一对应（槽 0 冷端 … 槽 4 唇口）。
+                // 末尾空槽直接不发：子网格数与材质数不一致在 Unity 里不报错，只是静默少画一块，
+                // 而这种"少画一块"在机库里看就是某个部件神秘失踪——所以宁可少发槽，也不留空槽错位。
+                int subs = Subs.Length;
+                while (subs > 1 && Subs[subs - 1].Count == 0) subs--;
                 m.subMeshCount = subs;
-                m.SetTriangles(Subs[SubCold], 0);
-                if (subs > 1) m.SetTriangles(Subs[SubHot], 1);
-                if (subs > 2) m.SetTriangles(Subs[SubInner], 2);
+                for (int s = 0; s < subs; s++) m.SetTriangles(Subs[s], s);
                 // 不要调 RecalculateNormals：那会把剖面拐角处的法线按面片平均掉，
                 // 收扩喷管的大曲率就糊了。法线是我们自己按剖面切线算好的（永远朝外）。
                 // 法线贴图要靠切线空间，没有切线只能用 UV 导数硬算，边缘会发脏
@@ -1247,10 +1259,10 @@ namespace JetForge
                 SplitProfile(CoreProfile(m, d), CoreSplitY(m), out coreF, out coreR);
                 list.Add(Single("核心机", coreF, SubCold, false, flip));
                 if (coreR != null) list.Add(Single("核心机后段", coreR, SubHot, false, flip));
-                list.Add(Single("机匣对接箍", CasingJointProfile(m, d), SubHot, false, flip));
+                list.Add(Single("机匣对接箍", CasingJointProfile(m, d), SubCasing, false, flip));
             }
-            list.Add(Single("机匣箍", NacelleBandProfile(m), SubCold, false, flip));
-            list.Add(Single("进气唇口", IntakeLipProfile(m, d), SubCold, false, flip));
+            list.Add(Single("机匣箍", NacelleBandProfile(m), SubCasing, false, flip));
+            list.Add(Single("进气唇口", IntakeLipProfile(m, d), SubLip, false, flip));
             // 中心锥/斜板：锥体与斜板才有，独立成件（玩家拆开看能看到它）
             if (IntakeCenterBodyProfile(m, d).Points.Count >= 2)
                 list.Add(Single("进气中心锥", IntakeCenterBodyProfile(m, d), SubHot, false, flip));
@@ -1282,7 +1294,7 @@ namespace JetForge
             if (m.HighBypass) list.Add(Single("外涵出口", BypassDuctRing(m), SubCold, false, flip));
             // 细节件单独成件：玩家拆开看的时候，"叶片""法兰""附件"各是一坨，而不是糊在核心机上
             List<Profile> flanges = DetailFlangeProfiles(m, d);
-            if (flanges.Count > 0) { foreach (Profile fp in flanges) list.Add(Single("机匣法兰", fp, SubCold, false, flip)); }
+            if (flanges.Count > 0) { foreach (Profile fp in flanges) list.Add(Single("机匣法兰", fp, SubCasing, false, flip)); }
             if (JetForge.Core.DetailSpec.RotorBlades(d.Detail) > 0
                 || JetForge.Core.DetailSpec.TurbineBlades(d.Detail) > 0)
             {
@@ -1379,9 +1391,9 @@ namespace JetForge
             List<int> subs = new List<int>();
 
             AddGroup(groups, names, subs, "短舱", SubCold, NacelleProfile(m));
-            AddGroup(groups, names, subs, "机匣箍", SubCold, NacelleBandProfile(m));
+            AddGroup(groups, names, subs, "机匣箍", SubCasing, NacelleBandProfile(m));
             // 唇口留着，内壁撤了——有叶片之后内壁只会挡住叶片
-            AddGroup(groups, names, subs, "进气唇口", SubCold, IntakeLipProfile(m, d));
+            AddGroup(groups, names, subs, "进气唇口", SubLip, IntakeLipProfile(m, d));
             if (IntakeCenterBodyProfile(m, d).Points.Count >= 2)
                 AddGroup(groups, names, subs, "进气中心锥", SubHot, IntakeCenterBodyProfile(m, d));
             if (m.HasFan)
@@ -1394,13 +1406,13 @@ namespace JetForge
                 AddGroup(groups, names, subs, "核心机", SubCold, coreF);
                 // 燃烧室与涡轮外面的机匣会烧出回火色，走热端贴图
                 if (coreR != null) AddGroup(groups, names, subs, "核心机后段", SubHot, coreR);
-                AddGroup(groups, names, subs, "机匣对接箍", SubHot, CasingJointProfile(m, d));
+                AddGroup(groups, names, subs, "机匣对接箍", SubCasing, CasingJointProfile(m, d));
             }
             // 每级之间一道箍（只有高档才有）：真机压气机机匣就是一级一段、靠法兰连起来
             List<Profile> flanges = DetailFlangeProfiles(m, d);
             if (flanges.Count > 0)
             {
-                AddGroup(groups, names, subs, "机匣法兰", SubCold, flanges.ToArray());
+                AddGroup(groups, names, subs, "机匣法兰", SubCasing, flanges.ToArray());
             }
             AddGroup(groups, names, subs, "燃油总管", SubCold, FuelManifoldProfile(m, d));
             List<Profile> disks = new List<Profile>();
@@ -1734,24 +1746,56 @@ namespace JetForge
         private static Material _coldMat;
         private static Material _hotMat;
         private static Material _innerMat;
+        private static Material _casingMat;
+        private static Material _lipMat;
+        private static Material[] _engineMats;
+        private static Material[] _intakeMats;
 
         /// <summary>
-        /// 冷端 + 热端 + 喷管内壁三套材质。贴图是我们自己画的（见 tools/gen_textures.py）：
+        /// 发动机的五套材质：冷端蒙皮 / 热端 / 喷管内壁 / 机匣 / 唇口。
+        /// 贴图是我们自己画的（见 tools/gen_textures_hd.py，1024² 程序化生成）：
         /// 原版那两张 dds 是按它自己的 UV 岛摆的，套到我们的回转面上只会出马赛克。
         /// 材质做成静态缓存——几十台发动机共用同一份，别每次都新建。
         /// </summary>
         private static Material[] PickMaterials(Part part)
         {
+            // 进气道零件用自己的三套（外罩漆面 / 抗侵蚀衬里 / 抛光唇口）。
+            // 别再让它借用发动机的冷端图：那样进气道和机身那段发动机一眼就是同一张贴图，
+            // 玩家分不清"这段是进气道"还是"机身包着发动机"。
+            bool isIntake = false;
+            try
+            {
+                isIntake = part != null &&
+                           part.FindModuleImplementing<JetForge.KSP.ModuleJetForgeIntake>() != null;
+            }
+            catch (Exception) { isIntake = false; }
+            if (isIntake)
+            {
+                if (_intakeMats == null)
+                {
+                    Material outer = BuildSurface(part, "JetForge_Intake_Outer", 0.14f);
+                    Material duct = BuildSurface(part, "JetForge_Intake_Inner", 0.06f);
+                    Material lip = BuildSurface(part, "JetForge_Lip", 0.55f);
+                    // 槽位顺序 = 槽号：0 冷端(外罩) / 1 热端(压缩面) / 2 内壁(流道) / 3 机匣(外罩) / 4 唇口
+                    _intakeMats = new Material[] { outer, duct, duct, outer, lip };
+                    Debug.Log("[JetForge] 进气道材质就绪：" + DescribeSurface(part));
+                }
+                return _intakeMats;
+            }
             if (_coldMat == null)
             {
                 _coldMat = BuildSurface(part, "JetForge_Cold", 0.16f);
                 _hotMat = BuildSurface(part, "JetForge_Hot", 0.10f);
                 _innerMat = BuildSurface(part, "JetForge_Inner", 0.05f);
+                _casingMat = BuildSurface(part, "JetForge_Casing", 0.09f);
+                _lipMat = BuildSurface(part, "JetForge_Lip", 0.55f);
                 // 材质只在编辑器里第一次造零件时才会真正生成，自检里量到的是"退路版"。
                 // 打一行真话：着色器是谁的、贴图有没有挂上、环绕是不是 Repeat。
                 Debug.Log("[JetForge] 材质就绪：" + DescribeSurface(part));
             }
-            return new Material[] { _coldMat, _hotMat, _innerMat };
+            if (_engineMats == null)
+                _engineMats = new Material[] { _coldMat, _hotMat, _innerMat, _casingMat, _lipMat };
+            return _engineMats;
         }
 
         private static Material BuildSurface(Part part, string baseName, float shininess)
@@ -2036,22 +2080,53 @@ namespace JetForge
         {
             try
             {
-                Texture cold = GameDatabase.Instance.GetTexture("JetForge/Textures/JetForge_Cold", false);
-                Texture hot = GameDatabase.Instance.GetTexture("JetForge/Textures/JetForge_Hot", false);
-                Texture coldN = GameDatabase.Instance.GetTexture("JetForge/Textures/JetForge_Cold_N", true);
-                Texture hotN = GameDatabase.Instance.GetTexture("JetForge/Textures/JetForge_Hot_N", true);
+                // 七套都挨个报尺寸：哪一套没被打包进来（缺）比"颜色不对"难查得多，
+                // 尤其分件之后，缺一张就是某个部件变成默认白模。
+                string cold = TexSize("JetForge_Cold");
+                string hot = TexSize("JetForge_Hot");
+                string inner = TexSize("JetForge_Inner");
+                string casing = TexSize("JetForge_Casing");
+                string lip = TexSize("JetForge_Lip");
+                string iOut = TexSize("JetForge_Intake_Outer");
+                string iIn = TexSize("JetForge_Intake_Inner");
+                int ok = CountPresent("JetForge_Cold", "JetForge_Hot", "JetForge_Inner",
+                                      "JetForge_Casing", "JetForge_Lip",
+                                      "JetForge_Intake_Outer", "JetForge_Intake_Inner");
                 return string.Format(
-                    "贴图：冷端={0}（法线 {1}）｜热端={2}（法线 {3}）｜世界平铺 {4:F2} m",
-                    cold == null ? "缺" : cold.width + "x" + cold.height,
-                    coldN == null ? "缺" : "有",
-                    hot == null ? "缺" : hot.width + "x" + hot.height,
-                    hotN == null ? "缺" : "有",
-                    UvWorldSize);
+                    "贴图：冷端 {0}｜热端 {1}｜内壁 {2}｜机匣 {3}｜唇口 {4}｜进气道外罩 {5}｜进气道内壁 {6}｜七套齐 {7}｜世界平铺 {8:F2} m",
+                    cold, hot, inner, casing, lip, iOut, iIn, ok == 7 ? "True" : "False", UvWorldSize);
             }
             catch (Exception ex)
             {
                 return "贴图：读取失败 " + ex.Message;
             }
+        }
+
+        private static string TexSize(string baseName)
+        {
+            try
+            {
+                Texture t = GameDatabase.Instance.GetTexture("JetForge/Textures/" + baseName, false);
+                Texture n = GameDatabase.Instance.GetTexture("JetForge/Textures/" + baseName + "_N", true);
+                if (t == null) return "缺";
+                return string.Format("{0}²{1}", t.width, n != null ? " +N" : " 无法线");
+            }
+            catch (Exception)
+            {
+                return "缺";
+            }
+        }
+
+        private static int CountPresent(params string[] names)
+        {
+            int n = 0;
+            for (int i = 0; i < names.Length; i++)
+                try
+                {
+                    if (GameDatabase.Instance.GetTexture("JetForge/Textures/" + names[i], false) != null) n++;
+                }
+                catch (Exception) { }
+            return n;
         }
     }
 }

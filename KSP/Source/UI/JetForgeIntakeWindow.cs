@@ -28,6 +28,11 @@ namespace JetForge.UI
         private Vector2 _scroll;
         private bool _visible;
         private string _status = "";
+        /// <summary>编辑中的长度（还没有应用）。</summary>
+        private double _editLength = 1.2;
+        /// <summary>边调边看：拖动滑杆就重建外形，不用非按「应用」。编辑器里才有意义。</summary>
+        private bool _liveShape = true;
+        private string _shapeStamp = "";
 
         private static readonly string[] KindNames =
         {
@@ -51,6 +56,8 @@ namespace JetForge.UI
         {
             _target = target;
             _edit = target != null && target.Spec != null ? target.Spec.Clone() : new IntakeSpec();
+            _editLength = target != null && target.length > 0.05 ? target.length : 1.2;
+            _shapeStamp = "";
             _visible = true;
         }
 
@@ -100,15 +107,31 @@ namespace JetForge.UI
             Slider("管道弯曲 °", 0.0, 60.0, ref sp.DuctBendDeg, "F0", "（每 10° 约 0.8% 总压损失，还把畸变推高）");
             Slider("迎角 °", -20.0, 20.0, ref sp.AlphaDeg, "F0", "（抬机头为正）");
             Slider("侧滑角 °", -20.0, 20.0, ref sp.BetaDeg, "F0", "（侧滑的横向角只有迎角的 0.84 倍）");
+            Slider("进气道长度 m", 0.2, 6.0, ref _editLength, "F2", "（唇口到发动机面的轴长，外形跟着它长）");
+
+            GUILayout.BeginHorizontal();
+            _liveShape = GUILayout.Toggle(_liveShape, " 边调边看（拖动即重建外形）", GUILayout.Width(240f));
+            GUILayout.EndHorizontal();
 
             GUILayout.Space(6f);
             Row("出口（发动机面）");
             Slider("出口直径 m", 0.0, 3.0, ref _target.exitDiameter, "F2", "（0 = 按自己的喉道）");
 
+            // ---- 外形：型线来自 IntakeGeometry，和网格是同一份数 ----
+            GUILayout.Space(6f);
+            Row("—— 外形（3D 模型按这份型线长出来）——");
+            IntakeShape shape = IntakeGeometry.OfPart(_edit, FaceDiameterOf(0.0), _editLength);
+            Row(string.Format("  唇口 Ø{0:F2} → 喉道 Ø{1:F2} → 面 Ø{2:F2}｜轴长 {3:F2} m",
+                shape.CaptureDiameter, shape.ThroatDiameter, shape.FaceDiameter, shape.Length));
+            Row(string.Format("  唇口倒圆 R{0:F3} m｜{1}", shape.LipRadius,
+                shape.HasCenterBody
+                    ? string.Format("中心锥/斜板 压缩角 {0:F1}°（回转近似）", shape.RampAngleDeg)
+                    : "无中心锥"));
+
             // ---- 实时读数：按机库里的设计高度/马赫算 ----
             GUILayout.Space(6f);
             Row("—— 这件进气道现在是什么样 ——");
-            IntakeSolution s = IntakeSolver.SolvePart(_edit, FaceDiameterOf(0.0), tech, 0.0, 0.0);
+            IntakeSolution s = IntakeSolver.SolvePart(_edit, FaceDiameterOf(0.0), tech, 0.0, 0.0, 0.0, double.NaN, _editLength);
             Row(string.Format("  捕获 Ø{0:F2} m（{1:F3} m²）｜喉道 {2:F3} m²｜出口 {3:F3} m²",
                 s.CaptureArea > 1e-9 ? Math.Sqrt(4.0 * s.CaptureArea / Math.PI) : 0.0,
                 s.CaptureArea, s.ThroatArea, s.FaceArea));
@@ -125,7 +148,7 @@ namespace JetForge.UI
             for (int i = 0; i < ProbeMachs.Length; i++)
             {
                 double m = ProbeMachs[i];
-                IntakeSolution p = IntakeSolver.SolvePart(_edit, FaceDiameterOf(0.0), tech, 0.0, m);
+                IntakeSolution p = IntakeSolver.SolvePart(_edit, FaceDiameterOf(0.0), tech, 0.0, m, 0.0, double.NaN, _editLength);
                 Row(string.Format("  M{0,-4:F1} {1,8:F3} {2,10:F1} {3,8:F2}   {4}",
                     m, p.Tpr, p.AvailableMassFlow, p.FaceMach, StateText(p)));
             }
@@ -140,7 +163,8 @@ namespace JetForge.UI
                 Gas.Isa((double)_target.vessel.altitude, out p0, out t0);
                 double mach = _target.vessel.mach;
                 IntakeSolution cur = IntakeSolver.SolvePart(_edit, FaceDiameterOf(0.0), tech,
-                                                            (double)_target.vessel.altitude, mach);
+                                                            (double)_target.vessel.altitude, mach,
+                                                            0.0, double.NaN, _editLength);
                 Row(string.Format("  当前 {0:F0} m / M{1:F2}：恢复 {2:F3}｜可用 {3:F1} kg/s｜{4}",
                     _target.vessel.altitude, mach, cur.Tpr, cur.AvailableMassFlow, StateText(cur)));
             }
@@ -148,13 +172,15 @@ namespace JetForge.UI
                 ? string.Format("  正在给 {0} 台发动机供气（{1:F0} m 以内算接上）", fed, IntakeLink.MaxDistance)
                 : string.Format("  附近没有发动机：它现在只是一根管子（{0:F0} m 以内才算接上）", IntakeLink.MaxDistance));
 
+            SyncLiveShape();
+
             GUILayout.EndScrollView();
 
             // ---- 底部按钮 ----
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("应用", GUILayout.Width(100f)))
+            if (GUILayout.Button(_liveShape ? "应用（外形已同步）" : "应用", GUILayout.Width(_liveShape ? 180f : 100f)))
             {
-                _target.Spec = _edit.Clone();
+                ApplyToTarget();
                 _status = "已应用到这件进气道";
             }
             if (GUILayout.Button("还原", GUILayout.Width(80f)))
@@ -179,6 +205,31 @@ namespace JetForge.UI
         /// 同款一起改：对称放出来的每一件都是独立零件、各有各的 `Spec`，
         /// 不一起改的话玩家眼里就是"左右两个进气道一个粗一个细"。
         /// </summary>
+        /// <summary>把草稿写回零件并重建外形。</summary>
+        private void ApplyToTarget()
+        {
+            if (_target == null) return;
+            _target.Spec = _edit.Clone();
+            _target.length = _editLength;
+            _target.RefreshMesh();
+        }
+
+        /// <summary>
+        /// 边调边看：参数一动就重建这件零件的外形。
+        /// 只在编辑器里做——飞行中重建网格没有意义（已经吸进去的气不会重组）。
+        /// </summary>
+        private void SyncLiveShape()
+        {
+            if (!_liveShape || _target == null || !HighLogic.LoadedSceneIsEditor) return;
+            IntakeSpec sp = _edit;
+            string stamp = string.Format("{0}|{1:R}|{2:R}|{3:R}|{4:R}|{5:R}|{6:R}|{7:R}",
+                (int)sp.Kind, sp.CaptureDiameter, sp.ThroatRatio, sp.FaceMachDesign,
+                sp.LipRadius, sp.DuctBendDeg, _editLength, _target.FaceDiameter);
+            if (stamp == _shapeStamp) return;
+            _shapeStamp = stamp;
+            ApplyToTarget();
+        }
+
         private void ApplyToSameModel()
         {
             if (_target == null || _target.part == null || _target.part.vessel == null) return;

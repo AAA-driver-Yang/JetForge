@@ -27,6 +27,10 @@ namespace JetForge.KSP
         [KSPField(isPersistant = true)]
         public double exitDiameter = 0.0;
 
+        /// <summary>进气道长度（米）。外形和"唇口到发动机面"的轴长都由它定。</summary>
+        [KSPField(isPersistant = true)]
+        public double length = 1.2;
+
         /// <summary>技术代：决定恢复系数曲线（与发动机同代才谈得上匹配）。</summary>
         [KSPField(isPersistant = true)]
         public string techName = "1970s";
@@ -86,6 +90,23 @@ namespace JetForge.KSP
         {
             base.OnStart(state);
             if (Spec == null) Spec = new IntakeSpec();
+            RefreshMesh();
+        }
+
+        /// <summary>
+        /// 按当前参数重建外形。面板每次「应用」都调它——拖滑杆就是边拖边长出来，
+        /// 这是"3D 化编辑"的全部意义：改喉道比能看见喉道真的收紧了。
+        /// </summary>
+        public void RefreshMesh()
+        {
+            if (part == null) return;
+            JetForgeMeshBuilder.RefreshIntakeMesh(part, Spec, FaceDiameter, length);
+        }
+
+        /// <summary>几何（型线）——面板与自检读它，和网格同一份数。</summary>
+        public IntakeShape Shape
+        {
+            get { return IntakeGeometry.OfPart(Spec, FaceDiameter, length); }
         }
 
         public override void OnLoad(ConfigNode node)
@@ -109,14 +130,17 @@ namespace JetForge.KSP
         /// <summary>在给定高度/马赫下这件进气道自己的解。</summary>
         public IntakeSolution Solve(double alt, double mach)
         {
-            return IntakeSolver.SolvePart(Spec, FaceDiameter, Tech, alt, mach);
+            return IntakeSolver.SolvePart(Spec, FaceDiameter, Tech, alt, mach, 0.0, double.NaN, length);
         }
 
         // ---------- 质量与造价：按自己的尺寸算，不跟发动机分摊 ----------
 
         public float GetModuleMass(float defaultMass, ModifierStagingSituation sit)
         {
-            return (float)(40.0 * CaptureArea + 60.0 * ThroatArea);
+            // 按表面积粗估：捕获面积 × 长度量级 —— 与发动机那套"按环面积×壁厚"同一个思路，
+    // 但进气道是薄壁管，系数低得多。
+            double capA = CaptureArea;
+            return (float)(40.0 * capA + 60.0 * ThroatArea + 55.0 * Math.Max(capA, 0.0) * Math.Max(length, 0.1));
         }
 
         public ModifierChangeWhen GetModuleMassChangeWhen() { return ModifierChangeWhen.FIXED; }
