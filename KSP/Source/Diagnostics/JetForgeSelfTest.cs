@@ -245,6 +245,38 @@ namespace JetForge.Diagnostics
                 }
                 catch (Exception e) { Log("剖视异常: " + e); }
 
+                // 进气道四型式：面板上四个型式都能选，但"选完在游戏里长什么样"以前没人验过。
+                // 锥体和斜板应该多出一个中心锥（剖视里一块、网格里一个部件），轴对称和皮托不该有。
+                try
+                {
+                    IntakeKind[] kinds = { IntakeKind.Axial, IntakeKind.Pitot, IntakeKind.Ramp, IntakeKind.Cone };
+                    string[] tags = { "axial", "pitot", "ramp", "cone" };
+                    for (int i = 0; i < kinds.Length; i++)
+                    {
+                        EngineDesignData ik = design.Clone();
+                        ik.Intake.Kind = kinds[i];
+                        // 明确填一个捕获直径：几何才走参数化那条路（0 = 按风扇/进气口径推）
+                        ik.Intake.CaptureDiameter = 0.72;
+                        IntakeShape ish = IntakeGeometry.Of(ik);
+                        var ikShapes = JetForgeMeshBuilder.Cutaway(ik);
+                        int coneShapes = 0;
+                        if (ikShapes != null)
+                            foreach (JetForgeMeshBuilder.CutawayShape s in ikShapes)
+                                if (!string.IsNullOrEmpty(s.Name) && (s.Name.Contains("锥") || s.Name.Contains("斜板"))) coneShapes++;
+                        bool hasConePart = false;
+                        var ikPieces = JetForgeMeshBuilder.BuildComponents(ik);
+                        if (ikPieces != null)
+                            foreach (var p in ikPieces)
+                                if (p.Name != null && p.Name.Contains("中心")) hasConePart = true;
+                        Log(string.Format("  进气道 {0}：捕获 R{1:F3}｜喉道 R{2:F3}｜面 R{3:F3}｜弯 {4:F0}°｜中心锥 {5}（剖视 {6} 块／网格部件 {7}）",
+                            tags[i], ish.RCapture, ish.RThroat, ish.RFace, ik.Intake.DuctBendDeg,
+                            ish.HasCenterBody ? "有" : "无", coneShapes, hasConePart ? "有" : "无"));
+                        Log("  " + JetForge.UI.JetForgeCutaway.DumpPng(ik,
+                            Path.Combine(KSPUtil.ApplicationRootPath, "GameData/JetForge/cutaway_intake_" + tags[i] + ".ppm")));
+                    }
+                }
+                catch (Exception e) { Log("进气道四连拍异常: " + e); }
+
                 // 加力段几何：独立筒体多长、排气锥是不是收在加力段之前
                 {
                     EngineDesignData ab = design.Clone();
