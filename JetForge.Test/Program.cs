@@ -364,6 +364,9 @@ namespace JetForge.Test
             Console.WriteLine("== 第 66 段 整机长度：按部件叠出来，四台真机当标尺 ==");
             RunEngineLengthCases();
 
+            Console.WriteLine("== 第 67 段 油量控制：杆位给油、解算器反查转速、低于最低油量自己往下掉 ==");
+            RunFuelControlCases();
+
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
@@ -6205,6 +6208,131 @@ namespace JetForge.Test
             Console.WriteLine("    长度估算：{0}", bd);
         }
 
+        /// <summary>
+        /// 第 67 段：杆位给油、解算器反查转速、油给少了转速自己往下掉。
+        ///
+        /// 用一个假解算器（`FuelCurveSampler`）而不是真机预设，图的是判据干净：
+        /// 我规定 `油量 = 0.02 + 0.18x²`、`推力 = 1000x²`，于是"反查出来的转速对不对"
+        /// 有一个精确答案（x = √((f−0.02)/0.18)），不用跟别处的标定扯在一起。
+        /// 真实解算器那条路在实机自检里另外验。
+        /// </summary>
+        private static void RunFuelControlCases()
+        {
+            FuelCurveSampler s = new FuelCurveSampler(monotone: true);
+            FuelSchedule sch = FuelSchedule.Build(s, 0.0, 0.0, 0.0);
+            _fails += Expect("油量-转速表建得起来", sch != null && sch.Valid, true);
+
+            // 表底 = 0.15 那一档的油量；表顶 = 满转速油量
+            Check("表底油量 kg/s", sch.MinFuel, 0.02 + 0.18 * 0.15 * 0.15, 1.0);
+            Check("表顶油量 kg/s", sch.MaxFuel, 0.02 + 0.18 * 1.0 * 1.0, 1.0);
+
+            // 反查：给定油量，解出来的转速要回到原来那个 x
+            double f6 = 0.02 + 0.18 * 0.36;
+            Check("按油量反查转速（x=0.60）", sch.SpoolFor(f6), 0.60, 2.0);
+            Check("按油量反查转速（x=0.85）", sch.SpoolFor(0.02 + 0.18 * 0.7225), 0.85, 2.0);
+
+            // 低于表底：维持不了任何转速 → 返回 0，让转子自己掉
+            _fails += Expect("油量低于表底时反查给 0（没有平衡点）", sch.SpoolFor(sch.MinFuel * 0.5) <= 1e-9, true);
+
+            // 单调化：解算器在低转速段给出"转速更低反而更费油"的坏点时，表不许因此倒挂
+            FuelCurveSampler bad = new FuelCurveSampler(monotone: false);
+            FuelSchedule sbad = FuelSchedule.Build(bad, 0.0, 0.0, 0.0);
+            bool mono = true;
+            for (int i = 0; i < FuelSchedule.Points - 1; i++)
+                if (sbad.Fuel[i + 1] < sbad.Fuel[i] - 1e-9) mono = false;
+            _fails += Expect("坏点被单调化（油越多转速越高这条不许倒挂）", mono, true);
+
+            // 无控制系统：杆位就是油量，杆到底 = 慢车油量（不是 0）
+            FuelLoop hyd = new FuelLoop();
+            hyd.IdleFuel = sch.MinFuel;
+            hyd.MaxFuel = sch.MaxFuel;
+            hyd.Reset();
+            double sp0 = hyd.Step(0.0, 0.02, sch);
+            Check("液压杆到底 = 慢车油量 kg/s", hyd.Fuel, sch.MinFuel, 0.5);
+            _fails += Expect("液压杆到底不算低于最低油量", hyd.BelowIdle, false);
+            double sp1 = hyd.Step(1.0, 0.02, sch);
+            Check("液压满杆 = 满转速油量 kg/s", hyd.Fuel, sch.MaxFuel, 0.5);
+            _fails += Expect("液压满杆目标转速在满转", sp1 > 0.97, true);
+            _fails += Expect("液压目标转速随杆位单调升", sp1 > sp0, true);
+
+            // FADEC：杆位是目标推力。要的推力比慢车还低时，控制器一路减油 → 低于最低油量
+            FuelLoop f = new FuelLoop();
+            f.Fadec = true;
+            f.IdleFuel = sch.MinFuel;
+            f.MaxFuel = sch.MaxFuel;
+            f.Reset();
+            f.Trim = 0.9;                                   // 假装在巡航转速上
+            double fullT = 100.0;
+            bool wentBelow = false;
+            double lastFuel = f.Fuel;
+            bool monotoneDown = true;
+            double prevTrim = f.Trim;
+            for (int i = 0; i < 400; i++)
+            {
+                f.Step(0.0, 0.02, sch, 5.0, 50.0, fullT);   // 目标 5 N，实际 50 N（比慢车还高）
+                if (f.Trim > prevTrim + 1e-9) monotoneDown = false;
+                prevTrim = f.Trim;
+                if (f.BelowIdle) { wentBelow = true; break; }
+            }
+            _fails += Expect("FADEC 要的推力低于慢车时，油量一路减到最低以下", wentBelow, true);
+            _fails += Expect("  而且是一路往下减，不是跳一下", monotoneDown, true);
+
+            // FADEC 稳态：目标推力等于实际推力时油量不再动（这就是"闭环收敛"）
+            FuelLoop hold = new FuelLoop();
+            hold.Fadec = true;
+            hold.IdleFuel = sch.MinFuel;
+            hold.MaxFuel = sch.MaxFuel;
+            hold.Reset();
+            hold.Trim = 0.5;
+            hold.Step(0.5, 0.02, sch, 0.0, 56.0, fullT);   // 杆位 0.5 → 目标 12 + 88×0.5 = 56 N
+            double f0 = hold.Fuel;
+            for (int i = 0; i < 50; i++) hold.Step(0.5, 0.02, sch, 0.0, 56.0, fullT);
+            Check("FADEC 目标=实际时油量不动 kg/s", hold.Fuel, f0, 1.0);
+
+            // 转速自己掉：目标 0 时按转子功率积分单调下降，且没有"一刀切到零"
+            double x = 1.0, prev = 1.0;
+            bool strict = true;
+            for (int i = 0; i < 600; i++)
+            {
+                x = Spool.Step(x, 0.0, 1.0 / 60.0, 2.0, 2.0);
+                if (x > prev + 1e-9) strict = false;
+                prev = x;
+            }
+            _fails += Expect("目标转速 0 时转速单调不升", strict, true);
+            _fails += Expect("  10 s 后确实掉下来了", x < 0.9, true);
+
+            Console.WriteLine("    油量表：{0}", sch.Describe());
+            Console.WriteLine("    液压：{0}", hyd.Describe());
+        }
+
+        /// <summary>
+        /// 假的解算器：油量 = 0.02 + 0.18x²，推力 = 1000x²。
+        /// `monotone: false` 时在低转速段故意给一个"转速更低、油却更多"的坏点，
+        /// 用来验 <see cref="FuelSchedule.Build"/> 的单调化有没有生效。
+        /// </summary>
+        private sealed class FuelCurveSampler : ICycleSampler
+        {
+            private readonly bool _monotone;
+            public FuelCurveSampler(bool monotone) { _monotone = monotone; }
+
+            public PerformanceGrid.Sample Sample(double throttle, double alt, double mach, double abFrac)
+            {
+                PerformanceGrid.Sample s = new PerformanceGrid.Sample();
+                double x = throttle < 0.05 ? 0.05 : throttle;
+                s.Valid = true;
+                s.Thrust = 1000.0 * x * x;
+                s.FuelFlow = 0.02 + 0.18 * x * x;
+                if (!_monotone && x < 0.22) s.FuelFlow *= 1.6;    // 低转速段的坏点
+                s.MassFlow = 10.0 * x;
+                s.N2 = x;
+                s.WComp = 1.0e6 * x;
+                s.SurplusW = 1.0e6 * x;
+                return s;
+            }
+
+            public string Describe() { return "假解算器"; }
+        }
+
         private static void RunIntakeProfileCases()
         {
             // ① 截面：正圆就是 πr²，超椭圆 n=4 要介于圆和正方形之间
@@ -6364,6 +6492,61 @@ namespace JetForge.Test
                 Expect("好型线算有型线", Intake.HasProfile(goodP), true);
                 Expect("好型线强制走激波", goodP.Resolved().Model == RecoveryModel.Shock, true);
             }
+
+            // ⑬ 自由多边形：形状由顶点说了算，面积/周长/采样/存档四处必须同一个形状。
+            {
+                IntakeSection sq = new IntakeSection(0.5, 0.8, 0.8);
+                sq.Polygon = new List<SectionPoint>
+                {
+                    new SectionPoint(-1, -1), new SectionPoint(1, -1),
+                    new SectionPoint(1, 1), new SectionPoint(-1, 1),
+                };
+                Check("正方形多边形面积 m²", sq.Area, 0.64, 0.5);
+                Check("正方形多边形周长 m", sq.Perimeter, 3.2, 0.5);
+                Expect("多边形的采样点落在顶点之间", OutlineOnEdge(sq), true);
+
+                int before = sq.Polygon.Count;
+                sq.InsertPolygonPoint(0);
+                Check("插点之后多一个顶点", sq.Polygon.Count, before + 1, 0.0);
+                Expect("插进来的点在那条边的中点上",
+                    Math.Abs(sq.Polygon[1].U) < 1e-9 && Math.Abs(sq.Polygon[1].W - (-1.0)) < 1e-9, true);
+                Expect("删点删得掉", sq.RemovePolygonPoint(1), true);
+                IntakeSection tri = new IntakeSection(0.5, 0.8, 0.8);
+                tri.Polygon = new List<SectionPoint>
+                {
+                    new SectionPoint(-1, -1), new SectionPoint(1, -1), new SectionPoint(0, 1),
+                };
+                Expect("只剩三个顶点时拒绝再删", tri.RemovePolygonPoint(0), false);
+
+                // 存档往返：多边形本身、以及它算出来的喉道面积都要一致。
+                IntakeProfile pp = IntakeProfile.Default(1.2, 0.80);
+                pp.Sections[1].Polygon = sq.Polygon == null ? null : IntakeSection.ClonePolygon(sq.Polygon);
+                string str = IntakeSpecCodec.ProfileToString(pp);
+                IntakeProfile back = IntakeSpecCodec.ParseProfile(str);
+                Expect("含多边形的型线存得回来", back != null, true);
+                if (back != null)
+                {
+                    Expect("多边形顶点数往返一致", back.Sections[1].Polygon != null && back.Sections[1].Polygon.Count == sq.Polygon.Count, true);
+                    Check("多边形截面积往返一致 m²", back.Sections[1].Area, pp.Sections[1].Area, 0.5);
+                }
+                // 三角形截面必须比同宽高的圆小得多——证明喉道认的是多边形不是外接椭圆。
+                IntakeSection round = new IntakeSection(0.5, 0.8, 0.8);
+                Expect("三角形截面明显小于同宽高的圆", tri.Area < round.Area * 0.70, true);
+            }
+        }
+
+        /// <summary>多边形采样点必须落在轮廓上（到某条边的距离接近 0）。</summary>
+        private static bool OutlineOnEdge(IntakeSection s)
+        {
+            for (int i = 0; i < 24; i++)
+            {
+                double u, w;
+                s.OutlinePoint(2.0 * Math.PI * i / 24.0, out u, out w);
+                double nu = u / (s.Width * 0.5), nw = w / (s.Height * 0.5);
+                bool onEdge = Math.Abs(Math.Abs(nu) - 1.0) < 1e-6 || Math.Abs(Math.Abs(nw) - 1.0) < 1e-6;
+                if (!onEdge) return false;
+            }
+            return true;
         }
 
         private static double ShoelaceArea(IntakeSection s, int n)

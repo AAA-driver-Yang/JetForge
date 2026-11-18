@@ -21,8 +21,11 @@ namespace JetForge.UI
     /// </summary>
     public sealed class IntakeSectionView
     {
-        /// <summary>正在拖什么：0 无、1 宽、2 高、3 偏移。</summary>
+        /// <summary>正在拖什么：0 无、1 宽、2 高、3 偏移、4 多边形顶点。</summary>
         public int Drag = 0;
+
+        /// <summary>正在拖的那个多边形顶点（Drag == 4 时有效）。</summary>
+        public int Vertex = -1;
 
         private Texture2D _tex;
         private bool _dirty = true;
@@ -55,6 +58,7 @@ namespace JetForge.UI
 
         private static string ShapeName(IntakeSection s)
         {
+            if (s.HasPolygon) return string.Format("自由多边形（{0} 点）", s.Polygon.Count);
             switch (s.Shape)
             {
                 case IntakeSectionShape.Circle: return "圆";
@@ -103,13 +107,36 @@ namespace JetForge.UI
             {
                 ComputeBox(s);
                 _frozen = true;
+                Vector2 m = e.mousePosition;
+                const float tol = 10f;
+
+                // 自由多边形优先判顶点：形状是玩家自己摆的，拖哪颗珠子就动哪个点。
+                if (s.HasPolygon)
+                {
+                    int best = -1;
+                    float bestD = tol;
+                    for (int i = 0; i < s.Polygon.Count; i++)
+                    {
+                        float px2, py2;
+                        Map(s.OffsetZ + s.Polygon[i].U * halfW, s.OffsetY + s.Polygon[i].W * halfH, r, out px2, out py2);
+                        float d = Vector2.Distance(m, new Vector2(px2, py2));
+                        if (d < bestD) { bestD = d; best = i; }
+                    }
+                    if (best >= 0)
+                    {
+                        Drag = 4;
+                        Vertex = best;
+                        e.Use();
+                        return false;
+                    }
+                }
+
                 float rx, ry, tx, ty, mx, my;
                 Map(s.OffsetZ + halfW, s.OffsetY, r, out rx, out ry);      // 右侧
                 Map(s.OffsetZ, s.OffsetY + halfH, r, out tx, out ty);      // 上缘
                 Map(s.OffsetZ, s.OffsetY, r, out mx, out my);              // 中心
-                Vector2 m = e.mousePosition;
-                const float tol = 10f;
-                if (Vector2.Distance(m, new Vector2(rx, ry)) < tol) Drag = 1;
+                Vector2 m2 = e.mousePosition;
+                if (Vector2.Distance(m2, new Vector2(rx, ry)) < tol) Drag = 1;
                 else if (Vector2.Distance(m, new Vector2(tx, ty)) < tol) Drag = 2;
                 else if (Vector2.Distance(m, new Vector2(mx, my)) < tol) Drag = 3;
                 else Drag = 0;
@@ -120,6 +147,27 @@ namespace JetForge.UI
             if (e.type == EventType.MouseDrag && Drag != 0)
             {
                 double k = e.shift ? 0.2 : 1.0;
+                if (Drag == 4)
+                {
+                    // 顶点存的是归一化坐标：这里先换算成"相对这一截面半宽/半高"的比例，
+                    // 于是以后改宽高时形状不变、只是整体缩放。
+                    if (s.HasPolygon && Vertex >= 0 && Vertex < s.Polygon.Count)
+                    {
+                        double nu = (u - s.OffsetZ) / Math.Max(halfW, 1e-6);
+                        double nw = (w - s.OffsetY) / Math.Max(halfH, 1e-6);
+                        nu = Math.Min(Math.Max(nu, -1.6), 1.6);
+                        nw = Math.Min(Math.Max(nw, -1.6), 1.6);
+                        if (e.shift)
+                        {
+                            nu = s.Polygon[Vertex].U + (nu - s.Polygon[Vertex].U) * k;
+                            nw = s.Polygon[Vertex].W + (nw - s.Polygon[Vertex].W) * k;
+                        }
+                        s.Polygon[Vertex].U = nu;
+                        s.Polygon[Vertex].W = nw;
+                        e.Use(); return true;
+                    }
+                    return false;
+                }
                 if (Drag == 1)
                 {
                     // 拖右缘：宽变两倍"中心到手指"的距离。中心不动，所以左边跟着对称走——
@@ -197,18 +245,42 @@ namespace JetForge.UI
                     for (int ix = x0; ix <= x1; ix++) px[iy * _tw + ix] = fill;
             }
 
-            // 轮廓：θ 采样 96 点，走 OutlinePoint（超椭圆与圆/椭圆同一条公式）
-            int N = 96;
-            float prevX = 0f, prevY = 0f;
-            for (int i = 0; i <= N; i++)
+            // 轮廓：多边形直接连顶点；参数化形状 θ 采样 96 点（超椭圆与圆/椭圆同一条公式）
+            if (s.HasPolygon)
             {
-                double th = i / (double)N * Math.PI * 2.0;
-                double u, w;
-                s.OutlinePoint(th, out u, out w);
-                float sx, sy;
-                Map(s.OffsetZ + u, s.OffsetY + w, r, out sx, out sy);
-                if (i > 0) Line(px, prevX, prevY, sx, sy, edge);
-                prevX = sx; prevY = sy;
+                double hw = 0.5 * s.Width, hh = 0.5 * s.Height;
+                float prevX = 0f, prevY = 0f;
+                for (int i = 0; i <= s.Polygon.Count; i++)
+                {
+                    SectionPoint p = s.Polygon[i % s.Polygon.Count];
+                    float sx, sy;
+                    Map(s.OffsetZ + p.U * hw, s.OffsetY + p.W * hh, r, out sx, out sy);
+                    if (i > 0) Line(px, prevX, prevY, sx, sy, edge);
+                    prevX = sx; prevY = sy;
+                }
+                for (int i = 0; i < s.Polygon.Count; i++)
+                {
+                    SectionPoint p = s.Polygon[i];
+                    float sx, sy;
+                    Map(s.OffsetZ + p.U * hw, s.OffsetY + p.W * hh, r, out sx, out sy);
+                    Color32 c = i == Vertex && Drag == 4 ? new Color32(255, 240, 200, 255) : handle;
+                    Dot(px, sx, sy, 3, c);
+                }
+            }
+            else
+            {
+                int N = 96;
+                float prevX = 0f, prevY = 0f;
+                for (int i = 0; i <= N; i++)
+                {
+                    double th = i / (double)N * Math.PI * 2.0;
+                    double u, w;
+                    s.OutlinePoint(th, out u, out w);
+                    float sx, sy;
+                    Map(s.OffsetZ + u, s.OffsetY + w, r, out sx, out sy);
+                    if (i > 0) Line(px, prevX, prevY, sx, sy, edge);
+                    prevX = sx; prevY = sy;
+                }
             }
 
             // 中轴与手柄
@@ -233,6 +305,21 @@ namespace JetForge.UI
             double a = 0.5 * s.Width, b = 0.5 * s.Height;
             if (a <= 1e-9 || b <= 1e-9) return false;
             double du = (u - s.OffsetZ) / a, dw = (w - s.OffsetY) / b;
+            if (s.HasPolygon)
+            {
+                // 射线法：填充必须跟"面积用鞋带公式算的那个多边形"是同一个，
+                // 否则图上看着实心、面积却是空的（或者反过来）。
+                bool inside = false;
+                for (int i = 0, j = s.Polygon.Count - 1; i < s.Polygon.Count; j = i++)
+                {
+                    double ui = s.Polygon[i].U, wi = s.Polygon[i].W;
+                    double uj = s.Polygon[j].U, wj = s.Polygon[j].W;
+                    if ((wi > dw) != (wj > dw) &&
+                        du < (uj - ui) * (dw - wi) / (wj - wi) + ui)
+                        inside = !inside;
+                }
+                return inside;
+            }
             double n = s.EffectiveExponent;
             if (n <= 2.0001) return du * du + dw * dw <= 1.0;
             return Math.Pow(Math.Abs(du), n) + Math.Pow(Math.Abs(dw), n) <= 1.0;

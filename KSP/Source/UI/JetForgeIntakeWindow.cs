@@ -171,6 +171,50 @@ namespace JetForge.UI
                 Field(kp + "h", "高 m", ref sec.Height, prof);
                 GUILayout.EndHorizontal();
 
+                // 自由多边形：参数化圆/椭圆/超椭圆只当"初值"，想摆成什么形状就摆成什么形状。
+                GUILayout.BeginHorizontal();
+                if (!sec.HasPolygon)
+                {
+                    if (GUILayout.Button("转为自由多边形", GUILayout.Width(140f)))
+                    {
+                        sec.Polygon = sec.ToPolygon(24);
+                        _sectionView.MarkDirty();
+                        ClearFieldBuffers();
+                        SyncProfile(prof);
+                    }
+                    GUILayout.Label("当前是参数化形状；转成多边形之后可以逐点拖动。");
+                }
+                else
+                {
+                    if (GUILayout.Button("+ 顶点", GUILayout.Width(64f)))
+                    {
+                        sec.InsertPolygonPoint(Math.Max(0, _sectionView.Vertex));
+                        _sectionView.MarkDirty();
+                        ClearFieldBuffers();
+                        SyncProfile(prof);
+                    }
+                    if (GUILayout.Button("− 顶点", GUILayout.Width(64f)))
+                    {
+                        if (sec.RemovePolygonPoint(Math.Max(0, _sectionView.Vertex)))
+                        {
+                            _sectionView.Vertex = -1;
+                            _sectionView.MarkDirty();
+                            ClearFieldBuffers();
+                            SyncProfile(prof);
+                        }
+                    }
+                    if (GUILayout.Button("退回参数化", GUILayout.Width(96f)))
+                    {
+                        sec.Polygon = null;
+                        _sectionView.Vertex = -1;
+                        _sectionView.MarkDirty();
+                        ClearFieldBuffers();
+                        SyncProfile(prof);
+                    }
+                    GUILayout.Label(string.Format("{0} 个顶点｜拖顶点改形状", sec.Polygon.Count));
+                }
+                GUILayout.EndHorizontal();
+
                 GUILayout.BeginHorizontal();
                 Field(kp + "y", "上下 m", ref sec.OffsetY, prof);
                 Field(kp + "z", "左右 m", ref sec.OffsetZ, prof);

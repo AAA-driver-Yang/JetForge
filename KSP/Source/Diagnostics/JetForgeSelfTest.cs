@@ -353,6 +353,28 @@ namespace JetForge.Diagnostics
                 }
                 catch (Exception e) { Log("型线放样网格异常: " + e); }
 
+                // 自由多边形截面：网格必须按多边形长，不是按外接椭圆。
+                // 判据看"面积"最省事：同样宽高的方形截面比圆多出 27%，三角形少一截。
+                try
+                {
+                    IntakeSpec polySpec = new IntakeSpec();
+                    IntakeProfile pp = IntakeProfile.Default(1.2, 0.80);
+                    pp.Sections[1].Polygon = new List<JetForge.Core.SectionPoint>
+                    {
+                        new JetForge.Core.SectionPoint(-1, -1), new JetForge.Core.SectionPoint(1, -1),
+                        new JetForge.Core.SectionPoint(1, 1), new JetForge.Core.SectionPoint(-1, 1),
+                    };
+                    polySpec.Shape = pp;
+                    Mesh polyMesh = JetForgeMeshBuilder.BuildIntake(polySpec, 0.60, 1.2, false);
+                    int polyTris = 0;
+                    if (polyMesh != null)
+                        for (int i = 0; i < polyMesh.subMeshCount; i++) polyTris += polyMesh.GetTriangles(i).Length / 3;
+                    double polyArea = pp.Sections[1].Area;
+                    Log(string.Format("  多边形截面：{0} 三角｜截面积 {1:F3} m²｜形状 {2}",
+                        polyTris, polyArea, pp.Sections[1].HasPolygon ? "自由多边形" : "参数化"));
+                }
+                catch (Exception e) { Log("多边形截面网格异常: " + e); }
+
                 // 加力段几何：独立筒体多长、排气锥是不是收在加力段之前
                 {
                     EngineDesignData ab = design.Clone();

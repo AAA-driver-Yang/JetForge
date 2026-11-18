@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 
 namespace JetForge.Core
@@ -90,6 +91,18 @@ namespace JetForge.Core
                 sb.Append("|spinner:").Append(F(p.SpinnerLength)).Append(',').Append(F(p.SpinnerRadiusRatio))
                   .Append(',').Append(F(p.SpinnerHalfAngleDeg)).Append(',').Append(F(p.SpinnerTipX));
             }
+            // 自由多边形：|poly:段号:u,w;u,w;...  —— 段号在前，"哪一段是自由形状"才不会串。
+            for (int i = 0; i < p.Sections.Count; i++)
+            {
+                IntakeSection s = p.Sections[i];
+                if (s == null || !s.HasPolygon) continue;
+                sb.Append("|poly:").Append(i.ToString(CultureInfo.InvariantCulture)).Append(':');
+                for (int k = 0; k < s.Polygon.Count; k++)
+                {
+                    if (k > 0) sb.Append(';');
+                    sb.Append(F(s.Polygon[k].U)).Append(',').Append(F(s.Polygon[k].W));
+                }
+            }
             return sb.ToString();
         }
 
@@ -100,13 +113,9 @@ namespace JetForge.Core
         {
             if (string.IsNullOrEmpty(s)) return null;
             string body = s.Trim();
-            string spin = null;
-            int bar = body.IndexOf('|');
-            if (bar >= 0)
-            {
-                spin = body.Substring(bar + 1).Trim();
-                body = body.Substring(0, bar).Trim();
-            }
+            // 段格式：<截面表>|spinner:...|poly:<段号>:u,w;u,w ...
+            string[] segs = body.Split('|');
+            body = segs.Length > 0 ? segs[0].Trim() : "";
             if (body.Length == 0) return null;
             IntakeProfile p = new IntakeProfile();
             string[] parts = body.Split(';');
@@ -127,18 +136,46 @@ namespace JetForge.Core
                 if (f.Length > 7) TryD(f[7], out sec.Wall);
                 p.Sections.Add(sec);
             }
-            if (spin != null)
+            for (int si = 1; si < segs.Length; si++)
             {
-                string rest = spin;
-                int colon = rest.IndexOf(':');
-                if (colon >= 0) rest = rest.Substring(colon + 1);
-                string[] f = rest.Split(',');
-                if (f.Length >= 2)
+                string seg = segs[si].Trim();
+                if (seg.Length == 0) continue;
+                if (seg.StartsWith("spinner", StringComparison.OrdinalIgnoreCase))
                 {
-                    TryD(f[0], out p.SpinnerLength);
-                    TryD(f[1], out p.SpinnerRadiusRatio);
-                    if (f.Length > 2) TryD(f[2], out p.SpinnerHalfAngleDeg);
-                    if (f.Length > 3) TryD(f[3], out p.SpinnerTipX);
+                    string rest = seg;
+                    int colon = rest.IndexOf(':');
+                    if (colon >= 0) rest = rest.Substring(colon + 1);
+                    string[] f = rest.Split(',');
+                    if (f.Length >= 2)
+                    {
+                        TryD(f[0], out p.SpinnerLength);
+                        TryD(f[1], out p.SpinnerRadiusRatio);
+                        if (f.Length > 2) TryD(f[2], out p.SpinnerHalfAngleDeg);
+                        if (f.Length > 3) TryD(f[3], out p.SpinnerTipX);
+                    }
+                }
+                else if (seg.StartsWith("poly", StringComparison.OrdinalIgnoreCase))
+                {
+                    int colon = seg.IndexOf(':');
+                    if (colon < 0) continue;
+                    int second = seg.IndexOf(':', colon + 1);
+                    if (second < 0) continue;
+                    double idxD;
+                    if (!TryD(seg.Substring(colon + 1, second - colon - 1), out idxD)) continue;
+                    int idx = (int)Math.Round(idxD);
+                    if (idx < 0 || idx >= p.Sections.Count) continue;
+                    List<SectionPoint> poly = new List<SectionPoint>();
+                    string[] pts = seg.Substring(second + 1).Split(';');
+                    bool ok = true;
+                    for (int k = 0; k < pts.Length; k++)
+                    {
+                        string[] f = pts[k].Split(',');
+                        if (f.Length < 2) { ok = false; break; }
+                        double u, w;
+                        if (!TryD(f[0], out u) || !TryD(f[1], out w)) { ok = false; break; }
+                        poly.Add(new SectionPoint(u, w));
+                    }
+                    if (ok && poly.Count >= 3) p.Sections[idx].Polygon = poly;
                 }
             }
             string why;

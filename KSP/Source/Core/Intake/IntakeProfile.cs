@@ -24,6 +24,22 @@ namespace JetForge.Core
     }
 
     /// <summary>
+    /// 自由多边形的一个顶点，归一化坐标：U 横向、W 垂向，各自 ∈ [-1,1]，
+    /// 乘半宽/半高才是米。归一化的好处是改宽高时形状不变、只是整体缩放。
+    /// </summary>
+    public sealed class SectionPoint
+    {
+        public double U;
+        public double W;
+
+        public SectionPoint() { }
+
+        public SectionPoint(double u, double w) { U = u; W = w; }
+
+        public SectionPoint Clone() { return new SectionPoint(U, W); }
+    }
+
+    /// <summary>
     /// 进气道的一个截面（气道的**内壁**，不含外罩：外罩按壁厚往外长）。
     ///
     /// 坐标：X 沿轴向后（0 = 进气口平面），Y 向上，Z 向右（和 KSP 一致，Y 是上下）。
@@ -56,6 +72,19 @@ namespace JetForge.Core
         /// <summary>壁厚（米）。外罩 = 内壁往法向长出去一个壁厚；不填按截面尺寸的 3%。</summary>
         public double Wall = 0.0;
 
+        /// <summary>
+        /// 自由多边形轮廓（归一化坐标：U/W ∈ [-1,1]，各自乘半宽/半高才是米）。
+        ///
+        /// 归一化是为了"改宽高而不改形状"：玩家在 2D 页里拖的是形状，宽高那两个数
+        /// 仍然可以整体缩放它。为空表示用参数化圆/椭圆/超椭圆。
+        /// </summary>
+        public List<SectionPoint> Polygon = null;
+
+        public bool HasPolygon
+        {
+            get { return Polygon != null && Polygon.Count >= 3; }
+        }
+
         public IntakeSection() { }
 
         public IntakeSection(double x, double width, double height)
@@ -70,7 +99,33 @@ namespace JetForge.Core
                 X = X, Width = Width, Height = Height,
                 OffsetY = OffsetY, OffsetZ = OffsetZ,
                 Exponent = Exponent, Shape = Shape, Wall = Wall,
+                Polygon = ClonePolygon(Polygon),
             };
+        }
+
+        public static List<SectionPoint> ClonePolygon(List<SectionPoint> src)
+        {
+            if (src == null) return null;
+            List<SectionPoint> dst = new List<SectionPoint>(src.Count);
+            for (int i = 0; i < src.Count; i++)
+                dst.Add(new SectionPoint { U = src[i].U, W = src[i].W });
+            return dst;
+        }
+
+        /// <summary>把当前的参数化轮廓固化成多边形（32 点，逆时针）。</summary>
+        public List<SectionPoint> ToPolygon(int points = 32)
+        {
+            List<SectionPoint> p = new List<SectionPoint>(Math.Max(8, points));
+            double hw = Math.Max(Width, 1e-3) * 0.5;
+            double hh = Math.Max(Height, 1e-3) * 0.5;
+            for (int i = 0; i < points; i++)
+            {
+                double th = 2.0 * Math.PI * i / points;
+                double u, w;
+                OutlinePoint(th, out u, out w);
+                p.Add(new SectionPoint { U = u / hw, W = w / hh });
+            }
+            return p;
         }
 
         /// <summary>实际用的圆角指数：Circle/Ellipse 一律 2。</summary>
@@ -90,6 +145,18 @@ namespace JetForge.Core
             {
                 double w = Math.Max(Width, 1e-4) * 0.5;
                 double h = Math.Max(Height, 1e-4) * 0.5;
+                if (HasPolygon)
+                {
+                    // 鞋带公式。多边形是归一化的，最后乘 hw·hh 换成平方米。
+                    double sum = 0.0;
+                    for (int i = 0; i < Polygon.Count; i++)
+                    {
+                        SectionPoint a = Polygon[i];
+                        SectionPoint b = Polygon[(i + 1) % Polygon.Count];
+                        sum += a.U * b.W - b.U * a.W;
+                    }
+                    return Math.Abs(sum) * 0.5 * w * h;
+                }
                 double n = EffectiveExponent;
                 if (n <= 2.0001) return Math.PI * w * h;          // 椭圆
                 return 4.0 * w * h * SuperellipseFactor(n);
@@ -107,10 +174,81 @@ namespace JetForge.Core
         {
             double a = Math.Max(Width, 1e-3) * 0.5;
             double b = Math.Max(Height, 1e-3) * 0.5;
+            if (HasPolygon)
+            {
+                // 多边形按"周长比例"取点：θ 在这里是参数不是极角，采样沿轮廓均匀，
+                // 放样网格不会在尖角处挤成一团。
+                double t = theta / (2.0 * Math.PI);
+                t -= Math.Floor(t);
+                PolygonPoint(t, out u, out w);
+                u *= a;
+                w *= b;
+                return;
+            }
             double e = 2.0 / EffectiveExponent;
             double ct = Math.Cos(theta), st = Math.Sin(theta);
             u = Math.Sign(ct) * Math.Pow(Math.Abs(ct), e) * a;
             w = Math.Sign(st) * Math.Pow(Math.Abs(st), e) * b;
+        }
+
+        /// <summary>多边形轮廓一圈的长度（归一化单位，未乘半宽半高）。</summary>
+        public double PolygonPerimeter()
+        {
+            double sum = 0.0;
+            for (int i = 0; i < Polygon.Count; i++)
+            {
+                SectionPoint p = Polygon[i];
+                SectionPoint q = Polygon[(i + 1) % Polygon.Count];
+                double du = q.U - p.U, dw = q.W - p.W;
+                sum += Math.Sqrt(du * du + dw * dw);
+            }
+            return Math.Max(sum, 1e-6);
+        }
+
+        /// <summary>多边形上按归一化弧长 s（0~1）取点，输出归一化坐标。</summary>
+        public void PolygonPoint(double s, out double u, out double w)
+        {
+            double total = PolygonPerimeter();
+            s -= Math.Floor(s);
+            double want = s * total;
+            double acc = 0.0;
+            for (int i = 0; i < Polygon.Count; i++)
+            {
+                SectionPoint p = Polygon[i];
+                SectionPoint q = Polygon[(i + 1) % Polygon.Count];
+                double du = q.U - p.U, dw = q.W - p.W;
+                double len = Math.Sqrt(du * du + dw * dw);
+                if (len < 1e-12) continue;
+                if (acc + len >= want || i == Polygon.Count - 1)
+                {
+                    double f = Math.Min(Math.Max((want - acc) / len, 0.0), 1.0);
+                    u = p.U + du * f;
+                    w = p.W + dw * f;
+                    return;
+                }
+                acc += len;
+            }
+            u = Polygon[0].U;
+            w = Polygon[0].W;
+        }
+
+        /// <summary>在第 index 条边的中点插一个顶点（面板上的"+ 顶点"）。</summary>
+        public void InsertPolygonPoint(int index)
+        {
+            if (!HasPolygon) return;
+            if (index < 0 || index >= Polygon.Count) index = Polygon.Count - 1;
+            SectionPoint p = Polygon[index];
+            SectionPoint q = Polygon[(index + 1) % Polygon.Count];
+            Polygon.Insert(index + 1, new SectionPoint { U = 0.5 * (p.U + q.U), W = 0.5 * (p.W + q.W) });
+        }
+
+        /// <summary>删掉第 index 个顶点；少于 3 个就拒绝（三角形是最少的闭合形状）。</summary>
+        public bool RemovePolygonPoint(int index)
+        {
+            if (!HasPolygon || Polygon.Count <= 3) return false;
+            if (index < 0 || index >= Polygon.Count) return false;
+            Polygon.RemoveAt(index);
+            return true;
         }
 
         /// <summary>湿周长（米，内壁一圈）。超椭圆用等面积椭圆的 Ramanujan 近似，误差 &lt;1%，够算摩擦与质量。</summary>
@@ -120,6 +258,19 @@ namespace JetForge.Core
             {
                 double w = Math.Max(Width, 1e-4) * 0.5;
                 double h = Math.Max(Height, 1e-4) * 0.5;
+                if (HasPolygon)
+                {
+                    // 多边形：直接把每段斜边加起来（乘回米制）。
+                    double sum = 0.0;
+                    for (int i = 0; i < Polygon.Count; i++)
+                    {
+                        SectionPoint p = Polygon[i];
+                        SectionPoint q = Polygon[(i + 1) % Polygon.Count];
+                        double du = (q.U - p.U) * w, dw = (q.W - p.W) * h;
+                        sum += Math.Sqrt(du * du + dw * dw);
+                    }
+                    return sum;
+                }
                 double n = EffectiveExponent;
                 if (n > 2.0001)
                 {
@@ -266,6 +417,23 @@ namespace JetForge.Core
                 {
                     why = string.Format("第 {0} 个截面尺寸不是正数（{1:F2}×{2:F2} m），截面面积为 0 → 气道断开了", i, s.Width, s.Height);
                     return false;
+                }
+                if (s.Polygon != null)
+                {
+                    if (s.Polygon.Count < 3)
+                    {
+                        why = string.Format("第 {0} 个截面的多边形只有 {1} 个顶点，闭合不了", i, s.Polygon.Count);
+                        return false;
+                    }
+                    for (int k = 0; k < s.Polygon.Count; k++)
+                    {
+                        SectionPoint p = s.Polygon[k];
+                        if (p == null || !Finite(p.U) || !Finite(p.W))
+                        {
+                            why = string.Format("第 {0} 个截面的第 {1} 个顶点有非有限数", i, k);
+                            return false;
+                        }
+                    }
                 }
                 if (i > 0 && s.X <= Sections[i - 1].X + 1e-6)
                 {

@@ -72,6 +72,8 @@
     <Compile Include="..\KSP\Source\Core\Arch\DuctLoss.cs" Link="Core\Arch\DuctLoss.cs" />
     <Compile Include="..\KSP\Source\Core\Arch\EngineLength.cs" Link="Core\Arch\EngineLength.cs" />
     <Compile Include="..\KSP\Source\Core\Intake\IntakeProfile.cs" Link="Core\Intake\IntakeProfile.cs" />
+    <Compile Include="..\KSP\Source\Core\FuelSchedule.cs" Link="Core\FuelSchedule.cs" />
+    <Compile Include="..\KSP\Source\Core\FuelLoop.cs" Link="Core\FuelLoop.cs" />
     <!-- 进气道子系统：独立的性能求解器，不依赖 Cycle 的任何中间量。 -->
     <Compile Include="..\KSP\Source\Core\Intake\IntakeSolver.cs" Link="Core\Intake\IntakeSolver.cs" />
     <Compile Include="..\KSP\Source\Core\Intake\IntakeGeometry.cs" Link="Core\Intake\IntakeGeometry.cs" />

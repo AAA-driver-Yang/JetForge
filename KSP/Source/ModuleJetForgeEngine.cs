@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using JetForge.Core;
@@ -193,6 +193,16 @@ namespace JetForge.KSP
         // 按功率积分的转子律。惯量与设计转速只跟设计有关，换设计时重建。
         private JetForge.Core.SpoolDynamics.Law _spoolLaw;
         private double _lastWComp;
+
+        // 油量控制：杆位 → 喷油量 →（解算器反查）目标转速。
+        private readonly JetForge.Core.FuelLoop _fuelLoop = new JetForge.Core.FuelLoop();
+        private JetForge.Core.FuelSchedule _fuelSched;
+        private double _fuelSchedAlt = double.NaN, _fuelSchedMach = double.NaN, _fuelSchedAb = double.NaN;
+
+        /// <summary>上一帧的净推力（N）。FADEC 的闭环误差要用它。</summary>
+        private double _lastThrustN;
+        private bool _fuelLoopInit;
+        private int _fuelSchedRetryFrame;
         private Defects.Risk _risk;
         private string _riskSig = "";
         private bool _riskReady;
@@ -1295,25 +1305,66 @@ namespace JetForge.KSP
             // 推力却每帧跳一次——玩家看到的就是"转速不降、推力突变"。
             // 判定用的命令值从 thrCtl 就地算：它进 FlightStep 之前要被抬底到 InputFloor，
             // 而"是不是到底"只能按抬底后的数说，不能自己拍一个 0.03。
+            // ---- 慢车供油不足：**不再判熄火** ----
+            //
+            // 以前这里是"杆到底 + 慢车油气比算不出来 → 判熄火"，那是替物理做决定：
+            // 一帧之内把吹熄这件事从连续过程压成了一个跳变。玩家看到的正是
+            // "转速不降、推力突变"——因为转速那一路根本没被允许往下走。
+            //
+            // 现在杆位就是油量，油量低于最低需求时 <see cref="JetForge.Core.FuelLoop"/>
+            // 反查出的目标转速会低过当前转速，转子按惯量一路往下溜，直到风车转速。
+            // 停车是这条曲线自己走到头的结果，不是任何一行判据按出来的。
             bool idleStarvedNow = false;
             if (!EngineIgnited) _idleStarved = false;
-            else
+            bool flameoutNow = flameout || idleStarvedNow;
+
+            // ---- 油量控制：杆位不是转速，是油量 ----
+            //
+            // 以前杆位直接当转速目标，"慢车"只能用"推力占满油门多少"这种间接口径表达，
+            // 于是玩家说不出"我就给这么多油"。现在这一层把杆位翻译成喷油量：
+            //   无控制系统 → 杆位直给油量（杆到底 = 慢车油量，不是 0）
+            //   有 FADEC   → 杆位是目标推力，控制器自己找油量
+            // 然后把油量交给 <see cref="JetForge.Core.FuelSchedule"/> 反查"烧这点油平衡在哪个转速"。
+            // 关键：**目标转速低于当前转速时，转子就按惯量往下溜，没有第二条判据**。
+            // 油少到维持不了任何转速时反查返回 0，转速一路掉到风车——那是解算器算出来的结果。
+            try
             {
-                double cmdFloor = JetForge.Core.StockBridge.FloorInput(thrCtl);
-                bool bottom = JetForge.Core.EngineGuard.AtBottom(cmdFloor);
-                if (!bottom) _idleStarved = false;          // 推杆离开慢车档
-                else if (_idleStarved) idleStarvedNow = true;   // 锁存：灭了就一直灭，直到重新点火
-                else if (JetForge.Core.EngineGuard.IdleStarves(Consts, cmdFloor))
+                bool rebuild = _fuelSched == null || !_fuelSched.Valid
+                    || double.IsNaN(_fuelSchedAlt)
+                    || Math.Abs(alt - _fuelSchedAlt) > 500.0
+                    || Math.Abs(mach - _fuelSchedMach) > 0.05
+                    || Math.Abs(_abFrac - _fuelSchedAb) > 0.10;
+                // 建表失败时别每帧重试：9 个点就是 9 次整解，解不出来说明这台机器现在
+                // 哪个马赫都算不动，隔一秒再试一次就够了。
+                if (rebuild && Time.frameCount < _fuelSchedRetryFrame) rebuild = false;
+                if (rebuild && Sampler != null)
                 {
-                    _idleStarved = true;
-                    idleStarvedNow = true;
-                    Debug.Log(string.Format(
-                        "[JetForge] 慢车熄火 设定={0:P1} 慢车油气比={1:F4} 贫油下限={2:F4} 给不出这一档={3}",
-                        Design.IdleThrustFrac, Consts != null ? Consts.IdleFar : 0.0,
-                        Consts != null ? Consts.LeanFar : 0.0, Consts != null && Consts.IdleClamped));
+                    _fuelSched = JetForge.Core.FuelSchedule.Build(Sampler, alt, mach, _abFrac);
+                    _fuelSchedAlt = alt;
+                    _fuelSchedMach = mach;
+                    _fuelSchedAb = _abFrac;
+                    if (_fuelSched == null || !_fuelSched.Valid)
+                        _fuelSchedRetryFrame = Time.frameCount + 30;
+                }
+                if (_fuelSched != null && _fuelSched.Valid && _fuelSched.FullThrust > 1.0)
+                {
+                    _fuelLoop.Fadec = JetForge.Core.ControlSystem.Effective(Design)
+                                      == JetForge.Core.ControlKind.Fadec;
+                    _fuelLoop.IdleFuel = Consts != null ? Consts.IdleFuelFlow : 0.0;
+                    _fuelLoop.MaxFuel = _fuelSched.MaxFuel;
+                    // 重置的时机：换设计/换表重建时别把 FADEC 的积分带过去，
+                    // 但也不要每帧重置——那等于没有积分。
+                    if (!_fuelLoopInit || rebuild)
+                    {
+                        _fuelLoop.Reset();
+                        _fuelLoopInit = true;
+                    }
+                    // 杆位在 FuelLoop 里映射成推力目标（慢车推力 → 满推力），这里只给满推力作归一化用。
+                    thrCtl = _fuelLoop.Step(thrCtl, spoolDt, _fuelSched,
+                        0.0, _lastThrustN, _fuelSched.FullThrust * _designDerate);
                 }
             }
-            bool flameoutNow = flameout || idleStarvedNow;
+            catch { }
 
             FlightStepResult r = FlightStep.Compute(
                 Sampler, thrCtl, spoolDt, alt, mach,
@@ -1327,6 +1378,7 @@ namespace JetForge.KSP
             // 这一帧解出来的剩余功率与压气机功，留给下一帧定加速的快慢。
             _surplusW = r.Sample != null ? r.Sample.SurplusW : 0.0;
             _lastWComp = r.Sample != null ? r.Sample.WComp : 0.0;
+            _lastThrustN = double.IsNaN(r.ThrustN) ? 0.0 : r.ThrustN;
 
             // 状态栏那一行：现在这位玩家能不能看见"我们在现算"以及算得多快。
             readSolver = Sampler != null ? Sampler.Describe() : "没有解算器";
@@ -1766,6 +1818,11 @@ namespace JetForge.KSP
             sb.AppendFormat("N1 {0:F0}%　N2 {1:F0}%　EGT {2:F0} K\n", DpN1(), DpN2(), DpT5());
             if (HasAfterburner())
                 sb.AppendFormat("加力 T7 {0:F0} K\n", DpT7());
+            // 最低可用喷油量：低于它涡轮功就带不动压气机，转速会一路掉到风车。
+            // 这个数由非设计点反解算出（OffDesign.DeriveDesignConstants），不是拍脑袋的下限。
+            if (Consts != null && Consts.IdleFuelFlow > 0.0)
+                sb.AppendFormat("慢车最低喷油量 {0:F3} kg/s（{1:F0} kg/h）\n",
+                    Consts.IdleFuelFlow, Consts.IdleFuelFlow * 3600.0);
             if (LastReport != null && LastReport.Worst != Level.Ok)
                 sb.AppendFormat("<color=#ffcc44>判据 {0}（{1} 条警告 / {2} 条不合格）</color>\n",
                     LastReport.Worst, LastReport.Warns.Count, LastReport.Fails.Count);
