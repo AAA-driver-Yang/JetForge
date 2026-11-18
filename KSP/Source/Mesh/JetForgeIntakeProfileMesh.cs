@@ -33,11 +33,11 @@ namespace JetForge
         /// <summary>世界平铺长度（米/UV 单位），与贴图生成器里的 TEX_WORLD 一致。</summary>
         private const float ProfileTexWorld = 0.5f;
 
-        /// <summary>有没有型线；没有就退回老的回转体外形。</summary>
+        /// <summary>有没有型线；没有就退回老的回转体外形。判据与 <see cref="JetForge.Core.Intake.HasProfile"/> 同一把尺，
+        /// 否则"性能说没型线、网格说有"，会出现指哪打哪对不上的外形。</summary>
         public static bool HasProfileShape(IntakeSpec spec)
         {
-            return spec != null && spec.Shape != null && spec.Shape.Sections != null &&
-                   spec.Shape.Sections.Count >= IntakeProfile.MinSections;
+            return JetForge.Core.Intake.HasProfile(spec);
         }
 
         /// <summary>按型线生成进气道网格。</summary>

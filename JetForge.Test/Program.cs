@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -6243,9 +6243,50 @@ namespace JetForge.Test
             Check("轮廓取样面积 = 解析面积（圆）", ShoelaceArea(circle, 256), circle.Area, 0.5);
             Check("轮廓取样面积 = 解析面积（方中带圆）", ShoelaceArea(square, 256), square.Area, 0.5);
             Check("轮廓取样面积 = 解析面积（扁口）", ShoelaceArea(flat, 256), flat.Area, 0.5);
+
+            // ⑪ 网格缓存签名必须看得见型线。
+            // 这条守的是一个"改完没反应"型的坑：自定义件的捕获直径/喉道比/弯曲角在 Spec 里
+            // 全是 0（都由型线量出来），只看那几个字段的话，两条形状完全不同的气道签名相同，
+            // 于是共用同一张性能网格——玩家把喉道拖细了，推力一点不动，而且没有任何报错。
+            {
+                TechLevel techS = TechLevel.Get("1970s");
+                IntakeSpec a = new IntakeSpec();
+                a.Shape = IntakeProfile.Default(1.2, 0.80);
+                IntakeSpec b = a.Clone();
+                b.Shape.Sections[1].Width = 0.55;      // 只改型线，不动任何比例字段
+                b.Shape.Sections[1].Height = 0.55;
+
+                List<IntakeUnit> ua = new List<IntakeUnit> { new IntakeUnit(a, 0.6, "A", 0.0, 1.2) };
+                List<IntakeUnit> ub = new List<IntakeUnit> { new IntakeUnit(b, 0.6, "A", 0.0, 1.2) };
+                List<IntakeUnit> ua2 = new List<IntakeUnit> { new IntakeUnit(a.Clone(), 0.6, "A", 0.0, 1.2) };
+                string sa = IntakeInstall.Aggregate(ua, techS, 0.0, 0.6).Signature;
+                string sb = IntakeInstall.Aggregate(ub, techS, 0.0, 0.6).Signature;
+                string sa2 = IntakeInstall.Aggregate(ua2, techS, 0.0, 0.6).Signature;
+                Expect("型线不同的两件进气道签名不同（否则共用同一张性能表）", sa != sb, true);
+                Expect("型线相同的两件进气道签名相同（该共用表的时候要共用）", sa == sa2, true);
+                Console.WriteLine("    签名长度 {0} 字符（含型线：{1}）", sa.Length,
+                    sa.IndexOf(IntakeSpecCodec.ProfileToString(a.Shape)) >= 0);
+            }
+
+            // ⑫ 坏型线必须退回老口径，不许把 NaN 带进激波解。
+            // 存档被改坏、或者将来某个界面写进一截 NaN 宽度时，这里的表现应该是"没有型线"，
+            // 而不是"压缩角 NaN → 激波解 NaN → 推力 0"——后者要跨七八层调用才查得到病根。
+            {
+                IntakeSpec badP = new IntakeSpec();
+                badP.Shape = IntakeProfile.Default(1.2, 0.80);
+                badP.Shape.Sections[1].Width = double.NaN;
+                Expect("坏型线不算有型线", Intake.HasProfile(badP), false);
+                Expect("坏型线不强制走激波（退回经验曲线兜底）", badP.Resolved().Model == RecoveryModel.Empirical, true);
+                double ang = Intake.CompressionAngle(badP, 2.0);
+                Expect("坏型线的压缩角仍是有限数", !double.IsNaN(ang) && ang > 0.0, true);
+
+                IntakeSpec goodP = new IntakeSpec();
+                goodP.Shape = IntakeProfile.Default(1.2, 0.80);
+                Expect("好型线算有型线", Intake.HasProfile(goodP), true);
+                Expect("好型线强制走激波", goodP.Resolved().Model == RecoveryModel.Shock, true);
+            }
         }
 
-        /// <summary>按 θ 均匀取样轮廓、鞋带公式求面积——验证网格用的参数化与解析面积是同一个形状。</summary>
         private static double ShoelaceArea(IntakeSection s, int n)
         {
             double sum = 0.0;

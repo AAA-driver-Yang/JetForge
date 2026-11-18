@@ -120,6 +120,17 @@ namespace JetForge.KSP
             // 经验曲线是"从一堆真机读数拟合出来的平均线"，它回答不了"我这个锥角在这个马赫下会不会脱体"，
             // 而这恰恰是自己画出来的进气道最该知道的事。型式（Kind）留给原版件，自定义件的几何从模型算。
             Spec.Model = RecoveryModel.Shock;
+
+            // 有型线就以型线为准：网格、质量、求解器读的必须是**同一条气道**。
+            // 型线里的轴长是玩家拖出来的，而 cfg 里的 `length` 是上一次存盘时的旧值；
+            // 两者不一致时，模型长 1.4 m、质量按 1.2 m 算、解又按 1.2 m 算——
+            // 这种"三个地方各说各话"的错最难查，因为每一处单独看都合理。
+            if (Spec.Shape != null && Spec.Shape.Sections != null
+                && Spec.Shape.Sections.Count >= IntakeProfile.MinSections)
+            {
+                double pl = Spec.Shape.Length;
+                if (pl > 0.05) length = pl;
+            }
         }
 
         public override void OnSave(ConfigNode node)

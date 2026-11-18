@@ -139,12 +139,18 @@ namespace JetForge.Core
             // 下游（流量、壅塞判据、质量）一行都不用改，而读数会跟着型线走。
             if (r.Shape != null && r.Shape.Sections != null && r.Shape.Sections.Count >= IntakeProfile.MinSections)
             {
-                double cap = r.Shape.EquivalentCaptureDiameter;
-                double tr = r.Shape.ThroatRatio;
-                if (cap > 1e-4) r.CaptureDiameter = cap;
-                if (tr > 0.05) r.ThroatRatio = Math.Min(tr, 1.2);
-                r.DuctBendDeg = r.Shape.BendDeg;
-                r.Model = RecoveryModel.Shock;
+                // 型线是玩家拖出来的，也可能是存档里被改坏的。量出来的量一律先过一遍 Validate：
+                // 不过关就当"没有型线"处理，让老口径接住，而不是把一个 NaN 的弯曲角塞进损失公式
+                // ——那种错在下游表现成"总压恢复 NaN → 推力 0"，离病根隔着七八层调用。
+                string why;
+                bool ok = r.Shape.Validate(out why);
+                double cap = ok ? r.Shape.EquivalentCaptureDiameter : double.NaN;
+                double tr = ok ? r.Shape.ThroatRatio : double.NaN;
+                double bend = ok ? r.Shape.BendDeg : double.NaN;
+                if (GasState.IsFinite(cap) && cap > 1e-4) r.CaptureDiameter = cap;
+                if (GasState.IsFinite(tr) && tr > 0.05) r.ThroatRatio = Math.Min(tr, 1.2);
+                if (GasState.IsFinite(bend) && bend > 0.0) r.DuctBendDeg = bend;
+                if (ok) r.Model = RecoveryModel.Shock;
             }
             if (r.FaceMachDesign <= 0.0) r.FaceMachDesign = DefaultFaceMach(r.Kind);
             if (r.ThroatRatio <= 0.0) r.ThroatRatio = DefaultThroatRatio(r.Kind);
@@ -361,8 +367,12 @@ namespace JetForge.Core
         /// <summary>有自己画的型线吗（自定义进气道）。有的话型式、几个比例栏都不再参与计算。</summary>
         public static bool HasProfile(IntakeSpec spec)
         {
-            return spec != null && spec.Shape != null && spec.Shape.Sections != null &&
-                   spec.Shape.Sections.Count >= IntakeProfile.MinSections;
+            if (spec == null || spec.Shape == null || spec.Shape.Sections == null ||
+                spec.Shape.Sections.Count < IntakeProfile.MinSections) return false;
+            // 量不出来就别装作有：坏型线（NaN、顺序乱、截面 0 宽）必须退回老口径，
+            // 否则压缩角/级数会带着 NaN 一路走进激波解。
+            string why;
+            return spec.Shape.Validate(out why);
         }
 
         /// <summary>

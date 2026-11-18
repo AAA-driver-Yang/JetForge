@@ -35,6 +35,8 @@ namespace JetForge.UI
         private string _shapeStamp = "";
         /// <summary>型线的直接操作视图（侧视/俯视两页，拖点改几何）。</summary>
         private readonly IntakeProfileView _view = new IntakeProfileView();
+        /// <summary>数值框里"玩家打到一半"的原文（键 = 截面下标 + 字段），见 <see cref="Field"/>。</summary>
+        private readonly Dictionary<string, string> _fieldBuf = new Dictionary<string, string>();
 
         // 「轴对称/皮托/斜板/锥体」这张型式表原本挂在面板上让玩家选，
         // 现在自定义件的几何来自型线，型式只剩原版件内部的反推口径（StockIntakeBridge），
@@ -138,29 +140,35 @@ namespace JetForge.UI
                 GUILayout.EndHorizontal();
 
                 Rect viewRect = GUILayoutUtility.GetRect(360f, 170f, GUILayout.ExpandWidth(true));
-                if (_view.Draw(viewRect, prof)) SyncProfile(prof);
+                if (_view.Draw(viewRect, prof))
+                {
+                    ClearFieldBuffers();
+                    SyncProfile(prof);
+                }
 
                 int sel = Mathf.Clamp(_view.Selected, 0, prof.Sections.Count - 1);
                 IntakeSection sec = prof.Sections[sel];
+                string kp = sel + ":";
                 GUILayout.BeginHorizontal();
                 GUILayout.Label(string.Format("截面 {0}/{1}", sel + 1, prof.Sections.Count), GUILayout.Width(74f));
-                Field("轴向 m", ref sec.X, 0.05, prof);
-                Field("宽 m", ref sec.Width, 0.05, prof);
-                Field("高 m", ref sec.Height, 0.05, prof);
+                Field(kp + "x", "轴向 m", ref sec.X, prof);
+                Field(kp + "w", "宽 m", ref sec.Width, prof);
+                Field(kp + "h", "高 m", ref sec.Height, prof);
                 GUILayout.EndHorizontal();
 
                 GUILayout.BeginHorizontal();
-                Field("上下 m", ref sec.OffsetY, 0.05, prof);
-                Field("左右 m", ref sec.OffsetZ, 0.05, prof);
+                Field(kp + "y", "上下 m", ref sec.OffsetY, prof);
+                Field(kp + "z", "左右 m", ref sec.OffsetZ, prof);
                 if (GUILayout.Button(sec.Shape == IntakeSectionShape.Circle ? "圆"
                         : (sec.Shape == IntakeSectionShape.Ellipse ? "椭圆" : "超椭圆"), GUILayout.Width(64f)))
                 {
                     sec.Shape = (IntakeSectionShape)(((int)sec.Shape + 1) % 3);
                     if (sec.Shape == IntakeSectionShape.Circle) { sec.Height = sec.Width; sec.Exponent = 2.0; }
+                    ClearFieldBuffers();
                     SyncProfile(prof);
                 }
                 if (sec.Shape == IntakeSectionShape.Superellipse)
-                    Field("指数", ref sec.Exponent, 0.5, prof);
+                    Field(kp + "n", "指数", ref sec.Exponent, prof);
                 GUILayout.EndHorizontal();
 
                 Row(string.Format("  量出来：捕获 Ø{0:F2} → 喉道 Ø{1:F2}（比 {2:F2}）→ 出口 Ø{3:F2}｜轴长 {4:F2} m",
@@ -350,19 +358,47 @@ namespace JetForge.UI
             SyncProfile(prof);
         }
 
-        /// <summary>一格带 ± 的数值框：拖拽够用了，但要按图纸输入精确值时总得有个地方打字。</summary>
-        private void Field(string label, ref double value, double step, IntakeProfile prof)
+        /// <summary>
+        /// 一格数值输入。
+        ///
+        /// 为什么要一格里还存一份文字：`GUILayout.TextField` 的显示内容是**我们每帧传进去的那个字符串**，
+        /// 如果每帧都传 `value.ToString("F3")`，玩家打到一半的 "1." / "0.5" 会在下一帧被格式化回去，
+        /// 表现是"怎么也打不进小数点"。所以打字过程中的原文留在 <c>_fieldBuf</c> 里，
+        /// 只有解析成数字了才写回 value；拖动改了几何就清空缓冲，免得框里还显示旧值。
+        /// </summary>
+        private void Field(string key, string label, ref double value, IntakeProfile prof)
         {
             GUILayout.Label(label, GUILayout.Width(54f));
-            string s = GUILayout.TextField(value.ToString("F3", System.Globalization.CultureInfo.InvariantCulture),
-                GUILayout.Width(62f));
+            string cur;
+            if (!_fieldBuf.TryGetValue(key, out cur))
+                cur = value.ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
+            string typed = GUILayout.TextField(cur, GUILayout.Width(62f));
             double v;
-            if (double.TryParse(s, System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out v) && Math.Abs(v - value) > 1e-9)
+            if (double.TryParse(typed, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out v))
             {
-                value = v;
-                SyncProfile(prof);
+                if (Math.Abs(v - value) > 1e-9)
+                {
+                    value = v;
+                    _fieldBuf[key] = typed;
+                    SyncProfile(prof);
+                }
+                else
+                {
+                    // 打完了、和数值一致：把缓冲丢掉，下次改值（拖动）就会显示新数
+                    _fieldBuf.Remove(key);
+                }
             }
+            else
+            {
+                _fieldBuf[key] = typed;   // 中间态（"-"、"0."）：留着，别格式化回去
+            }
+        }
+
+        /// <summary>拖动改过几何之后清空输入框缓冲，让框里显示的是新的数。</summary>
+        private void ClearFieldBuffers()
+        {
+            _fieldBuf.Clear();
         }
 
         /// <summary>

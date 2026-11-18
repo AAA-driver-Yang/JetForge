@@ -161,6 +161,11 @@ namespace JetForge.Core
                    .Append(copy.Spec.DuctBendDeg.ToString("R")).Append('/')
                    .Append(copy.Spec.AlphaDeg.ToString("R")).Append('/')
                    .Append(copy.Spec.BetaDeg.ToString("R")).Append('/')
+                   .Append(copy.Spec.Model).Append('/')
+                   // 型线必须进签名：自定义件的捕获/喉道/弯曲在 Spec 里是 0（都由型线量出来），
+                   // 只看上面那几个字段的话，两条形状完全不同的气道会算出**同一个签名**，
+                   // 于是共用同一张性能网格——玩家改了形状，推力一点不动，而且没有任何报错。
+                   .Append(IntakeSpecCodec.ProfileToString(copy.Spec.Shape)).Append('/')
                    .Append(copy.MaxMach.ToString("R")).Append('/')
                    .Append(copy.SupplyStamp ?? "").Append(';');
             }
