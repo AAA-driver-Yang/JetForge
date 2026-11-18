@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 using JetForge.Core;
@@ -148,6 +148,30 @@ namespace JetForge.KSP
         public static double MouthDiameterOf(Part p)
         {
             if (p == null) return 0.0;
+
+            // 量一次就够：原版件的模型在零件载入之后不再变，而调用方是"每 30 帧扫一遍船"的
+            // 指纹比对——每台发动机、每件进气道都要走一趟 GetComponentsInChildren（会分配数组）。
+            // 一艘带四台发动机、四件进气道的船上，这就是每半秒几十次分配，飞行中会变成 GC 卡顿。
+            // 用 ConditionalWeakTable：零件被拆掉/换船后条目自动消失，不会把已销毁的 Part 拖住。
+            MouthBox box;
+            if (_mouthCache.TryGetValue(p, out box)) return box.Value;
+
+            double d = MeasureMouth(p);
+            // 量为 0 不缓存：那是"这次没量到"（prefab 还没长好），下次可能就有了。
+            if (d > 0.0) _mouthCache.Add(p, new MouthBox { Value = d });
+            return d;
+        }
+
+        private sealed class MouthBox
+        {
+            public double Value;
+        }
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Part, MouthBox> _mouthCache =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<Part, MouthBox>();
+
+        private static double MeasureMouth(Part p)
+        {
 
             // 用**网格包围盒 × 世界缩放**量，不用 Renderer.bounds。
             // 这一版踩过：三个不同的原版进气道在 prefab 上量出来一律是 1.250 m——
