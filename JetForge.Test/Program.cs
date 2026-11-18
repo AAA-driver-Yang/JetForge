@@ -384,6 +384,10 @@ namespace JetForge.Test
             RunTorqueCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 72 段 故障三级台账：同一缺陷不重复惩罚 ==");
+            RunFaultBookCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -1855,6 +1859,97 @@ namespace JetForge.Test
             OffDesignResult odb = OffDesign.Solve(big, 11000.0, 1.60, 1.0);
             Console.WriteLine("  放大进气道：进气 {0:F3} kg/s（可用 {1:F3}）", odb.MdotAir, odb.IntakeCapacity);
             _fails += ExpectTrue("进气道放大后进气量变大", odb.MdotAir > od.MdotAir);
+        }
+
+        /// <summary>
+        /// 第 72 段：故障三级台账。
+        ///
+        /// 交接文档 A §八 的规矩是"故障分三级，同一缺陷在设计阶段与运行阶段不得重复惩罚"。
+        /// 这条规矩以前是纸面上的：判据 FAIL 降额 ×0.78，飞行里同一个缺陷再按风险罚一次，
+        /// 玩家配出一台喘振裕度不足的机器会受两遍罚，而报表上只说了一遍理由。
+        ///
+        /// 这一段的断言全在"同一缺陷只有一条账"上——多罚一次是玩家的体验问题，不是数字问题，
+        /// 所以只能靠回归钉住，光靠肉眼看推力变小是看不出来的。
+        /// </summary>
+        private static void RunFaultBookCases()
+        {
+            FaultBook bk = new FaultBook();
+
+            // ① 第一次报告 = 新缺陷
+            bool first = bk.Raise("喘振裕度不足", FaultTier.Design, FaultSeverity.Major,
+                                  "喘振裕度", 0.03, 0.15, "", "设计不成立，飞行中降额运转", "回编辑器改设计");
+            _fails += ExpectTrue("第一次报告算新缺陷", first);
+            _fails += Expect("台账 1 条", bk.Count == 1, true);
+
+            // ② 同码再报 = 不是新缺陷，不许二次罚
+            bool second = bk.Raise("喘振裕度不足", FaultTier.Design, FaultSeverity.Major,
+                                   "喘振裕度", 0.03, 0.15, "", "设计不成立，飞行中降额运转", "回编辑器改设计");
+            _fails += Expect("同码二次报告不算新缺陷", second, false);
+            _fails += Expect("同一条记录没被重复添加", bk.Count == 1, true);
+            _fails += ExpectTrue("去重计数动了", bk.Deduped >= 1);
+
+            // ③ 设计期已记，运行期同码升到"风险"：级别只升不降，但仍然只罚一次
+            bool asRisk = bk.Raise("喘振裕度不足", FaultTier.Risk, FaultSeverity.Major,
+                                   "喘振强度", 0.5, 1.0, "", "推力 ×0.45", "收油门");
+            _fails += Expect("同码跨级报告也不再算新缺陷", asRisk, false);
+            FaultRecord rec = bk.Find("喘振裕度不足");
+            _fails += Expect("级别升到运行风险", rec != null && rec.Tier == FaultTier.Risk, true);
+
+            // ④ 判据报告整段落账：FAIL → Major，WARN → Minor，OK 不收
+            CheckReport rep = new CheckReport();
+            rep.Add(new Finding("hpc.stage_load", Level.Fail, "高压压气机级负荷过高", 0.62, 0.55, ""));
+            rep.Add(new Finding("nozzle.area", Level.Warn, "喷管出口面积偏小", 0.9, 1.0, ""));
+            rep.Add(new Finding("fan.tip", Level.Ok, "风扇叶尖马赫合适", 1.1, 1.2, ""));
+            FaultBook repBook = new FaultBook();
+            repBook.BookFindings(rep);
+            _fails += Expect("判据里两条不成立就记两条", repBook.Count == 2, true);
+            FaultRecord failRec = repBook.Find("高压压气机级负荷过高");
+            _fails += Expect("FAIL 记成 Major", failRec != null && failRec.Severity == FaultSeverity.Major, true);
+            FaultRecord warnRec = repBook.Find("喷管出口面积偏小");
+            _fails += Expect("WARN 记成 Minor", warnRec != null && warnRec.Severity == FaultSeverity.Minor, true);
+            _fails += Expect("OK 不进台账", repBook.Find("风扇叶尖马赫合适") == null, true);
+
+            // ⑤ 这就是要拦的那件事：设计期挂了账，运行期同码又报上来 → 判据重叠可见
+            repBook.Raise("高压压气机级负荷过高", FaultTier.Risk, FaultSeverity.Major,
+                          "喘振强度", 0.6, 1.0, "", "推力 ×0.45", "收油门");
+            string overlap;
+            _fails += ExpectTrue("判据与运行风险同码时能认出来", repBook.DesignOverlapsRuntime(rep, out overlap));
+            _fails += Expect("认出来的就是那条判据", overlap == "高压压气机级负荷过高", true);
+
+            // ⑥ 持续时间只算"还在发生"的那些：报 → 停 → 再报
+            FaultBook t = new FaultBook();
+            t.Raise("叶尖超速", FaultTier.Risk, FaultSeverity.Minor, "超速强度", 0.4, 1.0, "", "", "");
+            t.Step(0.5);
+            FaultRecord speed = t.Find("叶尖超速");
+            _fails += Expect("报过一帧就记 0.5 秒", Math.Abs(speed.Duration - 0.5) < 1e-9, true);
+            t.Step(0.5);   // 这一帧没再报 → 风险收回
+            _fails += Expect("没再报就判为已恢复", speed.Active, false);
+            _fails += Expect("已恢复就不再累加时间", Math.Abs(speed.Duration - 0.5) < 1e-9, true);
+            t.Raise("叶尖超速", FaultTier.Risk, FaultSeverity.Minor, "超速强度", 0.4, 1.0, "", "", "");
+            _fails += Expect("再次出现算新的一轮（次数 +1）", speed.Count == 2, true);
+            _fails += Expect("历史没被清掉（还是 1 条记录）", t.Count == 1, true);
+
+            // ⑦ 故障事件：坏了就是坏了，不会被"这一帧没报"收回去
+            FaultBook ev = new FaultBook();
+            ev.Raise("涡轮烧蚀降额", FaultTier.Event, FaultSeverity.Critical, "温端损伤", 1.0, 1.0, "", "", "");
+            ev.Step(1.0);
+            ev.Step(1.0);
+            FaultRecord burned = ev.Find("涡轮烧蚀降额");
+            _fails += Expect("故障事件不会被自动收回", burned.Active, true);
+            _fails += Expect("故障事件记满两秒", Math.Abs(burned.Duration - 2.0) < 1e-9, true);
+
+            // ⑧ 三级都能说人话
+            string line = ev.Describe();
+            _fails += ExpectTrue("摘要含三级字样或条目数", line.Contains("缺陷台账"));
+            _fails += ExpectTrue("条目里标出故障事件", line.Contains("故障事件"));
+
+            // ⑨ Reset 之后干净（索引也要清，否则下次去重会命中幽灵记录）
+            ev.Reset();
+            _fails += Expect("Reset 清空台账", ev.Count == 0, true);
+            _fails += ExpectTrue("Reset 后同一个码又算新缺陷",
+                ev.Raise("涡轮烧蚀降额", FaultTier.Event, FaultSeverity.Critical, "温端损伤", 1.0, 1.0, "", "", ""));
+
+            Console.WriteLine("  台账样本：" + repBook.Describe(3).Replace("\n", "\n  "));
         }
 
         private static int Expect(string label, bool got, bool want)

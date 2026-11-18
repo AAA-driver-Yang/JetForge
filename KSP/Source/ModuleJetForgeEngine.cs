@@ -116,6 +116,16 @@ namespace JetForge.KSP
         public string readDefect = "";
 
         /// <summary>
+        /// 三级台账的一句话摘要：设计警告 / 运行风险 / 故障事件各有多少条、最重的是什么。
+        /// 与"缺陷"那行的区别：那行说"此刻什么后果"，这行说"这台机器身上一共有几笔账"。
+        /// </summary>
+        [KSPField(isPersistant = false, guiActive = false, guiActiveEditor = false, guiName = "缺陷台账")]
+        public string readFaultBook = "";
+
+        /// <summary>同一个缺陷被设计期与运行期都罚过时，这里写明放过了哪一次（自检与调试用）。</summary>
+        public string readDefectDedup = "";
+
+        /// <summary>
         /// 燃烧室油气比与它的可燃窗口。
         ///
         /// 玩家问"喷油量到底怎么影响状态"，光给推力不够——油气比是把喷油量、
@@ -1536,6 +1546,22 @@ namespace JetForge.KSP
             try { gNow = vessel != null ? vessel.geeForce : 0.0; } catch (Exception) { }
             Defects.Step(CurrentRisk(), _defect, spoolDt, thr, s.Egt, t4Lim, far, alt, gNow, _surge.Active);
 
+            // 同一个缺陷只罚一次：设计期判据 FAIL 已经给了 ×0.78 的降额，
+            // 运行期同一个缺陷又被记成"风险"再罚一遍，玩家算不出推力为什么只剩四成。
+            // 判据不成立时先落台账（设计警告），再看运行期有没有同码的风险在罚——
+            // 有的话就放过设计期那次降额，留着运行期这条更具体、会自己停的。
+            if (_defect.Book != null)
+            {
+                _defect.Book.BookFindings(LastReport);
+                string overlap;
+                if (_designDerate < 1.0 && _defect.Book.DesignOverlapsRuntime(LastReport, out overlap))
+                {
+                    _designDerate = 1.0;
+                    readDefectDedup = "同一缺陷已按运行风险罚过：" + overlap;
+                }
+                else readDefectDedup = "";
+            }
+
             // 喷油量 ↔ 进气量 ↔ 状态：油气比是这三件事的共同刻度。
             // 低了吹熄（火焰站不住），高了富油（烧不完、冒黑烟、涡轮挨烤）。
             if (Consts != null && s.MassFlow > 1e-6)
@@ -1589,6 +1615,12 @@ namespace JetForge.KSP
                 SetState("故障：" + _defect.FailNote);
             }
             readDefect = Defects.Describe(_risk, _defect);
+            if (_defect.Book != null && _defect.Book.Count > 0)
+            {
+                readFaultBook = _defect.Book.Describe(4);
+                if (readDefectDedup.Length > 0) readFaultBook += "｜" + readDefectDedup;
+            }
+            else readFaultBook = "";
             readDamage = (float)(_defect.Damage * 100.0);
             if (_defect.State != "正常") SetState(_defect.State);
 

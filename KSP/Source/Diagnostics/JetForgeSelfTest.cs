@@ -2516,6 +2516,25 @@ namespace JetForge.Diagnostics
                     Defects.Step(new Defects.Risk(), roughRt, 1.0 / 30.0, 1.0, 900.0, 1400.0, 0.02, 0.0, 12.0);
                 Log(string.Format("  同样 12 g：差机器 {0}", roughRt.Failed ? roughRt.FailNote : "未断"));
                 Log(string.Format("  断言：差机器先断 {0}", roughRt.Failed ? "True" : "False"));
+
+                // ---- 缺陷三级台账：同一缺陷不重复罚 ----
+                // 这条规矩是"玩家的体验问题"，不是数字问题：同一个缺陷被设计期与运行期各罚一次，
+                // 推力只剩四成，而报表上只说了一遍理由——只能靠断言钉住。
+                CheckReport fbRep = new CheckReport();
+                fbRep.Findings.Add(new Finding("hpc.stage_load", Level.Fail, "高压压气机级负荷过高（自检例）", 0.62, 0.55, ""));
+                FaultBook fb = new FaultBook();
+                fb.BookFindings(fbRep);
+                bool fbNewRisk = fb.Raise("高压压气机级负荷过高（自检例）", FaultTier.Risk, FaultSeverity.Major,
+                                          "喘振强度", 0.55, 1.0, "", "推力 ×0.45", "收油门");
+                string fbOverlap;
+                bool fbOverlapHit = fb.DesignOverlapsRuntime(fbRep, out fbOverlap);
+                fb.Step(1.0 / 30.0);
+                Log(string.Format("  缺陷台账（造例）：{0}", fb.Describe(3).Replace("\n", " / ")));
+                Log(string.Format("  实战台账：{0}", live.Book.Count > 0 ? live.Book.Describe(2).Replace("\n", " / ") : "空（这一趟没犯病）"));
+                Log(string.Format("  断言：同码跨级不算新缺陷 {0}｜认得出设计判据与运行风险重叠 {1}｜重叠的是那条判据 {2}",
+                    fbNewRisk ? "False" : "True",
+                    fbOverlapHit ? "True" : "False",
+                    fbOverlap == "高压压气机级负荷过高（自检例）" ? "True" : "False"));
             }
             catch (Exception e) { Log("缺陷链路异常: " + e); }
 

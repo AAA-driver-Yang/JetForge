@@ -59,6 +59,12 @@ namespace JetForge.Core
         internal bool WasSurging;
 
         /// <summary>
+        /// 缺陷台账。设计警告、运行风险、故障事件共用这一本，
+        /// 同一个缺陷只有一条记录——这样"设计期已经降额、运行期又按风险再罚一遍"才拦得住。
+        /// </summary>
+        public FaultBook Book = new FaultBook();
+
+        /// <summary>
         /// 这台机器的故障门槛。**不再写死**：一台设计裕度大、年代新的机器
         /// 该比一台勉强成立的老机器更耐造。由 <see cref="Defects.For"/> 按设计与判据推。
         /// </summary>
@@ -72,6 +78,7 @@ namespace JetForge.Core
             Failed = false; FailNote = ""; SurgeEvents = 0;
             GStrain = 0.0; GPeak = 0.0; BurnSeconds = 0.0; SpeedSeconds = 0.0;
             WasSurging = false;
+            if (Book == null) Book = new FaultBook(); else Book.Reset();
         }
     }
 
@@ -305,6 +312,11 @@ namespace JetForge.Core
 
             if (risk == null) return;
 
+            // 台账每帧先清掉"上一帧还成立、这一帧要重新报"的运行风险，
+            // 再由下面各分支重新登记；帧末统一加这一帧的持续时间。
+            // 注意不能用 ExpireRisks 每帧清 Active —— 那样 Count 会按帧暴涨。
+            FaultBook book = rt.Book;
+
             // ① 喘振：只在高功率区间犯病。真机慢车不会喘（低压比、大裕度），
             //    所以这里用一个"功率门槛"而不是全程概率——否则玩家慢车也在抖，没法开。
             bool highPower = throttle > 0.55;
@@ -335,6 +347,13 @@ namespace JetForge.Core
                     rt.FuelScale = 1.0 / SurgeThrust;
                     rt.State = "喘振";
                     rt.Cause = risk.SurgeCause;
+                    if (book != null)
+                        book.Raise(CauseCode(risk.SurgeCause, "喘振"),
+                                   FaultTier.Risk,
+                                   risk.Surge >= 0.60 ? FaultSeverity.Major : FaultSeverity.Minor,
+                                   "喘振强度", risk.Surge, 1.0, "",
+                                   string.Format("推力 ×{0:F2}、油耗 ×{1:F2}，叶片受一次疲劳", SurgeThrust, 1.0 / SurgeThrust),
+                                   "收油门/转速回落到 55% 以下");
                 }
                 else
                 {
@@ -349,6 +368,7 @@ namespace JetForge.Core
             }
 
             // ② 涡轮超温：不是"立刻烧穿"，是累计损伤。烧穿了就永久降额。
+            bool burntBefore = rt.Damage >= 1.0;
             if (risk.OverTemp > 0.05 || (t4Limit > 0.0 && t4 > t4Limit * DamageGrace))
             {
                 double over = t4Limit > 0.0 ? Math.Max(0.0, t4 / t4Limit - DamageGrace) : 0.0;
@@ -360,6 +380,12 @@ namespace JetForge.Core
                     {
                         rt.State = rt.Surging ? "喘振" : "涡轮超温";
                         rt.Cause = rt.Cause.Length > 0 ? rt.Cause : risk.TempCause;
+                        if (book != null)
+                            book.Raise(CauseCode(risk.TempCause, "涡轮超温"), FaultTier.Risk,
+                                       over > 0.06 ? FaultSeverity.Major : FaultSeverity.Minor,
+                                       "涡轮进口温度", t4, t4Limit, "K",
+                                       string.Format("热端累计损伤 {0:P0}，满了就烧穿降额", rt.Damage),
+                                       "收油门让 T4 回到 1.00 倍限值以下");
                     }
                 }
             }
@@ -370,6 +396,11 @@ namespace JetForge.Core
                 rt.ThrustScale *= BurntDerate;
                 rt.State = rt.Surging ? "喘振（涡轮已烧蚀）" : "涡轮烧蚀降额";
                 if (risk.TempCause.Length > 0) rt.Cause = risk.TempCause;
+                if (book != null && !burntBefore)
+                    book.Raise("涡轮烧蚀降额", FaultTier.Event, FaultSeverity.Critical,
+                               "温端累计损伤", rt.Damage, 1.0, "",
+                               string.Format("推力 ×{0:F2} 且不可恢复", BurntDerate),
+                               "回编辑器重造（这一趟到此为止）");
             }
 
             // ④ 贫油熄火：只有"燃烧室太短"或"设计点贫油"这类缺陷才会在高空犯。
@@ -382,6 +413,11 @@ namespace JetForge.Core
                 rt.ThrustScale = 0.0;
                 rt.State = "贫油熄火";
                 rt.Cause = risk.BlowCause;
+                if (book != null)
+                    book.Raise(CauseCode(risk.BlowCause, "贫油熄火"), FaultTier.Risk, FaultSeverity.Major,
+                               "余气系数", far, 0.0055, "",
+                               "推力间断、要重新点火",
+                               "推油门到 75% 以上或下降高度");
             }
 
             // ⑤ 叶尖超速：不熄火，但效率和寿命都掉——推力打个折，油耗升。
@@ -389,6 +425,12 @@ namespace JetForge.Core
             {
                 rt.ThrustScale *= 1.0 - 0.10 * risk.Overspeed;
                 rt.FuelScale *= 1.0 + 0.10 * risk.Overspeed;
+                if (book != null)
+                    book.Raise(CauseCode(risk.SpeedCause, "叶尖超速"), FaultTier.Risk,
+                               risk.Overspeed > 0.5 ? FaultSeverity.Major : FaultSeverity.Minor,
+                               "超速强度", risk.Overspeed, 1.0, "",
+                               string.Format("推力 ×{0:F2}、油耗 ×{1:F2}，叶盘寿命折损", 1.0 - 0.10 * risk.Overspeed, 1.0 + 0.10 * risk.Overspeed),
+                               "收油门，让叶尖马赫回落到设计值");
                 if (rt.State == "正常")
                 {
                     rt.State = "叶尖超速";
@@ -429,7 +471,23 @@ namespace JetForge.Core
                 rt.FuelScale = 0.0;
                 rt.Cause = fail;
                 rt.State = "故障：" + fail;
+                if (book != null)
+                    book.Raise(fail, FaultTier.Event, FaultSeverity.Critical,
+                               rt.State, 1.0, 1.0, "", "推力已断，这一趟不可恢复",
+                               "回编辑器重造");
             }
+
+            // 这一帧的持续时间统一记进台账（运行风险靠 LastSeen 判还在不在，见 FaultBook.Step）
+            if (book != null) book.Step(Math.Max(dt, 0.0));
+        }
+
+        /// <summary>
+        /// 缺陷的识别串：优先用判据给出的那一句说明（设计期与运行期是同一句，才能去重），
+        /// 没有说明就用一个固定的类别名。
+        /// </summary>
+        private static string CauseCode(string cause, string fallback)
+        {
+            return string.IsNullOrEmpty(cause) ? fallback : cause;
         }
 
         /// <summary>给状态栏和日志用的一句话。</summary>
