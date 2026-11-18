@@ -163,7 +163,8 @@ namespace JetForge.UI
                     JetForgeSectionWindow.Open(live, openAt, delegate
                     {
                         SyncProfile(live);
-                    });
+                    },
+                    delegate { return _edit.Shape == live; });
                 }
                 GUILayout.Label(string.Format("（宽 {0:F3} × 高 {1:F3} m，中心 {2:F3}, {3:F3}）",
                     sec.Width, sec.Height, sec.OffsetZ, sec.OffsetY));

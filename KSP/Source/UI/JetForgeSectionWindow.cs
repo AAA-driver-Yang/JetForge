@@ -26,6 +26,8 @@ namespace JetForge.UI
         private IntakeProfile _prof;
         private int _index;
         private Action _onChanged;
+        /// <summary>这条型线还在草稿里吗？主面板"重置型线/还原"会换掉对象，那时这里得停手。</summary>
+        private Func<bool> _alive;
         private Rect _rect = new Rect(820f, 120f, 460f, 620f);
         private bool _visible;
         private string _status = "";
@@ -34,7 +36,7 @@ namespace JetForge.UI
         /// <summary>数值框里"玩家打到一半"的原文，见 <see cref="Field"/>。</summary>
         private readonly Dictionary<string, string> _buf = new Dictionary<string, string>();
 
-        public static void Open(IntakeProfile prof, int index, Action onChanged)
+        public static void Open(IntakeProfile prof, int index, Action onChanged, Func<bool> alive = null)
         {
             if (prof == null || prof.Sections.Count == 0) return;
             if (_instance == null)
@@ -45,6 +47,7 @@ namespace JetForge.UI
             }
             _instance._prof = prof;
             _instance._onChanged = onChanged;
+            _instance._alive = alive;
             _instance._index = Mathf.Clamp(index, 0, prof.Sections.Count - 1);
             _instance._visible = true;
             _instance._view.MarkDirty();
@@ -62,6 +65,16 @@ namespace JetForge.UI
 
         private void Draw(int id)
         {
+            // 主面板"还原 / 重置型线"会换成另一条型线对象。那时这里手上的引用已经不在草稿里，
+            // 再改下去就是"改了没反应、还不吭声"——必须当面说清楚。
+            if (_alive != null && !_alive())
+            {
+                GUILayout.Label("这条型线已经不在草稿里了（主面板重置/还原过）。");
+                if (GUILayout.Button("关闭", GUILayout.Width(80f))) _visible = false;
+                GUI.DragWindow(new Rect(0f, 0f, 10000f, 20f));
+                return;
+            }
+
             if (_prof == null || _index >= _prof.Sections.Count)
             {
                 GUILayout.Label("截面已经没了（型线被改短或被还原）。");
