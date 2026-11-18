@@ -96,6 +96,23 @@ namespace JetForge.Core
             }
         }
 
+        /// <summary>
+        /// 截面上角度 θ 处的轮廓点（相对截面中心的横向/垂向偏移）。网格与面板都走这一个入口，
+        /// 所以"图上那圈线"和"算面积用的那个形状"必然是同一个形状——两处各写一遍参数化，
+        /// 迟早会出现图上是超椭圆、面积按椭圆算的错，而且从读数上看不出来。
+        ///
+        /// 超椭圆参数化：|cosθ|^(2/n)、|sinθ|^(2/n)。n=2 时指数正好是 1，退化成椭圆。
+        /// </summary>
+        public void OutlinePoint(double theta, out double u, out double w)
+        {
+            double a = Math.Max(Width, 1e-3) * 0.5;
+            double b = Math.Max(Height, 1e-3) * 0.5;
+            double e = 2.0 / EffectiveExponent;
+            double ct = Math.Cos(theta), st = Math.Sin(theta);
+            u = Math.Sign(ct) * Math.Pow(Math.Abs(ct), e) * a;
+            w = Math.Sign(st) * Math.Pow(Math.Abs(st), e) * b;
+        }
+
         /// <summary>湿周长（米，内壁一圈）。超椭圆用等面积椭圆的 Ramanujan 近似，误差 &lt;1%，够算摩擦与质量。</summary>
         public double Perimeter
         {
@@ -196,7 +213,17 @@ namespace JetForge.Core
             return p;
         }
 
-        public bool HasSpinner { get { return SpinnerLength > 1e-4 && SpinnerRadiusRatio > 1e-3; } }
+        // 只要给了长度就算有中心体：半径比没填时按 0.60 兜底。
+        // 反过来（长度 0 而半径比非 0）不算——那是一条长度为 0 的锥，等于没有。
+        // 面板上玩家拖的是「中心体长度」，拖出来的东西必须看得见，
+        // 否则会出现"数值动了、模型没动"这种最难查的抱怨。
+        public bool HasSpinner { get { return SpinnerLength > 1e-4; } }
+
+        /// <summary>中心体半径比（半径 / 首段半高），没填按 0.60。</summary>
+        public double EffectiveSpinnerRatio
+        {
+            get { return SpinnerRadiusRatio > 1e-3 ? Math.Min(SpinnerRadiusRatio, 0.95) : 0.60; }
+        }
 
         public IntakeProfile Clone()
         {
@@ -443,7 +470,7 @@ namespace JetForge.Core
             get
             {
                 if (!HasSpinner || Sections == null || Sections.Count == 0) return 0.0;
-                return Math.Min(SpinnerRadiusRatio, 0.95) * Sections[0].Height * 0.5;
+                return EffectiveSpinnerRatio * Sections[0].Height * 0.5;
             }
         }
 

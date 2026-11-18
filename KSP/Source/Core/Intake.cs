@@ -114,7 +114,14 @@ namespace JetForge.Core
         /// </summary>
         public IntakeProfile Shape = null;
 
-        public IntakeSpec Clone() { return (IntakeSpec)MemberwiseClone(); }
+        public IntakeSpec Clone()
+        {
+            IntakeSpec copy = (IntakeSpec)MemberwiseClone();
+            // 型线是可变对象：只做浅拷贝的话，面板里拖一个点会直接改到零件上那一条，
+            // 「还原」按回原样也回不去（原件已经被拖过了）。所以这里必须深拷贝。
+            if (Shape != null) copy.Shape = Shape.Clone();
+            return copy;
+        }
 
         /// <summary>唇口倒圆的实际半径：没填就按捕获直径的 4%。</summary>
         public double ResolvedLipRadius(double captureDiameter)

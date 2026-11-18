@@ -184,7 +184,13 @@ namespace JetForge.Core
                 // 溜到底了：转速已经低于再点火下限，这台机器不再"在溜"，而是"停了"。
                 // 判据只认 ignited——没点过火的机器在停机坪上 spool 本来就是 0，
                 // 不能因此报"已停车"（它从来就没着过）。
-                bool dead = !coasting && ignited && !CoastGate.Recoverable(spool);
+                //
+                // **不再要求 !coasting**：coasting 是"比风车转速高一点"，
+                // 它在慢速飞行/地面几乎永远成立（风车转速≈0，随便剩 2% 就算在溜），
+                // 于是停车判据要等到 1% 才触发——那已经低到 12% 的再点火下限之下太多，
+                // 玩家会看到转速一路掉到近乎归零才出现"已停车"，中间那段没有任何提示。
+                // 现在只看"还带不带得动压气机"：带不动就是停了，不管它还在不在溜。
+                bool dead = ignited && !CoastGate.Recoverable(spool);
                 r.Mode = dead ? FlightMode.Shutdown
                               : (coasting ? FlightMode.Coasting
                                           : (ignited ? FlightMode.Flameout : FlightMode.NotIgnited));

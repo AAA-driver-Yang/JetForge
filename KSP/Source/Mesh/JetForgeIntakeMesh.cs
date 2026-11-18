@@ -121,6 +121,10 @@ namespace JetForge
         /// <summary>按 Spec 生成进气道外形网格（不含材质）。</summary>
         public static Mesh BuildIntake(IntakeSpec spec, double faceDiameter, double length, bool flip = false)
         {
+            // 有 3D 型线就按型线放样——那是玩家自己画的形状，不能让老的回转体重画一遍，
+            // 否则"图上看着是扁口、性能算的是圆口"，图与账又对不上了。
+            if (HasProfileShape(spec)) return BuildProfileIntake(spec, flip);
+
             IntakeShape s = IntakeGeometry.OfPart(spec, faceDiameter, length);
             MeshAcc acc = new MeshAcc();
 

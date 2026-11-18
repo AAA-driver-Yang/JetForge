@@ -3322,6 +3322,40 @@ namespace JetForge.Test
             Expect("设计不成立时推力是 0", bad.ThrustN == 0.0, true);
             Expect("设计不成立时仍给出网格样本（状态栏要靠它说原因）", bad.Sample.Valid, true);
 
+            // ---- E2. 熄火之后转速掉到带不动压气机 → 直接停车（不是"半死不活地转"） ----
+            Expect("6% 转速判不可恢复", CoastGate.Recoverable(0.06), false);
+            Expect("12% 转速还差一点点（判据是严格大于）", CoastGate.Recoverable(0.12), false);
+            Expect("13% 就能重新点火", CoastGate.Recoverable(0.13), true);
+            Expect("30% 转速当然可恢复", CoastGate.Recoverable(0.30), true);
+
+            {
+                // 地面上熄火：风车转速≈0，转子一路掉，掉到 12% 以下就该报停车。
+                double sp = 0.09;
+                bool ini = true;
+                FlightStepResult st = FlightStep.Compute(g, 1.0, dt, 0.0, 0.0,
+                    true, true, true, true, ref sp, ref ini, tauUp, tauDown, area, 0.0527);
+                ExpectEq("地面熄火、转速 9% → 停车", st.Mode, FlightMode.Shutdown);
+                Expect("停车那帧推力归零", st.ThrustN == 0.0, true);
+                Expect("停车那帧不再烧油", st.FuelTps == 0.0, true);
+
+                // 同一帧但海拔高、有风车把转速托住（11 km M0.8）：不该判停车，它还能重新点火。
+                // 具体是 "Coasting" 还是 "Flameout" 取决于这一帧掉到风车转速没有——
+                // 关键是**不是 Shutdown**，而且转速仍高于再点火下限。
+                double sp2 = 0.30;
+                bool ini2 = true;
+                FlightStepResult st2 = FlightStep.Compute(g, 1.0, dt, 11000.0, 0.8,
+                    true, true, true, true, ref sp2, ref ini2, tauUp, tauDown, area, 0.0527);
+                Expect("高空熄火但风车转速够 → 不判停车", st2.Mode != FlightMode.Shutdown, true);
+                Expect("  且转速仍可重新点火", CoastGate.Recoverable(sp2), true);
+
+                // 从没点过火的机器：停机坪上 spool=0，不能报"已停车"。
+                double sp3 = 0.0;
+                bool ini3 = true;
+                FlightStepResult st3 = FlightStep.Compute(g, 0.0, dt, 0.0, 0.0,
+                    false, false, true, true, ref sp3, ref ini3, tauUp, tauDown, area, 0.0527);
+                ExpectEq("没点过火 → 不是停车", st3.Mode, FlightMode.NotIgnited);
+            }
+
             // ---- F. 收油比加速快：这条只有整段链路看得出来 ----
             Expect("收油时间常数比加速短", tauDown < tauUp, true);
         }
@@ -6203,6 +6237,28 @@ namespace JetForge.Test
             }
             _fails += Expect("乱码型线整条作废", IntakeSpecCodec.ParseProfile("garbage") == null, true);
             _fails += Expect("缺字段的型线整条作废", IntakeSpecCodec.ParseProfile("0,0.6;0.2,0.5") == null, true);
+
+            // ⑩ 网格与面积同源：把截面轮廓按 256 点取样、用鞋带公式量面积，得跟解析面积一致。
+            // 这条是"图与账对得上"的机器判据——参数化挪到别处、指数改错、宽高接反，它都会掉。
+            Check("轮廓取样面积 = 解析面积（圆）", ShoelaceArea(circle, 256), circle.Area, 0.5);
+            Check("轮廓取样面积 = 解析面积（方中带圆）", ShoelaceArea(square, 256), square.Area, 0.5);
+            Check("轮廓取样面积 = 解析面积（扁口）", ShoelaceArea(flat, 256), flat.Area, 0.5);
+        }
+
+        /// <summary>按 θ 均匀取样轮廓、鞋带公式求面积——验证网格用的参数化与解析面积是同一个形状。</summary>
+        private static double ShoelaceArea(IntakeSection s, int n)
+        {
+            double sum = 0.0;
+            double pu = 0.0, pw = 0.0, cu = 0.0, cw = 0.0;
+            s.OutlinePoint(0.0, out pu, out pw);
+            for (int i = 1; i <= n; i++)
+            {
+                double t = 2.0 * Math.PI * i / n;
+                s.OutlinePoint(t, out cu, out cw);
+                sum += pu * cw - cu * pw;
+                pu = cu; pw = cw;
+            }
+            return Math.Abs(sum) * 0.5;
         }
     }
 }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
@@ -327,6 +327,31 @@ namespace JetForge.Diagnostics
                     Log("  " + JetForgeMeshBuilder.DescribeMaterials(null));
                 }
                 catch (Exception e) { Log("进气道零件网格异常: " + e); }
+
+                // 型线放样：自定义件的形状由截面序列给出，这条路径和上面那条"锥/斜板"完全不同
+                // （上面是按面积反推半径，这里是逐截面放样）。放样写错时 Unity 不会报错，
+                // 只会长出一个翻面、缺内壁或缺唇口的壳子，所以这里逐槽数三角。
+                try
+                {
+                    IntakeSpec ps = design.Intake.Clone();
+                    ps.Shape = IntakeProfile.Default(1.2, 0.80);
+                    ps.Shape.Sections[1].Width = 0.68;
+                    ps.Shape.Sections[1].Height = 0.68;
+                    ps.Shape.SpinnerLength = 0.35;
+                    Mesh pm = JetForgeMeshBuilder.BuildIntake(ps, 0.60, 1.2);
+                    int pOuter = JetForgeMeshBuilder.SubmeshTriangles(pm, JetForgeMeshBuilder.SubCold);
+                    int pSpin = JetForgeMeshBuilder.SubmeshTriangles(pm, JetForgeMeshBuilder.SubHot);
+                    int pDuct = JetForgeMeshBuilder.SubmeshTriangles(pm, JetForgeMeshBuilder.SubInner);
+                    int pLip = JetForgeMeshBuilder.SubmeshTriangles(pm, JetForgeMeshBuilder.SubLip);
+                    Log(string.Format("型线放样网格：子网格 {0} 个｜外罩 {1}｜中心体 {2}｜内壁 {3}｜唇口 {4}｜四槽齐全 {5}",
+                        pm != null ? pm.subMeshCount : 0, pOuter, pSpin, pDuct, pLip,
+                        (pOuter > 0 && pSpin > 0 && pDuct > 0 && pLip > 0) ? "True" : "False"));
+                    IntakeSpec resolvedProf = ps.Resolved();
+                    Log(string.Format("  型线量出来的量：捕获 Ø{0:F2}｜喉道比 {1:F2}｜压缩角 {2:F1}°（{3} 级）｜弯曲 {4:F1}°｜模型 {5}",
+                        resolvedProf.CaptureDiameter, resolvedProf.ThroatRatio, ps.Shape.CompressionDeg,
+                        ps.Shape.CompressionStages, resolvedProf.DuctBendDeg, resolvedProf.Model));
+                }
+                catch (Exception e) { Log("型线放样网格异常: " + e); }
 
                 // 加力段几何：独立筒体多长、排气锥是不是收在加力段之前
                 {
