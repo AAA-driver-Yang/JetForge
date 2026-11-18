@@ -54,7 +54,45 @@ namespace JetForge
 
             if (p.HasSpinner) Spinner(acc, p, rings, flip);
 
+            // 型线坐标 → 零件坐标的最后一刀：型线的 X 是"从唇口往机尾量"的距离，
+            // 而零件坐标系里 **唇口在 +Y、发动机面在 -Y**（老回转体外形就是这么摆的：
+            // `IntakeGeometry.OfPart` 里 YFront = +L/2、YFace = -L/2）。
+            //
+            // 这一刀之前，放样出来的气道是"唇口在原点、往 +Y 长"，于是整件东西沿轴镜像了：
+            // 外壳近乎对称看不出来，**只有中心锥看得出来**——锥尖本该朝前，结果朝着机尾。
+            // 这个 bug 的外观就是"加了个气动锥体，它反了"，很容易被当成建锥的代码写错，
+            // 其实是整条链的轴向约定不一致。所以修在最后一步：整块镜像 + 平移，一次改干净。
+            MirrorToPartSpace(acc, rings[0].X, rings[rings.Count - 1].X);
+
             return acc.ToMesh("JetForgeIntake");
+        }
+
+        /// <summary>
+        /// 把"唇口在原点、往 +Y 长"的型线空间，搬成零件空间（唇口 +L/2、发动机面 −L/2）。
+        ///
+        /// 镜像会翻转三角形绕序，所以这里必须把每个三角的后两个顶点换位，
+        /// 否则整件东西背面朝外——在 KSP 里表现为"零件是半透明的、能看见内壁"。
+        /// </summary>
+        private static void MirrorToPartSpace(MeshAcc acc, double x0, double x1)
+        {
+            float mid = (float)(0.5 * (x0 + x1));
+            for (int i = 0; i < acc.V.Count; i++)
+            {
+                Vector3 v = acc.V[i];
+                acc.V[i] = new Vector3(v.x, mid - v.y, v.z);
+                Vector3 n = acc.N[i];
+                acc.N[i] = new Vector3(n.x, -n.y, n.z);
+            }
+            for (int s = 0; s < acc.Subs.Length; s++)
+            {
+                List<int> t = acc.Subs[s];
+                for (int k = 0; k + 2 < t.Count; k += 3)
+                {
+                    int tmp = t[k + 1];
+                    t[k + 1] = t[k + 2];
+                    t[k + 2] = tmp;
+                }
+            }
         }
 
         /// <summary>型线 → 沿轴等距采样的一串截面。</summary>

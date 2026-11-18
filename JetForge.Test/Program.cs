@@ -3326,33 +3326,54 @@ namespace JetForge.Test
             Expect("设计不成立时推力是 0", bad.ThrustN == 0.0, true);
             Expect("设计不成立时仍给出网格样本（状态栏要靠它说原因）", bad.Sample.Valid, true);
 
-            // ---- E2. 熄火之后转速掉到带不动压气机 → 直接停车（不是"半死不活地转"） ----
-            Expect("6% 转速判不可恢复", CoastGate.Recoverable(0.06), false);
-            Expect("12% 转速还差一点点（判据是严格大于）", CoastGate.Recoverable(0.12), false);
-            Expect("13% 就能重新点火", CoastGate.Recoverable(0.13), true);
-            Expect("30% 转速当然可恢复", CoastGate.Recoverable(0.30), true);
-
+            // ---- E2. 熄火之后：转速一路往下溜，**没有判据**，也不会自己摘火 ----
+            // 以前这里有一档 Shutdown：掉到 12% 就 EngineIgnited=false，等于替物理宣布"完蛋了"。
+            // 现在中间那道闸拆了，只留下"火灭了 → 转子按惯性往下溜"这一条物理。
             {
-                // 地面上熄火：风车转速≈0，转子一路掉，掉到 12% 以下就该报停车。
+                // 地面上熄火：风车转速≈0，转子一路掉，模式始终是"在溜"，不跳任何一档。
                 double sp = 0.09;
                 bool ini = true;
                 FlightStepResult st = FlightStep.Compute(g, 1.0, dt, 0.0, 0.0,
                     true, true, true, true, ref sp, ref ini, tauUp, tauDown, area, 0.0527);
-                ExpectEq("地面熄火、转速 9% → 停车", st.Mode, FlightMode.Shutdown);
-                Expect("停车那帧推力归零", st.ThrustN == 0.0, true);
-                Expect("停车那帧不再烧油", st.FuelTps == 0.0, true);
+                Expect("地面熄火 9% 转速：还在溜（不是被强行停车）", st.Coasting, true);
+                Expect("  推力归零", st.ThrustN == 0.0, true);
+                Expect("  不再烧油", st.FuelTps == 0.0, true);
+                Expect("  转速还在往风车掉", sp <= 0.09 + 1e-9, true);
+                Expect("  但没被压到 0——惯性还在", sp > 0.0, true);
 
-                // 同一帧但海拔高、有风车把转速托住（11 km M0.8）：不该判停车，它还能重新点火。
-                // 具体是 "Coasting" 还是 "Flameout" 取决于这一帧掉到风车转速没有——
-                // 关键是**不是 Shutdown**，而且转速仍高于再点火下限。
+                // 同一台机器连着溜 60 s（时间加速 60 倍也是这么一帧一帧过的）：
+                // 转速单调下降、最后落到风车附近，中途一次都没有"突然变成别的状态"。
+                double sp4 = 0.60;
+                bool ini4 = true;
+                double prevSpool = sp4;
+                bool monotone = true;
+                FlightStepResult last = st;
+                for (int i = 0; i < 600; i++)
+                {
+                    last = FlightStep.Compute(g, 1.0, dt, 0.0, 0.0,
+                        true, true, true, true, ref sp4, ref ini4, tauUp, tauDown, area, 0.0527);
+                    if (sp4 > prevSpool + 1e-9) monotone = false;
+                    prevSpool = sp4;
+                    if (last.Mode == FlightMode.Running) monotone = false;   // 火灭了就不可能回到运行
+                    if ((int)last.Mode > (int)FlightMode.Coasting) monotone = false;  // 也不许冒出新状态档
+                }
+                Expect("溜 10 s 转速单调不升", monotone, true);
+                // 掉多少由 tauCoast（≥2.5 s）决定，所以只断言"掉了一大截、且没掉到风车以下"，
+                // 不写死一个具体数字——时间常数本来就跟着转子惯量走。
+                double floor = st.Windmill.Valid ? st.Windmill.SpoolStart : 0.0;
+                Expect("  10 s 后掉了四成以上", sp4 < 0.60 * 0.60, true);
+                Expect("  但没掉到风车转速以下", sp4 >= floor - 1e-9, true);
+
+                // 同一帧但海拔高、有风车把转速托住（11 km M0.8）：转速不会掉到 0。
                 double sp2 = 0.30;
                 bool ini2 = true;
                 FlightStepResult st2 = FlightStep.Compute(g, 1.0, dt, 11000.0, 0.8,
                     true, true, true, true, ref sp2, ref ini2, tauUp, tauDown, area, 0.0527);
-                Expect("高空熄火但风车转速够 → 不判停车", st2.Mode != FlightMode.Shutdown, true);
-                Expect("  且转速仍可重新点火", CoastGate.Recoverable(sp2), true);
+                Expect("高空熄火：转速被风车托住", sp2 > 0.10, true);
+                Expect("  而且不跳状态档（只能是在溜或已熄火）",
+                    st2.Mode == FlightMode.Coasting || st2.Mode == FlightMode.Flameout, true);
 
-                // 从没点过火的机器：停机坪上 spool=0，不能报"已停车"。
+                // 从没点过火的机器：停机坪上 spool=0，不能报"熄火"，就是没点火。
                 double sp3 = 0.0;
                 bool ini3 = true;
                 FlightStepResult st3 = FlightStep.Compute(g, 0.0, dt, 0.0, 0.0,

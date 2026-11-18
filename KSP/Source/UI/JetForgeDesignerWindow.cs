@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using JetForge.Core;
@@ -29,6 +29,12 @@ namespace JetForge.UI
         private bool _showStages;
         private CycleResult _preview;
         private CheckReport _report;
+
+        /// <summary>
+        /// 慢车最低可用喷油量（kg/s）。跟着 `Recompute()` 一起更新——它要跑一遍非设计点反解，
+        /// 不能放在 `OnGUI` 里每帧算。
+        /// </summary>
+        private double _idleFuel;
 
         // 1020×700：残酷模式一页里有五到七个滑杆加两三行读数，
         // 760×560 的时候中栏只有 336 px 宽，"核心机进口直径（0=自动）"这种标签
@@ -156,6 +162,15 @@ namespace JetForge.UI
                 _mass = MassCost.Estimate(md);
             }
             catch { _mass = null; }
+
+            // 最低可用喷油量：校准一次设计常数顺手就能拿到（反解慢车那一档烧多少油）。
+            // 失败了就留 0，面板不显示那一行——不显示比显示一个假数好。
+            try
+            {
+                DesignConstants dc = OffDesign.DeriveDesignConstants(_edit);
+                _idleFuel = dc != null && dc.Ok ? dc.IdleFuelFlow : 0.0;
+            }
+            catch { _idleFuel = 0.0; }
 
             _previewSeconds = (DateTime.UtcNow - t0).TotalMilliseconds;
         }
@@ -572,6 +587,14 @@ namespace JetForge.UI
             }
             GUILayout.Label("  慢车 T4 由核在标定设计常数时反解，飞行里油门 0 就是它。" +
                             "改这里会连同慢车转速、慢车油耗一起变。");
+            // 慢车"最低可用喷油量"：由求解器在校准设计常数时算出来（见 `DesignConstants.IdleFuelFlow`），
+            // 这里只读不写。它的意义是"油门到底那一档烧多少油"——再少，火留不住，
+            // 转速就会一路往下掉。玩家拿它跟飞行中的实际油耗一比，就知道自己离停车有多近。
+            if (_idleFuel > 1e-6)
+            {
+                GUILayout.Label(string.Format("  最低可用喷油量 {0:F3} kg/s（{1:F0} kg/h）——油门到底就是这一档",
+                    _idleFuel, _idleFuel * 3600.0));
+            }
         }
 
         private void DrawFan()

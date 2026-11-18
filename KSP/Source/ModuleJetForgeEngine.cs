@@ -166,7 +166,6 @@ namespace JetForge.KSP
         /// 与 `_idleNote` 分开：那个是"为什么会熄火"，这个是"为什么已经救不回来了"，
         /// 玩家要改的东西不一样（前者改慢车供油，后者重新点火并查为什么会掉到这么低）。
         /// </summary>
-        private string _shutdownNote = "";
 
         /// <summary>热端累计损伤 0~1（1 = 涡轮烧蚀，永久降额 15%）。</summary>
         [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "热损伤", guiUnits = "%", guiFormat = "F0")]
@@ -1124,16 +1123,6 @@ namespace JetForge.KSP
             if (readState != s) readState = s;
         }
 
-        /// <summary>
-        /// 停车后的状态行：把"为什么已经救不回来"跟"现在是个什么状态"接在一起。
-        /// 摘掉 `EngineIgnited` 之后，原版那边看起来跟"玩家自己关车"一模一样，
-        /// 分不清是关的、还是烧没了硬停的——所以停车原因得自己带着走。
-        /// </summary>
-        private string ShutdownLine(string baseLine)
-        {
-            return string.IsNullOrEmpty(_shutdownNote) ? baseLine : _shutdownNote + "（" + baseLine + "）";
-        }
-
         // ---------- 风车 ----------
 
         /// <summary>迎风面积按外形算（π·R进²），跟网格是同一份几何，不另外估。</summary>
@@ -1382,45 +1371,7 @@ namespace JetForge.KSP
                 resultingThrust = 0f;
                 readThrust = 0f;
 
-                // ---- 彻底停车：转速已经掉到再点火下限以下 ----
-                // 这一档以前不存在，于是熄了火的机器永远挂在"风车 / 在掉"上：
-                // 仪表停在风车转速、状态栏还在说"要重新点火"，可实际上涡轮功已经带不动压气机，
-                // 倒进去的油只会在管子里烧。真机这时就是**关车**：点火器要人工再给一次。
-                // 这里把 EngineIgnited 摘掉（原版判"这台机器还开不开"就认它），
-                // 玩家必须重新点火才能再转起来——这就是"类似停车"的效果。
-                if (r.Mode == FlightMode.Shutdown)
-                {
-                    ApplyWindmillDrag();
-                    _surge.Reset();
-                    _lastThrottleSurge = -1.0;
-                    readSurge = "已停车";
-                    readN1 = (float)_lagN1.Step(r.N1, spoolDt, 0.30);
-                    readN2 = (float)_lagN2.Step(r.N2, spoolDt, 0.30);
-                    readN3 = (float)_lagN3.Step(r.N3, spoolDt, 0.30);
-                    readEgt = (float)_lagEgt.Step(r.Egt, spoolDt, 0.60);
-                    readMassFlow = 0f;
-                    readFuelFlow = 0f;
-                    readSfc = 0f;
-                    readWindmill = r.Windmill.Valid && r.Windmill.DragN > 1.0
-                        ? string.Format("{0:F2} kN（风车 N2 {1:F0}%）", r.Windmill.DragN / 1000.0, r.Windmill.N2Pct)
-                        : "";
-                    _shutdownNote = string.Format(
-                        "已停车：转速 {0:F0}% 已低于再点火下限 {1:P0}，涡轮带不动压气机了——要重新点火",
-                        Math.Max(readN2, readN1), JetForge.Core.CoastGate.RelightFloorSpool);
-                    _wasCoasting = false;
-                    _coastThrustKN = 0.0;
-                    _coastFuelTps = 0.0;
-                    // 原版判"还开不开着"只认 EngineIgnited：摘掉它，油门推到底也不会自己复活。
-                    EngineIgnited = false;
-                    flameout = true;
-                    SetState(_shutdownNote);
-                    ApplyStockBridge(0.0, 0.0, r.Command);
-                    UpdateSound(0.0, 0.0, 0.0, false, alt);
-                    UpdatePlume(0.0, 0.0, r.Sample, 0.0);
-                    return;
-                }
-
-                // 惯性停车：火灭了，转子还带着劲往下溜。这一段不能"啪一下清零"——
+                // ---- 惯性停车：火灭了，转子还带着劲往下溜 ----
                 // 真机从满转速掉到风车要十几秒，这期间仪表在动、声音在往下沉、
                 // 而油门推到底也没用（没有火），只能重新点火。
                 if (r.Coasting)
@@ -1484,12 +1435,12 @@ namespace JetForge.KSP
                     {
                         readWindmill = string.Format("{0:F2} kN（N2 {1:F0}%）",
                             r.Windmill.DragN / 1000.0, r.Windmill.N2Pct);
-                        SetState(ShutdownLine(r.Mode == FlightMode.NotIgnited ? "未点火（风车）" : "熄火（风车）"));
+                        SetState(r.Mode == FlightMode.NotIgnited ? "未点火（风车）" : "熄火（风车）");
                     }
                     else
                     {
                         readWindmill = "";
-                        SetState(ShutdownLine(r.Mode == FlightMode.NotIgnited ? "未点火" : "熄火"));
+                        SetState(r.Mode == FlightMode.NotIgnited ? "未点火" : "熄火");
                     }
                     ApplyStockBridge(0.0, 0.0, r.Command);
                     // 关车必须让声音跟着停。以前这个分支直接 return，出声那一行在下面，
@@ -1639,12 +1590,7 @@ namespace JetForge.KSP
                 _coastThrustKN = 0.0;
                 _coastFuelTps = 0.0;
                 _idleNote = "";
-                _shutdownNote = "";
             }
-            // 重新点火成功也把停车原因清掉（上面那条只覆盖"从惰转里恢复"，
-            // 而按过停车之后玩家是重新点火进来的，不会经过 `_wasCoasting`）。
-            if (EngineIgnited && r.Running && !string.IsNullOrEmpty(_shutdownNote)) _shutdownNote = "";
-
             // 原版用 maxThrust 做面板显示与 dv 估算，给它「当前状态下满油门」的值，
             // 这样大气层里推重比不会显示成海平面那个数。maxThrust 同样是千牛。
             // 满油门推力：向解算器再要一次。实时解算下这一问走的是缓存，

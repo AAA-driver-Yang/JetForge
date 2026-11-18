@@ -116,6 +116,12 @@ namespace JetForge.Core
         /// <summary>慢车这一档到底烧不烧得住。</summary>
         public bool IdleSustainable = true;
         /// <summary>
+        /// 慢车"最低可用喷油量"（kg/s）：这台机器不靠来流、自己转着要烧的油。
+        /// 玩家油门到底就是这一档，再少就是往燃烧室里滴油——火留不住，转速往下掉。
+        /// 由校准阶段算一次存下来（见 `DeriveDesignConstants`），面板与自检直接读。
+        /// </summary>
+        public double IdleFuelFlow = 0.0;
+        /// <summary>
         /// 玩家要的慢车比这台机器能给的最低档还低——校准只好停在能自持的下沿。
         ///
         /// 这不是"调到极限"，是"这一档根本不存在"：真机推到那一带，火就吹了。
@@ -332,6 +338,13 @@ namespace JetForge.Core
                 c.IdleFar = idle.Ok && idle.MdotCore > 1e-6
                     ? idle.FuelFlow / idle.MdotCore
                     : (idle.Ok ? idle.Far : 0.0);
+
+                // 慢车"最低可用喷油量"（kg/s）。这是"这台机器不靠来流、自己转着"要烧的油，
+                // 玩家把它当成油门到底的那一档：再少就是往燃烧室里滴油，火留不住，转速往下掉。
+                //
+                // 存在这里而不是每次现算，是因为它要出现在编辑器读数里（面板每帧都会读），
+                // 而反解一次要跑一遍非设计点求解。
+                c.IdleFuelFlow = idle.Ok ? Math.Max(idle.FuelFlow, 0.0) : 0.0;
                 c.IdleSustainable = !(idle.Ok && c.IdleFar > 0.0 && c.IdleFar < c.LeanFar);
 
                 // 玩家要的比能给的低：校准停在"能自持的下沿"，那不是他要的那一档。
