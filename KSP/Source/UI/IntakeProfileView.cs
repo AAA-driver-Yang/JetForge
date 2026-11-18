@@ -93,23 +93,38 @@ namespace JetForge.UI
             _boxFrozen = true;
         }
 
-        /// <summary>世界坐标 → 屏幕。X 用 0..总长，竖直用 ±最大半径（两个视图共用同一比例，形变才看得见）。</summary>
-        private void Map(IntakeProfile p, double x, double y, Rect r, out float sx, out float sy)
+        /// <summary>
+        /// 世界坐标 → 屏幕。**横竖同一个比例**：X 与 Y 各用各的比例会把 45° 的压缩面画成 30°，
+        /// 玩家照着自己画的角度去选压缩角就永远对不上。所以取两方向里更紧的那个比例，
+        /// 图在框里居中——宁可两边留白，也不让形状骗人。
+        /// </summary>
+        private void Box(IntakeProfile p, Rect r, out double x0, out double span, out double half, out double k)
         {
-            double x0, span, half;
             if (_boxFrozen) { x0 = _boxX0; span = _boxSpan; half = _boxHalf; }
             else ComputeBox(p, out x0, out span, out half);
-            sx = r.x + PadX + (float)((x - x0) / span) * (r.width - 2f * PadX);
-            sy = r.y + r.height * 0.5f - (float)(y / half) * (r.height * 0.5f - PadY);
+            double kw = (r.width - 2f * PadX) / Math.Max(span, 1e-6);
+            double kh = (r.height - 2f * PadY) / Math.Max(2.0 * half, 1e-6);
+            k = Math.Min(kw, kh);
+            if (k < 0.0 || double.IsNaN(k)) k = 0.0;
+        }
+
+        private void Map(IntakeProfile p, double x, double y, Rect r, out float sx, out float sy)
+        {
+            double x0, span, half, k;
+            Box(p, r, out x0, out span, out half, out k);
+            double drawW = span * k;
+            sx = r.x + (float)((r.width - drawW) * 0.5) + (float)((x - x0) * k);
+            sy = r.y + r.height * 0.5f - (float)(y * k);
         }
 
         private void Unmap(IntakeProfile p, float px, float py, Rect r, out double x, out double y)
         {
-            double x0, span, half;
-            if (_boxFrozen) { x0 = _boxX0; span = _boxSpan; half = _boxHalf; }
-            else ComputeBox(p, out x0, out span, out half);
-            x = x0 + (px - (r.x + PadX)) / Math.Max(r.width - 2f * PadX, 1f) * span;
-            y = (r.y + r.height * 0.5f - py) / Math.Max(r.height * 0.5f - PadY, 1f) * half;
+            double x0, span, half, k;
+            Box(p, r, out x0, out span, out half, out k);
+            if (k <= 1e-9) { x = x0; y = 0.0; return; }
+            double drawW = span * k;
+            x = x0 + (px - (r.x + (r.width - drawW) * 0.5)) / k;
+            y = (r.y + r.height * 0.5f - py) / k;
         }
 
         private bool HandleMouse(Rect r, IntakeProfile p)

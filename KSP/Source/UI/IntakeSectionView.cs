@@ -29,7 +29,7 @@ namespace JetForge.UI
 
         private Texture2D _tex;
         private bool _dirty = true;
-        private int _tw = 240, _th = 200;
+        private int _tw = 360, _th = 360;
 
         private bool _frozen;
         private double _half;
@@ -46,14 +46,25 @@ namespace JetForge.UI
                 GUI.Label(rect, "  没有选中截面");
                 return false;
             }
-            bool changed = HandleMouse(rect, s);
+            // 正方形画布：宽高比被窗口拉变形的话，圆截面会画成椭圆，
+            // 更要命的是"画在哪儿"和"点在哪儿"用的是两套比例——珠子就在眼前却拖不动。
+            Rect sq = Fit(rect);
+            bool changed = HandleMouse(sq, s);
             if (changed) MarkDirty();
             if (_dirty || _tex == null) Redraw(s);
-            GUI.DrawTexture(rect, _tex);
-            GUI.Label(new Rect(rect.x + 4f, rect.y + 2f, 220f, 18f),
+            GUI.DrawTexture(sq, _tex);
+            GUI.Label(new Rect(sq.x + 4f, sq.y + 2f, sq.width - 8f, 18f),
                 string.Format("{0} 宽 {1:F3} × 高 {2:F3} m｜中心 {3:F3}, {4:F3}",
                     ShapeName(s), s.Width, s.Height, s.OffsetZ, s.OffsetY));
             return changed;
+        }
+
+        /// <summary>从给的矩形里取一个居中的正方形（边长取短边）。</summary>
+        public static Rect Fit(Rect r)
+        {
+            float side = Mathf.Min(r.width, r.height);
+            if (side < 40f) side = 40f;
+            return new Rect(r.x + (r.width - side) * 0.5f, r.y + (r.height - side) * 0.5f, side, side);
         }
 
         private static string ShapeName(IntakeSection s)

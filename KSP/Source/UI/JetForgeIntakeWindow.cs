@@ -24,7 +24,7 @@ namespace JetForge.UI
 
         private ModuleJetForgeIntake _target;
         private IntakeSpec _edit;
-        private Rect _rect = new Rect(250f, 110f, 560f, 520f);
+        private Rect _rect = new Rect(230f, 90f, 600f, 660f);
         private Vector2 _scroll;
         private bool _visible;
         private string _status = "";
@@ -35,11 +35,6 @@ namespace JetForge.UI
         private string _shapeStamp = "";
         /// <summary>型线的直接操作视图（侧视/俯视两页，拖点改几何）。</summary>
         private readonly IntakeProfileView _view = new IntakeProfileView();
-
-        /// <summary>单截面 2D 页（改宽高与偏移的地方，见 <see cref="IntakeSectionView"/>）。</summary>
-        private readonly IntakeSectionView _sectionView = new IntakeSectionView();
-        /// <summary>数值框里"玩家打到一半"的原文（键 = 截面下标 + 字段），见 <see cref="Field"/>。</summary>
-        private readonly Dictionary<string, string> _fieldBuf = new Dictionary<string, string>();
 
         // 「轴对称/皮托/斜板/锥体」这张型式表原本挂在面板上让玩家选，
         // 现在自定义件的几何来自型线，型式只剩原版件内部的反推口径（StockIntakeBridge），
@@ -77,7 +72,10 @@ namespace JetForge.UI
             if (!_visible || _target == null) return;
             if (!HighLogic.LoadedSceneIsEditor && !HighLogic.LoadedSceneIsFlight) return;
             _rect = GUILayout.Window(WindowId, _rect, Draw, "JetForge · 进气道设计器",
-                                     HighLogic.Skin != null ? HighLogic.Skin.window : GUI.skin.window);
+                                     HighLogic.Skin != null ? HighLogic.Skin.window : GUI.skin.window,
+                                     GUILayout.MinWidth(520f));
+            _rect.x = Mathf.Clamp(_rect.x, 0f, Mathf.Max(0f, Screen.width - _rect.width));
+            _rect.y = Mathf.Clamp(_rect.y, 0f, Mathf.Max(0f, Screen.height - _rect.height));
         }
 
         private void Draw(int id)
@@ -117,7 +115,8 @@ namespace JetForge.UI
             // 现在换成一条截面序列：拖边缘改粗细、拖中心改上下、横向拖改位置，
             // 捕获面积、喉道比、压缩角、弯曲角全部由这条型线**量**出来（IntakeProfile）。
             GUILayout.Space(6f);
-            Row("—— 型线（拖边缘改尺寸｜拖中心改偏移｜横向拖改轴向｜Shift 微调）——");
+            Row("—— 型线：截面摆在哪儿 ——");
+            Row("拖中心改偏移｜横向拖改轴向｜Shift 微调；截面长什么样，在「编辑截面轮廓」窗口里改");
             EnsureProfile();
             IntakeProfile prof = _edit.Shape;
             if (prof != null)
@@ -139,95 +138,35 @@ namespace JetForge.UI
                     _view.Selected = 0;
                     SyncProfile(prof);
                 }
-                GUILayout.Label("拖完想按图纸对齐就用下面几格数值", GUILayout.ExpandWidth(true));
+                GUILayout.Label("选中哪段就编辑哪段", GUILayout.ExpandWidth(true));
                 GUILayout.EndHorizontal();
 
-                Rect viewRect = GUILayoutUtility.GetRect(360f, 170f, GUILayout.ExpandWidth(true));
+                Rect viewRect = GUILayoutUtility.GetRect(360f, 210f, GUILayout.ExpandWidth(true));
                 if (_view.Draw(viewRect, prof))
                 {
-                    ClearFieldBuffers();
                     SyncProfile(prof);
                 }
 
                 int sel = Mathf.Clamp(_view.Selected, 0, prof.Sections.Count - 1);
                 IntakeSection sec = prof.Sections[sel];
-                string kp = sel + ":";
 
-                // 单截面 2D 页：骨架页只负责"摆在哪"，这里负责"长什么样"。
-                // 拖右缘改宽、拖上缘改高、拖中心改偏移——三件事都在这一张图上直接做。
-                GUILayout.Space(4f);
-                GUILayout.Label("<b>这个截面的正面（朝下游看）</b>");
-                Rect secRect = GUILayoutUtility.GetRect(240f, 200f, GUILayout.ExpandWidth(true));
-                if (_sectionView.Draw(secRect, sec))
-                {
-                    if (sec.Shape == IntakeSectionShape.Circle) sec.Height = sec.Width;   // 圆就得一直是圆
-                    ClearFieldBuffers();
-                    SyncProfile(prof);
-                }
+                // 截面本身长什么样，在它自己的窗口里改（正方形画布、逐点拖）。
+                // 这里只留一句话加一个入口：主面板本来就很长，再塞一张缩略图进去，
+                // 放进滚动区会被连文字一起压扁，圆截面画成椭圆、珠子还拖不动。
+                GUILayout.Space(6f);
                 GUILayout.BeginHorizontal();
-                GUILayout.Label(string.Format("截面 {0}/{1}", sel + 1, prof.Sections.Count), GUILayout.Width(74f));
-                Field(kp + "x", "轴向 m", ref sec.X, prof);
-                Field(kp + "w", "宽 m", ref sec.Width, prof);
-                Field(kp + "h", "高 m", ref sec.Height, prof);
-                GUILayout.EndHorizontal();
-
-                // 自由多边形：参数化圆/椭圆/超椭圆只当"初值"，想摆成什么形状就摆成什么形状。
-                GUILayout.BeginHorizontal();
-                if (!sec.HasPolygon)
+                if (GUILayout.Button(string.Format("编辑截面 {0}/{1} 的轮廓…", sel + 1, prof.Sections.Count),
+                        GUILayout.Width(190f)))
                 {
-                    if (GUILayout.Button("转为自由多边形", GUILayout.Width(140f)))
+                    int openAt = sel;
+                    IntakeProfile live = prof;
+                    JetForgeSectionWindow.Open(live, openAt, delegate
                     {
-                        sec.Polygon = sec.ToPolygon(24);
-                        _sectionView.MarkDirty();
-                        ClearFieldBuffers();
-                        SyncProfile(prof);
-                    }
-                    GUILayout.Label("当前是参数化形状；转成多边形之后可以逐点拖动。");
+                        SyncProfile(live);
+                    });
                 }
-                else
-                {
-                    if (GUILayout.Button("+ 顶点", GUILayout.Width(64f)))
-                    {
-                        sec.InsertPolygonPoint(Math.Max(0, _sectionView.Vertex));
-                        _sectionView.MarkDirty();
-                        ClearFieldBuffers();
-                        SyncProfile(prof);
-                    }
-                    if (GUILayout.Button("− 顶点", GUILayout.Width(64f)))
-                    {
-                        if (sec.RemovePolygonPoint(Math.Max(0, _sectionView.Vertex)))
-                        {
-                            _sectionView.Vertex = -1;
-                            _sectionView.MarkDirty();
-                            ClearFieldBuffers();
-                            SyncProfile(prof);
-                        }
-                    }
-                    if (GUILayout.Button("退回参数化", GUILayout.Width(96f)))
-                    {
-                        sec.Polygon = null;
-                        _sectionView.Vertex = -1;
-                        _sectionView.MarkDirty();
-                        ClearFieldBuffers();
-                        SyncProfile(prof);
-                    }
-                    GUILayout.Label(string.Format("{0} 个顶点｜拖顶点改形状", sec.Polygon.Count));
-                }
-                GUILayout.EndHorizontal();
-
-                GUILayout.BeginHorizontal();
-                Field(kp + "y", "上下 m", ref sec.OffsetY, prof);
-                Field(kp + "z", "左右 m", ref sec.OffsetZ, prof);
-                if (GUILayout.Button(sec.Shape == IntakeSectionShape.Circle ? "圆"
-                        : (sec.Shape == IntakeSectionShape.Ellipse ? "椭圆" : "超椭圆"), GUILayout.Width(64f)))
-                {
-                    sec.Shape = (IntakeSectionShape)(((int)sec.Shape + 1) % 3);
-                    if (sec.Shape == IntakeSectionShape.Circle) { sec.Height = sec.Width; sec.Exponent = 2.0; }
-                    ClearFieldBuffers();
-                    SyncProfile(prof);
-                }
-                if (sec.Shape == IntakeSectionShape.Superellipse)
-                    Field(kp + "n", "指数", ref sec.Exponent, prof);
+                GUILayout.Label(string.Format("（宽 {0:F3} × 高 {1:F3} m，中心 {2:F3}, {3:F3}）",
+                    sec.Width, sec.Height, sec.OffsetZ, sec.OffsetY));
                 GUILayout.EndHorizontal();
 
                 Row(string.Format("  量出来：捕获 Ø{0:F2} → 喉道 Ø{1:F2}（比 {2:F2}）→ 出口 Ø{3:F2}｜轴长 {4:F2} m",
@@ -415,49 +354,6 @@ namespace JetForge.UI
             prof.Sections.RemoveAt(i);
             if (_view.Selected >= prof.Sections.Count) _view.Selected = prof.Sections.Count - 1;
             SyncProfile(prof);
-        }
-
-        /// <summary>
-        /// 一格数值输入。
-        ///
-        /// 为什么要一格里还存一份文字：`GUILayout.TextField` 的显示内容是**我们每帧传进去的那个字符串**，
-        /// 如果每帧都传 `value.ToString("F3")`，玩家打到一半的 "1." / "0.5" 会在下一帧被格式化回去，
-        /// 表现是"怎么也打不进小数点"。所以打字过程中的原文留在 <c>_fieldBuf</c> 里，
-        /// 只有解析成数字了才写回 value；拖动改了几何就清空缓冲，免得框里还显示旧值。
-        /// </summary>
-        private void Field(string key, string label, ref double value, IntakeProfile prof)
-        {
-            GUILayout.Label(label, GUILayout.Width(54f));
-            string cur;
-            if (!_fieldBuf.TryGetValue(key, out cur))
-                cur = value.ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
-            string typed = GUILayout.TextField(cur, GUILayout.Width(62f));
-            double v;
-            if (double.TryParse(typed, System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out v))
-            {
-                if (Math.Abs(v - value) > 1e-9)
-                {
-                    value = v;
-                    _fieldBuf[key] = typed;
-                    SyncProfile(prof);
-                }
-                else
-                {
-                    // 打完了、和数值一致：把缓冲丢掉，下次改值（拖动）就会显示新数
-                    _fieldBuf.Remove(key);
-                }
-            }
-            else
-            {
-                _fieldBuf[key] = typed;   // 中间态（"-"、"0."）：留着，别格式化回去
-            }
-        }
-
-        /// <summary>拖动改过几何之后清空输入框缓冲，让框里显示的是新的数。</summary>
-        private void ClearFieldBuffers()
-        {
-            _fieldBuf.Clear();
         }
 
         /// <summary>

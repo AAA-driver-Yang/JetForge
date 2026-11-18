@@ -1,0 +1,284 @@
+using System;
+using System.Collections.Generic;
+using JetForge.Core;
+using JetForge.KSP;
+using UnityEngine;
+
+namespace JetForge.UI
+{
+    /// <summary>
+    /// 单个截面的 2D 轮廓编辑器——**独立窗口**。
+    ///
+    /// 为什么不再挤在主面板里：进气道设计器本来就长，中间再塞一张 240×200 的缩略图，
+    /// 放进滚动区就连同文字一起被压扁，圆截面被拉成椭圆，珠子和鼠标位置也对不上
+    /// （画用一套比例、判命中用另一套，点偏十几像素就"拖不动点"）。
+    /// 这里单开一扇窗，画布是**正方形**、横竖同一个米每像素，形状才是它本来的样子。
+    ///
+    /// 改的是主面板那份草稿里的同一个 <see cref="IntakeSection"/> 对象（它是 class，
+    /// 就地改），改完调 onChanged 让主面板重算网格与读数。
+    /// </summary>
+    [KSPAddon(KSPAddon.Startup.AllGameScenes, false)]
+    public class JetForgeSectionWindow : MonoBehaviour
+    {
+        private const int WindowId = 0x4A52;
+        private static JetForgeSectionWindow _instance;
+
+        private IntakeProfile _prof;
+        private int _index;
+        private Action _onChanged;
+        private Rect _rect = new Rect(820f, 120f, 460f, 620f);
+        private bool _visible;
+        private string _status = "";
+
+        private readonly IntakeSectionView _view = new IntakeSectionView();
+        /// <summary>数值框里"玩家打到一半"的原文，见 <see cref="Field"/>。</summary>
+        private readonly Dictionary<string, string> _buf = new Dictionary<string, string>();
+
+        public static void Open(IntakeProfile prof, int index, Action onChanged)
+        {
+            if (prof == null || prof.Sections.Count == 0) return;
+            if (_instance == null)
+            {
+                GameObject go = new GameObject("JetForgeSectionWindow");
+                DontDestroyOnLoad(go);
+                _instance = go.AddComponent<JetForgeSectionWindow>();
+            }
+            _instance._prof = prof;
+            _instance._onChanged = onChanged;
+            _instance._index = Mathf.Clamp(index, 0, prof.Sections.Count - 1);
+            _instance._visible = true;
+            _instance._view.MarkDirty();
+            _instance._buf.Clear();
+        }
+
+        private void OnGUI()
+        {
+            if (!_visible || _prof == null) return;
+            _rect = GUILayout.Window(WindowId, _rect, Draw, "JetForge · 截面轮廓",
+                GUILayout.MinWidth(380f));
+            _rect.x = Mathf.Clamp(_rect.x, 0f, Mathf.Max(0f, Screen.width - _rect.width));
+            _rect.y = Mathf.Clamp(_rect.y, 0f, Mathf.Max(0f, Screen.height - _rect.height));
+        }
+
+        private void Draw(int id)
+        {
+            if (_prof == null || _index >= _prof.Sections.Count)
+            {
+                GUILayout.Label("截面已经没了（型线被改短或被还原）。");
+                if (GUILayout.Button("关闭")) _visible = false;
+                GUI.DragWindow(new Rect(0f, 0f, 10000f, 20f));
+                return;
+            }
+
+            IntakeSection sec = _prof.Sections[_index];
+
+            // ---- 选哪一段 ----
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("◀", GUILayout.Width(28f))) Switch(-1);
+            GUILayout.Label(string.Format("截面 {0}/{1}", _index + 1, _prof.Sections.Count),
+                GUILayout.ExpandWidth(true));
+            if (GUILayout.Button("▶", GUILayout.Width(28f))) Switch(1);
+            if (GUILayout.Button("+ 截面", GUILayout.Width(64f))) AddSection();
+            if (GUILayout.Button("− 截面", GUILayout.Width(64f))) DeleteSection();
+            GUILayout.EndHorizontal();
+
+            GUILayout.Label("拖边改宽高、拖中心改偏移；多边形可以逐点拖。按住 Shift 走细步。");
+
+            // ---- 画布：固定正方形 ----
+            // 不给 ExpandWidth：一旦被窗口拉宽拉扁，圆就变成椭圆，手上的点和画出来的点也不在同一处。
+            GUILayout.Space(2f);
+            Rect canvas = GUILayoutUtility.GetRect(360f, 360f, GUILayout.ExpandWidth(false));
+            if (_view.Draw(canvas, sec))
+            {
+                if (sec.Shape == IntakeSectionShape.Circle) sec.Height = sec.Width;
+                _buf.Clear();
+                Changed();
+            }
+
+            // ---- 数值 ----
+            GUILayout.BeginHorizontal();
+            Field("x", "轴向 m", ref sec.X);
+            Field("w", "宽 m", ref sec.Width);
+            Field("h", "高 m", ref sec.Height);
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            Field("y", "上下 m", ref sec.OffsetY);
+            Field("z", "左右 m", ref sec.OffsetZ);
+            if (GUILayout.Button(ShapeName(sec), GUILayout.Width(72f)))
+            {
+                sec.Shape = (IntakeSectionShape)(((int)sec.Shape + 1) % 3);
+                if (sec.Shape == IntakeSectionShape.Circle) { sec.Height = sec.Width; sec.Exponent = 2.0; }
+                _view.MarkDirty();
+                _buf.Clear();
+                Changed();
+            }
+            if (sec.Shape == IntakeSectionShape.Superellipse) Field("n", "指数", ref sec.Exponent);
+            GUILayout.EndHorizontal();
+
+            // ---- 自由多边形 ----
+            GUILayout.Space(2f);
+            GUILayout.BeginHorizontal();
+            if (!sec.HasPolygon)
+            {
+                if (GUILayout.Button("转为自由多边形", GUILayout.Width(140f)))
+                {
+                    sec.Polygon = sec.ToPolygon(24);
+                    _view.MarkDirty();
+                    _buf.Clear();
+                    Changed();
+                }
+                GUILayout.Label("参数化形状；转成多边形后可逐点拖动。");
+            }
+            else
+            {
+                if (GUILayout.Button("+ 顶点", GUILayout.Width(64f)))
+                {
+                    sec.InsertPolygonPoint(Math.Max(0, _view.Vertex));
+                    _view.MarkDirty();
+                    _buf.Clear();
+                    Changed();
+                }
+                if (GUILayout.Button("− 顶点", GUILayout.Width(64f)))
+                {
+                    if (sec.RemovePolygonPoint(Math.Max(0, _view.Vertex)))
+                    {
+                        _view.Vertex = -1;
+                        _view.MarkDirty();
+                        _buf.Clear();
+                        Changed();
+                    }
+                }
+                if (GUILayout.Button("退回参数化", GUILayout.Width(96f)))
+                {
+                    sec.Polygon = null;
+                    _view.Vertex = -1;
+                    _view.MarkDirty();
+                    _buf.Clear();
+                    Changed();
+                }
+                GUILayout.Label(string.Format("{0} 个顶点", sec.Polygon.Count));
+            }
+            GUILayout.EndHorizontal();
+
+            // ---- 这一段的读数 ----
+            double eq = 2.0 * Math.Sqrt(Math.Max(sec.Area, 1e-9) / Math.PI);
+            Row(string.Format("  面积 {0:F4} m²｜周长 {1:F3} m｜等面积圆 Ø{2:F3} m", sec.Area, sec.Perimeter, eq));
+            Row(string.Format("  全型线：捕获 Ø{0:F3} → 喉道 Ø{1:F3}（比 {2:F3}）→ 出口 Ø{3:F3}｜轴长 {4:F3} m",
+                _prof.EquivalentCaptureDiameter,
+                2.0 * Math.Sqrt(Math.Max(_prof.ThroatArea, 1e-9) / Math.PI), _prof.ThroatRatio,
+                2.0 * Math.Sqrt(Math.Max(_prof.ExitArea, 1e-9) / Math.PI), _prof.Length));
+            Row(string.Format("  压缩角 {0:F1}°（{1} 级）｜弯曲 {2:F1}°｜湿面积 {3:F2} m²",
+                _prof.CompressionDeg, _prof.CompressionStages, _prof.BendDeg, _prof.WettedArea));
+
+            string why;
+            if (!_prof.Validate(out why))
+                GUILayout.Label("⚠ " + why);
+            else if (_status.Length > 0)
+                GUILayout.Label(_status);
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("关闭", GUILayout.Width(80f))) _visible = false;
+            GUILayout.EndHorizontal();
+
+            GUI.DragWindow(new Rect(0f, 0f, 10000f, 20f));
+        }
+
+        private void Switch(int delta)
+        {
+            int n = _prof.Sections.Count;
+            if (n == 0) return;
+            _index = (_index + delta + n) % n;
+            _view.Vertex = -1;
+            _view.MarkDirty();
+            _buf.Clear();
+        }
+
+        /// <summary>在选中段与下一段中间插一段，尺寸取两端插值——新段一开始就"在这条线里"。</summary>
+        private void AddSection()
+        {
+            if (_prof.Sections.Count >= IntakeProfile.MaxSections)
+            {
+                _status = "截面上限 " + IntakeProfile.MaxSections + " 段";
+                return;
+            }
+            int i = Mathf.Clamp(_index, 0, _prof.Sections.Count - 2);
+            IntakeSection a = _prof.Sections[i];
+            IntakeSection b = _prof.Sections[i + 1];
+            IntakeSection n = new IntakeSection(0.5 * (a.X + b.X), 0.5 * (a.Width + b.Width), 0.5 * (a.Height + b.Height));
+            n.OffsetY = 0.5 * (a.OffsetY + b.OffsetY);
+            n.OffsetZ = 0.5 * (a.OffsetZ + b.OffsetZ);
+            n.Shape = a.Shape;
+            n.Exponent = a.Exponent;
+            _prof.Sections.Insert(i + 1, n);
+            _index = i + 1;
+            Changed();
+        }
+
+        private void DeleteSection()
+        {
+            if (_prof.Sections.Count <= IntakeProfile.MinSections)
+            {
+                _status = "至少留 " + IntakeProfile.MinSections + " 段，不然气道连不起来";
+                return;
+            }
+            _prof.Sections.RemoveAt(_index);
+            if (_index >= _prof.Sections.Count) _index = _prof.Sections.Count - 1;
+            Changed();
+        }
+
+        private void Changed()
+        {
+            _view.MarkDirty();
+            if (_onChanged != null)
+            {
+                try { _onChanged(); }
+                catch (Exception e) { _status = "改不了：" + e.Message; }
+            }
+        }
+
+        private static string ShapeName(IntakeSection s)
+        {
+            switch (s.Shape)
+            {
+                case IntakeSectionShape.Circle: return "圆";
+                case IntakeSectionShape.Ellipse: return "椭圆";
+                default: return "超椭圆";
+            }
+        }
+
+        private static void Row(string text)
+        {
+            GUILayout.Label(text);
+        }
+
+        /// <summary>
+        /// 一格数值输入。原文留在 <c>_buf</c> 里，只有解析成功才写回——
+        /// 否则玩家打的 "1." 会被下一帧格式化回去，表现成"怎么也打不进小数点"。
+        /// </summary>
+        private void Field(string key, string label, ref double value)
+        {
+            GUILayout.BeginVertical(GUILayout.Width(112f));
+            GUILayout.Label(label);
+            string cur;
+            if (!_buf.TryGetValue(key, out cur)) cur = value.ToString("F3");
+            string typed = GUILayout.TextField(cur, GUILayout.Width(106f));
+            if (typed != cur)
+            {
+                double v;
+                if (double.TryParse(typed, System.Globalization.NumberStyles.Float,
+                                    System.Globalization.CultureInfo.InvariantCulture, out v)
+                    && !double.IsNaN(v) && !double.IsInfinity(v))
+                {
+                    value = v;
+                    _buf.Remove(key);
+                    _view.MarkDirty();
+                    Changed();
+                    return;
+                }
+                _buf[key] = typed;
+            }
+            GUILayout.EndVertical();
+        }
+    }
+}
