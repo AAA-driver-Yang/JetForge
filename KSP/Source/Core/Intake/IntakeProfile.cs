@@ -23,6 +23,20 @@ namespace JetForge.Core
         Superellipse = 2,
     }
 
+    /// <summary>截面预设轮廓（截面编辑页的一排按钮）。</summary>
+    public enum SectionPreset
+    {
+        Circle = 0,
+        WideEllipse = 1,
+        TallEllipse = 2,
+        RoundedRect = 3,
+        Rect = 4,
+        Diamond = 5,
+        Trapezoid = 6,
+        Lens = 7,
+        Barrel = 8,
+    }
+
     /// <summary>
     /// 自由多边形的一个顶点，归一化坐标：U 横向、W 垂向，各自 ∈ [-1,1]，
     /// 乘半宽/半高才是米。归一化的好处是改宽高时形状不变、只是整体缩放。
@@ -249,6 +263,182 @@ namespace JetForge.Core
             if (index < 0 || index >= Polygon.Count) return false;
             Polygon.RemoveAt(index);
             return true;
+        }
+
+        // ---------- 预设轮廓 ----------
+
+        /// <summary>
+        /// 换成某个常用截面。前五个只改参数化（形状+指数+长宽比），后四个直接给多边形。
+        /// 注意"宽椭圆/竖椭圆"会动 Height——不然它跟"椭圆"是同一个东西，预设就没意义了。
+        /// </summary>
+        public void ApplyPreset(SectionPreset preset)
+        {
+            double w = Math.Max(Width, 0.02);
+            switch (preset)
+            {
+                case SectionPreset.Circle:
+                    Shape = IntakeSectionShape.Circle; Exponent = 2.0; Polygon = null;
+                    Height = w;
+                    break;
+                case SectionPreset.WideEllipse:
+                    Shape = IntakeSectionShape.Ellipse; Exponent = 2.0; Polygon = null;
+                    Height = Math.Max(0.62 * w, 0.02);
+                    break;
+                case SectionPreset.TallEllipse:
+                    Shape = IntakeSectionShape.Ellipse; Exponent = 2.0; Polygon = null;
+                    Height = 1.60 * w;
+                    break;
+                case SectionPreset.RoundedRect:
+                    Shape = IntakeSectionShape.Superellipse; Exponent = 6.0; Polygon = null;
+                    break;
+                case SectionPreset.Rect:
+                    Shape = IntakeSectionShape.Superellipse; Exponent = 12.0; Polygon = null;
+                    break;
+                case SectionPreset.Diamond:
+                    Polygon = new List<SectionPoint>
+                    {
+                        new SectionPoint { U = 0.0, W = 1.0 },
+                        new SectionPoint { U = 1.0, W = 0.0 },
+                        new SectionPoint { U = 0.0, W = -1.0 },
+                        new SectionPoint { U = -1.0, W = 0.0 },
+                    };
+                    break;
+                case SectionPreset.Trapezoid:
+                    // 上窄下宽：机腹进气道那种"越往里越宽"的截面
+                    Polygon = new List<SectionPoint>
+                    {
+                        new SectionPoint { U = -0.60, W = 1.0 },
+                        new SectionPoint { U = 0.60, W = 1.0 },
+                        new SectionPoint { U = 1.00, W = -1.0 },
+                        new SectionPoint { U = -1.00, W = -1.0 },
+                    };
+                    break;
+                case SectionPreset.Lens:
+                    Polygon = LensPoints(14);
+                    break;
+                case SectionPreset.Barrel:
+                    Polygon = BarrelPoints(24);
+                    break;
+            }
+        }
+
+        /// <summary>双凸透镜：上下各一段抛物线，两端收成尖角。</summary>
+        private static List<SectionPoint> LensPoints(int n)
+        {
+            if (n < 3) n = 3;
+            List<SectionPoint> pts = new List<SectionPoint>(n * 2);
+            for (int i = 0; i < n; i++)
+            {
+                double t = -1.0 + 2.0 * i / (n - 1);
+                pts.Add(new SectionPoint { U = t, W = 0.55 * (1.0 - t * t) });
+            }
+            for (int i = n - 1; i >= 0; i--)
+            {
+                double t = -1.0 + 2.0 * i / (n - 1);
+                pts.Add(new SectionPoint { U = t, W = -0.55 * (1.0 - t * t) });
+            }
+            return pts;
+        }
+
+        /// <summary>鼓形：两侧外凸到 ±1，上下收窄到约 ±0.79（径向函数 r = 1 + 0.12·cos2θ 再归一）。</summary>
+        private static List<SectionPoint> BarrelPoints(int n)
+        {
+            if (n < 6) n = 6;
+            List<SectionPoint> pts = new List<SectionPoint>(n);
+            const double bulge = 0.12;
+            for (int i = 0; i < n; i++)
+            {
+                double th = 2.0 * Math.PI * i / n;
+                double r = (1.0 + bulge * Math.Cos(2.0 * th)) / (1.0 + bulge);
+                pts.Add(new SectionPoint { U = r * Math.Cos(th), W = r * Math.Sin(th) });
+            }
+            return pts;
+        }
+
+        // ---------- 镜像 ----------
+
+        /// <summary>X 轴镜像（上下翻）：W → −W。</summary>
+        public bool MirrorUpDown()
+        {
+            if (!HasPolygon) return false;
+            for (int i = 0; i < Polygon.Count; i++) Polygon[i].W = -Polygon[i].W;
+            return true;
+        }
+
+        /// <summary>Y 轴镜像（左右翻）：U → −U。</summary>
+        public bool MirrorLeftRight()
+        {
+            if (!HasPolygon) return false;
+            for (int i = 0; i < Polygon.Count; i++) Polygon[i].U = -Polygon[i].U;
+            return true;
+        }
+
+        /// <summary>
+        /// 1/4 镜像：只留第一象限（U≥0 且 W≥0）的顶点，再生成四份对称副本。
+        /// 点数不够（象限里少于 2 个点）、或者生成的形状闭合不了，返回 false 且不动原形状。
+        /// </summary>
+        public bool MirrorQuarter()
+        {
+            if (!HasPolygon) return false;
+            List<SectionPoint> basePts = new List<SectionPoint>();
+            for (int i = 0; i < Polygon.Count; i++)
+            {
+                SectionPoint p = Polygon[i];
+                if (p.U < -1e-6 || p.W < -1e-6) continue;
+                double u = Math.Max(p.U, 0.0), w = Math.Max(p.W, 0.0);
+                // 原点（型线中心）在四象限拼起来之后是内部点，留着会让轮廓凹进去一块，
+                // 表现是"镜像完面积不是四倍，反而更小"。
+                if (u < 1e-9 && w < 1e-9) continue;
+                basePts.Add(new SectionPoint { U = u, W = w });
+            }
+            if (basePts.Count < 2) return false;
+
+            List<SectionPoint> pts = new List<SectionPoint>(basePts.Count * 4);
+            for (int i = 0; i < basePts.Count; i++)
+            {
+                SectionPoint b = basePts[i];
+                AddUnique(pts, b.U, b.W);
+                AddUnique(pts, -b.U, b.W);
+                AddUnique(pts, b.U, -b.W);
+                AddUnique(pts, -b.U, -b.W);
+            }
+            if (pts.Count < 3) return false;
+
+            // 按极角排序：绕一圈的顶点顺序才是闭合不自交的（乱序会让鞋带面积算成负数或零）。
+            pts.Sort(delegate (SectionPoint a, SectionPoint b2)
+            {
+                return Math.Atan2(a.W, a.U).CompareTo(Math.Atan2(b2.W, b2.U));
+            });
+
+            // 同一个方向上如果有两个点（一个在外圈、一个在里圈），只能留外圈那个：
+            // 沿射线来回跳会让轮廓自交，面积算出来偏小。
+            List<SectionPoint> ring = new List<SectionPoint>(pts.Count);
+            for (int i = 0; i < pts.Count; i++)
+            {
+                SectionPoint p = pts[i];
+                double ang = Math.Atan2(p.W, p.U);
+                double rad = p.U * p.U + p.W * p.W;
+                if (ring.Count > 0)
+                {
+                    SectionPoint last = ring[ring.Count - 1];
+                    if (Math.Abs(Math.Atan2(last.W, last.U) - ang) < 1e-6)
+                    {
+                        if (rad > last.U * last.U + last.W * last.W) ring[ring.Count - 1] = p;
+                        continue;
+                    }
+                }
+                ring.Add(p);
+            }
+            if (ring.Count < 3) return false;
+            Polygon = ring;
+            return true;
+        }
+
+        private static void AddUnique(List<SectionPoint> into, double u, double w)
+        {
+            for (int i = 0; i < into.Count; i++)
+                if (Math.Abs(into[i].U - u) < 1e-6 && Math.Abs(into[i].W - w) < 1e-6) return;
+            into.Add(new SectionPoint { U = u, W = w });
         }
 
         /// <summary>湿周长（米，内壁一圈）。超椭圆用等面积椭圆的 Ramanujan 近似，误差 &lt;1%，够算摩擦与质量。</summary>

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -6533,6 +6533,128 @@ namespace JetForge.Test
                 IntakeSection round = new IntakeSection(0.5, 0.8, 0.8);
                 Expect("三角形截面明显小于同宽高的圆", tri.Area < round.Area * 0.70, true);
             }
+
+            // ⑭ 预设轮廓与镜像：按钮点下去改的是同一个对象，面积得跟着立刻变。
+            {
+                IntakeSection ps = new IntakeSection(0.5, 0.8, 0.50);
+
+                ps.ApplyPreset(SectionPreset.Circle);
+                Expect("预设：圆把高拉成宽", Math.Abs(ps.Height - ps.Width) < 1e-9, true);
+                Expect("预设：圆不带多边形", ps.HasPolygon, false);
+                Check("预设：圆面积 m²", ps.Area, Math.PI * 0.4 * 0.4, 1.0);
+
+                ps.ApplyPreset(SectionPreset.WideEllipse);
+                Check("预设：宽椭圆高 = 0.62 宽", ps.Height / ps.Width, 0.62, 0.5);
+
+                ps.ApplyPreset(SectionPreset.TallEllipse);
+                Check("预设：竖椭圆高 = 1.60 宽", ps.Height / ps.Width, 1.60, 0.5);
+
+                ps.ApplyPreset(SectionPreset.RoundedRect);
+                Expect("预设：圆角矩形是超椭圆 n=6", ps.Shape == IntakeSectionShape.Superellipse && Math.Abs(ps.Exponent - 6.0) < 1e-9, true);
+                ps.ApplyPreset(SectionPreset.Rect);
+                Check("预设：矩形（n=12）面积填满八成以上", ps.Area / (ps.Width * ps.Height), 0.982, 1.0);
+
+                IntakeSection d2 = new IntakeSection(0.5, 0.8, 0.8);
+                d2.ApplyPreset(SectionPreset.Diamond);
+                Expect("预设：菱形是 4 个顶点", d2.Polygon != null && d2.Polygon.Count == 4, true);
+                Check("预设：菱形面积 = 一半的宽×高", d2.Area / (0.8 * 0.8), 0.5, 1.0);
+
+                IntakeSection tz = new IntakeSection(0.5, 0.8, 0.8);
+                tz.ApplyPreset(SectionPreset.Trapezoid);
+                // 上底 1.2、下底 2.0（归一化）、高 2 → 归一化面积 3.2，占外接矩形 4 的 0.80
+                Check("预设：梯形面积 = 0.80 倍的宽×高", tz.Area / (0.8 * 0.8), 0.80, 1.0);
+
+                IntakeSection ln = new IntakeSection(0.5, 0.8, 0.8);
+                ln.ApplyPreset(SectionPreset.Lens);
+                Expect("预设：双凸透镜两端是尖角（端点处 w≈0）", LensTapered(ln), true);
+                Check("预设：双凸透镜面积 ≈ 0.367 宽×高", ln.Area / (0.8 * 0.8), 0.367, 2.0);
+
+                IntakeSection br = new IntakeSection(0.5, 0.8, 0.8);
+                br.ApplyPreset(SectionPreset.Barrel);
+                Expect("预设：鼓形两侧比上下宽", BarrelWider(br), true);
+
+                // 镜像：X 轴翻 W 取反、Y 轴翻 U 取反，面积必须不变（翻错方向会把鞋带算成负的）。
+                // 用不对称的多边形验方向：拿菱形试是白试——菱形自己就上下对称，翻完看不出变化。
+                IntakeSection m = new IntakeSection(0.5, 0.8, 0.6);
+                m.Polygon = new List<SectionPoint>
+                {
+                    new SectionPoint(-0.5, 0.2), new SectionPoint(0.6, 0.4), new SectionPoint(0.1, -1.0),
+                };
+                double a0 = m.Area;
+                m.MirrorUpDown();
+                Check("X 轴镜像后面积不变 m²", m.Area, a0, 0.01);
+                Expect("X 轴镜像把 W 取反", HasPoint(m, -0.5, -0.2) && HasPoint(m, 0.6, -0.4) && HasPoint(m, 0.1, 1.0), true);
+                double a1 = m.Area;
+                m.MirrorLeftRight();
+                Check("Y 轴镜像后面积不变 m²", m.Area, a1, 0.01);
+                Expect("Y 轴镜像把 U 取反", HasPoint(m, 0.5, -0.2) && HasPoint(m, -0.6, -0.4) && HasPoint(m, -0.1, 1.0), true);
+
+                // 1/4 镜像：只给第一象限的三角形，生成整圈之后面积应是原来的四倍，且四份对称。
+                IntakeSection q = new IntakeSection(0.5, 0.8, 0.6);
+                q.Polygon = new List<SectionPoint>
+                {
+                    new SectionPoint(0.0, 0.0), new SectionPoint(1.0, 0.0), new SectionPoint(0.0, 1.0),
+                };
+                double qa = q.Area;
+                Expect("1/4 镜像生成了整圈", q.MirrorQuarter(), true);
+                Check("1/4 镜像后面积是四倍 m²", q.Area, qa * 4.0, 0.5);
+                Expect("1/4 镜像四份都在", HasPoint(q, 1.0, 0.0) && HasPoint(q, -1.0, 0.0) && HasPoint(q, 0.0, 1.0) && HasPoint(q, 0.0, -1.0), true);
+                Expect("1/4 镜像后没有重复顶点", NoDuplicatePoints(q), true);
+
+                IntakeSection noq = new IntakeSection(0.5, 0.8, 0.6);
+                noq.Polygon = new List<SectionPoint>
+                {
+                    new SectionPoint(-1.0, -1.0), new SectionPoint(-0.5, -0.2), new SectionPoint(0.2, -0.9),
+                };
+                int nb = noq.Polygon.Count;
+                Expect("象限里没点时 1/4 镜像拒绝动手", noq.MirrorQuarter(), false);
+                Check("拒绝之后顶点数没变", noq.Polygon.Count, nb, 0.0);
+            }
+        }
+
+        /// <summary>双凸透镜的两端应该收到尖角：u=±1 处的 |w| 小于最大高度的五分之一。</summary>
+        private static bool LensTapered(IntakeSection s)
+        {
+            if (!s.HasPolygon) return false;
+            double maxW = 0.0, endW = 0.0;
+            for (int i = 0; i < s.Polygon.Count; i++)
+            {
+                double w = Math.Abs(s.Polygon[i].W);
+                if (w > maxW) maxW = w;
+                if (Math.Abs(Math.Abs(s.Polygon[i].U) - 1.0) < 1e-6) endW = Math.Max(endW, w);
+            }
+            return maxW > 0.2 && endW < 0.2 * maxW;
+        }
+
+        /// <summary>鼓形：同一高度上，中间那行的横向跨度要大于中间那列的竖向跨度。</summary>
+        private static bool BarrelWider(IntakeSection s)
+        {
+            if (!s.HasPolygon) return false;
+            double maxU = 0.0, maxW = 0.0;
+            for (int i = 0; i < s.Polygon.Count; i++)
+            {
+                maxU = Math.Max(maxU, Math.Abs(s.Polygon[i].U));
+                maxW = Math.Max(maxW, Math.Abs(s.Polygon[i].W));
+            }
+            return maxU > maxW * 1.1 && maxU <= 1.001;
+        }
+
+        private static bool HasPoint(IntakeSection s, double u, double w)
+        {
+            if (!s.HasPolygon) return false;
+            for (int i = 0; i < s.Polygon.Count; i++)
+                if (Math.Abs(s.Polygon[i].U - u) < 1e-6 && Math.Abs(s.Polygon[i].W - w) < 1e-6) return true;
+            return false;
+        }
+
+        private static bool NoDuplicatePoints(IntakeSection s)
+        {
+            if (!s.HasPolygon) return false;
+            for (int i = 0; i < s.Polygon.Count; i++)
+                for (int j = i + 1; j < s.Polygon.Count; j++)
+                    if (Math.Abs(s.Polygon[i].U - s.Polygon[j].U) < 1e-6 &&
+                        Math.Abs(s.Polygon[i].W - s.Polygon[j].W) < 1e-6) return false;
+            return true;
         }
 
         /// <summary>多边形采样点必须落在轮廓上（到某条边的距离接近 0）。</summary>

@@ -31,6 +31,8 @@ namespace JetForge.UI
         private Rect _rect = new Rect(820f, 120f, 460f, 620f);
         private bool _visible;
         private string _status = "";
+        /// <summary>1/4 对称开关：开着时每拖一下顶点就按第一象限重新生成四份。</summary>
+        private bool _quarter;
 
         private readonly IntakeSectionView _view = new IntakeSectionView();
         /// <summary>数值框里"玩家打到一半"的原文，见 <see cref="Field"/>。</summary>
@@ -104,6 +106,7 @@ namespace JetForge.UI
             if (_view.Draw(canvas, sec))
             {
                 if (sec.Shape == IntakeSectionShape.Circle) sec.Height = sec.Width;
+                if (_quarter && sec.HasPolygon) RefitQuarter(sec);
                 _buf.Clear();
                 Changed();
             }
@@ -128,6 +131,60 @@ namespace JetForge.UI
             }
             if (sec.Shape == IntakeSectionShape.Superellipse) Field("n", "指数", ref sec.Exponent);
             GUILayout.EndHorizontal();
+
+            // ---- 预设轮廓 ----
+            GUILayout.Space(3f);
+            GUILayout.Label("预设轮廓：");
+            GUILayout.BeginHorizontal();
+            PresetButton(sec, SectionPreset.Circle, "圆");
+            PresetButton(sec, SectionPreset.WideEllipse, "宽椭圆");
+            PresetButton(sec, SectionPreset.TallEllipse, "竖椭圆");
+            PresetButton(sec, SectionPreset.RoundedRect, "圆角矩形");
+            PresetButton(sec, SectionPreset.Rect, "矩形");
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            PresetButton(sec, SectionPreset.Diamond, "菱形");
+            PresetButton(sec, SectionPreset.Trapezoid, "梯形");
+            PresetButton(sec, SectionPreset.Lens, "双凸透镜");
+            PresetButton(sec, SectionPreset.Barrel, "鼓形");
+            GUILayout.EndHorizontal();
+
+            // ---- 镜像 ----
+            GUILayout.Space(2f);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("镜像：", GUILayout.Width(42f));
+            if (!sec.HasPolygon)
+            {
+                // 参数化形状（圆/椭圆/超椭圆）本来就上下左右对称，镜像它等于什么都没做。
+                GUILayout.Label("先把截面转成自由多边形（参数化形状本来就对称）。");
+            }
+            else
+            {
+                if (GUILayout.Button("X 轴（上下翻）", GUILayout.Width(112f)))
+                {
+                    sec.MirrorUpDown();
+                    Apply("已上下翻");
+                }
+                if (GUILayout.Button("Y 轴（左右翻）", GUILayout.Width(112f)))
+                {
+                    sec.MirrorLeftRight();
+                    Apply("已左右翻");
+                }
+                if (GUILayout.Button("1/4 镜像", GUILayout.Width(80f)))
+                {
+                    _quarter = true;
+                    if (RefitQuarter(sec)) Apply("已按第一象限生成四象限对称");
+                    else _status = "第一象限里的点不够（至少要 2 个），没动形状";
+                }
+                bool q = GUILayout.Toggle(_quarter, " 1/4 对称（拖动时自动镜像）", GUILayout.Width(190f));
+                if (q != _quarter)
+                {
+                    _quarter = q;
+                    if (_quarter && !RefitQuarter(sec)) _status = "第一象限里的点不够（至少要 2 个）";
+                }
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.Label("X 轴镜像 = W 取反（上下翻）｜Y 轴镜像 = U 取反（左右翻）｜1/4 = 只编辑第一象限，四份对称生成。");
 
             // ---- 自由多边形 ----
             GUILayout.Space(2f);
@@ -258,6 +315,52 @@ namespace JetForge.UI
                 case IntakeSectionShape.Ellipse: return "椭圆";
                 default: return "超椭圆";
             }
+        }
+
+        private void Apply(string note)
+        {
+            _view.Vertex = -1;
+            _status = note;
+            _buf.Clear();
+            Changed();
+        }
+
+        private void PresetButton(IntakeSection sec, SectionPreset preset, string label)
+        {
+            if (!GUILayout.Button(label, GUILayout.Width(84f))) return;
+            sec.ApplyPreset(preset);
+            if (_quarter && sec.HasPolygon) RefitQuarter(sec);
+            Apply("换成 " + label);
+        }
+
+        /// <summary>
+        /// 1/4 对称：把顶点收回第一象限再生成四份。拖动时顶点下标会变，
+        /// 所以按"拖完之后那个顶点的位置"重新找回它的新下标，不然松手瞬间会跳到别的点上。
+        /// </summary>
+        private bool RefitQuarter(IntakeSection sec)
+        {
+            if (sec == null || !sec.HasPolygon) return false;
+            int keep = _view.Vertex;
+            double ku = 0.0, kw = 0.0;
+            bool hasKeep = keep >= 0 && keep < sec.Polygon.Count;
+            if (hasKeep) { ku = Math.Abs(sec.Polygon[keep].U); kw = Math.Abs(sec.Polygon[keep].W); }
+
+            if (!sec.MirrorQuarter()) return false;
+
+            if (hasKeep)
+            {
+                int best = -1;
+                double bestD = double.MaxValue;
+                for (int i = 0; i < sec.Polygon.Count; i++)
+                {
+                    SectionPoint p = sec.Polygon[i];
+                    if (p.U < -1e-9 || p.W < -1e-9) continue;
+                    double d = (p.U - ku) * (p.U - ku) + (p.W - kw) * (p.W - kw);
+                    if (d < bestD) { bestD = d; best = i; }
+                }
+                if (best >= 0) _view.Vertex = best;
+            }
+            return true;
         }
 
         private static void Row(string text)

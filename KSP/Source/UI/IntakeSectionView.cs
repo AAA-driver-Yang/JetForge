@@ -28,6 +28,7 @@ namespace JetForge.UI
         public int Vertex = -1;
 
         private Texture2D _tex;
+        private Color32[] _flip;
         private bool _dirty = true;
         private int _tw = 360, _th = 360;
 
@@ -306,9 +307,24 @@ namespace JetForge.UI
             Map(s.OffsetZ, s.OffsetY + 0.5 * s.Height, r, out hx, out hy);
             Dot(px, hx, hy, 3, handle);
 
-            _tex.SetPixels32(px);
-            _tex.Apply();
+            Upload(px);
             _dirty = false;
+        }
+
+        /// <summary>
+        /// 上传前把行序翻过来。这里所有绘制坐标都按"屏幕 y 向下"算（第 0 行在顶上），
+        /// 而 Unity 的 Texture2D 行序是自下而上（索引 0 = 最下一行）、GUI.DrawTexture 也把
+        /// v=0 画在矩形底部。不翻这一下的三个症状是同一个根：
+        /// 图形上下颠倒、"看着的珠子"与"能拖的珠子"互为竖直镜像、竖直拖动感觉是反的。
+        /// </summary>
+        private void Upload(Color32[] px)
+        {
+            if (_flip == null || _flip.Length != px.Length) _flip = new Color32[px.Length];
+            int row = _tw;
+            for (int y = 0; y < _th; y++)
+                System.Array.Copy(px, y * row, _flip, (_th - 1 - y) * row, row);
+            _tex.SetPixels32(_flip);
+            _tex.Apply();
         }
 
         private static bool Inside(IntakeSection s, double u, double w)

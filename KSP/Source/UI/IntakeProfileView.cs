@@ -29,6 +29,7 @@ namespace JetForge.UI
         public bool TopView = false;
 
         private Texture2D _tex;
+        private Color32[] _flip;
         private bool _dirty = true;
         private int _tw = 360, _th = 170;
         private IntakeProfile _last;
@@ -258,7 +259,12 @@ namespace JetForge.UI
                 Map(p, s.X, c - h, r, out hx, out hy); Dot(px, hx, hy, hc, i == Selected ? 4 : 3);
             }
 
-            _tex.SetPixels32(px);
+            // Unity 纹理行序自下而上，而这里坐标按"屏幕 y 向下"算 —— 不翻这一下，
+            // 整张图上下颠倒，手柄看着在下、实际能点在上的位置（同一根因见 IntakeSectionView.Upload）。
+            if (_flip == null || _flip.Length != px.Length) _flip = new Color32[px.Length];
+            for (int y = 0; y < _th; y++)
+                System.Array.Copy(px, y * _tw, _flip, (_th - 1 - y) * _tw, _tw);
+            _tex.SetPixels32(_flip);
             _tex.Apply(false);
             _dirty = false;
             _last = p;
