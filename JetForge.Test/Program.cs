@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -6573,6 +6573,12 @@ namespace JetForge.Test
                 br.ApplyPreset(SectionPreset.Barrel);
                 Expect("预设：鼓形两侧比上下宽", BarrelWider(br), true);
 
+                // 绕向不变量：放样网格按"逆时针"求法线与三角绕序，预设要是顺时针，
+                // 图上看着完全正常、3D 里法线朝内、面被背面剔除（玩家看到的是"镜像完形状就坏了"）。
+                Expect("预设多边形绕向统一成逆时针",
+                    d2.SignedArea > 0.0 && tz.SignedArea > 0.0 && ln.SignedArea > 0.0 && br.SignedArea > 0.0, true);
+                Expect("双凸透镜端点不重复（2n−2 个顶点）", ln.Polygon != null && ln.Polygon.Count == 26, true);
+
                 // 镜像：X 轴翻 W 取反、Y 轴翻 U 取反，面积必须不变（翻错方向会把鞋带算成负的）。
                 // 用不对称的多边形验方向：拿菱形试是白试——菱形自己就上下对称，翻完看不出变化。
                 IntakeSection m = new IntakeSection(0.5, 0.8, 0.6);
@@ -6588,6 +6594,8 @@ namespace JetForge.Test
                 m.MirrorLeftRight();
                 Check("Y 轴镜像后面积不变 m²", m.Area, a1, 0.01);
                 Expect("Y 轴镜像把 U 取反", HasPoint(m, 0.5, -0.2) && HasPoint(m, -0.6, -0.4) && HasPoint(m, -0.1, 1.0), true);
+                // 取反一个轴等于翻面：不掰回来的话，镜像过的这一段在 3D 里法线朝内。
+                Expect("镜像后绕向仍是逆时针", m.SignedArea > 0.0, true);
 
                 // 1/4 镜像：只给第一象限的三角形，生成整圈之后面积应是原来的四倍，且四份对称。
                 IntakeSection q = new IntakeSection(0.5, 0.8, 0.6);
@@ -6606,9 +6614,19 @@ namespace JetForge.Test
                 {
                     new SectionPoint(-1.0, -1.0), new SectionPoint(-0.5, -0.2), new SectionPoint(0.2, -0.9),
                 };
-                int nb = noq.Polygon.Count;
-                Expect("象限里没点时 1/4 镜像拒绝动手", noq.MirrorQuarter(), false);
-                Check("拒绝之后顶点数没变", noq.Polygon.Count, nb, 0.0);
+                // 全在下半平面：以前直接返回 false（界面上"点了没反应"），现在把轮廓折进第一象限再做。
+                Expect("下半平面的轮廓也能折进第一象限做 1/4 镜像", noq.MirrorQuarter(), true);
+                Expect("折进来之后绕向是逆时针", noq.SignedArea > 0.0, true);
+                Expect("折进来之后四份都在", HasPoint(noq, 1.0, 1.0) || HasPoint(noq, 0.2, 0.9), true);
+
+                IntakeSection cw = new IntakeSection(0.5, 0.8, 0.6);
+                cw.Polygon = new List<SectionPoint>
+                {
+                    new SectionPoint(0.0, 1.0), new SectionPoint(1.0, 0.0), new SectionPoint(0.0, -1.0),
+                };
+                Expect("顺时针的环被认出来", cw.SignedArea < 0.0, true);
+                Expect("顺时针的环能被掰正", cw.EnsureCounterClockwise(), true);
+                Expect("掰完就是逆时针", cw.SignedArea > 0.0, true);
             }
         }
 

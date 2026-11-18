@@ -34,6 +34,9 @@ namespace JetForge.UI
         private int _tw = 360, _th = 170;
         private IntakeProfile _last;
 
+        /// <summary>按下时锁住的段号：拖动期间一直改它，松手清 -1。</summary>
+        private int _dragIndex = -1;
+
         private const int PadX = 10;
         private const int PadY = 12;
 
@@ -136,55 +139,66 @@ namespace JetForge.UI
 
             double mx, my;
             Unmap(p, e.mousePosition.x, e.mousePosition.y, r, out mx, out my);
-            IntakeSection sel = p.Sections[Selected];
-            double halfSize = 0.5 * (TopView ? sel.Width : sel.Height);
-            double center = TopView ? sel.OffsetZ : sel.OffsetY;
 
             if (e.type == EventType.MouseDown && e.button == 0)
             {
                 // 先冻结视野再判定：拖动期间坐标换算必须是常数，否则"量程随手指变"会把数值抖起来。
                 FreezeBox(p);
 
-                // 命中判定只看两件事：中心手柄（改偏移）与别处（改轴向位置）。
+                // 先按轴向距离认"点中的是哪一段"，**不设门槛**。
+                // 以前是"先拿旧选中段判手柄、再只在 12 px 内才切选中"，于是点在离任何截面
+                // 都超过 12 px 的地方就不会切换，拖着走的一直是上一段——表现就是
+                // "只有最后加的那段能动，别的点不动"。
+                if (p.Sections.Count > 0)
+                {
+                    int best = Selected;
+                    double bestD = double.MaxValue;
+                    for (int i = 0; i < p.Sections.Count; i++)
+                    {
+                        float px, py;
+                        Map(p, p.Sections[i].X, 0.0, r, out px, out py);
+                        double d = Math.Abs(e.mousePosition.x - px);
+                        if (d < bestD) { bestD = d; best = i; }
+                    }
+                    Selected = Mathf.Clamp(best, 0, p.Sections.Count - 1);
+                }
+                // 锁住要拖的那一段：拖动过程中哪怕 Selected 被别处改了，手上有力的仍然是这一段。
+                _dragIndex = Selected;
+
+                // 再判中心手柄（改偏移）；不挨着手柄就按改轴向位置处理。
                 // **尺寸不在这两页改**——侧视/俯视只负责"这些截面摆在哪儿"，
                 // 每个截面自己长什么样，在单截面 2D 页里改（那里才是改宽高的地方）。
+                IntakeSection pick = p.Sections[Selected];
+                double center = TopView ? pick.OffsetZ : pick.OffsetY;
                 float cx, cy;
-                Map(p, sel.X, center, r, out cx, out cy);
+                Map(p, pick.X, center, r, out cx, out cy);
                 Vector2 m = e.mousePosition;
                 Drag = Vector2.Distance(m, new Vector2(cx, cy)) < 10f ? 3 : 1;
 
-                // 点到别的截面附近就切换选中（按轴向距离最近的那段）
-                int best = Selected;
-                double bestD = double.MaxValue;
-                for (int i = 0; i < p.Sections.Count; i++)
-                {
-                    float px, py;
-                    Map(p, p.Sections[i].X, 0.0, r, out px, out py);
-                    double d = Math.Abs(e.mousePosition.x - px);
-                    if (d < bestD) { bestD = d; best = i; }
-                }
-                if (bestD < 12.0) Selected = best;
                 e.Use();
                 return false;
             }
 
-            if (e.type == EventType.MouseDrag && Drag != 0)
+            if (e.type == EventType.MouseDrag && Drag != 0 && p.Sections.Count > 0)
             {
+                int idx = _dragIndex >= 0 && _dragIndex < p.Sections.Count ? _dragIndex : Selected;
+                IntakeSection d = p.Sections[idx];
+                double dCenter = TopView ? d.OffsetZ : d.OffsetY;
                 bool fine = e.shift;                    // 按住 Shift 走 1/5 步，微调用
                 double k = fine ? 0.2 : 1.0;
                 if (Drag == 1)
                 {
                     // 轴向：只改这一段自己的位置，且不许越过前后邻居（越过去截面顺序就乱了）
-                    double lo = Selected > 0 ? p.Sections[Selected - 1].X + 0.02 : 0.0;
-                    double hi = Selected < p.Sections.Count - 1 ? p.Sections[Selected + 1].X - 0.02 : sel.X + 2.0;
+                    double lo = idx > 0 ? p.Sections[idx - 1].X + 0.02 : 0.0;
+                    double hi = idx < p.Sections.Count - 1 ? p.Sections[idx + 1].X - 0.02 : d.X + 2.0;
                     double nx = Math.Min(Math.Max(mx, lo), hi);
-                    if (Math.Abs(nx - sel.X) > 1e-4) { sel.X = nx; e.Use(); return true; }
+                    if (Math.Abs(nx - d.X) > 1e-4) { d.X = nx; e.Use(); return true; }
                 }
                 else if (Drag == 3)
                 {
-                    double target = fine ? center + (my - center) * k : my;
+                    double target = fine ? dCenter + (my - dCenter) * k : my;
                     target = Math.Min(Math.Max(target, -1.5), 1.5);
-                    if (TopView) sel.OffsetZ = target; else sel.OffsetY = target;
+                    if (TopView) d.OffsetZ = target; else d.OffsetY = target;
                     e.Use(); return true;
                 }
             }
@@ -194,6 +208,7 @@ namespace JetForge.UI
                 if (Drag != 0)
                 {
                     Drag = 0;
+                    _dragIndex = -1;
                     _boxFrozen = false;      // 松手才按新的量程重画
                     MarkDirty();
                     e.Use();

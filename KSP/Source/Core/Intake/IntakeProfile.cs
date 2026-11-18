@@ -117,6 +117,40 @@ namespace JetForge.Core
             };
         }
 
+        /// <summary>
+        /// 多边形一圈绕向的符号面积（归一化单位）。正 = 逆时针、负 = 顺时针。
+        ///
+        /// **为什么必须管这个**：放样网格的做法是"轴向差 × 周向差"求法线，再按 `rev` 决定三角绕序——
+        /// 两者都默认顶点是逆时针排的。菱形/梯形/双凸透镜这些手写的预设偏偏是顺时针，
+        /// 于是同一个截面在图上看着对、在 3D 里法线朝内、面朝里（外表面被背面剔除，看着像破洞）；
+        /// 镜像（X/Y 取反）也会把绕向翻过来，所以"镜像之后形状就坏了"。
+        /// 这里把绕向当成不变量：所有改顶点的入口最后都调一次，顺手把顺时针掰回逆时针。
+        /// </summary>
+        public double SignedArea
+        {
+            get
+            {
+                if (!HasPolygon) return 0.0;
+                double sum = 0.0;
+                for (int i = 0; i < Polygon.Count; i++)
+                {
+                    SectionPoint a = Polygon[i];
+                    SectionPoint b = Polygon[(i + 1) % Polygon.Count];
+                    sum += a.U * b.W - b.U * a.W;
+                }
+                return sum * 0.5;
+            }
+        }
+
+        /// <summary>把绕向统一成逆时针（右上角看，顶点按逆时针排）。已经是逆时针就不动，返回 false。</summary>
+        public bool EnsureCounterClockwise()
+        {
+            if (!HasPolygon || Polygon.Count < 3) return false;
+            if (SignedArea >= 0.0) return false;
+            Polygon.Reverse();
+            return true;
+        }
+
         public static List<SectionPoint> ClonePolygon(List<SectionPoint> src)
         {
             if (src == null) return null;
@@ -320,6 +354,9 @@ namespace JetForge.Core
                     Polygon = BarrelPoints(24);
                     break;
             }
+            // 预设里那几个手写的多边形按"左上→右上→右下"顺着写的，是顺时针；
+            // 统一掰成逆时针，3D 法线才朝外（见 SignedArea 的注释）。
+            EnsureCounterClockwise();
         }
 
         /// <summary>双凸透镜：上下各一段抛物线，两端收成尖角。</summary>
@@ -332,7 +369,9 @@ namespace JetForge.Core
                 double t = -1.0 + 2.0 * i / (n - 1);
                 pts.Add(new SectionPoint { U = t, W = 0.55 * (1.0 - t * t) });
             }
-            for (int i = n - 1; i >= 0; i--)
+            // 回程跳过两个端点：t=±1 处上下两段重合，加上去就是零长度边
+            // （顶点数比预期多两个、法线在尖角处退化成 0，模型上看着是一条亮线）。
+            for (int i = n - 2; i >= 1; i--)
             {
                 double t = -1.0 + 2.0 * i / (n - 1);
                 pts.Add(new SectionPoint { U = t, W = -0.55 * (1.0 - t * t) });
@@ -362,6 +401,8 @@ namespace JetForge.Core
         {
             if (!HasPolygon) return false;
             for (int i = 0; i < Polygon.Count; i++) Polygon[i].W = -Polygon[i].W;
+            // 取反一个轴等于把绕向翻了个面，不掰回来的话 3D 里法线就朝内了。
+            EnsureCounterClockwise();
             return true;
         }
 
@@ -370,6 +411,7 @@ namespace JetForge.Core
         {
             if (!HasPolygon) return false;
             for (int i = 0; i < Polygon.Count; i++) Polygon[i].U = -Polygon[i].U;
+            EnsureCounterClockwise();
             return true;
         }
 
@@ -391,7 +433,21 @@ namespace JetForge.Core
                 if (u < 1e-9 && w < 1e-9) continue;
                 basePts.Add(new SectionPoint { U = u, W = w });
             }
-            if (basePts.Count < 2) return false;
+            if (basePts.Count < 2)
+            {
+                // 第一象限里几乎没有点（比如用户只在下半平面画过）：把整条轮廓折进来再试一次。
+                // 以前这里直接返回 false，界面上只是"点了没反应"，玩家会以为按钮坏了。
+                List<SectionPoint> folded = new List<SectionPoint>(Polygon.Count);
+                for (int i = 0; i < Polygon.Count; i++)
+                {
+                    SectionPoint p = Polygon[i];
+                    double fu = Math.Abs(p.U), fw = Math.Abs(p.W);
+                    if (fu < 1e-9 && fw < 1e-9) continue;
+                    AddUnique(folded, fu, fw);
+                }
+                if (folded.Count < 2) return false;
+                basePts = folded;
+            }
 
             List<SectionPoint> pts = new List<SectionPoint>(basePts.Count * 4);
             for (int i = 0; i < basePts.Count; i++)
@@ -431,6 +487,8 @@ namespace JetForge.Core
             }
             if (ring.Count < 3) return false;
             Polygon = ring;
+            // 极角升序本来就是逆时针，这里再兜一次底：以后有人改了排序方式也不会把绕向弄反。
+            EnsureCounterClockwise();
             return true;
         }
 

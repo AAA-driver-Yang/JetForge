@@ -138,6 +138,22 @@ namespace JetForge
         }
 
         /// <summary>
+        /// 这一环在 (X,Z) 平面里是不是逆时针（鞋带公式）。局部 X 是横向、Z 是上下、Y 是轴。
+        /// </summary>
+        private static bool RingIsCcw(Vector3[] ring)
+        {
+            if (ring == null || ring.Length < 3) return true;
+            double sum = 0.0;
+            for (int j = 0; j < ring.Length; j++)
+            {
+                Vector3 a = ring[j];
+                Vector3 b = ring[(j + 1) % ring.Length];
+                sum += (double)a.x * b.z - (double)b.x * a.z;
+            }
+            return sum >= 0.0;
+        }
+
+        /// <summary>
         /// 放样：把相邻两环之间连成一圈四边形。
         /// 法线用"相邻环之间求差分再叉乘"并做周向平均——直接按截面的法向近似在收扩处会翻面，
         /// 尤其是超椭圆拐角那几段。
@@ -150,6 +166,11 @@ namespace JetForge
             Vector3[][] grid = new Vector3[n][];
             for (int i = 0; i < n; i++) grid[i] = RingPoints(rings[i], outer, m);
 
+            // 绕向保险：法线用"轴向差 × 周向差"求，三角用固定绕序连——两者都默认顶点是逆时针的。
+            // 玩家在 2D 页里把某一段的两个顶点拖过界，绕向就会翻过来（形状一样、面全朝里），
+            // 所以我们按环 0 实际算一遍：顺时针就把法线和绕序都反过来，而不是指望上层永远摆得对。
+            bool ringCcw = RingIsCcw(grid[0]);
+
             // 逐点法线：取轴向差与周向差的叉乘，朝外为正
             Vector3[][] nrm = new Vector3[n][];
             for (int i = 0; i < n; i++) nrm[i] = new Vector3[m];
@@ -161,6 +182,7 @@ namespace JetForge
                     Vector3 du = grid[Math.Min(i + 1, n - 1)][j] - grid[Math.Max(i - 1, 0)][j];   // 轴向
                     Vector3 dv = grid[i][jp] - grid[i][jm];                                      // 周向
                     Vector3 nn = Vector3.Cross(dv, du);                                          // 朝外
+                    if (!ringCcw) nn = -nn;
                     if (nn.sqrMagnitude < 1e-12f) nn = new Vector3(0f, 0f, 1f);
                     nrm[i][j] = nn.normalized;
                 }
@@ -186,7 +208,7 @@ namespace JetForge
             }
 
             List<int> T = acc.Subs[submesh];
-            bool rev = inward ^ flip;
+            bool rev = (inward ^ flip) ^ !ringCcw;
             for (int i = 0; i < n - 1; i++)
             {
                 for (int j = 0; j < m; j++)

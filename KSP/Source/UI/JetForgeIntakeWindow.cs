@@ -155,8 +155,18 @@ namespace JetForge.UI
                 // 放进滚动区会被连文字一起压扁，圆截面画成椭圆、珠子还拖不动。
                 GUILayout.Space(6f);
                 GUILayout.BeginHorizontal();
+                if (GUILayout.Button("‹ 上一段", GUILayout.Width(70f)))
+                {
+                    _view.Selected = Mathf.Clamp(_view.Selected - 1, 0, prof.Sections.Count - 1);
+                    _view.MarkDirty();
+                }
+                if (GUILayout.Button("下一段 ›", GUILayout.Width(70f)))
+                {
+                    _view.Selected = Mathf.Clamp(_view.Selected + 1, 0, prof.Sections.Count - 1);
+                    _view.MarkDirty();
+                }
                 if (GUILayout.Button(string.Format("编辑截面 {0}/{1} 的轮廓…", sel + 1, prof.Sections.Count),
-                        GUILayout.Width(190f)))
+                        GUILayout.Width(170f)))
                 {
                     int openAt = sel;
                     IntakeProfile live = prof;
@@ -318,6 +328,9 @@ namespace JetForge.UI
         private void SyncProfile(IntakeProfile prof)
         {
             if (prof == null || prof.Sections.Count < IntakeProfile.MinSections) return;
+            // 拖动顶点有可能把某一段拖成顺时针（形状没变、面全朝里），这里顺手掰回来：
+            // 放样网格按逆时针算法线与绕序，绕向反了模型就会被背面剔除。
+            for (int i = 0; i < prof.Sections.Count; i++) prof.Sections[i].EnsureCounterClockwise();
             string why;
             if (!prof.Validate(out why))
             {
