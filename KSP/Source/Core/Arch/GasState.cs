@@ -12,6 +12,18 @@ namespace JetForge.Core
         Mixed = 4,
     }
 
+    /// <summary>状态合格与否。不合格要给得出是哪一类，不能只给一个 false。</summary>
+    public enum GasValidity
+    {
+        Valid = 0,
+        NotFinite = 1,
+        BadPressure = 2,
+        BadTemperature = 3,
+        NegativeFlow = 4,
+        BadComposition = 5,
+        StaticAboveTotal = 6,
+    }
+
     /// <summary>
     /// 一股气在某个测站上的状态。全部 SI：Pa、K、kg/s、m²、m/s。
     ///
@@ -73,11 +85,53 @@ namespace JetForge.Core
         {
             get
             {
-                return IsFinite(TotalPressure) && TotalPressure > 0.0
-                       && IsFinite(TotalTemperature) && TotalTemperature > 0.0
-                       && IsFinite(MassFlow) && MassFlow >= 0.0
-                       && IsFinite(FuelAirRatio) && FuelAirRatio >= 0.0 && FuelAirRatio < 0.30;
+                string why;
+                return Validate(out why) == GasValidity.Valid;
             }
+        }
+
+        /// <summary>
+        /// 不合格的原因。交接文档 A 要求"不许用 0 代表未知"、也不许把坏状态悄悄传下去：
+        /// 一个 `TotalPressure = 0` 的出口往下走，压比会算成 0（看着像"压气机不干活"），
+        /// 推力算成 0（看着像"设计不行"），而真正的原因在三个部件之前。
+        /// 所以合格与否要能说出一句话，而不是一个 bool。
+        /// </summary>
+        public GasValidity Validate(out string why)
+        {
+            why = "";
+            if (!IsFinite(TotalPressure) || !IsFinite(TotalTemperature) ||
+                !IsFinite(MassFlow) || !IsFinite(FuelAirRatio))
+            {
+                why = string.Format("有 NaN/Inf（pt={0:G4} tt={1:G4} mdot={2:G4} far={3:G4}）",
+                    TotalPressure, TotalTemperature, MassFlow, FuelAirRatio);
+                return GasValidity.NotFinite;
+            }
+            if (TotalPressure <= 0.0)
+            {
+                why = string.Format("总压 {0:G4} Pa 不是正数（压力为 0 的出口往下走会把压比算成 0）", TotalPressure);
+                return GasValidity.BadPressure;
+            }
+            if (TotalTemperature <= 0.0)
+            {
+                why = string.Format("总温 {0:G4} K 不是正数", TotalTemperature);
+                return GasValidity.BadTemperature;
+            }
+            if (MassFlow < 0.0)
+            {
+                why = string.Format("流量 {0:G4} kg/s 是负数", MassFlow);
+                return GasValidity.NegativeFlow;
+            }
+            if (FuelAirRatio < 0.0 || FuelAirRatio >= 0.30)
+            {
+                why = string.Format("油气比 {0:G4} 超出 [0, 0.30)（超过 0.30 不是喷气发动机）", FuelAirRatio);
+                return GasValidity.BadComposition;
+            }
+            if (IsFinite(StaticPressure) && StaticPressure > TotalPressure * 1.000001)
+            {
+                why = string.Format("静压 {0:G4} Pa 高于总压 {1:G4} Pa（总/静参数混用了）", StaticPressure, TotalPressure);
+                return GasValidity.StaticAboveTotal;
+            }
+            return GasValidity.Valid;
         }
 
         /// <summary>按测站编号建状态。站名与中文名自动从 <see cref="Stations"/> 里取，

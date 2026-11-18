@@ -388,6 +388,10 @@ namespace JetForge.Test
             RunFaultBookCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 73 段 气路状态有效性契约：坏状态说得出是哪一类坏 ==");
+            RunGasContractCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -1952,6 +1956,66 @@ namespace JetForge.Test
             Console.WriteLine("  台账样本：" + repBook.Describe(3).Replace("\n", "\n  "));
         }
 
+        /// <summary>
+        /// 第 73 段：气路状态的有效性契约。
+        ///
+        /// 交接文档 A 的第一批验收里有一条"数值边界"，要求部件不许把坏状态悄悄传下去，
+        /// 也不许用 0 代表"还没算出来"。这一段的断言全是反例：每个坏状态都得**说得出
+        /// 是哪一类坏**，而不是只回一个 false——因为最后玩家看到的"推力 0"，
+        /// 根因往往是三步之前那个压力为 0 的出口。
+        /// </summary>
+        private static void RunGasContractCases()
+        {
+            string why;
+
+            GasState good = GasState.FromTotal(Stations.IntakeExit, 101325.0, 288.15, 77.0, FlowRole.Core);
+            _fails += Expect("正常状态合格", good.Validate(out why) == GasValidity.Valid, true);
+            _fails += Expect("正常状态 IsValid 也是真", good.IsValid, true);
+            _fails += Expect("合格时不该有理由", why.Length == 0, true);
+
+            GasState zeroP = GasState.FromTotal(Stations.HpcExit, 0.0, 900.0, 40.0, FlowRole.Core);
+            _fails += Expect("总压为 0 → BadPressure", zeroP.Validate(out why) == GasValidity.BadPressure, true);
+            _fails += ExpectTrue("理由里点名总压", why.Contains("总压"));
+
+            GasState zeroT = GasState.FromTotal(Stations.HpcExit, 5.0e5, 0.0, 40.0, FlowRole.Core);
+            _fails += Expect("总温为 0 → BadTemperature", zeroT.Validate(out why) == GasValidity.BadTemperature, true);
+
+            GasState negM = GasState.FromTotal(Stations.HpcExit, 5.0e5, 900.0, -1.0, FlowRole.Core);
+            _fails += Expect("负流量 → NegativeFlow", negM.Validate(out why) == GasValidity.NegativeFlow, true);
+
+            GasState fatFar = GasState.FromTotal(Stations.BurnerExit, 5.0e5, 1600.0, 40.0, FlowRole.Core, 0.42);
+            _fails += Expect("油气比 0.42 → BadComposition", fatFar.Validate(out why) == GasValidity.BadComposition, true);
+
+            GasState nanP = GasState.FromTotal(Stations.HpcExit, double.NaN, 900.0, 40.0, FlowRole.Core);
+            _fails += Expect("NaN 总压 → NotFinite", nanP.Validate(out why) == GasValidity.NotFinite, true);
+            _fails += Expect("NaN 状态 IsValid 为假", nanP.IsValid, false);
+
+            GasState swapped = GasState.FromTotal(Stations.HpcExit, 5.0e5, 900.0, 40.0, FlowRole.Core);
+            swapped.StaticPressure = 6.0e5;    // 静压比总压高 = 总/静混用
+            _fails += Expect("静压高于总压 → StaticAboveTotal", swapped.Validate(out why) == GasValidity.StaticAboveTotal, true);
+
+            // 零流量是合法状态（关车、外涵没开），别把它判成坏：
+            GasState zeroFlow = GasState.FromTotal(Stations.BypassExit, 101325.0, 288.15, 0.0, FlowRole.Bypass);
+            _fails += Expect("零流量仍然合格（0 不等于未知）", zeroFlow.IsValid, true);
+
+            // 链路级：一台正常设计的每个测站都得合格，且不该冒出"不合格"的告警。
+            EngineDesignData d = Presets.Build("J79");
+            NetworkSolution net = EngineNetwork.SolveDesign(d);
+            int bad = 0, stations = 0;
+            foreach (KeyValuePair<int, GasState> kv in net.StationTable)
+            {
+                if (kv.Value == null) continue;
+                stations++;
+                if (!kv.Value.IsValid) bad++;
+            }
+            _fails += Expect("设计点每个测站都合格", bad, 0);
+            int invalidWarn = 0;
+            for (int i = 0; i < net.Warnings.Count; i++)
+                if (net.Warnings[i].Contains("不合格")) invalidWarn++;
+            _fails += Expect("链路没有出现状态不合格告警", invalidWarn, 0);
+            Console.WriteLine("  链路：{0} 个测站｜不合格 {1} 个｜告警 {2} 条", stations, bad, net.Warnings.Count);
+        }
+
         private static int Expect(string label, bool got, bool want)
         {
             bool ok = got == want;
@@ -1963,6 +2027,14 @@ namespace JetForge.Test
         private static int ExpectTrue(string label, bool got)
         {
             return Expect(label, got, true);
+        }
+
+        /// <summary>整数比较（"有几个不合格"这种计数断言）。</summary>
+        private static int Expect(string label, int got, int want)
+        {
+            bool ok = got == want;
+            Console.WriteLine("  {0,-26} 实得 {1,-5} 期望 {2,-5} {3}", label, got, want, ok ? "OK" : "**超差**");
+            return ok ? 0 : 1;
         }
 
         /// <summary>

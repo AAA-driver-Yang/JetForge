@@ -464,6 +464,21 @@ namespace JetForge.Core
             if (r.Outlet != null && n != null && n.OutletStation >= 0)
                 sol.StationTable[n.OutletStation] = r.Outlet;
 
+            // 出口状态合不合格，在**这里**统一查一次。
+            // 放到各个部件里去查，总有一个部件会忘——而忘了的那个正好是会把 0 压力
+            // 一路传下去、最后让"推力 0"看着像设计问题的地方。
+            if (r.Outlet != null)
+            {
+                string why;
+                GasValidity v = r.Outlet.Validate(out why);
+                if (v != GasValidity.Valid)
+                {
+                    string who = n != null && !string.IsNullOrEmpty(n.Part) ? n.Part
+                             : (n != null ? n.Kind.ToString() : "部件");
+                    sol.Warn(string.Format("{0} 出口状态不合格（{1}）：{2}", who, v, why));
+                }
+            }
+
             return r.Outlet != null;
         }
 

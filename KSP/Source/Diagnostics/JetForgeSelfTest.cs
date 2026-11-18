@@ -945,6 +945,38 @@ namespace JetForge.Diagnostics
             }
             catch (Exception e) { Log("逐轴转矩异常: " + e); }
 
+            // 气路契约：坏状态必须说得出是哪一类坏，好状态一个都不许被冤枉。
+            // 这一条查的是"设计点每个测站都合格"——若某天某个部件开始吐 0 压力，
+            // 这里会先炸，而不是等到玩家报"推力为什么是 0"。
+            try
+            {
+                NetworkSolution nw = EngineNetwork.SolveDesign(design);
+                int stations = 0, bad = 0;
+                string firstBad = "";
+                foreach (KeyValuePair<int, GasState> kv in nw.StationTable)
+                {
+                    if (kv.Value == null) continue;
+                    stations++;
+                    string why;
+                    if (kv.Value.Validate(out why) != GasValidity.Valid)
+                    {
+                        bad++;
+                        if (firstBad.Length == 0) firstBad = string.Format("{0}：{1}", kv.Value.Label, why);
+                    }
+                }
+                GasState zeroFlow = GasState.FromTotal(Stations.BypassExit, 101325.0, 288.15, 0.0, FlowRole.Bypass);
+                GasState badP = GasState.FromTotal(Stations.HpcExit, 0.0, 900.0, 40.0, FlowRole.Core);
+                string whyP;
+                badP.Validate(out whyP);
+                Log(string.Format("  气路契约：{0} 个测站｜不合格 {1} 个{2}", stations, bad,
+                    firstBad.Length > 0 ? "｜首个：" + firstBad : ""));
+                Log(string.Format("  断言：设计点测站全部合格 {0}｜零流量仍算合格 {1}｜0 压力被判成 BadPressure {2}",
+                    bad == 0 ? "True" : "False",
+                    zeroFlow.IsValid ? "True" : "False",
+                    badP.Validate(out whyP) == GasValidity.BadPressure ? "True" : "False"));
+            }
+            catch (Exception e) { Log("气路契约异常: " + e); }
+
             // 矢量喷口：偏转方向与力矩方向必须自洽
             // 这里验的是"力偏了、力矩轴对不对"，不是"能不能偏"。
             //
