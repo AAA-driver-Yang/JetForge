@@ -1743,16 +1743,6 @@ namespace JetForge
             }
         }
 
-        private static Material PickMaterial(Part part)
-        {
-            if (part != null)
-                foreach (MeshRenderer r in part.FindModelComponents<MeshRenderer>())
-                    if (r != null && r.sharedMaterial != null) return r.sharedMaterial;
-            Shader s = Shader.Find("KSP/Emissive/Specular");
-            if (s == null) s = Shader.Find("Standard");
-            return s != null ? new Material(s) : null;
-        }
-
         // ---------- 材质 ----------
 
         private static Material _coldMat;

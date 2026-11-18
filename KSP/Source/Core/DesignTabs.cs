@@ -1,4 +1,4 @@
-namespace JetForge.Core
+﻿namespace JetForge.Core
 {
     /// <summary>
     /// 设计器页号。
@@ -31,10 +31,5 @@ namespace JetForge.Core
             "总体", "风扇", "压气机", "涡轮", "燃烧室", "加力", "读数", "性能网格", "剖视"
         };
 
-        public static string NameOf(int tab)
-        {
-            if (tab < 0 || tab >= Names.Length) return "?";
-            return Names[tab];
-        }
     }
 }

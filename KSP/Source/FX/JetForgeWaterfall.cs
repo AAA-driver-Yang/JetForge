@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Reflection;
 using System.Text;
@@ -706,17 +706,6 @@ namespace JetForge.FX
                 return f != null ? f.GetValue(fx) as string : null;
             }
             catch { return null; }
-        }
-
-        private static bool ReadVisible(object fx)
-        {
-            try
-            {
-                FieldInfo f = fx.GetType().GetField("effectVisible",
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                return f != null && (bool)f.GetValue(fx);
-            }
-            catch { return false; }
         }
 
         /// <summary>

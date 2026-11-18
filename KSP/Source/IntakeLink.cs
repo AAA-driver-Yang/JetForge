@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Reflection;
 using JetForge.Core;
@@ -30,33 +30,6 @@ namespace JetForge.KSP
         public static IntakeUnit UnitOf(ModuleJetForgeIntake m)
         {
             return new IntakeUnit(m.Spec, m.FaceDiameter, m.DisplayName, 0.0, m.length);
-        }
-
-        /// <summary>某台发动机附近装着的我们自己的进气道（按距离由近到远排序）。</summary>
-        public static List<ModuleJetForgeIntake> Near(Part enginePart, double maxDistance)
-        {
-            List<ModuleJetForgeIntake> found = new List<ModuleJetForgeIntake>();
-            if (enginePart == null || enginePart.vessel == null) return found;
-
-            double max2 = maxDistance * maxDistance;
-            List<Part> parts = enginePart.vessel.parts;
-            for (int i = 0; i < parts.Count; i++)
-            {
-                Part p = parts[i];
-                if (p == null || p == enginePart) continue;
-                ModuleJetForgeIntake m = p.FindModuleImplementing<ModuleJetForgeIntake>();
-                if (m == null) continue;
-                double d2 = (p.transform.position - enginePart.transform.position).sqrMagnitude;
-                if (d2 <= max2) found.Add(m);
-            }
-            // 近的先算：合计是加权平均，顺序不影响数值，但"最近的先"能让读数的解释更直观。
-            found.Sort(delegate (ModuleJetForgeIntake a, ModuleJetForgeIntake b)
-            {
-                double da = (a.part.transform.position - enginePart.transform.position).sqrMagnitude;
-                double db = (b.part.transform.position - enginePart.transform.position).sqrMagnitude;
-                return da.CompareTo(db);
-            });
-            return found;
         }
 
         /// <summary>

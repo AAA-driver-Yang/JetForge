@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 namespace JetForge.Core
 {
@@ -91,28 +91,6 @@ namespace JetForge.Core
             if (double.IsNaN(dt) || dt <= 0.0) return prevKN;
             double v = prevKN * Math.Exp(-dt / TauSeconds);
             return v < FloorKN ? 0.0 : v;
-        }
-
-        /// <summary>与 <see cref="Step"/> 配套的油耗衰减。</summary>
-        public static double StepFuel(double prevTps, double dt)
-        {
-            if (double.IsNaN(prevTps) || prevTps <= 0.0) return 0.0;
-            if (double.IsNaN(dt) || dt <= 0.0) return prevTps;
-            return prevTps * Math.Exp(-dt / TauSeconds);
-        }
-
-        /// <summary>
-        /// 惰转到只剩某个比例还需要多久（秒）。转速按单一时间常数指数下滑时的闭式解，
-        /// 给状态栏写"还要几秒"用——玩家盯着推力变 0 和看着一个秒数是不一样的体验。
-        /// </summary>
-        public static double SecondsToSpool(double spoolNow, double spoolTarget, double tauSeconds, double fraction)
-        {
-            if (double.IsNaN(spoolNow) || double.IsNaN(spoolTarget) || double.IsNaN(tauSeconds)) return 0.0;
-            if (tauSeconds <= 0.0) return 0.0;
-            double span = spoolNow - spoolTarget;
-            if (span <= 1e-9) return 0.0;
-            if (fraction <= 0.0 || fraction >= 1.0) return 0.0;
-            return -tauSeconds * Math.Log(fraction);
         }
 
         public static string Describe(double fromKN)

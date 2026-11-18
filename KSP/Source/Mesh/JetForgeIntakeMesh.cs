@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using JetForge.Core;
 using UnityEngine;
@@ -210,11 +210,5 @@ namespace JetForge
             }
         }
 
-        /// <summary>进气道零件当前的捕获直径（给质量/造价与面板用，一处口径）。</summary>
-        public static double IntakeCaptureDiameterOf(IntakeSpec spec, double faceDiameter)
-        {
-            IntakeShape s = IntakeGeometry.OfPart(spec, faceDiameter, 0.4);
-            return s.CaptureDiameter;
-        }
     }
 }
