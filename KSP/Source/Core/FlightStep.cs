@@ -18,7 +18,34 @@ namespace JetForge.Core
         /// 真机停车不是断电：N2 从满转速掉到风车要好几秒到十几秒，
         /// 这期间油门推到底也不会重新点着（没有火），只能重新点火。
         /// </summary>
-        Coasting
+        Coasting,
+        /// <summary>
+        /// 转速已经掉到再点火的下限以下：这台机器**彻底停了**，不是"还在溜"。
+        /// 这一档跟 Coasting 的区别是状态本身——滑行期是一段会过去的过渡，
+        /// 而这里已经没有回头路：涡轮功带不转压气机，往燃烧室里倒油只是把油烧在管子里。
+        /// 玩家要做的是重新点火（且得先把转速吹回来，见 <see cref="CoastGate"/>）。
+        /// </summary>
+        Shutdown
+    }
+
+    /// <summary>
+    /// "还能不能救回来"的门槛。放在 Core 里，是因为它决定的是物理状态而不是文案：
+    /// 掉到这个转速以下，再点火只是往燃烧室里倒油，涡轮功连压气机都带不动。
+    /// </summary>
+    public static class CoastGate
+    {
+        /// <summary>
+        /// 再点火转速下限（占设计转速的比例）。真机的空中点火窗口大约是 10~15% N2 —
+        /// 低于这个数，点火器照亮的那点温升还不够抵消转子与压气机的阻力。
+        /// </summary>
+        public const double RelightFloorSpool = 0.12;
+
+        /// <summary>这个转速还救得回来吗。</summary>
+        public static bool Recoverable(double spool)
+        {
+            if (double.IsNaN(spool) || double.IsInfinity(spool)) return false;
+            return spool > RelightFloorSpool;
+        }
     }
 
     /// <summary>一帧的结算结果。模块只负责把它写进 KSP 的字段里。</summary>
@@ -58,6 +85,9 @@ namespace JetForge.Core
 
         /// <summary>这一帧是不是"火已经灭了、转子还在转"。</summary>
         public bool Coasting { get { return Mode == FlightMode.Coasting; } }
+
+        /// <summary>这一帧是不是"转速掉到底、彻底停车了"（要重新点火）。</summary>
+        public bool ShutDown { get { return Mode == FlightMode.Shutdown; } }
 
         /// <summary>转子转速（0~1，按换算转速比例）。停车时它往下掉，不是一下变 0。</summary>
         public double Spool;
@@ -151,8 +181,13 @@ namespace JetForge.Core
                 if (spool < coastSpool) spool = coastSpool;
 
                 bool coasting = spool > coastSpool + 0.01;
-                r.Mode = coasting ? FlightMode.Coasting
-                                  : (ignited ? FlightMode.Flameout : FlightMode.NotIgnited);
+                // 溜到底了：转速已经低于再点火下限，这台机器不再"在溜"，而是"停了"。
+                // 判据只认 ignited——没点过火的机器在停机坪上 spool 本来就是 0，
+                // 不能因此报"已停车"（它从来就没着过）。
+                bool dead = !coasting && ignited && !CoastGate.Recoverable(spool);
+                r.Mode = dead ? FlightMode.Shutdown
+                              : (coasting ? FlightMode.Coasting
+                                          : (ignited ? FlightMode.Flameout : FlightMode.NotIgnited));
                 r.Throttle = spool;
                 r.Spool = spool;
                 r.Bridge = StockBridge.Compute(0.0, 0.0, r.Command);

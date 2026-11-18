@@ -96,7 +96,23 @@ namespace JetForge.Core
         /// 为什么不直接把 Shock 设成缺省：两套模型在 M2 上差得很多（皮托 0.72 对 0.93），
         /// 一换，所有超声速预设的推力会集体掉一截。这种"改物理"的事得让玩家自己按下按钮。
         /// </summary>
+        /// <summary>
+        /// 超声速段用哪套模型算总压恢复。
+        ///
+        /// **自定义进气道（有 <see cref="Shape"/> 的）一律走 Shock**——这是 <see cref="Resolved"/> 里强制的，
+        /// 因为经验曲线回答不了"我这个锥角在这个马赫下会不会脱体"。
+        /// 剩下的 Empirical（缺省）只服务两种历史对象：没装进气道零件时的兜底口径、以及原版件
+        /// （原版件的性能模型是它自己的 machCurve，走 `StockIntakeBridge`）。
+        /// </summary>
         public RecoveryModel Model = RecoveryModel.Empirical;
+
+        /// <summary>
+        /// 3D 型线（自定义进气道才有；原版件与老存档为 null）。
+        ///
+        /// 给了它，捕获面积/喉道比/压缩角/弯曲角**全部从型线上量**，<see cref="Kind"/> 不再参与计算——
+        /// 型式是"原版件的老说法"，自己画出来的进气道不该再被塞进四个模板里。
+        /// </summary>
+        public IntakeProfile Shape = null;
 
         public IntakeSpec Clone() { return (IntakeSpec)MemberwiseClone(); }
 
@@ -111,6 +127,18 @@ namespace JetForge.Core
         public IntakeSpec Resolved()
         {
             IntakeSpec r = Clone();
+            // 有型线就以型线为准：捕获面积、喉道比、弯曲角全从几何量出来，型式和那几个比例栏都不再算数。
+            // 等价口径取"等面积圆"，这样 `ThroatAreaOf` 那套 πr²·喉道比 的老口径仍然算出同一块喉道面积，
+            // 下游（流量、壅塞判据、质量）一行都不用改，而读数会跟着型线走。
+            if (r.Shape != null && r.Shape.Sections != null && r.Shape.Sections.Count >= IntakeProfile.MinSections)
+            {
+                double cap = r.Shape.EquivalentCaptureDiameter;
+                double tr = r.Shape.ThroatRatio;
+                if (cap > 1e-4) r.CaptureDiameter = cap;
+                if (tr > 0.05) r.ThroatRatio = Math.Min(tr, 1.2);
+                r.DuctBendDeg = r.Shape.BendDeg;
+                r.Model = RecoveryModel.Shock;
+            }
             if (r.FaceMachDesign <= 0.0) r.FaceMachDesign = DefaultFaceMach(r.Kind);
             if (r.ThroatRatio <= 0.0) r.ThroatRatio = DefaultThroatRatio(r.Kind);
             return r;
@@ -323,13 +351,38 @@ namespace JetForge.Core
         /// 激波挂住了没有。挂不住 = 未起动/亚临界：气流在唇口外就怂了，多余的那部分流量只能溢掉。
         /// Empirical 模式恒 true（那条曲线里没有"起动"这个概念，别凭空给老口径加戏）。
         /// </summary>
+        /// <summary>有自己画的型线吗（自定义进气道）。有的话型式、几个比例栏都不再参与计算。</summary>
+        public static bool HasProfile(IntakeSpec spec)
+        {
+            return spec != null && spec.Shape != null && spec.Shape.Sections != null &&
+                   spec.Shape.Sections.Count >= IntakeProfile.MinSections;
+        }
+
+        /// <summary>
+        /// 这套进气道的压缩角（度，总转角）。有型线就从内壁量出来，没有才退回"按型式与设计马赫估"。
+        /// 性能与起动判定都必须走这一个入口——两处各算一个角，就会出现"面板说没脱体、解算器说脱体"。
+        /// </summary>
+        public static double CompressionAngle(IntakeSpec spec, double designMach)
+        {
+            if (HasProfile(spec)) return spec.Shape.CompressionDeg;
+            return RampHalfAngleDeg(spec != null ? spec.Kind : IntakeKind.Axial, designMach);
+        }
+
+        /// <summary>压缩级数（=几道斜激波）。型线看内壁折点，老口径看型式（斜板两级、别的单级）。</summary>
+        public static int CompressionStageCount(IntakeSpec spec)
+        {
+            if (HasProfile(spec)) return Math.Min(Math.Max(spec.Shape.CompressionStages, 1), 3);
+            if (spec == null) return 1;
+            return spec.Kind == IntakeKind.Ramp ? 2 : 1;
+        }
+
         public static bool Started(IntakeSpec spec, double mach, double designMach)
         {
             IntakeSpec sp = (spec ?? new IntakeSpec()).Resolved();
             if (sp.Model != RecoveryModel.Shock || mach <= 1.0) return true;
-            if (sp.Kind == IntakeKind.Pitot) return true;   // 只吃正激波，没有"脱体"这回事
-            double md = GasState.IsFinite(designMach) && designMach > 1.0 ? designMach : mach;
-            double half = RampHalfAngleDeg(sp.Kind, md);
+            if (!HasProfile(sp) && sp.Kind == IntakeKind.Pitot) return true;   // 只吃正激波，没有"脱体"这回事
+            double half = CompressionAngle(sp, designMach);
+            if (half <= 1e-6) return true;                                     // 没有压缩面就没有脱体
             double thetaMax = Shock.MaxDeflectionDeg(mach);
             return thetaMax > 1e-3 && half <= thetaMax;
         }
@@ -351,7 +404,8 @@ namespace JetForge.Core
             if (!GasState.IsFinite(mach) || mach <= 1.0) return duct;
 
             double md = GasState.IsFinite(designMach) && designMach > 1.0 ? designMach : mach;
-            double half = RampHalfAngleDeg(sp.Kind, md);
+            double half = CompressionAngle(sp, md);
+            int stages = CompressionStageCount(sp);
             // 脱体：正激波 + 溢流/分离的额外损失。
             // 那个额外损失必须随马赫长出来：M→1 时正激波本身几乎没有损失，
             // 写死 0.92 会让 0.999→1.001 之间凭空跳掉 8%（面板上滑一下马赫就掉一格恢复）。
@@ -359,7 +413,24 @@ namespace JetForge.Core
             double bow = Shock.NormalShockPtRatio(mach) * bowPenalty;
             double pt;
 
-            if (sp.Kind == IntakeKind.Pitot)
+            if (HasProfile(sp))
+            {
+                // 自己画的进气道：形状说了算，型式不再参与。
+                // 有中心体且只有一个折点 → 按锥激波算（轴对称件就是一根锥）；
+                // 多折点或扁口（上下唇各一道斜板）→ 按多级斜压缩算。
+                if (!Started(sp, mach, md)) pt = bow;
+                else if (sp.Shape.HasSpinner && stages <= 1)
+                {
+                    double m2, cone = Shock.ConeShockPtRatio(mach, half, out m2);
+                    pt = cone < 0.0 ? bow : cone * Shock.NormalShockPtRatio(m2);
+                }
+                else
+                {
+                    double mAt, ratio;
+                    pt = Shock.CompressionsTotal(mach, half, stages, out mAt, out ratio) ? ratio : bow;
+                }
+            }
+            else if (sp.Kind == IntakeKind.Pitot)
             {
                 pt = Shock.NormalShockPtRatio(mach);
             }

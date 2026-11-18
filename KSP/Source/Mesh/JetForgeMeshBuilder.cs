@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text;
 using JetForge.Core;
@@ -1978,7 +1978,7 @@ namespace JetForge
         public static string DescribeCentering(Mesh m, EngineDesignData d)
         {
             if (m == null) return "居中：没有网格";
-            float half = Mathf.Max((float)d.Length, 0.4f) * 0.5f;
+            float half = Mathf.Max((float)d.EffectiveLength, 0.4f) * 0.5f;
             float lo = m.bounds.min.y, hi = m.bounds.max.y;
             float mid = (lo + hi) * 0.5f;
             return string.Format("居中：外形 y {0:F2}~{1:F2}（长 {2:F2}）｜零件原点偏轴 {3:F2} m｜对接点 ±{4:F2}（±½L）",

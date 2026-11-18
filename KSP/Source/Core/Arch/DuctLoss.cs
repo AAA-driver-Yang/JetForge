@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 namespace JetForge.Core
 {
@@ -139,7 +139,7 @@ namespace JetForge.Core
             diameter = Math.Max(d != null && d.Fan != null ? d.Fan.Diameter * 0.55 : 0.0, 0.06);
         }
 
-        private static double Len(EngineDesignData d) { return d != null ? d.Length : 0.0; }
+        private static double Len(EngineDesignData d) { return d != null ? d.EffectiveLength : 0.0; }
 
         private static double Dia(EngineDesignData d)
         {

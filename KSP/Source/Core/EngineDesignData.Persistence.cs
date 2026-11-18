@@ -22,6 +22,9 @@ namespace JetForge.Core
             node.SetValue("inletDiameter", F(InletDiameter), true);
             node.SetValue("nacelleDiameter", F(NacelleDiameter), true);
             node.SetValue("length", F(Length), true);
+            // 长度现在按部件算（Core/Arch/EngineLength.cs）；`length` 这一份只是"手填兜底值"。
+            // 单独存一个开关：老存档里没有它 = 默认按部件算，于是老机器一读进来就换成算出来的长度。
+            node.SetValue("lengthAuto", LengthAuto ? "1" : "0", true);
             node.SetValue("coreInletDiameter", F(CoreInletDiameter), true);
             node.SetValue("shaftCount", ShaftCount.ToString(), true);
             node.SetValue("designMach", F(DesignMach), true);
@@ -145,6 +148,7 @@ namespace JetForge.Core
             d.InletDiameter = GetD(node, "inletDiameter", d.InletDiameter);
             d.NacelleDiameter = GetD(node, "nacelleDiameter", 0.0);
             d.Length = GetD(node, "length", d.Length);
+            d.LengthAuto = GetB(node, "lengthAuto", true);
             d.CoreInletDiameter = GetD(node, "coreInletDiameter", 0.0);
             d.ShaftCount = (int)GetD(node, "shaftCount", 2);
             d.DesignMach = GetD(node, "designMach", 0.0);
@@ -263,8 +267,15 @@ namespace JetForge.Core
         private static bool GetB(ConfigNode n, string key, bool def)
         {
             string s = n.GetValue(key);
+            if (string.IsNullOrEmpty(s)) return def;
             bool v;
-            return s != null && bool.TryParse(s, out v) ? v : def;
+            if (bool.TryParse(s, out v)) return v;
+            // 存档里同时出现过 "1"/"0"（我们自己写的）与 "True"/"False"（KSP 的 bool 字段）：
+            // 只认 bool.TryParse 的话 "0" 会静默落回缺省值——一个"关掉的开关自己又打开了"的坑。
+            double d;
+            if (double.TryParse(s, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out d)) return d > 0.5;
+            return def;
         }
 
         private static T ParseEnum<T>(string s, T def)

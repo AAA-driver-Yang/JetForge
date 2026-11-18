@@ -98,19 +98,15 @@ namespace JetForge.UI
             GUILayout.EndHorizontal();
             Row("  " + HintOf(sp.Kind));
 
-            // ---- 超声速模型 ----
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("超声速模型", GUILayout.Width(90f));
-            bool empirical = sp.Model == RecoveryModel.Empirical;
-            if (GUILayout.Toggle(empirical, "经验曲线", GUILayout.Width(100f))) sp.Model = RecoveryModel.Empirical;
-            if (GUILayout.Toggle(!empirical, "真激波", GUILayout.Width(100f))) sp.Model = RecoveryModel.Shock;
-            GUILayout.EndHorizontal();
+            // ---- 超声速模型：自定义进气道只有真激波，不给选项 ----
+            // 经验曲线（MIL-E-5008B）是"从一堆真机读数上拟合出来的平均线"，
+            // 它不能告诉你"你这个锥角在这台机器上会不会脱体"——而这正是自定义进气道最该知道的事。
+            // 所以这里没有开关：Model 一律 Shock，型式只决定几何形状，性能全走激波解。
+            sp.Model = RecoveryModel.Shock;
             double dm = Intake.DesignMachOf(sp, double.NaN);
-            Row(sp.Model == RecoveryModel.Shock
-                ? string.Format("  真激波：压缩角 {0:F1}°（按设计 M{1:F2} 定）｜M2 的 θmax {2:F1}°、M1.5 只有 {3:F1}°，超了就脱体",
-                    Intake.RampHalfAngleDeg(sp.Kind, dm), dm,
-                    Shock.MaxDeflectionDeg(2.0), Shock.MaxDeflectionDeg(1.5))
-                : "  经验曲线：MIL-E-5008B 拟合，Ma1.5 以上明显偏乐观（真激波会低一截）");
+            Row(string.Format("  真激波：压缩角 {0:F1}°（按设计 M{1:F2} 定）｜M2 的 θmax {2:F1}°、M1.5 只有 {3:F1}°，超了就脱体",
+                Intake.RampHalfAngleDeg(sp.Kind, dm), dm,
+                Shock.MaxDeflectionDeg(2.0), Shock.MaxDeflectionDeg(1.5)));
 
             // ---- 几何与损失 ----
             Slider("捕获直径 m", 0.0, 3.0, ref sp.CaptureDiameter, "F2", "（0 = 缺省 0.6 m）");

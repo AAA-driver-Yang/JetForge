@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text;
 using JetForge.Core;
@@ -531,7 +531,13 @@ namespace JetForge.UI
             if (Slider("机匣进气口直径 a", ref _edit.InletDiameter, 0.2f, 3.0f, "F2", " m", true)) { }
             GUILayout.Label("  这是发动机自己的进气口尺寸（机匣口径），决定唇口对接多大。"
                             + "进气道是独立零件：捕获面积、喉道、型式、迎角都在零件面板里改。");
-            if (Slider("整机长度", ref _edit.Length, 0.5f, 10.0f, "F2", " m", true)) { }
+            // 整机长度不再是滑杆：它是从各部件（风扇/压气机几级、涡轮几级、燃烧室多长、有没有加力）
+// 加出来的，改任何一件都会让它跟着变。想让它变长，去改那件——不是改这个数。
+            GUILayout.Label(string.Format("整机长度 {0:F2} m（按部件算出，不能直接设）",
+                _edit.EffectiveLength));
+            GUILayout.Label("  " + JetForge.Core.EngineLength.Breakdown(_edit));
+            GUILayout.Label("  长度进物理：管道摩擦（L/D → 总压损失）、质量、造价、外形。"
+                            + "把压气机从 17 级改成 9 级，机器会真的短两米、管道损失跟着小。");
             if (Slider("核心机进口直径（0=自动）", ref _edit.CoreInletDiameter, 0.0f, 2.0f, "F2", " m", true)) { }
             if (Slider("设计马赫", ref _edit.DesignMach, 0.0f, 2.5f, "F2", "", true)) { }
             if (Slider("设计高度", ref _edit.DesignAlt, 0.0f, 20000.0f, "F0", " m", true)) { }
@@ -855,7 +861,7 @@ namespace JetForge.UI
             GUILayout.Label(string.Format(
                 "管道损失　进气 {0:P2}｜核心 {1:P2}｜排气 {2:P2}｜外涵 {3:P2}（整机 {4:F2} m）",
                 _preview.DuctInletLoss, _preview.DuctCoreLoss, _preview.DuctExhaustLoss,
-                _preview.DuctBypassLoss, _edit.Length));
+                _preview.DuctBypassLoss, _edit.EffectiveLength));
             GUILayout.Space(3f);
             Row("T3", _preview.T3, "K", "F0");
             Row("T4", _preview.T4, "K", "F0");
@@ -1100,7 +1106,7 @@ namespace JetForge.UI
         {
             { "技术年代", "决定一整组常数：材料耐温、压气机与涡轮效率、燃烧室压损、造价。同一份几何换个年代，性能会差一截。" },
             { "机匣进气口直径 a", "发动机机匣自己的进气口径（唇口对接那一圈）。进气道零件的捕获面积由零件决定，不在这里。" },
-            { "整机长度", "唇口到喷口的总长。决定管道摩擦损失（越长的进排气管道压得越低）、质量与外形。" },
+            { "整机长度", "唇口到喷口的总长。按各部件 axial 尺寸自动算出（不能直接设）：压气机/涡轮每级加长、燃烧室更长，机器就更长；长度进管道摩擦、质量与外形。" },
             { "核心机进口直径（0=自动）", "压气机进口直径。0 = 按设计点流量与面马赫 0.5 自动反算。" },
             { "设计马赫", "标定点马赫。冲压升温、进气总压恢复、换算流量都按它算——不是飞行时的马赫。" },
             { "设计高度", "标定点高度，ISA 温度压力从这里取。改它会把整台机器的标定点搬到天上。" },

@@ -271,7 +271,35 @@ namespace JetForge.Core
         /// 整台机器会细 25%——所谓"像根棍"。所以外形另有一个口径，只影响建模。
         /// </summary>
         public double NacelleDiameter = 0.0;
+        /// <summary>
+        /// 手工指定的整机长度（米）。**只在 <see cref="LengthAuto"/> = false 时生效。**
+        ///
+        /// 以前这是玩家拧的主参数，可它跟各部件（压气机几级、涡轮几级、燃烧室多长）毫无关系：
+        /// 把 17 级压气机改成 9 级，长度还写着 5.2 m，于是凭空多出两米管道、推力凭空掉一个点。
+        /// 现在缺省由 <see cref="EngineLength.Estimate"/> 按部件加出来，
+        /// 这个字段退化成"存档里那份旧值"与"玩家确实想硬指定"两种用途。
+        /// </summary>
         public double Length = 3.0;
+
+        /// <summary>
+        /// 长度是否按部件自动算（缺省 true）。关掉它才会用 <see cref="Length"/> 里的手填值——
+        /// 留给"我知道真机多长、懒得按级数标定"的场合，但界面上不再给滑杆。
+        /// </summary>
+        public bool LengthAuto = true;
+
+        /// <summary>
+        /// **真正生效的整机长度。** 全工程算物理、算质量、算网格、算管道摩擦都该读它，
+        /// 而不是直接读 <see cref="Length"/>——后者只是一份可能过期的存档值。
+        /// </summary>
+        public double EffectiveLength
+        {
+            get
+            {
+                if (!LengthAuto) return Length > EngineLength.MinLength ? Length : EngineLength.MinLength;
+                double v = EngineLength.Estimate(this);
+                return v < EngineLength.MinLength ? EngineLength.MinLength : v;
+            }
+        }
         /// <summary>&lt;=0 表示由压气机叶尖直径推。</summary>
         public double CoreInletDiameter = 0.0;
 

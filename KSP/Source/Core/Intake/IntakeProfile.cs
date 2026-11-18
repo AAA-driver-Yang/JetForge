@@ -1,0 +1,495 @@
+using System;
+using System.Collections.Generic;
+
+namespace JetForge.Core
+{
+    /// <summary>
+    /// 进气道的截面形状。
+    ///
+    /// 以前一件进气道只有"型式"（皮托/轴对称/斜板/锥体）+ 三个比例数字，全是圆截面的变体——
+    /// 想画一个"下唇包着机身、上唇是斜板、中段被压成扁椭圆"的进气口，模型里根本没有词。
+    /// 这里改成：进气道是一条沿轴排开的截面序列，每个截面自己带形状、尺寸、偏移。
+    /// 各截面之间双线性插值出事曲面，所以扁的、方的、偏到一边去的、拐弯的 S 形都能画出来。
+    /// </summary>
+    public enum IntakeSectionShape
+    {
+        /// <summary>正圆（宽=高时就是圆）。</summary>
+        Circle = 0,
+
+        /// <summary>椭圆（宽高不等）。</summary>
+        Ellipse = 1,
+
+        /// <summary>超椭圆：|x/a|^n+|y/b|^n=1。n=4 是"方中带圆"，n 越大越方。</summary>
+        Superellipse = 2,
+    }
+
+    /// <summary>
+    /// 进气道的一个截面（气道的**内壁**，不含外罩：外罩按壁厚往外长）。
+    ///
+    /// 坐标：X 沿轴向后（0 = 进气口平面），Y 向上，Z 向右（和 KSP 一致，Y 是上下）。
+    /// 六自由度都在这：X（轴向位置）、Y/Z（横向偏移，摆出 S 形或侧置进气口）、
+    /// 宽/高（截面尺寸，各自独立 → 扁口）、圆角指数（方的还是圆的）。
+    /// </summary>
+    public sealed class IntakeSection
+    {
+        /// <summary>轴向位置（米，从进气口平面的中心算）。必须严格递增。</summary>
+        public double X = 0.0;
+
+        /// <summary>截面全宽（米，Z 方向）。</summary>
+        public double Width = 0.6;
+
+        /// <summary>截面全高（米，Y 方向）。</summary>
+        public double Height = 0.6;
+
+        /// <summary>垂直偏移（米，向上为正）。</summary>
+        public double OffsetY = 0.0;
+
+        /// <summary>横向偏移（米，向右为正）。</summary>
+        public double OffsetZ = 0.0;
+
+        /// <summary>圆角指数（2 = 椭圆，4 = 方中带圆，8 = 接近矩形）。</summary>
+        public double Exponent = 2.0;
+
+        /// <summary>形状选择：Circle/Ellipse 按宽高画椭圆，Superellipse 用 <see cref="Exponent"/>。</summary>
+        public IntakeSectionShape Shape = IntakeSectionShape.Circle;
+
+        /// <summary>壁厚（米）。外罩 = 内壁往法向长出去一个壁厚；不填按截面尺寸的 3%。</summary>
+        public double Wall = 0.0;
+
+        public IntakeSection() { }
+
+        public IntakeSection(double x, double width, double height)
+        {
+            X = x; Width = width; Height = height;
+        }
+
+        public IntakeSection Clone()
+        {
+            return new IntakeSection
+            {
+                X = X, Width = Width, Height = Height,
+                OffsetY = OffsetY, OffsetZ = OffsetZ,
+                Exponent = Exponent, Shape = Shape, Wall = Wall,
+            };
+        }
+
+        /// <summary>实际用的圆角指数：Circle/Ellipse 一律 2。</summary>
+        public double EffectiveExponent
+        {
+            get
+            {
+                if (Shape != IntakeSectionShape.Superellipse) return 2.0;
+                return Math.Min(Math.Max(Exponent, 2.0), 16.0);
+            }
+        }
+
+        /// <summary>这块截面的流通面积（平方米）。超椭圆有闭式解，不用数值积分。</summary>
+        public double Area
+        {
+            get
+            {
+                double w = Math.Max(Width, 1e-4) * 0.5;
+                double h = Math.Max(Height, 1e-4) * 0.5;
+                double n = EffectiveExponent;
+                if (n <= 2.0001) return Math.PI * w * h;          // 椭圆
+                return 4.0 * w * h * SuperellipseFactor(n);
+            }
+        }
+
+        /// <summary>湿周长（米，内壁一圈）。超椭圆用等面积椭圆的 Ramanujan 近似，误差 &lt;1%，够算摩擦与质量。</summary>
+        public double Perimeter
+        {
+            get
+            {
+                double w = Math.Max(Width, 1e-4) * 0.5;
+                double h = Math.Max(Height, 1e-4) * 0.5;
+                double n = EffectiveExponent;
+                if (n > 2.0001)
+                {
+                    // 同面积椭圆：a·b = w·h/√(1/π·4·factor) —— 先把超椭圆折成等面积椭圆再量周长
+                    double k = Math.Sqrt(SuperellipseFactor(n) * 4.0 / Math.PI);
+                    w *= k; h *= k;
+                }
+                double a = Math.Max(w, h), b = Math.Min(w, h);
+                double t = (a - b) / (a + b);
+                return Math.PI * (a + b) * (1.0 + 3.0 * t * t / (10.0 + Math.Sqrt(4.0 - 3.0 * t * t)));
+            }
+        }
+
+        /// <summary>壁厚：没填按截面平均尺寸的 3%，再夹到 1 mm~5 cm。</summary>
+        public double EffectiveWall
+        {
+            get
+            {
+                if (Wall > 0.0) return Math.Min(Wall, 0.20);
+                double mean = 0.5 * (Width + Height);
+                return Math.Min(Math.Max(mean * 0.03, 0.001), 0.05);
+            }
+        }
+
+        /// <summary>
+        /// 超椭圆面积系数：area = 4ab·Γ(1+1/n)²/Γ(1+2/n) ÷ (4ab) —— 这里直接给 Γ 那一项。
+        /// n=2 时 = π/4。写成静态是为了让 <see cref="Area"/> 与测试能各自调用。
+        /// </summary>
+        internal static double SuperellipseFactor(double n)
+        {
+            double g1 = Gamma(1.0 + 1.0 / n);
+            double g2 = Gamma(1.0 + 2.0 / n);
+            return g1 * g1 / g2;
+        }
+
+        /// <summary>Lanczos 近似的 Γ(x)（x&gt;0），7 项、双精度误差 &lt;1e-12，够用。</summary>
+        internal static double Gamma(double x)
+        {
+            if (x <= 0.0) return double.NaN;
+            double[] c =
+            {
+                0.99999999999980993, 676.5203681218851, -1259.1392167224028,
+                771.32342877765313, -176.61502916214059, 12.507343278686905,
+                -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7,
+            };
+            if (x < 0.5) return Math.PI / (Math.Sin(Math.PI * x) * Gamma(1.0 - x));
+            x -= 1.0;
+            double a = c[0];
+            double t = x + 7.5;
+            for (int i = 1; i < 9; i++) a += c[i] / (x + i);
+            return Math.Sqrt(2.0 * Math.PI) * Math.Pow(t, x + 0.5) * Math.Exp(-t) * a;
+        }
+    }
+
+    /// <summary>
+    /// 一条进气道型线：一串截面 + 一根中心体（可选）。
+    ///
+    /// 性能要的东西全部从这条型线上**量**出来，不再由"型式"决定：
+    ///   捕获面积 = 第一个截面；喉道面积 = 所有截面里最小的那个；出口面积 = 最后一个截面；
+    ///   压缩角 = 内壁从捕获到喉道转过的角度 + 中心体的半锥角；
+    ///   弯曲角 = 各截面中心偏移连起来的折线角。
+    /// 所以"把唇口那个截面缩小一点"这件事会同时改图、改流量、改激波级数，不需要再去动别的数字。
+    /// </summary>
+    public sealed class IntakeProfile
+    {
+        public const int MinSections = 2;
+        public const int MaxSections = 24;
+
+        public List<IntakeSection> Sections = new List<IntakeSection>();
+
+        /// <summary>中心体从前端面往后延伸的长度（米）。0 = 没有中心体（皮托/轴对称壳）。</summary>
+        public double SpinnerLength = 0.0;
+
+        /// <summary>中心体最大半径 / 进气口半高。1 = 把口堵满。</summary>
+        public double SpinnerRadiusRatio = 0.0;
+
+        /// <summary>中心体半锥角（度）。实际量出来的压角用它的一半（锥面转半角、侧板再转半角）。</summary>
+        public double SpinnerHalfAngleDeg = 8.0;
+
+        /// <summary>中心体顶点到口的轴向距离（米）：0 = 顶点就在口平面上。</summary>
+        public double SpinnerTipX = 0.0;
+
+        /// <summary>一件缺省的进气道：直筒 + 一点收缩，形状跟老"轴对称"差不多。</summary>
+        public static IntakeProfile Default(double length, double captureDiameter)
+        {
+            double d = captureDiameter > 0.0 ? captureDiameter : 0.6;
+            double L = length > 0.0 ? length : 1.0;
+            IntakeProfile p = new IntakeProfile();
+            p.Sections.Add(new IntakeSection(0.0, d, d));
+            p.Sections.Add(new IntakeSection(L, d * 0.92, d * 0.92));
+            return p;
+        }
+
+        public bool HasSpinner { get { return SpinnerLength > 1e-4 && SpinnerRadiusRatio > 1e-3; } }
+
+        public IntakeProfile Clone()
+        {
+            IntakeProfile p = new IntakeProfile
+            {
+                SpinnerLength = SpinnerLength,
+                SpinnerRadiusRatio = SpinnerRadiusRatio,
+                SpinnerHalfAngleDeg = SpinnerHalfAngleDeg,
+                SpinnerTipX = SpinnerTipX,
+            };
+            for (int i = 0; i < Sections.Count; i++) p.Sections.Add(Sections[i].Clone());
+            return p;
+        }
+
+        /// <summary>合法性检查。返回 false 时 <paramref name="why"/> 里是给人看的中文原因。</summary>
+        public bool Validate(out string why)
+        {
+            if (Sections == null || Sections.Count < MinSections)
+            {
+                why = string.Format("型线至少要 {0} 个截面（现在 {1} 个），一个截面的气道没有长度", MinSections,
+                    Sections == null ? 0 : Sections.Count);
+                return false;
+            }
+            if (Sections.Count > MaxSections)
+            {
+                why = string.Format("截面最多 {0} 个（现在 {1} 个）", MaxSections, Sections.Count);
+                return false;
+            }
+            for (int i = 0; i < Sections.Count; i++)
+            {
+                IntakeSection s = Sections[i];
+                if (s == null) { why = string.Format("第 {0} 个截面是空的", i); return false; }
+                if (!Finite(s.X) || !Finite(s.Width) || !Finite(s.Height) ||
+                    !Finite(s.OffsetY) || !Finite(s.OffsetZ))
+                {
+                    why = string.Format("第 {0} 个截面有非有限数（NaN/Inf）", i);
+                    return false;
+                }
+                if (s.Width <= 0.0 || s.Height <= 0.0)
+                {
+                    why = string.Format("第 {0} 个截面尺寸不是正数（{1:F2}×{2:F2} m），截面面积为 0 → 气道断开了", i, s.Width, s.Height);
+                    return false;
+                }
+                if (i > 0 && s.X <= Sections[i - 1].X + 1e-6)
+                {
+                    why = string.Format("第 {0} 个截面的轴向位置 {1:F3} m 没有比前一个（{2:F3} m）更靠后：截面必须按顺序排",
+                        i, s.X, Sections[i - 1].X);
+                    return false;
+                }
+            }
+            if (!Finite(SpinnerLength) || SpinnerLength < 0.0)
+            {
+                why = "中心体长度不是非负数";
+                return false;
+            }
+            why = "";
+            return true;
+        }
+
+        private static bool Finite(double v) { return !double.IsNaN(v) && !double.IsInfinity(v); }
+
+        // ---------- 量出来的几何 ----------
+
+        public double Length
+        {
+            get
+            {
+                if (Sections == null || Sections.Count < 2) return 0.0;
+                return Sections[Sections.Count - 1].X - Sections[0].X;
+            }
+        }
+
+        /// <summary>捕获面积（第一个截面）。</summary>
+        public double CaptureArea { get { return Sections != null && Sections.Count > 0 ? Sections[0].Area : 0.0; } }
+
+        /// <summary>出口面积（最后一个截面）。</summary>
+        public double ExitArea
+        {
+            get { return Sections != null && Sections.Count > 0 ? Sections[Sections.Count - 1].Area : 0.0; }
+        }
+
+        /// <summary>喉道截面下标（面积最小的那个）。</summary>
+        public int ThroatIndex
+        {
+            get
+            {
+                if (Sections == null || Sections.Count == 0) return 0;
+                int k = 0;
+                double a = double.MaxValue;
+                for (int i = 0; i < Sections.Count; i++)
+                {
+                    double s = Sections[i].Area;
+                    if (s < a) { a = s; k = i; }
+                }
+                return k;
+            }
+        }
+
+        public double ThroatArea
+        {
+            get
+            {
+                if (Sections == null || Sections.Count == 0) return 0.0;
+                return Sections[ThroatIndex].Area;
+            }
+        }
+
+        /// <summary>喉道/捕获。这个数直接就是老模型里的 <c>ThroatRatio</c>。</summary>
+        public double ThroatRatio
+        {
+            get
+            {
+                double c = CaptureArea;
+                return c > 1e-9 ? ThroatArea / c : 0.0;
+            }
+        }
+
+        /// <summary>等面积圆直径（米）——给"口径"这种只认单个数字的地方用。</summary>
+        public double EquivalentCaptureDiameter
+        {
+            get
+            {
+                double a = CaptureArea;
+                return a > 0.0 ? 2.0 * Math.Sqrt(a / Math.PI) : 0.0;
+            }
+        }
+
+        /// <summary>
+        /// 压缩角：从捕获截面走到喉道，气道内壁转过多少度（折成"总转角"，与激波模型的口径一致）。
+        ///
+        /// 轴对称进气道这是外压缩锥的半锥角；扁口二维进气道这是上下唇的斜板角；
+        /// 两者相加就是那道斜激波要吃掉的转角。没有中心体时只算内壁收缩。
+        /// </summary>
+        public double CompressionDeg
+        {
+            get
+            {
+                if (Sections == null || Sections.Count < 2) return 0.0;
+                int k = ThroatIndex;
+                if (k == 0) k = 1;
+                IntakeSection a = Sections[0], b = Sections[k];
+                double dx = b.X - a.X;
+                if (dx <= 1e-6) return 0.0;
+                // 用"半高"当特征半径：扁口看的是上下唇的收缩，不是等效圆
+                double r0 = Math.Max(a.Height * 0.5, 1e-4);
+                double r1 = Math.Max(b.Height * 0.5, 1e-4);
+                double cowl = Math.Atan2(Math.Max(r0 - r1, 0.0), dx) * 180.0 / Math.PI;
+                double spin = HasSpinner ? Math.Min(Math.Abs(SpinnerHalfAngleDeg), 30.0) : 0.0;
+                return Math.Min(cowl + spin, 45.0);
+            }
+        }
+
+        /// <summary>
+        /// 压缩级数：内壁转角在某段上明显变陡的地方算一级。
+        /// 为什么要分级：两级 6.5° 比一级 13° 省总压（激波弱、熵增小），
+        /// 把"内壁有几个折点"直接变成"有几道斜激波"是最省事的物理映射。
+        /// </summary>
+        public int CompressionStages
+        {
+            get
+            {
+                if (Sections == null || Sections.Count < 3) return 1;
+                int k = ThroatIndex;
+                if (k < 2) return 1;
+                int stages = 1;
+                double prev = SegmentAngle(0, 1);
+                for (int i = 1; i < k; i++)
+                {
+                    double cur = SegmentAngle(i, i + 1);
+                    if (cur > prev * 1.35 + 0.75) stages++;   // 变陡 35%（且至少多半度）算一个折点
+                    prev = cur;
+                }
+                return Math.Min(stages, 3);
+            }
+        }
+
+        /// <summary>第 [i, i+1] 段内壁的收缩角（度，正值表示往里收）。</summary>
+        public double SegmentAngle(int i, int j)
+        {
+            if (Sections == null || j >= Sections.Count || i < 0) return 0.0;
+            IntakeSection a = Sections[i], b = Sections[j];
+            double dx = b.X - a.X;
+            if (dx <= 1e-6) return 0.0;
+            double r0 = Math.Max(a.Height * 0.5, 1e-4);
+            double r1 = Math.Max(b.Height * 0.5, 1e-4);
+            return Math.Atan2(Math.Max(r0 - r1, 0.0), dx) * 180.0 / Math.PI;
+        }
+
+        /// <summary>管道弯曲角（度）：各截面中心连线转过的角度之和。</summary>
+        public double BendDeg
+        {
+            get
+            {
+                if (Sections == null || Sections.Count < 3) return 0.0;
+                double total = 0.0;
+                for (int i = 1; i < Sections.Count - 1; i++)
+                {
+                    double ax = Sections[i].X - Sections[i - 1].X;
+                    double ay = Sections[i].OffsetY - Sections[i - 1].OffsetY;
+                    double az = Sections[i].OffsetZ - Sections[i - 1].OffsetZ;
+                    double bx = Sections[i + 1].X - Sections[i].X;
+                    double by = Sections[i + 1].OffsetY - Sections[i].OffsetY;
+                    double bz = Sections[i + 1].OffsetZ - Sections[i].OffsetZ;
+                    double la = Math.Sqrt(ax * ax + ay * ay + az * az);
+                    double lb = Math.Sqrt(bx * bx + by * by + bz * bz);
+                    if (la < 1e-6 || lb < 1e-6) continue;
+                    double cos = (ax * bx + ay * by + az * bz) / (la * lb);
+                    cos = Math.Min(Math.Max(cos, -1.0), 1.0);
+                    total += Math.Acos(cos) * 180.0 / Math.PI;
+                }
+                return Math.Min(total, 90.0);
+            }
+        }
+
+        /// <summary>湿面积（平方米）：各段按截头棱台侧面积算，再加中心体表面。质量与摩擦要用。</summary>
+        public double WettedArea
+        {
+            get
+            {
+                double A = 0.0;
+                if (Sections != null)
+                {
+                    for (int i = 1; i < Sections.Count; i++)
+                    {
+                        IntakeSection a = Sections[i - 1], b = Sections[i];
+                        double dx = Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.OffsetY - a.OffsetY, 2) +
+                                              Math.Pow(b.OffsetZ - a.OffsetZ, 2));
+                        A += 0.5 * (a.Perimeter + b.Perimeter) * dx;
+                    }
+                }
+                if (HasSpinner)
+                {
+                    double r = SpinnerRadius * 0.5 * (Sections.Count > 0 ? Sections[0].Height : 0.6);
+                    double l = Math.Sqrt(SpinnerLength * SpinnerLength + r * r);
+                    A += Math.PI * r * l;      // 圆锥侧面（底面开口）
+                }
+                return A;
+            }
+        }
+
+        /// <summary>中心体最大半径（米）。</summary>
+        public double SpinnerRadius
+        {
+            get
+            {
+                if (!HasSpinner || Sections == null || Sections.Count == 0) return 0.0;
+                return Math.Min(SpinnerRadiusRatio, 0.95) * Sections[0].Height * 0.5;
+            }
+        }
+
+        /// <summary>在 x 处插值出截面（给网格用）。超出范围夹到端点。</summary>
+        public IntakeSection Sample(double x)
+        {
+            if (Sections == null || Sections.Count == 0) return new IntakeSection(0, 0.6, 0.6);
+            if (Sections.Count == 1 || x <= Sections[0].X) return Sections[0].Clone();
+            int last = Sections.Count - 1;
+            if (x >= Sections[last].X) return Sections[last].Clone();
+            for (int i = 1; i <= last; i++)
+            {
+                if (x <= Sections[i].X)
+                {
+                    IntakeSection a = Sections[i - 1], b = Sections[i];
+                    double dx = b.X - a.X;
+                    double t = dx > 1e-9 ? (x - a.X) / dx : 0.0;
+                    return new IntakeSection
+                    {
+                        X = x,
+                        Width = a.Width + (b.Width - a.Width) * t,
+                        Height = a.Height + (b.Height - a.Height) * t,
+                        OffsetY = a.OffsetY + (b.OffsetY - a.OffsetY) * t,
+                        OffsetZ = a.OffsetZ + (b.OffsetZ - a.OffsetZ) * t,
+                        Exponent = a.Exponent + (b.Exponent - a.Exponent) * t,
+                        Shape = t < 0.5 ? a.Shape : b.Shape,
+                        Wall = a.Wall + (b.Wall - a.Wall) * t,
+                    };
+                }
+            }
+            return Sections[last].Clone();
+        }
+
+        /// <summary>
+        /// 中心体在 x 处的半径（米）。x 从 <see cref="SpinnerTipX"/> 起算，超过 <see cref="SpinnerLength"/> 就没了。
+        /// 形状是"先锥后柱"：锥段按半锥角长半径，长到最大就变直。
+        /// </summary>
+        public double SpinnerRadiusAt(double x)
+        {
+            if (!HasSpinner) return 0.0;
+            double t = x - SpinnerTipX;
+            if (t <= 0.0 || t > SpinnerLength) return 0.0;
+            double rMax = SpinnerRadius;
+            double tip = Math.Tan(SpinnerHalfAngleDeg * Math.PI / 180.0) * t;
+            // 锥长不够长到最大半径时就是一段锥；够长之后是柱
+            return Math.Min(tip, rMax);
+        }
+    }
+}

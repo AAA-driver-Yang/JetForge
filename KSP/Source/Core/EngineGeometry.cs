@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 namespace JetForge.Core
 {
@@ -68,7 +68,7 @@ namespace JetForge.Core
             EngineStations s = new EngineStations();
             if (d == null) { s.L = 3.0; s.RCore = 0.2; s.RFan = 0.2; s.RIn = 0.2; s.RNoz = 0.18; return s; }
 
-            s.L = Math.Max((double)d.Length, 0.4);
+            s.L = Math.Max((double)d.EffectiveLength, 0.4);
             s.YIn = s.L * 0.5;
             s.YOut = -s.L * 0.5;
             s.HasFan = d.HasFan;

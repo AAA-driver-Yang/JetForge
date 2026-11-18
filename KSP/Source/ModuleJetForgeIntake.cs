@@ -116,6 +116,10 @@ namespace JetForge.KSP
             if (n == null) return;
             if (Spec == null) Spec = new IntakeSpec();
             IntakeSpecCodec.Load(n, Spec);
+            // 自定义进气道**只走激波解**：老存档里那一份 `recoveryModel=Empirical` 在这一步被改掉。
+            // 经验曲线是"从一堆真机读数拟合出来的平均线"，它回答不了"我这个锥角在这个马赫下会不会脱体"，
+            // 而这恰恰是自己画出来的进气道最该知道的事。型式（Kind）留给原版件，自定义件的几何从模型算。
+            Spec.Model = RecoveryModel.Shock;
         }
 
         public override void OnSave(ConfigNode node)

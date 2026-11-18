@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 
 namespace JetForge.Core
@@ -170,7 +170,7 @@ namespace JetForge.Core
             j79.DesignName = "J79-GE-17";
             j79.Kind = EngineKind.Turbojet;
             j79.TechName = "1960s";
-            j79.Length = 5.2;
+            j79.Length = 5.2; j79.LengthAuto = false;
             // 真机外径 0.99 m（39 in），长 5.30 m → L/D 5.35。进气口径反解出来只有 0.74 m，
             // 那按流量算的等效捕获面积，不是拿尺子能量到的数。
             j79.NacelleDiameter = 0.99;
@@ -204,7 +204,7 @@ namespace JetForge.Core
             j57.DesignName = "J57 / JT3C-7";
             j57.Kind = EngineKind.Turbojet;
             j57.TechName = "1960s";
-            j57.Length = 4.66;   // 真机 -20A 全长 183.6 in；以前写 6.1 是按"两段压气机加起来猜的"
+            j57.Length = 4.66; j57.LengthAuto = false;   // 真机 -20A 全长 183.6 in；以前写 6.1 是按"两段压气机加起来猜的"
             j57.NacelleDiameter = 1.06;   // 41.6 in
             j57.Lpc = new CompressorSpec { Name = "LPC", Stages = 9, TipDiameter = 0.90, PsiScale = 0.677, Shaft = 1 };
             j57.Hpc = new CompressorSpec { Name = "HPC", Stages = 7, TipDiameter = 0.72, PsiScale = 0.677, Shaft = 2 };
@@ -234,7 +234,7 @@ namespace JetForge.Core
             j85.DesignName = "J85-GE-13";
             j85.Kind = EngineKind.Turbojet;
             j85.TechName = "1960s";
-            j85.Length = 2.9;
+            j85.Length = 2.9; j85.LengthAuto = false;
             j85.NacelleDiameter = 0.45;   // 17.7 in，L/D 6.4（本机最细长的一台，真实如此）
             j85.Lpc.Stages = 0;
             j85.Hpc = new CompressorSpec { Name = "HPC", Stages = 9, TipDiameter = 0.45, PsiScale = 0.964, Shaft = 1 };
@@ -264,7 +264,7 @@ namespace JetForge.Core
             rd33.DesignName = "RD-33";
             rd33.Kind = EngineKind.Turbofan;
             rd33.TechName = "1970s";
-            rd33.Length = 4.2;
+            rd33.Length = 4.2; rd33.LengthAuto = false;
             rd33.NacelleDiameter = 1.04;   // 真机最大外径，L/D 4.07
             rd33.Fan = new FanSpec { Diameter = 0.78, Stages = 4, HubTipRatio = 0.40, Shaft = 1 };
             rd33.Lpc.Stages = 0;

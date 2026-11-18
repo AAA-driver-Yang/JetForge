@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 
 namespace JetForge.Core
@@ -102,28 +102,28 @@ namespace JetForge.Core
                 if (c != null && c.Stages > 0) dCase = Math.Max(dCase, c.TipDiameter);
             }
             double rCore = dCase * 0.5;
-            double lCore = Math.Max(d.Length, 0.4) * (d.HasFan ? 0.55 : 0.70);
+            double lCore = Math.Max(d.EffectiveLength, 0.4) * (d.HasFan ? 0.55 : 0.70);
             m.Casing = Math.PI * (2.0 * rCore) * lCore * CasingT * ScaleFWall(dCase) * CasingDensity;
             if (d.HasFan && d.Fan != null)
             {
                 double rFan = d.Fan.Diameter * 0.5;
-                double lFan = Math.Max(d.Length, 0.4) * 0.30;
+                double lFan = Math.Max(d.EffectiveLength, 0.4) * 0.30;
                 m.Casing += Math.PI * (2.0 * rFan) * lFan * FanCaseT * ScaleFWall(d.Fan.Diameter) * CasingDensity;
             }
 
             // 燃烧室：按型式给的相对体积与壁面倍数
             double[] bf = BurnerVolumeFactor(d.Burner);
-            double lBurner = Math.Max(d.Length, 0.4) * (d.Burner != null && d.Burner.Length > 0 ? d.Burner.Length / Math.Max(d.Length, 0.4) : 0.18);
+            double lBurner = Math.Max(d.EffectiveLength, 0.4) * (d.Burner != null && d.Burner.Length > 0 ? d.Burner.Length / Math.Max(d.EffectiveLength, 0.4) : 0.18);
             double rBurner = rCore * bf[1];
             m.Burner = Math.PI * (2.0 * rBurner) * lBurner * 0.0045 * BurnerFactor * ScaleFWall(rBurner * 2.0) * CasingDensity * bf[0];
 
             // 喷管
             double rNoz = Math.Max(d.CoreInletD * 0.5 * 0.9, 0.05);
-            double lNoz = Math.Max(d.Length, 0.4) * 0.12;
+            double lNoz = Math.Max(d.EffectiveLength, 0.4) * 0.12;
             if (d.Nozzle == NozzleKind.ConvergingDiverging) lNoz *= 1.35;
             m.Nozzle = Math.PI * (2.0 * rNoz) * lNoz * NozzleT * CasingDensity;
             if (d.Afterburner != null && d.Afterburner.Enabled)
-                m.Nozzle += Math.PI * (2.0 * rCore * 1.08) * Math.Max(d.Length, 0.4) * 0.16 * CasingT * CasingDensity;
+                m.Nozzle += Math.PI * (2.0 * rCore * 1.08) * Math.Max(d.EffectiveLength, 0.4) * 0.16 * CasingT * CasingDensity;
 
             // ---------- 轴与附件 ----------
             double rotor = m.Fan + m.Compressor + m.Turbine;

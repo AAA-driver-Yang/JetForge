@@ -33,6 +33,12 @@ namespace JetForge.Core
             node.SetValue("beta", F(sp.BetaDeg), true);
             // 新键：老存档里没有它 = 走 Empirical（缺省），所以读回来还是老曲线，读数不变
             node.SetValue("recoveryModel", sp.Model.ToString(), true);
+            // 3D 型线：一个字符串搞定，读不回来就整条作废（见 ParseProfile）——
+            // 半条型线比没有型线更糟：它会让"捕获面积"来自文件、"喉道"来自缺省，两头都对不上。
+            string prof = ProfileToString(sp.Shape);
+            // 没有型线就写空串而不是删键：ConfigNode 的 RemoveValue 在不同 KSP 版本里时有时无，
+            // 而空串读回来同样得到 null（ParseProfile 头一行就判空），少一个版本分支。
+            node.SetValue("profile", string.IsNullOrEmpty(prof) ? "" : prof, true);
         }
 
         /// <summary>
@@ -53,7 +59,98 @@ namespace JetForge.Core
             sp.AlphaDeg = D(node, "alpha", sp.AlphaDeg);
             sp.BetaDeg = D(node, "beta", sp.BetaDeg);
             sp.Model = ParseModel(node.GetValue("recoveryModel"), sp.Model);
+            sp.Shape = ParseProfile(node.GetValue("profile"));
             return sp;
+        }
+
+        /// <summary>
+        /// 型线 → 字符串。格式：
+        /// `x,w,h,oy,oz,n,shape,wall;...` 每段一个截面，最后用 `|spinner:len,ratio,angle,tip` 收尾（可省）。
+        /// 为什么不用子节点：型线会被面板每帧重建（拖手柄），
+        /// 一行字符串的拷贝成本与"深拷贝一个 List"完全不是一个量级，
+        /// 而且存档 diff 时人眼能看出改的是第几段。
+        /// </summary>
+        public static string ProfileToString(IntakeProfile p)
+        {
+            if (p == null || p.Sections == null || p.Sections.Count < IntakeProfile.MinSections) return "";
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            for (int i = 0; i < p.Sections.Count; i++)
+            {
+                IntakeSection s = p.Sections[i];
+                if (s == null) continue;
+                if (sb.Length > 0) sb.Append(';');
+                sb.Append(F(s.X)).Append(',').Append(F(s.Width)).Append(',').Append(F(s.Height))
+                  .Append(',').Append(F(s.OffsetY)).Append(',').Append(F(s.OffsetZ))
+                  .Append(',').Append(F(s.Exponent)).Append(',')
+                  .Append(((int)s.Shape).ToString(CultureInfo.InvariantCulture)).Append(',')
+                  .Append(F(s.Wall));
+            }
+            if (p.HasSpinner)
+            {
+                sb.Append("|spinner:").Append(F(p.SpinnerLength)).Append(',').Append(F(p.SpinnerRadiusRatio))
+                  .Append(',').Append(F(p.SpinnerHalfAngleDeg)).Append(',').Append(F(p.SpinnerTipX));
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// 字符串 → 型线。任何一段解不出来就返回 null（整条作废），原因见 <see cref="ProfileToString"/> 的注释。
+        /// </summary>
+        public static IntakeProfile ParseProfile(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return null;
+            string body = s.Trim();
+            string spin = null;
+            int bar = body.IndexOf('|');
+            if (bar >= 0)
+            {
+                spin = body.Substring(bar + 1).Trim();
+                body = body.Substring(0, bar).Trim();
+            }
+            if (body.Length == 0) return null;
+            IntakeProfile p = new IntakeProfile();
+            string[] parts = body.Split(';');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string[] f = parts[i].Split(',');
+                if (f.Length < 3) return null;
+                IntakeSection sec = new IntakeSection();
+                if (!TryD(f[0], out sec.X) || !TryD(f[1], out sec.Width) || !TryD(f[2], out sec.Height)) return null;
+                if (f.Length > 3) TryD(f[3], out sec.OffsetY);
+                if (f.Length > 4) TryD(f[4], out sec.OffsetZ);
+                if (f.Length > 5) TryD(f[5], out sec.Exponent);
+                if (f.Length > 6)
+                {
+                    double sh;
+                    if (TryD(f[6], out sh)) sec.Shape = (IntakeSectionShape)(int)Math.Round(sh);
+                }
+                if (f.Length > 7) TryD(f[7], out sec.Wall);
+                p.Sections.Add(sec);
+            }
+            if (spin != null)
+            {
+                string rest = spin;
+                int colon = rest.IndexOf(':');
+                if (colon >= 0) rest = rest.Substring(colon + 1);
+                string[] f = rest.Split(',');
+                if (f.Length >= 2)
+                {
+                    TryD(f[0], out p.SpinnerLength);
+                    TryD(f[1], out p.SpinnerRadiusRatio);
+                    if (f.Length > 2) TryD(f[2], out p.SpinnerHalfAngleDeg);
+                    if (f.Length > 3) TryD(f[3], out p.SpinnerTipX);
+                }
+            }
+            string why;
+            return p.Validate(out why) ? p : null;
+        }
+
+        private static bool TryD(string s, out double v)
+        {
+            v = 0.0;
+            if (string.IsNullOrEmpty(s)) return false;
+            return double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v)
+                   && !double.IsNaN(v) && !double.IsInfinity(v);
         }
 
         public static RecoveryModel ParseModel(string s, RecoveryModel fallback)

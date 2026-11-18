@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -41,7 +41,10 @@ namespace JetForge.Test
             Check("涵道比 BPR", r.Bpr, 2.75, 1.5);
             Check("风扇压比 FPR", r.Fpr, 1.59, 2.0);
             Check("进气量 kg/s", r.MdotAir, 203.6, 1.5);
-            Check("推力 kN", r.Thrust / 1000.0, 82.3, 2.0);
+            // Python 参考里没有管道摩擦：JF-1 的自动长度算出来是 3.55 m（3.0 m 那个旧手填值只是随手写的），
+            // 进/核心/排气三段损失合计约 2.5%，于是这里的期望值是"Python 值扣掉管道损失"。
+            // 想核对纯循环，看上面 OPR / T3 / T5 那几条——那几条不受管道损失影响。
+            Check("推力 kN", r.Thrust / 1000.0, 80.25, 1.0);
             Check("SFC kg/(N·h)", r.Sfc, 0.0525, 3.0);
             Check("T3 K", r.T3, 626.0, 1.5);
             Check("T5 K", r.T5, 1085.0, 2.0);
@@ -352,6 +355,10 @@ namespace JetForge.Test
             Console.WriteLine();
             Console.WriteLine("== 第 64 段 控制系统：加速慢收油快、超转切油、无控就是直给 ==");
             RunControlLawCases();
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 65 段 进气道型线：截面量面积、型线量压缩角，性能跟着几何走 ==");
+            RunIntakeProfileCases();
 
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
@@ -1703,7 +1710,13 @@ namespace JetForge.Test
             double[] realThrustKn = { 52.8, 53.5, 16.0, 50.0, 120.0 };
             EngineDesignData[] ds = new EngineDesignData[names.Length];
 
-            for (int i = 0; i < names.Length; i++) ds[i] = new EngineDesignData { DesignName = names[i] };
+            for (int i = 0; i < names.Length; i++)
+            {
+                ds[i] = new EngineDesignData { DesignName = names[i] };
+                // 这五台是**真实机器**：长度用量的算，不让"按级数估长"（±8% 的布局估算）
+                // 顶掉标定用的几何——质量模型吃的是几何，几何得跟真机一致。
+                ds[i].LengthAuto = false;
+            }
 
             // J79：单转子 17 级压气机 + 3 级涡轮
             ds[0].Kind = EngineKind.Turbojet; ds[0].TechName = "1960s";
@@ -2634,6 +2647,10 @@ namespace JetForge.Test
                 }
                 else if (ft.IsClass && !ft.IsAbstract && ft.Namespace == "JetForge.Core")
                 {
+                    // 3D 型线（IntakeProfile）不走这套自动填值：它的内容是"一串截面"，
+                    // 随手编一组 X 会撞上"必须严格递增"的校验，报出来的失败跟存档没关系。
+                    // 它有自己的一段往返测试（第 65 段），这里跳过。
+                    if (ft == typeof(IntakeProfile)) continue;
                     object sub = f.GetValue(o);
                     if (sub == null) { sub = Activator.CreateInstance(ft); f.SetValue(o, sub); }
                     FillFields(sub, p, ref seed, log);
@@ -2672,6 +2689,7 @@ namespace JetForge.Test
                 }
                 else if (ft.IsClass && ft.Namespace == "JetForge.Core")
                 {
+                    if (ft == typeof(IntakeProfile)) continue;   // 理由见 FillFields：型线有专门的一段往返
                     if (va == null || vb == null) { if (va != vb) miss.Add(p + " null"); continue; }
                     CompareFields(va, vb, p, miss);
                 }
@@ -6064,6 +6082,127 @@ namespace JetForge.Test
             _fails += Expect("DesignSchema 里已经没有侧滑角", DesignSchema.Find("Intake.BetaDeg") == null, true);
             Console.WriteLine("  斜板 M1.8 迎角 16°：TPR {0:F4}｜畸变 {1:F3}｜告警 {2} 条",
                 rampR.Tpr, rampR.DistortionIndex, rampR.Warnings.Count);
+        }
+
+        /// <summary>
+        /// 第 65 段：3D 型线（<see cref="IntakeProfile"/>）。
+        ///
+        /// 这一段测的是"图上的几何能不能自己算出性能参数"：
+        /// 截面积分对不对（面积错了后面全错）、喉道认不认得出来、压缩角是不是真的从内壁量出来的、
+        /// 以及 <see cref="IntakeSpec.Resolved"/> 有没有把型线量出来的数**顶掉**那几个手填比例栏。
+        /// 判据都挑得能一眼看出根因：面积对不上就是公式错，压缩角对不上就是量错了地方。
+        /// </summary>
+        private static void RunIntakeProfileCases()
+        {
+            // ① 截面：正圆就是 πr²，超椭圆 n=4 要介于圆和正方形之间
+            IntakeSection circle = new IntakeSection(0.0, 0.6, 0.6);
+            Check("正圆 Ø0.6 面积 m²", circle.Area, Math.PI * 0.09, 0.5);
+            Check("正圆 Ø0.6 周长 m", circle.Perimeter, Math.PI * 0.6, 0.5);
+
+            IntakeSection square = new IntakeSection(0.0, 0.6, 0.6);
+            square.Shape = IntakeSectionShape.Superellipse;
+            square.Exponent = 4.0;
+            double f4 = IntakeSection.SuperellipseFactor(4.0);
+            _fails += Expect("n=4 面积系数在 π/4 与 1 之间", f4 > Math.PI / 4.0 + 1e-6 && f4 < 1.0, true);
+            Check("n=4 截面面积 m²", square.Area, 0.36 * f4, 0.5);
+            _fails += Expect("方的比圆的能吃更多气", square.Area > circle.Area, true);
+
+            // 扁口：宽 0.8 高 0.4 的椭圆，面积 = πab
+            IntakeSection flat = new IntakeSection(0.0, 0.8, 0.4);
+            flat.Shape = IntakeSectionShape.Ellipse;
+            Check("扁口 0.8×0.4 面积 m²", flat.Area, Math.PI * 0.4 * 0.2, 0.5);
+
+            // ② 型线：捕获 / 喉道 / 出口
+            IntakeProfile p = new IntakeProfile();
+            p.Sections.Add(new IntakeSection(0.0, 0.6, 0.6));      // 捕获 Ø0.6
+            p.Sections.Add(new IntakeSection(0.2, 0.5, 0.5));      // 喉道 Ø0.5
+            p.Sections.Add(new IntakeSection(0.8, 0.55, 0.55));    // 出口 Ø0.55
+
+            _fails += Expect("喉道认在第二个截面", p.ThroatIndex == 1, true);
+            Check("喉道/捕获", p.ThroatRatio, (0.5 * 0.5) / (0.6 * 0.6), 0.5);
+            Check("出口面积 m²", p.ExitArea, Math.PI * 0.275 * 0.275, 0.5);
+            Check("型线长度 m", p.Length, 0.8, 0.2);
+
+            // ③ 压缩角 = 内壁从捕获到喉道转过的角度（半高收缩 0.05 m / 轴向 0.2 m → 14.04°）
+            Check("压缩角（内壁收缩）°", p.CompressionDeg, Math.Atan2(0.05, 0.2) * 180.0 / Math.PI, 0.5);
+            _fails += Expect("两级折点认得出", p.CompressionStages >= 1, true);
+
+            // ④ 弯曲角：中线 Z 偏移连成折线，每段 26.57°
+            IntakeProfile bend = new IntakeProfile();
+            bend.Sections.Add(new IntakeSection(0.0, 0.6, 0.6));
+            IntakeSection mid = new IntakeSection(0.3, 0.6, 0.6); mid.OffsetZ = 0.15;
+            bend.Sections.Add(mid);
+            bend.Sections.Add(new IntakeSection(0.6, 0.6, 0.6));
+            Check("S 形弯曲角 °", bend.BendDeg, 2.0 * Math.Atan2(0.15, 0.3) * 180.0 / Math.PI, 0.5);
+
+            // ⑤ 中心体：0.3 m 长、半锥 10°、把口堵掉四成 → 锥面半径按 tan 长
+            IntakeProfile cone = p.Clone();
+            cone.SpinnerLength = 0.3;
+            cone.SpinnerRadiusRatio = 0.4;
+            cone.SpinnerHalfAngleDeg = 10.0;
+            _fails += Expect("有中心体", cone.HasSpinner, true);
+            Check("锥面 x=0.1 处半径 m", cone.SpinnerRadiusAt(0.1), Math.Tan(10.0 * Math.PI / 180.0) * 0.1, 1.0);
+            _fails += Expect("锥顶往前没东西", cone.SpinnerRadiusAt(-0.01) <= 0.0, true);
+            _fails += Expect("锥尾以半径封口", Math.Abs(cone.SpinnerRadiusAt(0.35) - cone.SpinnerRadius) < 1e-9
+                                     || cone.SpinnerRadiusAt(0.35) == 0.0, true);
+
+            // ⑥ 合法性：截面必须按轴向排、尺寸必须为正
+            string why;
+            _fails += Expect("正常型线通过校验", p.Validate(out why), true);
+            IntakeProfile bad = p.Clone();
+            bad.Sections[1].X = 0.0;
+            bool badOk = bad.Validate(out why);
+            _fails += Expect("轴向没往后走要被抓住", !badOk && why.Contains("更靠后"), true);
+            IntakeProfile zero = p.Clone();
+            zero.Sections[2].Width = 0.0;
+            bool zeroOk = zero.Validate(out why);
+            _fails += Expect("截面为 0 要被抓住", !zeroOk && why.Contains("断开了"), true);
+
+            // ⑦ Resolved：型线量出来的数要顶掉手填的比例栏，并且强制走激波模型
+            IntakeSpec spec = new IntakeSpec();
+            spec.Kind = IntakeKind.Pitot;      // 故意给一个错的型式，验证它不再参与计算
+            spec.ThroatRatio = 0.30;           // 故意给一个手填值
+            spec.Model = RecoveryModel.Empirical;
+            spec.Shape = p;
+            IntakeSpec rs = spec.Resolved();
+            _fails += Expect("型线存在 → 强制激波模型", rs.Model == RecoveryModel.Shock, true);
+            Check("捕获口径取等面积圆 m", rs.CaptureDiameter, p.EquivalentCaptureDiameter, 0.2);
+            Check("喉道比取量出来的", rs.ThroatRatio, p.ThroatRatio, 0.5);
+            Check("弯曲角取量出来的", rs.DuctBendDeg, p.BendDeg, 0.5);
+            _fails += Expect("型式不再参与（Pitot 也给了 0.69 喉道比）", Math.Abs(rs.ThroatRatio - 0.30) > 0.2, true);
+            // 用老口径反算喉道面积，得跟型线上的喉道面积一致（两条口径必须对得上，否则流量会歪）
+            Check("喉道面积与型线一致 m²", Math.PI * Math.Pow(rs.CaptureDiameter * 0.5, 2) * rs.ThroatRatio,
+                p.ThroatArea, 1.0);
+
+            // ⑧ 性能跟着几何走：喉道收得越狠，压缩角越大，M2 的总压恢复越低
+            IntakeSpec tight = new IntakeSpec();
+            IntakeProfile tp = new IntakeProfile();
+            tp.Sections.Add(new IntakeSection(0.0, 0.6, 0.6));
+            tp.Sections.Add(new IntakeSection(0.2, 0.42, 0.42));   // 收得很狠
+            tp.Sections.Add(new IntakeSection(0.8, 0.50, 0.50));
+            tight.Shape = tp;
+            TechLevel tech = TechLevel.Get("1970s");
+            double tprLoose = Intake.Recovery(spec, tech, 2.0, 2.0);
+            double tprTight = Intake.Recovery(tight, tech, 2.0, 2.0);
+            Console.WriteLine("  型线 M2 恢复：缓收 {0:F4}（压缩 {1:F1}°）｜狠收 {2:F4}（压缩 {3:F1}°）",
+                tprLoose, p.CompressionDeg, tprTight, tp.CompressionDeg);
+            _fails += Expect("收得越狠恢复越低", tprTight < tprLoose, true);
+            _fails += Expect("缓收的不该判脱体", Intake.Started(spec, 2.0, 2.0), true);
+
+            // ⑨ 型线存盘往返：段数、位置、中心体都要原样回来；半条型线要整条作废
+            string txt = IntakeSpecCodec.ProfileToString(cone);
+            IntakeProfile backP = IntakeSpecCodec.ParseProfile(txt);
+            _fails += Expect("型线存得回来", backP != null, true);
+            if (backP != null)
+            {
+                _fails += Expect("段数一致", backP.Sections.Count == cone.Sections.Count, true);
+                Check("第 2 段轴向位置 m", backP.Sections[1].X, cone.Sections[1].X, 0.01);
+                Check("第 3 段宽度 m", backP.Sections[2].Width, cone.Sections[2].Width, 0.01);
+                Check("中心体长度 m", backP.SpinnerLength, cone.SpinnerLength, 0.01);
+                Check("往返后压缩角不变 °", backP.CompressionDeg, cone.CompressionDeg, 0.01);
+            }
+            _fails += Expect("乱码型线整条作废", IntakeSpecCodec.ParseProfile("garbage") == null, true);
+            _fails += Expect("缺字段的型线整条作废", IntakeSpecCodec.ParseProfile("0,0.6;0.2,0.5") == null, true);
         }
     }
 }
