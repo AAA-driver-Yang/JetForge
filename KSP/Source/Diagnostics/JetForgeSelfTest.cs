@@ -901,6 +901,28 @@ namespace JetForge.Diagnostics
             }
             catch (Exception e) { Log("推力分项异常: " + e); }
 
+            // 几何接口：热力学那条链有站表管着，几何这条链以前没人管。
+            try
+            {
+                List<PortLink> ports = Ports.Chain(design);
+                string pm;
+                int bad = Ports.Problems(ports, out pm);
+                int loose = Ports.Loose(ports, Ports.DefaultTolerancePct);
+                Log(string.Format("  截面接口：{0} 对｜坏接口 {1}｜面积跳变 {2} 处（容差 {3:F0}%）",
+                    ports.Count, bad, loose, Ports.DefaultTolerancePct));
+                if (ports.Count > 0)
+                {
+                    bool allPos = true;
+                    for (int i = 0; i < ports.Count; i++)
+                        if (!(ports[i].Upstream.Area > 0.0) || !(ports[i].Downstream.Area > 0.0)) allPos = false;
+                    Log(string.Format("  首末截面：{0} → {1}", ports[0].Upstream.Label,
+                        ports[ports.Count - 1].Downstream.Label));
+                    Log(string.Format("  断言：截面面积都是正数 {0}", allPos ? "True" : "False"));
+                }
+                if (bad > 0) Log("    坏接口：" + pm);
+            }
+            catch (Exception e) { Log("截面接口异常: " + e); }
+
             // 矢量喷口：偏转方向与力矩方向必须自洽
             // 这里验的是"力偏了、力矩轴对不对"，不是"能不能偏"。
             //

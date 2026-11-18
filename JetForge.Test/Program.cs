@@ -371,6 +371,9 @@ namespace JetForge.Test
             Console.WriteLine("== 第 68 段 流量匹配：面马赫由面积比反解、供气不足时核心机被真限流 ==");
             RunInletMatchCases();
 
+            Console.WriteLine("== 第 70 段 几何接口：进出口截面对不上要报出来，坏数据必须报错 ==");
+            RunPortChainCases();
+
             Console.WriteLine();
             Console.WriteLine("== 第 69 段 喷管推力分项：动量项 + 压力项，加起来必须等于总推力 ==");
             RunNozzleSplitCases();
@@ -1580,6 +1583,82 @@ namespace JetForge.Test
             IntakeSolution clean = IntakeSolver.SolveAt(new IntakeSpec { Kind = IntakeKind.Ramp, CaptureDiameter = 0.8 }, baseDesign, 0.0, 2.0, 0.0, 0.0);
             _fails += Expect("干净结果不许误报", StateAudit.ErrorCount(StateAudit.AuditIntake(clean)) == 0, true);
             Console.WriteLine("  " + StateAudit.Summarize(StateAudit.AuditIntake(clean)));
+        }
+
+        /// <summary>
+        /// 第 70 段：几何接口。热力学有站表管着，几何以前只能靠人看图——
+        /// 叶尖直径一样、轮毂比 0.42 与 0.75 的两台机器通流面积差 2.3 倍，按直径看是"匹配"的。
+        /// </summary>
+        private static void RunPortChainCases()
+        {
+            // 面积公式本身：环道必须扣掉轮毂那圈
+            double aC = FlowPort.Circle(1.0, "圆").Area;
+            double aA = FlowPort.Annulus(1.0, 0.5, "环").Area;
+            Check("Ø1.0 圆管面积", aC, Math.PI * 0.25, 0.01, "m²");
+            Check("Ø1.0/Ø0.5 环道面积", aA, Math.PI * 0.25 * 0.75, 0.01, "m²");
+            _fails += ExpectTrue("同一外径下环道比圆管小", aA < aC);
+            _fails += ExpectTrue("轮毂比 0.42 的通流面积比 0.75 大", 
+                FlowPort.Annulus(1.0, 0.42, "a").Area > FlowPort.Annulus(1.0, 0.75, "b").Area);
+
+            // J79：涡喷，没有风扇，接口从进气道直接进压气机
+            EngineDesignData d = Presets.Build("J79");
+            List<PortLink> links = Ports.Chain(d);
+            Console.WriteLine("  " + Ports.Describe(links, Ports.DefaultTolerancePct).Replace("\n  ", "\n    "));
+            _fails += ExpectTrue("J79 接口表不为空", links.Count >= 3);
+            string pm;
+            int bad = Ports.Problems(links, out pm);
+            _fails += ExpectTrue("J79 没有坏接口", bad == 0);
+            if (bad > 0) Console.WriteLine("    问题：" + pm);
+            _fails += ExpectTrue("每条链的上游面积都是正数",
+                links.TrueForAll(l => l.Upstream.Area > 0.0));
+            _fails += ExpectTrue("每条链的下游面积都是正数",
+                links.TrueForAll(l => l.Downstream.Area > 0.0));
+            _fails += ExpectTrue("尾接口接在涡轮上",
+                Ports.Terminal(d).Label.Contains("涡轮"));
+
+            // 进气道喉道那端要能与 Intake.CaptureAreaOf 对上（同一个口径）
+            FlowPort face = Ports.IntakeFace(d);
+            Check("发动机面面积 = 捕获面积", face.Area, Intake.CaptureAreaOf(d), 1.0, "m²");
+
+            // 涡扇：多出风扇那一段（进气道 → 风扇进口）
+            EngineDesignData tf = new EngineDesignData();
+            List<PortLink> tfl = Ports.Chain(tf);
+            _fails += ExpectTrue("涡扇接口表比涡喷长", tfl.Count > links.Count);
+            _fails += ExpectTrue("涡扇第一段是进气道接风扇",
+                tfl[0].Downstream.Label.Contains("风扇进口"));
+
+            // 坏数据：轮毂比 ≥1 的环形道根本不存在
+            EngineDesignData broken = Presets.Build("J79");
+            broken.Hpc.HubTipRatio = 1.20;
+            List<PortLink> bl = Ports.Chain(broken);
+            int badB = Ports.Problems(bl, out pm);
+            _fails += ExpectTrue("轮毂比 ≥1 被判成坏接口", badB > 0);
+            Console.WriteLine("    坏接口说明：" + pm);
+
+            // 面积跳变：把高压压气机缩到十分之一，同一处的面积比必须明显塌下去
+            EngineDesignData jump = Presets.Build("J79");
+            jump.Hpc.TipDiameter = 0.10;
+            List<PortLink> jl = Ports.Chain(jump);
+            double rNorm = TurbineInletRatio(links);
+            double rShrunk = TurbineInletRatio(jl);
+            Console.WriteLine("    高压涡轮进口 面积比：正常 {0:F3}｜压气机缩到 1/10 后 {1:F3}", rNorm, rShrunk);
+            _fails += ExpectTrue("压气机缩小后涡轮进口面积比明显变大", rShrunk > rNorm * 3.0);
+            int looseNormal = Ports.Loose(links, Ports.DefaultTolerancePct);
+            int looseJump = Ports.Loose(jl, Ports.DefaultTolerancePct);
+            Console.WriteLine("    面积跳变：正常 J79 {0} 处｜缩小压气机 {1} 处｜容差 {2:F0}%",
+                looseNormal, looseJump, Ports.DefaultTolerancePct);
+            _fails += ExpectTrue("正常 J79 的面积跳变不超过 1 处", looseNormal <= 1);
+
+            // 整机链路里也要带上接口表：求解完就能看
+            NetworkSolution sol = EngineNetwork.SolveDesign(d);
+            _fails += ExpectTrue("求解结果带几何接口表", sol.Ports != null && sol.Ports.Count == links.Count);
+        }
+
+        private static double TurbineInletRatio(List<PortLink> links)
+        {
+            for (int i = 0; i < links.Count; i++)
+                if (links[i].Downstream.Label.Contains("涡轮进口")) return links[i].AreaRatio;
+            return 0.0;
         }
 
         /// <summary>造一份"看着像正常解"的 CycleResult，只改要测的那一项。</summary>

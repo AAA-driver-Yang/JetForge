@@ -17,6 +17,8 @@ namespace JetForge.Core
         public Dictionary<int, GasState> StationTable = new Dictionary<int, GasState>();
         public Dictionary<string, ComponentResult> Parts = new Dictionary<string, ComponentResult>();
         public IntakeSolution Intake;
+        /// <summary>几何接口表：每个部件进出口的截面与相邻两截面的面积比。只描述几何，不参与热力计算。</summary>
+        public List<PortLink> Ports;
         /// <summary>全链路是否真的走完了（进气道→喷管）。</summary>
         public bool Complete;
 
@@ -417,6 +419,26 @@ namespace JetForge.Core
             res.Spool = Cycle.SpoolReadout(d, ctx.RpmDesign, pct);
 
             sol.Complete = true;
+
+            // 几何接口校核：热力学那边有站表兜着，几何这边一直没人管。
+            // 这里只做"报出来"，不改任何状态——面积跳变不一定是错（燃烧室本来就要扩压），
+            // 但轮毂比≥1、直径≤0 这种数据坏了必须有人知道。
+            try
+            {
+                List<PortLink> ports = Ports.Chain(d);
+                sol.Ports = ports;
+                string pm;
+                int bad = Ports.Problems(ports, out pm);
+                if (bad > 0) sol.Warn("截面接口：" + pm);
+                int loose = Ports.Loose(ports, Ports.DefaultTolerancePct);
+                if (loose > 0)
+                    sol.Warn(string.Format("截面接口：{0} 处面积跳变超过 {1:F0}%（几何上该看一眼，不是算错）", loose, Ports.DefaultTolerancePct));
+            }
+            catch (Exception e)
+            {
+                sol.Warn("截面接口校核异常：" + e.Message);
+            }
+
             return sol;
         }
 
