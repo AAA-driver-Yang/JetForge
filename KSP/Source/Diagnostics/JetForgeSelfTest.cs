@@ -2953,6 +2953,27 @@ namespace JetForge.Diagnostics
                 Log(string.Format("  皮托比轴对称少 {0:F1} kN｜斜板比轴对称多 {1:F1} kN（同一台机器，只换进气道）",
                     axT - pitotT, rampT - axT));
 
+                // 面马赫不再是玩家填的：喉道→发动机面的面积比定下来，出口马赫就定了。
+                // 这一行是"几何说话"的直接证据——型式缺省是 0.50，型线件应该不是它。
+                IntakeSpec pr = new IntakeSpec { Kind = IntakeKind.Axial, Shape = IntakeProfile.Default(1.2, 0.60) };
+                IntakeSolution ps = IntakeSolver.SolvePart(pr, 0.62, TechLevel.Get("1970s"), 0.0, 0.60, 0.0,
+                    double.NaN, 1.2);
+                Log(string.Format("  面马赫：喉道/面 {0:F3} → 反解 {1:F3}（型式缺省 {2:F3}）｜恢复 {3:F3}｜可用 {4:F2} kg/s",
+                    ps.ThroatArea / Math.Max(ps.FaceArea, 1e-9), ps.FaceMach, IntakeSpec.DefaultFaceMach(pr.Kind),
+                    ps.Tpr, ps.AvailableMassFlow));
+
+                // 流量匹配：进气道供多少，核心机就只能吃多少（交接文档 §六）
+                CycleResult dpc = Cycle.SolveDesignPoint(Presets.Build("J79"));
+                Log(string.Format("  流量匹配：J79 设计点 需求 {0:F2} → 可用 {1:F2} kg/s｜限流 {2}｜缺口 {3:F2} kg/s",
+                    dpc.MdotAir + dpc.InletMassFlowShortfall, dpc.InletAvailableMassFlow,
+                    dpc.InletFlowLimited ? "是" : "否", dpc.InletMassFlowShortfall));
+                bool okFm = ps.FaceMach > 0.3 && ps.FaceMach < 0.9
+                            && Math.Abs(ps.FaceMach - IntakeSpec.DefaultFaceMach(pr.Kind)) > 0.01;
+                bool okFm2 = dpc.InletAvailableMassFlow > 0.0
+                             && dpc.MdotAir <= dpc.InletAvailableMassFlow * 1.001 + 1e-9;
+                Log(string.Format("  断言：面马赫来自几何 {0}｜流量不超可用 {1}",
+                    okFm ? "True" : "False", okFm2 ? "True" : "False"));
+
                 EngineDesignData bl = new EngineDesignData { Intake = new IntakeSpec { BleedFrac = 0.05 } };
                 OffDesignResult rb = OffDesign.Solve(bl, 0.0, 0.0, 1.0);
                 OffDesignResult r0 = OffDesign.Solve(new EngineDesignData(), 0.0, 0.0, 1.0);

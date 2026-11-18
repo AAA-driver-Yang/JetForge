@@ -20,6 +20,18 @@ namespace JetForge.Core
         /// <summary>全链路是否真的走完了（进气道→喷管）。</summary>
         public bool Complete;
 
+        /// <summary>
+        /// 求解过程中"算得出来但不对劲"的事（限流、失配、退化）。
+        /// 这跟 <c>ComponentResult.Warnings</c> 不同：那些是部件自己的抱怨，
+        /// 这里是整条链路层面的判断——单看任何一个部件都合规，连起来才出问题的那种。
+        /// </summary>
+        public List<string> Warnings = new List<string>();
+
+        public void Warn(string text)
+        {
+            if (!string.IsNullOrEmpty(text)) Warnings.Add(text);
+        }
+
         public GasState Station(int id)
         {
             GasState g;
@@ -145,6 +157,30 @@ namespace JetForge.Core
                         mdotAir = cur.MassFlow;
                         res.MdotAir = mdotAir;
                         res.T1 = cur.TotalTemperature;
+
+                        // ── 流量匹配（交接文档 A §六 那条禁令）─────────────────────────
+                        // 进气道能供多少，核心机就只能吃多少。以前这里只把 available 塞进
+                        // 诊断表，下游没人读——于是"进气道小到吞不下"这件事只体现在一个没人看的
+                        // 数字上，压气机照样按满流量算叶尖速度和温升，喷管再按那些数出推力。
+                        // 现在的做法是：把流量按可用值封顶，让下游所有部件**按受限流量重算一遍**，
+                        // strong 一点说，宁可让这台机器算出一台"被憋住的机器"，也不给它一个假推力。
+                        if (sol.Intake != null && GasState.IsFinite(sol.Intake.AvailableMassFlow) && sol.Intake.AvailableMassFlow > 0.0)
+                        {
+                            double avail = sol.Intake.AvailableMassFlow;
+                            res.InletAvailableMassFlow = avail;
+                            if (mdotAir > avail * 1.001)
+                            {
+                                res.InletFlowLimited = true;
+                                res.InletMassFlowShortfall = mdotAir - avail;
+                                cur.MassFlow = avail;
+                                mdotAir = avail;
+                                res.MdotAir = avail;
+                                sol.Warn(string.Format(
+                                    "进气道限流：需求 {0:F3} kg/s > 可用 {1:F3} kg/s（缺 {2:F3}），下游按可用流量重算",
+                                    avail + res.InletMassFlowShortfall, avail, res.InletMassFlowShortfall));
+                            }
+                        }
+
                         if (!d.HasFan)
                         {
                             // 涡喷没有风扇：进气道出口就是压气机进口，测站 2 = 测站 1。

@@ -44,6 +44,17 @@ namespace JetForge.Core
         /// <summary>三段管道的总压损失比例（0~1，越大越亏）。长度变长时这里会跟着长。</summary>
         public double DuctInletLoss, DuctCoreLoss, DuctExhaustLoss, DuctBypassLoss;
 
+        /// <summary>
+        /// 进气道供气不足、核心机被真实限流了。true 时 <see cref="InletAvailableMassFlow"/>
+        /// 就是这一刻能吃到的上限，下游的流量/温度/功率都是按它重算的——
+        /// 不是"推力乘个折减系数"那种假匹配。
+        /// </summary>
+        public bool InletFlowLimited;
+        /// <summary>进气道这一刻能提供的最大质量流量（kg/s）。没被限流时也会填，方便对比。</summary>
+        public double InletAvailableMassFlow;
+        /// <summary>被限流掉的那部分（kg/s）：需求 − 可用。</summary>
+        public double InletMassFlowShortfall;
+
         public List<StageRow> Stages = new List<StageRow>();
         public Dictionary<string, ScaleInfo> Scale = new Dictionary<string, ScaleInfo>();
     }

@@ -368,6 +368,10 @@ namespace JetForge.Test
             RunFuelControlCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 68 段 流量匹配：面马赫由面积比反解、供气不足时核心机被真限流 ==");
+            RunInletMatchCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -1580,11 +1584,105 @@ namespace JetForge.Test
             return Cycle.SolveDesignPoint(d) ?? new CycleResult();
         }
 
+        /// <summary>
+        /// 第 68 段：流量匹配。
+        ///
+        /// 两件事：
+        /// ① 编辑界面上的「设计迎面马赫」撤掉之后，面马赫不再是人填的数，而是**几何自己说话**——
+        ///    喉道/发动机面的面积比反解等熵面马赫。这条要是错，整个进气道的流量口径就错。
+        /// ② 交接文档 A §六 那条禁令：进气道供多少、核心机就只能吃多少。以前 available 只进
+        ///    诊断表、下游没人读，于是"进气道太小"只体现在一个没人看的数字上，压气机照样按
+        ///    满流量算叶尖速度，喷管再按那些数出推力。现在要求：超了就把流量封顶、打标记、
+        ///    下游按受限流量重算。
+        /// </summary>
+        private static void RunInletMatchCases()
+        {
+            // ── ① 面积比 → 面马赫（等熵亚声速支，γ=1.4）──
+            Check("面积比 ≤1 兜底 0.95", IntakeSolver.FaceMachFromAreaRatio(1.0), 0.95, 1.0, "Ma");
+            Check("面积比 1.3398 → M0.50", IntakeSolver.FaceMachFromAreaRatio(1.3398), 0.50, 2.0, "Ma");
+            Check("面积比 1.4489 → M0.45", IntakeSolver.FaceMachFromAreaRatio(1.4489), 0.45, 2.0, "Ma");
+            Check("NaN 面积比不炸（兜底 0.95）", IntakeSolver.FaceMachFromAreaRatio(double.NaN), 0.95, 1.0, "Ma");
+            _fails += ExpectTrue("面积比越大面马赫越低",
+                IntakeSolver.FaceMachFromAreaRatio(2.0) < IntakeSolver.FaceMachFromAreaRatio(1.3));
+
+            // ── ② 有型线的零件：面马赫由几何反解，不再吃型式缺省 ──
+            TechLevel tech = TechLevel.Get("1970s");
+            IntakeSpec wide = new IntakeSpec();
+            wide.Kind = IntakeKind.Axial;
+            wide.Shape = IntakeProfile.Default(1.2, 0.60);
+            wide.CaptureDiameter = 0.60;
+            wide.ThroatRatio = 0.85;
+            IntakeSolution sw = IntakeSolver.SolvePart(wide, 0.62, tech, 0.0, 0.60, 0.0, 0.0, 1.2);
+
+            // 型线一旦在场，"捕获直径/喉道比"两个数就由几何量出来（Resolved 里的规矩），
+            // 所以想让喉道更细，得去改型线的出口截面，而不是改 ThroatRatio——那样改了也没人听。
+            IntakeSpec narrow = wide.Clone();
+            narrow.Shape = wide.Shape.Clone();
+            narrow.Shape.Sections[1].Width = 0.502;
+            narrow.Shape.Sections[1].Height = 0.502;
+            IntakeSolution sn = IntakeSolver.SolvePart(narrow, 0.62, tech, 0.0, 0.60, 0.0, 0.0, 1.2);
+
+            Console.WriteLine("  型线反解：喉道/面 1.256 → 面马赫 {0:F3}｜喉道/面 1.525 → 面马赫 {1:F3}",
+                sw.FaceMach, sn.FaceMach);
+            Check("型线件面马赫由面积比反解", sw.FaceMach, 0.550, 3.0, "Ma");
+            _fails += ExpectTrue("面马赫不再等于型式缺省",
+                Math.Abs(sw.FaceMach - IntakeSpec.DefaultFaceMach(IntakeKind.Axial)) > 0.02);
+            _fails += ExpectTrue("喉道更细 → 面马赫更低", sn.FaceMach < sw.FaceMach);
+            _fails += ExpectTrue("喉道更细 → 迎面速度低但总压恢复也低", sn.Tpr < sw.Tpr);
+
+            // 没有型线的老口径必须原样：缺省面马赫 = 按型式
+            IntakeSpec plain = new IntakeSpec();
+            plain.Kind = IntakeKind.Axial;
+            plain.CaptureDiameter = 0.60;
+            plain.ThroatRatio = 0.85;
+            IntakeSolution sp0 = IntakeSolver.SolvePart(plain, 0.62, tech, 0.0, 0.60, 0.0, 0.0, 1.2);
+            Check("无型线仍走型式缺省 0.50", sp0.FaceMach, IntakeSpec.DefaultFaceMach(IntakeKind.Axial), 0.5, "Ma");
+
+            // ── ③ 设计点：报得出可用流量，且流量不超过它 ──
+            EngineDesignData j79 = Presets.Build("J79");
+            CycleResult dp = Cycle.SolveDesignPoint(j79);
+            Console.WriteLine("  设计点：需求 {0:F3} kg/s｜可用 {1:F3} kg/s｜限流 {2}",
+                dp.MdotAir, dp.InletAvailableMassFlow, dp.InletFlowLimited);
+            _fails += ExpectTrue("设计点报出进气道可用流量", dp.InletAvailableMassFlow > 1.0);
+            _fails += ExpectTrue("正常构型没被限流", !dp.InletFlowLimited);
+            _fails += ExpectTrue("流量不超过可用流量", dp.MdotAir <= dp.InletAvailableMassFlow * 1.001 + 1e-9);
+
+            // 整机报出来的可用流量，必须与进气道求解器单独算的是同一个数——
+            // 两处各算一遍是这类项目最常见的老毛病（同一台机器的两个"权威口径"）。
+            IntakeSolution solo = IntakeSolver.SolveAt(j79.Intake, j79, j79.DesignAlt, j79.DesignMach, 0.0, double.NaN);
+            Check("链路可用流量与进气道口径一致", dp.InletAvailableMassFlow, solo.AvailableMassFlow, 0.5, "kg/s");
+
+            // ── ④ 非设计点：进气道故意做小，核心机必须被真限流 ──
+            EngineDesignData small = Presets.Build("J79");
+            small.Intake.CaptureDiameter = 0.24;
+            small.Intake.ThroatRatio = 0.65;
+            OffDesignResult od = OffDesign.Solve(small, 11000.0, 1.60, 1.0);
+            Console.WriteLine("  限流：实际进气 {0:F3} kg/s｜可用 {1:F3} kg/s｜标记 {2}",
+                od.MdotAir, od.IntakeCapacity, od.MdotAir <= od.IntakeCapacity * 1.001 + 1e-6);
+            _fails += ExpectTrue("非设计点报出可用流量", od.IntakeCapacity > 0.0);
+            _fails += ExpectTrue("非设计点流量被限制在可用值以内",
+                od.MdotAir <= od.IntakeCapacity * 1.001 + 1e-6);
+
+            // 同一台机器把进气道放大，流量必须跟着变大（不然"限流"只是个数字）
+            EngineDesignData big = Presets.Build("J79");
+            big.Intake.CaptureDiameter = 0.70;
+            big.Intake.ThroatRatio = 0.95;
+            OffDesignResult odb = OffDesign.Solve(big, 11000.0, 1.60, 1.0);
+            Console.WriteLine("  放大进气道：进气 {0:F3} kg/s（可用 {1:F3}）", odb.MdotAir, odb.IntakeCapacity);
+            _fails += ExpectTrue("进气道放大后进气量变大", odb.MdotAir > od.MdotAir);
+        }
+
         private static int Expect(string label, bool got, bool want)
         {
             bool ok = got == want;
             Console.WriteLine("  {0,-26} 实得 {1,-5} 期望 {2,-5} {3}", label, got, want, ok ? "OK" : "**超差**");
             return ok ? 0 : 1;
+        }
+
+        /// <summary>只判"是不是真的"，省掉每次都要写的 want=true。</summary>
+        private static int ExpectTrue(string label, bool got)
+        {
+            return Expect(label, got, true);
         }
 
         /// <summary>给非 bool 的精确比较用（枚举、整数计数）。</summary>

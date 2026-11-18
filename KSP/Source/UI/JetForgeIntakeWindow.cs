@@ -169,12 +169,12 @@ namespace JetForge.UI
                         GUILayout.Width(170f)))
                 {
                     int openAt = sel;
-                    IntakeProfile live = prof;
-                    JetForgeSectionWindow.Open(live, openAt, delegate
+                    IntakeProfile opened = prof;
+                    JetForgeSectionWindow.Open(opened, openAt, delegate
                     {
-                        SyncProfile(live);
+                        SyncProfile(opened);
                     },
-                    delegate { return _edit.Shape == live; });
+                    delegate { return _edit.Shape == opened; });
                 }
                 GUILayout.Label(string.Format("（宽 {0:F3} × 高 {1:F3} m，中心 {2:F3}, {3:F3}）",
                     sec.Width, sec.Height, sec.OffsetZ, sec.OffsetY));
@@ -198,11 +198,17 @@ namespace JetForge.UI
 
             // ---- 独立于几何的几项 ----
             GUILayout.Space(6f);
-            Slider("设计迎面马赫", 0.0, 0.85, ref sp.FaceMachDesign, "F2", "（0 = 按型式；只用来定设计点在哪，不定形状）");
             Slider("抽气比例", 0.0, 0.15, ref sp.BleedFrac, "F3", "（送给座舱/冷却，直接少这些流量）");
             Slider("唇口半径 m", 0.0, 0.20, ref sp.LipRadius, "F3", "（0 = 按捕获口径自动；只影响外形与超声速钝唇）");
-            Slider("迎角 °", -20.0, 20.0, ref sp.AlphaDeg, "F0", "（抬机头为正）");
-            Slider("侧滑角 °", -20.0, 20.0, ref sp.BetaDeg, "F0", "（侧滑的横向角只有迎角的 0.84 倍）");
+            // 迎面马赫、迎角、侧滑角不在这里设：
+            //  迎面马赫由**喉道/发动机面的面积比**反解（扩压器关系），是几何与求解器的结果；
+            //  迎角侧滑由**飞行状态**给出（零件按自己轴线与来流的夹角算），地面上就是 0。
+            // 以前这三根滑杆让人手填，等于让玩家替物理做选择——填错了读数也跟着错。
+            Row("  —— 这三项不设，由求解器与飞行状态给 ——");
+            Row("  迎面马赫：按喉道/发动机面面积比反解（见下方读数）");
+            IntakeSpec live = _target != null ? _target.ResolvedSpec : sp;
+            Row(string.Format("  迎角 {0:F1}°｜侧滑 {1:F1}°（{2}）",
+                live.AlphaDeg, live.BetaDeg, _target != null && _target.vessel != null ? "飞行状态实时" : "地面 0°"));
 
             GUILayout.BeginHorizontal();
             _liveShape = GUILayout.Toggle(_liveShape, " 边调边看（拖动即重建外形）", GUILayout.Width(240f));

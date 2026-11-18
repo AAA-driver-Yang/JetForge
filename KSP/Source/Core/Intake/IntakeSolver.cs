@@ -173,18 +173,26 @@ namespace JetForge.Core
             s.Pt2 = pt0 * tpr;
             s.Tt2 = tt0;
 
-            // ---- 面马赫：进气道的作用就是把它减速到 0.5 上下 ----
-            double faceMach = faceMachOverride > 0.0 ? faceMachOverride
-                : (spec.FaceMachDesign > 0.0 ? spec.FaceMachDesign : IntakeSpec.DefaultFaceMach(spec.Kind));
-            faceMach = Math.Min(Math.Max(faceMach, FaceMachMin), FaceMachMax);
-            s.FaceMach = faceMach;
-
             // ---- 三块面积：默认由整机设计推；独立进气道零件会把自己的三块面积直接递进来 ----
             s.ThroatArea = GasState.IsFinite(throatAreaOverride) ? throatAreaOverride : Intake.ThroatAreaOf(d);
             s.CaptureArea = GasState.IsFinite(captureAreaOverride) ? captureAreaOverride : Intake.CaptureAreaOf(d);
             double faceD = d != null ? d.EngineFaceDiameter() : 1.0;
             s.FaceArea = GasState.IsFinite(faceAreaOverride) ? faceAreaOverride : Math.PI * 0.25 * faceD * faceD;
             s.AreaRatioThroatFace = s.FaceArea > 1e-9 ? s.ThroatArea / s.FaceArea : 0.0;
+
+            // ---- 面马赫：进气道的作用就是把它减速到 0.5 上下 ----
+            // 有型线（自定义进气道零件）时不再由人填：喉道到发动机面就是一段扩压器，
+            // 面积比定下来、出口马赫就定了（亚声速支反解）。以前这里读一根"设计迎面马赫"滑杆，
+            // 等于让玩家替物理做选择——填 0.30 就是"我认为它减速到 0.30"，跟几何没关系。
+            // 所以顺序必须是：先有面积，再反解面马赫。
+            double faceMach;
+            if (faceMachOverride > 0.0) faceMach = faceMachOverride;
+            else if (spec.Shape != null && spec.Shape.Sections != null
+                     && spec.Shape.Sections.Count >= IntakeProfile.MinSections)
+                faceMach = FaceMachFromAreaRatio(s.FaceArea / Math.Max(s.ThroatArea, 1e-9));
+            else faceMach = spec.FaceMachDesign > 0.0 ? spec.FaceMachDesign : IntakeSpec.DefaultFaceMach(spec.Kind);
+            faceMach = Math.Min(Math.Max(faceMach, FaceMachMin), FaceMachMax);
+            s.FaceMach = faceMach;
 
             // ---- 流量：发动机要吃的 / 喉道能过的 / 唇口能兜的 ----
             s.RequiredMassFlow = MassFlowAt(s.FaceArea, s.Pt2, s.Tt2, faceMach);
@@ -273,7 +281,37 @@ namespace JetForge.Core
         }
 
         /// <summary>
-        /// 管道弯曲的总压损失系数（0~60°，每 10° 约 0.8%）。
+        /// 亚声速扩压器：给定 A/A*（发动机面 / 喉道），反解出口马赫。
+        /// 等熵面积关系 A/A* = (1/M)·[(2/(γ+1))·(1+(γ−1)/2·M²)]^((γ+1)/(2(γ−1)))，
+        /// 在亚声速支上 A/A* 随 M 单调减（M→0 时 →∞，M→1 时 →1），所以二分一定能收敛。
+        /// 面积比 ≤1（面比喉道还窄）不是扩压器，这时给 0.95——真正的问题由壅塞告警去说，
+        /// 不该在这里悄悄算出一个 1.3 马赫骗人。
+        /// </summary>
+        public static double FaceMachFromAreaRatio(double areaRatio)
+        {
+            if (!GasState.IsFinite(areaRatio) || areaRatio <= 1.0) return 0.95;
+            const double gamma = 1.4;
+            double lo = 0.05, hi = 0.999;
+            // 100 次二分足够到 1e-12，但没必要——这里精度取到 1e-6 就停。
+            for (int i = 0; i < 100; i++)
+            {
+                double mid = 0.5 * (lo + hi);
+                double ratio = AreaRatioOf(mid, gamma);
+                if (ratio > areaRatio) lo = mid; else hi = mid;
+                if (hi - lo < 1e-6) break;
+            }
+            return 0.5 * (lo + hi);
+        }
+
+        /// <summary>等熵面积比 A/A*（γ=1.4）：出口马赫 → 所需面积比。</summary>
+        private static double AreaRatioOf(double mach, double gamma)
+        {
+            double m = Math.Min(Math.Max(mach, 1e-6), 0.9999);
+            double term = (2.0 / (gamma + 1.0)) * (1.0 + 0.5 * (gamma - 1.0) * m * m);
+            return (1.0 / m) * Math.Pow(term, (gamma + 1.0) / (2.0 * (gamma - 1.0)));
+        }
+
+        /// <summary>管道弯曲的总压损失系数（0~60°，每 10° 约 0.8%）。
         /// 抽成函数是为了让残酷模式与简单模式吃同一份数——两处各写一遍迟早会分叉。
         /// </summary>
         public static double BendLoss(double ductBendDeg)
