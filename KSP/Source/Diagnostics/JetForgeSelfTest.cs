@@ -885,6 +885,22 @@ namespace JetForge.Diagnostics
             }
             catch (Exception e) { Log("喷管对照异常: " + e); }
 
+            // 推力分项：F = ṁVe + (Pe−Pa)Ae。以前只有一个 gross，谁也没法验证压力项还在不在。
+            try
+            {
+                NetworkSolution nsn = EngineNetwork.SolveDesign(design);
+                ComponentResult nrc = nsn.Of("NOZZLE");
+                if (nrc != null)
+                {
+                    double mo = nrc.Get("momentum"), pr2 = nrc.Get("pressure"), gr = nrc.Get("gross");
+                    Log(string.Format("  推力分项：动量 {0:F2} kN｜压力 {1:F2} kN｜总 {2:F2} kN｜失配 {3:E1} N｜出口压 {4:F0} Pa",
+                        mo / 1000.0, pr2 / 1000.0, gr / 1000.0, nrc.Get("split_err"), nrc.Get("pe")));
+                    bool okSp = Math.Abs(mo + pr2 - gr) <= Math.Abs(gr) * 1e-9 + 1e-6;
+                    Log(string.Format("  断言：动量+压力=总推力 {0}", okSp ? "True" : "False"));
+                }
+            }
+            catch (Exception e) { Log("推力分项异常: " + e); }
+
             // 矢量喷口：偏转方向与力矩方向必须自洽
             // 这里验的是"力偏了、力矩轴对不对"，不是"能不能偏"。
             //

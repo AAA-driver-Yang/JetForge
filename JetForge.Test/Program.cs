@@ -372,6 +372,10 @@ namespace JetForge.Test
             RunInletMatchCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 69 段 喷管推力分项：动量项 + 压力项，加起来必须等于总推力 ==");
+            RunNozzleSplitCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -1683,6 +1687,66 @@ namespace JetForge.Test
         private static int ExpectTrue(string label, bool got)
         {
             return Expect(label, got, true);
+        }
+
+        /// <summary>
+        /// 第 69 段：喷管推力的两项分开记。
+        /// F = ṁ·Ve + (Pe−Pa)·Ae —— 交接文档把这写成一条验收项，理由很实在：
+        /// 以前只有一个 gross，谁也不知道某个分支里是不是偷偷把压力项丢了，
+        /// 而"少了压力项"在收扩喷管上就是几十 kN 的差，偏偏收敛喷管上看不出来。
+        /// </summary>
+        private static void RunNozzleSplitCases()
+        {
+            double pAmb = 101325.0;
+            // 高总压（加力状态）才看得出压力项：NPR 只有 3 的时候收扩喷管几乎完全膨胀，
+            // (Pe−Pa) 接近 0，看不出"压力项被丢了"这种错。
+            double pt = 20.0 * pAmb, tt = 1100.0, mdot = 18.0;
+            double aThroat = mdot / Math.Max(Gas.ChokedFlow(1.0, pt, tt, 0.0), 1e-9);
+            double arDesign = Gas.DesignAreaRatio(pt, pAmb, tt);
+            double arUnder = Math.Max(1.05, arDesign * 0.70);   // 面积比给不够 → 欠膨胀
+
+            Gas.NozzleState cd = Gas.NozzleFlow(mdot, pt, tt, pAmb, 0.98, NozzleKind.ConvergingDiverging, aThroat, arUnder);
+            Console.WriteLine("  收扩（欠膨胀）：设计面积比 {0:F2} 给 {1:F2}｜动量 {2:F1} N｜压力 {3:F1} N｜总 {4:F1} N｜出口压 {5:F0} Pa",
+                arDesign, arUnder, cd.Momentum, cd.Pressure, cd.Thrust, cd.Pe);
+            Check("收扩 动量+压力 = 总推力", cd.Momentum + cd.Pressure, cd.Thrust, 0.001, "N");
+            _fails += ExpectTrue("收扩喷管欠膨胀：压力项为正", cd.Pressure > 0.0);
+            _fails += ExpectTrue("动量项是主项（压力项不到它的三分之一）", cd.Pressure * 3.0 < cd.Momentum);
+
+            Gas.NozzleState cdm = Gas.NozzleFlow(mdot, pt, tt, pAmb, 0.98, NozzleKind.ConvergingDiverging, aThroat, arDesign);
+            Console.WriteLine("  收扩（完全膨胀）：出口压 {0:F0} Pa（环境 {1:F0}）｜压力项 {2:F1} N",
+                cdm.Pe, pAmb, cdm.Pressure);
+            _fails += ExpectTrue("按设计面积比膨胀：出口压≈环境压", Math.Abs(cdm.Pe - pAmb) < pAmb * 0.02);
+            _fails += ExpectTrue("完全膨胀时压力项≈0", Math.Abs(cdm.Pressure) < Math.Abs(cdm.Thrust) * 0.01);
+
+            // 收敛喷管未窒息时出口压力就是环境压力，压力项精确为 0。
+            // 这里走老接口 Gas.Nozzle（不是 NozzleFlow）：未窒息的固定喉道要反解出口马赫，
+            // 随手塞一个不匹配的 mdot/喉道会得到几千 m/s 的假速度——那是喂错数的锅，不是模型的锅。
+            double ptLow = 1.05 * pAmb;
+            double ve0, ae0, pe0, gross0;
+            bool choked0;
+            Gas.Nozzle(mdot, ptLow, tt, pAmb, 0.98, out ve0, out ae0, out pe0, out gross0, out choked0);
+            Console.WriteLine("  收敛（未窒息）：Ve {0:F0} m/s｜出口压 {1:F0} Pa｜压力项 {2:F1} N｜总 {3:F1} N",
+                ve0, pe0, (pe0 - pAmb) * ae0, gross0);
+            _fails += ExpectTrue("未窒息时没有壅塞", !choked0);
+            _fails += ExpectTrue("收敛未窒息：出口就是环境压，压力项=0", Math.Abs(pe0 - pAmb) < 1e-9);
+            Check("未窒息 总推力 = 动量项", gross0, mdot * ve0, 0.001, "N");
+
+            // 同一工况下欠膨胀的收扩必须比"只膨胀到喉道"的收敛喷管推力大——
+            // 压力项被漏掉的时候这条会立刻掉下去。
+            Gas.NozzleState cvChoked = Gas.NozzleFlow(mdot, pt, tt, pAmb, 0.98, NozzleKind.Converging, aThroat, 1.0);
+            _fails += ExpectTrue("收扩欠膨胀比收敛多出推力", cd.Thrust > cvChoked.Thrust);
+
+            // 真机流程里也走一遍：NozzleComponent 上报的两项加起来要等于它自己的 gross
+            EngineDesignData j79 = Presets.Build("J79");
+            NetworkSolution ns = EngineNetwork.SolveDesign(j79);
+            ComponentResult nr = ns.Of("NOZZLE");
+            if (nr != null)
+            {
+                double mo = nr.Get("momentum"), pr = nr.Get("pressure"), gr = nr.Get("gross");
+                Console.WriteLine("  链路：动量 {0:F1} N｜压力 {1:F1} N｜总 {2:F1} N｜失配 {3:E1} N", mo, pr, gr, nr.Get("split_err"));
+                _fails += ExpectTrue("链路上报的分项加起来等于总推力",
+                    Math.Abs(mo + pr - gr) <= Math.Abs(gr) * 1e-9 + 1e-6);
+            }
         }
 
         /// <summary>给非 bool 的精确比较用（枚举、整数计数）。</summary>

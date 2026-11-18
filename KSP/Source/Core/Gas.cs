@@ -103,6 +103,10 @@ namespace JetForge.Core
         public struct NozzleState
         {
             public double Ve, Ae, Pe, Te, Thrust, MachE;
+            /// <summary>动量项 ṁ·Ve（喷管推力的大头）。</summary>
+            public double Momentum;
+            /// <summary>压力项 (Pe−Pa)·Ae（收扩喷管欠膨胀时才是正的，收敛喷管基本为 0）。</summary>
+            public double Pressure;
             public bool Choked, Supersonic, Separated, BackPressure;
         }
 
@@ -175,7 +179,9 @@ namespace JetForge.Core
                     s.Ve = vIdeal * Math.Sqrt(Math.Max(etaN, 0.0));
                     double rhoE = pe / (R * te);
                     if (rhoE > 0.0 && vIdeal > 0.0) s.Ae = mdot / (rhoE * vIdeal);
-                    s.Thrust = mdot * s.Ve + (pe - pAmb) * s.Ae;
+                    s.Momentum = mdot * s.Ve;
+                    s.Pressure = (s.Pe - pAmb) * s.Ae;
+                    s.Thrust = s.Momentum + s.Pressure;
                     return s;
                 }
                 // 过膨胀：真实喷流会分离，退回收敛解
@@ -221,7 +227,9 @@ namespace JetForge.Core
                 s.Te = teM;
                 s.Pe = peM;
                 s.Ae = aThroat;
-                s.Thrust = mdot * s.Ve + (s.Pe - pAmb) * s.Ae;
+                s.Momentum = mdot * s.Ve;
+                s.Pressure = (s.Pe - pAmb) * s.Ae;
+                s.Thrust = s.Momentum + s.Pressure;
                 if (kind == NozzleKind.Converging && choked && aThroat > 0.0)
                 {
                     double cap2 = ChokedFlow(aThroat, pt, tt, g);
@@ -237,7 +245,9 @@ namespace JetForge.Core
             s.MachE = choked ? 1.0 : Math.Sqrt(Math.Max(2.0 / (g - 1.0) * (Math.Pow(npr, (g - 1.0) / g) - 1.0), 0.0));
             double rho = s.Pe / (R * s.Te);
             if (rho > 0.0 && vExit > 0.0) s.Ae = mdot / (rho * vExit);
-            s.Thrust = mdot * s.Ve + (s.Pe - pAmb) * s.Ae;
+            s.Momentum = mdot * s.Ve;
+            s.Pressure = (s.Pe - pAmb) * s.Ae;
+            s.Thrust = s.Momentum + s.Pressure;
 
             // 固定收敛喷管的流量容量检查：喉道吃不下就是被憋住了
             if (kind == NozzleKind.Converging && choked && aThroat > 0.0)

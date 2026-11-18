@@ -536,6 +536,14 @@ namespace JetForge.Core
             r.Put("ae", ae);
             r.Put("pe", pe);
             r.Put("gross", gross);
+            // 推力的两项分开记：动量 ṁ·Ve 是主项，压力 (Pe−Pa)·Ae 只在收扩喷管欠膨胀时才明显。
+            // 以前只有 gross 一个数，没法回答"这段推力是气流冲出来的还是背压顶出来的"，
+            // 也没法验证 F = ṁVe + (Pe−Pa)Ae 这条式子在每个分支里都没被偷偷改掉。
+            double momT = mdot * ve;
+            double presT = (pe - pAmb) * ae;
+            r.Put("momentum", momT);
+            r.Put("pressure", presT);
+            r.Put("split_err", Math.Abs(momT + presT - gross));
             r.Put("choked", choked ? 1.0 : 0.0);
             r.Put("mach_e", machE);
             r.Put("area_ratio", areaRatio);
