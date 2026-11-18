@@ -398,6 +398,9 @@ namespace JetForge.Test
             Console.WriteLine();
             Console.WriteLine("== 第 75 段 压气机特性图：喘振线、堵塞线、工作线、裕度 ==");
             RunCompressorChartCases();
+            Console.WriteLine();
+            Console.WriteLine("== 第 76 段 可调几何：装不装是机构，推动由马赫自己走 ==");
+            RunVariableGeometryCases();
 
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
@@ -2140,6 +2143,63 @@ namespace JetForge.Test
             Console.WriteLine("  {0}", ch.Describe());
             Console.WriteLine("  设计点：{0}｜喘振线：{1}｜堵塞线：{2}", des, surge, choke);
             Console.WriteLine("  工作点裕度 {0:F1}%（设计点 {1:F1}%）", ch.SurgeMargin(ch.WorkingPoint(1.0)), smDesign);
+        }
+
+        private static void RunVariableGeometryCases()
+        {
+            // 可调中心锥：装不装是机构选择，推动量由马赫自己走。
+            // 这一段的重点不是"收窄多少"，而是**开关关着时一个字都不许动**。
+            IntakeSpec plain = new IntakeSpec();
+            plain.Kind = IntakeKind.Cone;
+            _fails += Expect("没装机构 → 因子恒 1（M2.0）", Math.Abs(Intake.ThroatFactor(plain, 2.0) - 1.0) < 1e-12, true);
+
+            IntakeSpec vg = new IntakeSpec();
+            vg.Kind = IntakeKind.Cone;
+            vg.VariableGeometry = true;
+            Check("M1.0 还没作动", Intake.ThroatFactor(vg, 1.0), 1.0, 1e-9, "");
+            Check("M1.2 刚起动（作动点）", Intake.ThroatFactor(vg, 1.2), 1.0, 1e-9, "");
+            Check("M1.9 走了一半行程", Intake.ThroatFactor(vg, 1.9), 1.0 - Intake.VariableGeometryThroatLoss * 0.5, 1e-9, "");
+            Check("M2.6 走完全行程", Intake.ThroatFactor(vg, 2.6), 1.0 - Intake.VariableGeometryThroatLoss, 1e-9, "");
+            Check("M3.0 保持最小喉道", Intake.ThroatFactor(vg, 3.0), 1.0 - Intake.VariableGeometryThroatLoss, 1e-9, "");
+
+            IntakeSpec pitot = new IntakeSpec();
+            pitot.Kind = IntakeKind.Pitot;
+            pitot.VariableGeometry = true;
+            Check("皮托没有可动压缩面", Intake.ThroatFactor(pitot, 2.5), 1.0, 1e-12, "");
+
+            // 走求解器：同样的机器，装机构之后超声速喉道变小、可用流量跟着变小，
+            // 恢复系数**不该变**——机构动的是喉道，不是压缩角。
+            EngineDesignData d0 = Presets.Build("J79");
+            d0.Intake = new IntakeSpec();
+            d0.Intake.Kind = IntakeKind.Cone;
+            d0.Intake.VariableGeometry = false;
+            EngineDesignData d1 = Presets.Build("J79");
+            d1.Intake = new IntakeSpec();
+            d1.Intake.Kind = IntakeKind.Cone;
+            d1.Intake.VariableGeometry = true;
+
+            IntakeSolution a0 = IntakeSolver.SolveAt(d0.Intake, d0, 11000.0, 2.0, 0.0, 0.0);
+            IntakeSolution a1 = IntakeSolver.SolveAt(d1.Intake, d1, 11000.0, 2.0, 0.0, 0.0);
+            double t20 = (2.0 - Intake.VariableGeometryOn) / (Intake.VariableGeometryFull - Intake.VariableGeometryOn);
+            Check("M2.0 喉道收到 1−18%×行程", a1.ThroatArea / Math.Max(a0.ThroatArea, 1e-9),
+                1.0 - Intake.VariableGeometryThroatLoss * t20, 1e-6, "");
+            _fails += ExpectTrue("可用流量跟着变小", a1.AvailableMassFlow < a0.AvailableMassFlow);
+            Check("恢复系数不变（机构不动压缩角）", a1.Tpr, a0.Tpr, 1e-6, "");
+
+            IntakeSolution b0 = IntakeSolver.SolveAt(d0.Intake, d0, 3000.0, 0.8, 0.0, 0.0);
+            IntakeSolution b1 = IntakeSolver.SolveAt(d1.Intake, d1, 3000.0, 0.8, 0.0, 0.0);
+            Check("亚声速一个数都不动（喉道）", b1.ThroatArea, b0.ThroatArea, 1e-9, "m²");
+
+            // 存读：这个键必须能原样回来，否则玩家勾了开关重进存档就变回没装。
+            ConfigNode n = new ConfigNode(IntakeSpecCodec.NodeName);
+            IntakeSpecCodec.Save(n, vg);
+            IntakeSpec back = IntakeSpecCodec.Load(n, new IntakeSpec());
+            _fails += Expect("存读保住可调几何开关", back.VariableGeometry, true);
+            _fails += Expect("存读没把缺省打开", new IntakeSpec().VariableGeometry, false);
+
+            Console.WriteLine("  可调锥：M1.2 起作动｜M2.0 喉道 {0:P0}｜M2.6 收 {1:P0}｜可用流量 {2:F1} → {3:F1} kg/s",
+                1.0 - Intake.VariableGeometryThroatLoss * ((2.0 - Intake.VariableGeometryOn) / (Intake.VariableGeometryFull - Intake.VariableGeometryOn)),
+                1.0 - Intake.VariableGeometryThroatLoss, a0.AvailableMassFlow, a1.AvailableMassFlow);
         }
 
         private static int Expect(string label, bool got, bool want)

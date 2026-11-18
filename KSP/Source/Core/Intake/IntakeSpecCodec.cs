@@ -34,6 +34,8 @@ namespace JetForge.Core
             node.SetValue("beta", F(sp.BetaDeg), true);
             // 新键：老存档里没有它 = 走 Empirical（缺省），所以读回来还是老曲线，读数不变
             node.SetValue("recoveryModel", sp.Model.ToString(), true);
+            // 可调几何：缺省关。老存档没有这个键 → 读回来 false，喉道因子恒 1，读数不变
+            node.SetValue("variableGeometry", sp.VariableGeometry ? "1" : "0", true);
             // 3D 型线：一个字符串搞定，读不回来就整条作废（见 ParseProfile）——
             // 半条型线比没有型线更糟：它会让"捕获面积"来自文件、"喉道"来自缺省，两头都对不上。
             string prof = ProfileToString(sp.Shape);
@@ -60,6 +62,7 @@ namespace JetForge.Core
             sp.AlphaDeg = D(node, "alpha", sp.AlphaDeg);
             sp.BetaDeg = D(node, "beta", sp.BetaDeg);
             sp.Model = ParseModel(node.GetValue("recoveryModel"), sp.Model);
+            sp.VariableGeometry = B(node, "variableGeometry", sp.VariableGeometry);
             sp.Shape = ParseProfile(node.GetValue("profile"));
             return sp;
         }
@@ -218,6 +221,23 @@ namespace JetForge.Core
             if (!double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) return def;
             if (double.IsNaN(v) || double.IsInfinity(v)) return def;
             return v;
+        }
+
+        /// <summary>
+        /// 布尔键。**"0" 与 "false" 都要认**——我们写盘写的是 "1"/"0"，
+        /// 但老存档里 KSP 自己写的 bool 是 "True"/"False"。只认一种的话，
+        /// 另一种会被静默当成缺省，玩家改过的开关看起来像"没生效"。
+        /// </summary>
+        private static bool B(ConfigNode n, string key, bool def)
+        {
+            string s = n.GetValue(key);
+            if (string.IsNullOrEmpty(s)) return def;
+            s = s.Trim();
+            if (s == "1") return true;
+            if (s == "0") return false;
+            bool v;
+            if (bool.TryParse(s, out v)) return v;
+            return def;
         }
     }
 }

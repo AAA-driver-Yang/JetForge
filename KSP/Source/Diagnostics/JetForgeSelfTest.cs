@@ -1035,6 +1035,20 @@ namespace JetForge.Diagnostics
             }
             catch (Exception e) { Log("特性图异常: " + e); }
 
+            // 可调几何：机构关着时不许动一个数，开了之后推动由马赫走。
+            try
+            {
+                IntakeSpec vg = new IntakeSpec { Kind = IntakeKind.Cone, VariableGeometry = true };
+                IntakeSpec off = new IntakeSpec { Kind = IntakeKind.Cone };
+                Log(string.Format("  可调锥：M1.0 → {0:P0}｜M1.9 → {1:P0}｜M2.6 → {2:P0}｜没装机构 → {3:P0}",
+                    Intake.ThroatFactor(vg, 1.0), Intake.ThroatFactor(vg, 1.9),
+                    Intake.ThroatFactor(vg, 2.6), Intake.ThroatFactor(off, 2.6)));
+                Log(string.Format("  断言：没装机构一个数都不动 {0}｜装上之后超声速确实收窄 {1}",
+                    Math.Abs(Intake.ThroatFactor(off, 2.6) - 1.0) < 1e-12 ? "True" : "False",
+                    Intake.ThroatFactor(vg, 2.6) < 0.99 ? "True" : "False"));
+            }
+            catch (Exception e) { Log("可调几何异常: " + e); }
+
             // 矢量喷口：偏转方向与力矩方向必须自洽
             // 这里验的是"力偏了、力矩轴对不对"，不是"能不能偏"。
             //

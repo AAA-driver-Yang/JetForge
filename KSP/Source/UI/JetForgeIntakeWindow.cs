@@ -204,6 +204,24 @@ namespace JetForge.UI
             //  迎面马赫由**喉道/发动机面的面积比**反解（扩压器关系），是几何与求解器的结果；
             //  迎角侧滑由**飞行状态**给出（零件按自己轴线与来流的夹角算），地面上就是 0。
             // 以前这三根滑杆让人手填，等于让玩家替物理做选择——填错了读数也跟着错。
+            // 可调几何是**机构**，不是状态：装不装由设计者定，装上了锥体位置由马赫自己走。
+            bool vg = sp.VariableGeometry;
+            GUILayout.BeginHorizontal();
+            bool vgNew = GUILayout.Toggle(vg, " 可调中心锥（超声速把锥往前推、收窄喉道）", GUILayout.Width(300f));
+            GUILayout.EndHorizontal();
+            if (vgNew != vg)
+            {
+                sp.VariableGeometry = vgNew;
+                ApplyToTarget();
+            }
+            if (sp.VariableGeometry)
+            {
+                double machNow = _target != null && _target.vessel != null
+                    ? _target.vessel.mach : 0.0;
+                double f = Intake.ThroatFactor(sp, machNow);
+                Row(string.Format("  当前 M{0:F2}：喉道收到 {1:P0}（M{2:F1} 开始作动、M{3:F1} 走完全行程）",
+                    machNow, f, Intake.VariableGeometryOn, Intake.VariableGeometryFull));
+            }
             Row("  —— 这三项不设，由求解器与飞行状态给 ——");
             Row("  迎面马赫：按喉道/发动机面面积比反解（见下方读数）");
             IntakeSpec live = _target != null ? _target.ResolvedSpec : sp;

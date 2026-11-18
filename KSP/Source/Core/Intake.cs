@@ -107,6 +107,16 @@ namespace JetForge.Core
         public RecoveryModel Model = RecoveryModel.Empirical;
 
         /// <summary>
+        /// 可调几何（真机上的可调中心锥 / 可调斜板）：超声速时把锥体往前推，
+        /// 喉道环面积收窄，让激波位置跟马赫对得上。
+        ///
+        /// 缺省 **关**。理由和 `Model` 一样：老存档里没有这个键，打开就等于改了物理，
+        /// 所有超声速读数会一起变。要不要装这套机构，让设计者自己决定。
+        /// 关掉时因子恒为 1，读数与以前逐位相同。
+        /// </summary>
+        public bool VariableGeometry = false;
+
+        /// <summary>
         /// 3D 型线（自定义进气道才有；原版件与老存档为 null）。
         ///
         /// 给了它，捕获面积/喉道比/压缩角/弯曲角**全部从型线上量**，<see cref="Kind"/> 不再参与计算——
@@ -344,6 +354,31 @@ namespace JetForge.Core
             // 不在这里另编一个缺省值，否则图和数就是两个角。
             double md = GasState.IsFinite(designMach) && designMach > 0.0 ? designMach : 0.9;
             return Math.Min(Math.Max(8.0 + 5.0 * (md - 1.0), 6.0), 20.0);
+        }
+
+        /// <summary>可调几何开始作动的马赫（低于它锥体不动）。</summary>
+        public const double VariableGeometryOn = 1.20;
+        /// <summary>可调几何走完全行程的马赫。</summary>
+        public const double VariableGeometryFull = 2.60;
+        /// <summary>全行程时喉道面积收窄的比例（0.18 = 收掉 18%）。</summary>
+        public const double VariableGeometryThroatLoss = 0.18;
+
+        /// <summary>
+        /// 可调几何在某个马赫下把喉道环收窄到原来的几成（1.0 = 没动）。
+        ///
+        /// 只对锥体/斜板有效——皮托与轴对称没有可动压缩面。
+        /// 1.20 以下不动（亚声速锥体前移只会多挡路），1.20~2.60 线性走完全行程，
+        /// 2.60 以上保持最小喉道。这是"机构"的行为，不是逼近某台真机：
+        /// 真机的行程是按自家激波系配的，本工程没有那份数据。
+        /// </summary>
+        public static double ThroatFactor(IntakeSpec spec, double mach)
+        {
+            if (spec == null || !spec.VariableGeometry) return 1.0;
+            if (spec.Kind != IntakeKind.Cone && spec.Kind != IntakeKind.Ramp) return 1.0;
+            if (!GasState.IsFinite(mach) || mach <= VariableGeometryOn) return 1.0;
+            double t = (mach - VariableGeometryOn) / (VariableGeometryFull - VariableGeometryOn);
+            if (t > 1.0) t = 1.0;
+            return 1.0 - VariableGeometryThroatLoss * t;
         }
 
         /// <summary>

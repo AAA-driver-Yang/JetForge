@@ -175,6 +175,12 @@ namespace JetForge.Core
 
             // ---- 三块面积：默认由整机设计推；独立进气道零件会把自己的三块面积直接递进来 ----
             s.ThroatArea = GasState.IsFinite(throatAreaOverride) ? throatAreaOverride : Intake.ThroatAreaOf(d);
+            // ---- 可调几何：锥体前移把喉道环收窄 ----
+            // 真机的可调中心锥就是干这个的：超声速把锥往前推，喉道小一点、
+            // 激波位置对得上，进气道才起得动。不打开这个开关时因子恒为 1，
+            // 所有老读数一个数都不动。
+            double vgFactor = Intake.ThroatFactor(spec, mach);
+            if (vgFactor < 0.9999) s.ThroatArea *= vgFactor;
             s.CaptureArea = GasState.IsFinite(captureAreaOverride) ? captureAreaOverride : Intake.CaptureAreaOf(d);
             double faceD = d != null ? d.EngineFaceDiameter() : 1.0;
             s.FaceArea = GasState.IsFinite(faceAreaOverride) ? faceAreaOverride : Math.PI * 0.25 * faceD * faceD;
