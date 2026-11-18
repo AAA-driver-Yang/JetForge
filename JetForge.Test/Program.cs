@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -359,6 +359,10 @@ namespace JetForge.Test
             Console.WriteLine();
             Console.WriteLine("== 第 65 段 进气道型线：截面量面积、型线量压缩角，性能跟着几何走 ==");
             RunIntakeProfileCases();
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 66 段 整机长度：按部件叠出来，四台真机当标尺 ==");
+            RunEngineLengthCases();
 
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
@@ -6126,6 +6130,60 @@ namespace JetForge.Test
         /// 以及 <see cref="IntakeSpec.Resolved"/> 有没有把型线量出来的数**顶掉**那几个手填比例栏。
         /// 判据都挑得能一眼看出根因：面积对不上就是公式错，压缩角对不上就是量错了地方。
         /// </summary>
+        /// <summary>第 66 段：整机长度按部件叠出来，四台真机当标尺。</summary>
+        private static void RunEngineLengthCases()
+        {
+            // 四台真机的实测长度（m）。估算值与真机差在 ±10% 之内就算"认得出来是同一台机器"，
+            // 这条守着的是"长度不再由玩家拧"这件事本身——系数被谁改坏了，这里立刻掉。
+            string[] names = { "J79", "J57", "J85", "RD-33" };
+            double[] real = { 5.20, 4.66, 2.90, 4.20 };
+            for (int i = 0; i < names.Length; i++)
+            {
+                EngineDesignData d = Presets.Build(names[i]);
+                d.LengthAuto = true;
+                double est = d.EffectiveLength;
+                _fails += Expect(string.Format("{0} 按部件算的长度认得出真机（{1:F2} vs {2:F2} m）", names[i], est, real[i]),
+                    Math.Abs(est - real[i]) / real[i] < 0.10, true);
+            }
+
+            // 加级数要变长：这是"长度由部件决定"最直白的检验。
+            EngineDesignData s8 = Presets.Build("J79");
+            s8.LengthAuto = true;
+            double len8 = s8.EffectiveLength;
+            s8.Hpc.Stages += 4;
+            _fails += Expect("高压级数 +4 让整机变长", s8.EffectiveLength > len8 + 0.05, true);
+
+            // 同样的级数、更大的直径也要变长（每级轴向长按 0.06·D+0.08 走）。
+            EngineDesignData big = Presets.Build("J79");
+            big.LengthAuto = true;
+            big.Hpc.TipDiameter *= 1.4;
+            _fails += Expect("压气机直径大一截，整机跟着变长", big.EffectiveLength > len8, true);
+
+            // 加力段是要占地方的：开了加力，长度必须往上涨。
+            EngineDesignData dry = Presets.Build("J79");
+            dry.LengthAuto = true;
+            dry.Afterburner.Enabled = false;
+            EngineDesignData wet = Presets.Build("J79");
+            wet.LengthAuto = true;
+            wet.Afterburner.Enabled = true;
+            _fails += Expect("开加力之后整机更长", wet.EffectiveLength > dry.EffectiveLength + 0.1, true);
+
+            // 手填兜底：钉住就用钉住的，但太短的会被抬到下限（0.4 m 以下不是发动机）。
+            EngineDesignData pin = Presets.Build("J79");
+            pin.LengthAuto = false;
+            pin.Length = 4.00;
+            Check("钉住手填长度时就是手填值 m", pin.EffectiveLength, 4.00, 0.5);
+            pin.Length = 0.10;
+            Check("手填长度太小会被抬到下限 m", pin.EffectiveLength, EngineLength.MinLength, 0.5);
+
+            // 分段表要真的分段：面板上那行文字不能是空壳。
+            string bd = EngineLength.Breakdown(Presets.Build("J79"));
+            _fails += Expect("分段表有内容", bd != null && bd.Length > 10, true);
+            _fails += Expect("分段表里看得到喷管那一段", bd != null && bd.IndexOf("喷管") >= 0, true);
+
+            Console.WriteLine("    长度估算：{0}", bd);
+        }
+
         private static void RunIntakeProfileCases()
         {
             // ① 截面：正圆就是 πr²，超椭圆 n=4 要介于圆和正方形之间
