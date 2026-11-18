@@ -35,6 +35,9 @@ namespace JetForge.UI
         private string _shapeStamp = "";
         /// <summary>型线的直接操作视图（侧视/俯视两页，拖点改几何）。</summary>
         private readonly IntakeProfileView _view = new IntakeProfileView();
+
+        /// <summary>单截面 2D 页（改宽高与偏移的地方，见 <see cref="IntakeSectionView"/>）。</summary>
+        private readonly IntakeSectionView _sectionView = new IntakeSectionView();
         /// <summary>数值框里"玩家打到一半"的原文（键 = 截面下标 + 字段），见 <see cref="Field"/>。</summary>
         private readonly Dictionary<string, string> _fieldBuf = new Dictionary<string, string>();
 
@@ -149,6 +152,18 @@ namespace JetForge.UI
                 int sel = Mathf.Clamp(_view.Selected, 0, prof.Sections.Count - 1);
                 IntakeSection sec = prof.Sections[sel];
                 string kp = sel + ":";
+
+                // 单截面 2D 页：骨架页只负责"摆在哪"，这里负责"长什么样"。
+                // 拖右缘改宽、拖上缘改高、拖中心改偏移——三件事都在这一张图上直接做。
+                GUILayout.Space(4f);
+                GUILayout.Label("<b>这个截面的正面（朝下游看）</b>");
+                Rect secRect = GUILayoutUtility.GetRect(240f, 200f, GUILayout.ExpandWidth(true));
+                if (_sectionView.Draw(secRect, sec))
+                {
+                    if (sec.Shape == IntakeSectionShape.Circle) sec.Height = sec.Width;   // 圆就得一直是圆
+                    ClearFieldBuffers();
+                    SyncProfile(prof);
+                }
                 GUILayout.BeginHorizontal();
                 GUILayout.Label(string.Format("截面 {0}/{1}", sel + 1, prof.Sections.Count), GUILayout.Width(74f));
                 Field(kp + "x", "轴向 m", ref sec.X, prof);

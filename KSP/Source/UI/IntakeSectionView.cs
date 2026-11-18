@@ -1,0 +1,271 @@
+using System;
+using JetForge.Core;
+using UnityEngine;
+
+namespace JetForge.UI
+{
+    /// <summary>
+    /// 单个截面的 2D 直视编辑页——**这是改"这个截面长什么样"的地方**。
+    ///
+    /// 为什么要把职责拆开：侧视/俯视两页画的是整条气道的骨架，那里拖一个点，
+    /// 改的是"这一段摆在轴的哪儿"（轴向位置、上下/左右偏移）；而截面的宽高、圆角、形状
+    /// 属于它自己，在那里拖会让人分不清"我是把截面挪远了，还是把它变胖了"。
+    /// 拆成两页之后每页只有一件事：**骨架页摆位置，截面页改形状。**
+    ///
+    /// 画的是这个截面朝下游看的正面（跟风洞观察窗一样）：外框是超椭圆轮廓，
+    /// 中心十字是这一段的实际中心（偏移之后它可能不在原点，这正是 S 弯的来源）。
+    /// 四个手柄分别改左右宽与上下高，中间那个改偏移。
+    ///
+    /// 坐标换算的冻结逻辑跟 <see cref="IntakeProfileView"/> 一样：拖动时把视野钉住，
+    /// 不然"量程跟着手指变"会让数值来回跳。
+    /// </summary>
+    public sealed class IntakeSectionView
+    {
+        /// <summary>正在拖什么：0 无、1 宽、2 高、3 偏移。</summary>
+        public int Drag = 0;
+
+        private Texture2D _tex;
+        private bool _dirty = true;
+        private int _tw = 240, _th = 200;
+
+        private bool _frozen;
+        private double _half;
+        private double _cx, _cy;
+
+        private const int Pad = 12;
+
+        public void MarkDirty() { _dirty = true; }
+
+        public bool Draw(Rect rect, IntakeSection s)
+        {
+            if (s == null)
+            {
+                GUI.Label(rect, "  没有选中截面");
+                return false;
+            }
+            bool changed = HandleMouse(rect, s);
+            if (changed) MarkDirty();
+            if (_dirty || _tex == null) Redraw(s);
+            GUI.DrawTexture(rect, _tex);
+            GUI.Label(new Rect(rect.x + 4f, rect.y + 2f, 220f, 18f),
+                string.Format("{0} 宽 {1:F3} × 高 {2:F3} m｜中心 {3:F3}, {4:F3}",
+                    ShapeName(s), s.Width, s.Height, s.OffsetZ, s.OffsetY));
+            return changed;
+        }
+
+        private static string ShapeName(IntakeSection s)
+        {
+            switch (s.Shape)
+            {
+                case IntakeSectionShape.Circle: return "圆";
+                case IntakeSectionShape.Ellipse: return "椭圆";
+                default: return string.Format("超椭圆 n={0:F1}", s.EffectiveExponent);
+            }
+        }
+
+        private void ComputeBox(IntakeSection s)
+        {
+            // 视野要同时装下"最大那个半尺寸"和"偏移之后中心跑到哪儿"，
+            // 否则把截面推到边上会被裁掉，看起来像消失。
+            double ext = 0.5 * Math.Max(s.Width, s.Height);
+            double ox = Math.Abs(s.OffsetZ), oy = Math.Abs(s.OffsetY);
+            _half = Math.Max(Math.Max(ext + Math.Max(ox, oy), 0.05) * 1.15, 0.06);
+            _cx = 0.0; _cy = 0.0;
+        }
+
+        private void Map(double u, double w, Rect r, out float sx, out float sy)
+        {
+            // 注意 u 是横向（型线 Z）、w 是上下（型线 Y）——跟网格里 RingPoints 的约定一致：
+            // 局部 X 是横向、Z 是上下、Y 是轴。视图里横屏画，所以 screenX ← u、screenY ← −w。
+            sx = r.x + r.width * 0.5f + (float)(u / _half) * (r.width * 0.5f - Pad);
+            sy = r.y + r.height * 0.5f - (float)(w / _half) * (r.height * 0.5f - Pad);
+        }
+
+        private void Unmap(float px, float py, Rect r, out double u, out double w)
+        {
+            u = (px - (r.x + r.width * 0.5f)) / Math.Max(r.width * 0.5f - Pad, 1f) * _half;
+            w = (r.y + r.height * 0.5f - py) / Math.Max(r.height * 0.5f - Pad, 1f) * _half;
+        }
+
+        private bool HandleMouse(Rect r, IntakeSection s)
+        {
+            Event e = Event.current;
+            if (e == null) return false;
+            if (!r.Contains(e.mousePosition) && Drag == 0) return false;
+
+            if (!_frozen) ComputeBox(s);
+
+            double u, w;
+            Unmap(e.mousePosition.x, e.mousePosition.y, r, out u, out w);
+            double halfW = 0.5 * s.Width, halfH = 0.5 * s.Height;
+
+            if (e.type == EventType.MouseDown && e.button == 0)
+            {
+                ComputeBox(s);
+                _frozen = true;
+                float rx, ry, tx, ty, mx, my;
+                Map(s.OffsetZ + halfW, s.OffsetY, r, out rx, out ry);      // 右侧
+                Map(s.OffsetZ, s.OffsetY + halfH, r, out tx, out ty);      // 上缘
+                Map(s.OffsetZ, s.OffsetY, r, out mx, out my);              // 中心
+                Vector2 m = e.mousePosition;
+                const float tol = 10f;
+                if (Vector2.Distance(m, new Vector2(rx, ry)) < tol) Drag = 1;
+                else if (Vector2.Distance(m, new Vector2(tx, ty)) < tol) Drag = 2;
+                else if (Vector2.Distance(m, new Vector2(mx, my)) < tol) Drag = 3;
+                else Drag = 0;
+                e.Use();
+                return false;
+            }
+
+            if (e.type == EventType.MouseDrag && Drag != 0)
+            {
+                double k = e.shift ? 0.2 : 1.0;
+                if (Drag == 1)
+                {
+                    // 拖右缘：宽变两倍"中心到手指"的距离。中心不动，所以左边跟着对称走——
+                    // 这就是"改尺寸"，不是"挪位置"。
+                    double target = Math.Abs(u - s.OffsetZ) * 2.0;
+                    double cur = s.Width;
+                    target = Math.Min(Math.Max(e.shift ? cur + (target - cur) * k : target, 0.04), 3.0);
+                    s.Width = target;
+                    e.Use(); return true;
+                }
+                if (Drag == 2)
+                {
+                    double target = Math.Abs(w - s.OffsetY) * 2.0;
+                    double cur = s.Height;
+                    target = Math.Min(Math.Max(e.shift ? cur + (target - cur) * k : target, 0.04), 3.0);
+                    s.Height = target;
+                    e.Use(); return true;
+                }
+                if (Drag == 3)
+                {
+                    double nu = e.shift ? s.OffsetZ + (u - s.OffsetZ) * k : u;
+                    double nw = e.shift ? s.OffsetY + (w - s.OffsetY) * k : w;
+                    s.OffsetZ = Math.Min(Math.Max(nu, -1.5), 1.5);
+                    s.OffsetY = Math.Min(Math.Max(nw, -1.5), 1.5);
+                    e.Use(); return true;
+                }
+            }
+
+            if (e.type == EventType.MouseUp)
+            {
+                if (Drag != 0)
+                {
+                    Drag = 0;
+                    _frozen = false;
+                    MarkDirty();
+                    e.Use();
+                }
+            }
+            return false;
+        }
+
+        /// <summary>把截面画进贴图：外轮廓 + 中心十字 + 三个手柄。</summary>
+        private void Redraw(IntakeSection s)
+        {
+            if (_tex == null)
+            {
+                _tex = new Texture2D(_tw, _th, TextureFormat.RGBA32, false);
+                _tex.filterMode = FilterMode.Bilinear;
+            }
+            ComputeBox(s);
+
+            Color32 bg = new Color32(22, 26, 32, 255);
+            Color32 fill = new Color32(40, 66, 86, 255);
+            Color32 edge = new Color32(130, 200, 235, 255);
+            Color32 axis = new Color32(70, 84, 96, 255);
+            Color32 handle = new Color32(255, 190, 90, 255);
+
+            Color32[] px = new Color32[_tw * _th];
+            for (int i = 0; i < px.Length; i++) px[i] = bg;
+
+            Rect r = new Rect(0f, 0f, _tw, _th);
+
+            // 填充：按 OutlinePoint 逐行扫（与面积公式同源，看起来就是它算出来的那个形状）
+            for (int iy = 0; iy < _th; iy++)
+            {
+                double w = (r.height * 0.5f - (iy + 0.5f)) / Math.Max(r.height * 0.5f - Pad, 1f) * _half;
+                if (Math.Abs(w - s.OffsetY) > 0.5 * s.Height) continue;
+                int x0 = int.MaxValue, x1 = int.MinValue;
+                for (int ix = 0; ix < _tw; ix++)
+                {
+                    double u = ((ix + 0.5f) - r.width * 0.5f) / Math.Max(r.width * 0.5f - Pad, 1f) * _half;
+                    if (Inside(s, u, w)) { if (ix < x0) x0 = ix; if (ix > x1) x1 = ix; }
+                }
+                if (x1 >= x0)
+                    for (int ix = x0; ix <= x1; ix++) px[iy * _tw + ix] = fill;
+            }
+
+            // 轮廓：θ 采样 96 点，走 OutlinePoint（超椭圆与圆/椭圆同一条公式）
+            int N = 96;
+            float prevX = 0f, prevY = 0f;
+            for (int i = 0; i <= N; i++)
+            {
+                double th = i / (double)N * Math.PI * 2.0;
+                double u, w;
+                s.OutlinePoint(th, out u, out w);
+                float sx, sy;
+                Map(s.OffsetZ + u, s.OffsetY + w, r, out sx, out sy);
+                if (i > 0) Line(px, prevX, prevY, sx, sy, edge);
+                prevX = sx; prevY = sy;
+            }
+
+            // 中轴与手柄
+            float ccx, ccy;
+            Map(s.OffsetZ, s.OffsetY, r, out ccx, out ccy);
+            Line(px, Pad, ccy, _tw - Pad, ccy, axis);
+            Line(px, ccx, Pad, ccx, _th - Pad, axis);
+            Dot(px, ccx, ccy, 4, handle);
+            float hx, hy;
+            Map(s.OffsetZ + 0.5 * s.Width, s.OffsetY, r, out hx, out hy);
+            Dot(px, hx, hy, 3, handle);
+            Map(s.OffsetZ, s.OffsetY + 0.5 * s.Height, r, out hx, out hy);
+            Dot(px, hx, hy, 3, handle);
+
+            _tex.SetPixels32(px);
+            _tex.Apply();
+            _dirty = false;
+        }
+
+        private static bool Inside(IntakeSection s, double u, double w)
+        {
+            double a = 0.5 * s.Width, b = 0.5 * s.Height;
+            if (a <= 1e-9 || b <= 1e-9) return false;
+            double du = (u - s.OffsetZ) / a, dw = (w - s.OffsetY) / b;
+            double n = s.EffectiveExponent;
+            if (n <= 2.0001) return du * du + dw * dw <= 1.0;
+            return Math.Pow(Math.Abs(du), n) + Math.Pow(Math.Abs(dw), n) <= 1.0;
+        }
+
+        private void Dot(Color32[] px, float x, float y, int rad, Color32 c)
+        {
+            int xi = Mathf.RoundToInt(x), yi = Mathf.RoundToInt(y);
+            for (int dy = -rad; dy <= rad; dy++)
+            {
+                for (int dx = -rad; dx <= rad; dx++)
+                {
+                    if (dx * dx + dy * dy > rad * rad) continue;
+                    int xx = xi + dx, yy = yi + dy;
+                    if (xx < 0 || yy < 0 || xx >= _tw || yy >= _th) continue;
+                    px[yy * _tw + xx] = c;
+                }
+            }
+        }
+
+        private void Line(Color32[] px, float x0, float y0, float x1, float y1, Color32 c)
+        {
+            float dx = x1 - x0, dy = y1 - y0;
+            int steps = (int)Math.Ceiling(Math.Max(Math.Abs(dx), Math.Abs(dy)));
+            if (steps < 1) steps = 1;
+            for (int i = 0; i <= steps; i++)
+            {
+                float t = i / (float)steps;
+                int x = Mathf.RoundToInt(x0 + dx * t);
+                int y = Mathf.RoundToInt(y0 + dy * t);
+                if (x < 0 || y < 0 || x >= _tw || y >= _th) continue;
+                px[y * _tw + x] = c;
+            }
+        }
+    }
+}

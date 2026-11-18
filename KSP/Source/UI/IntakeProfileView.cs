@@ -62,13 +62,22 @@ namespace JetForge.UI
             return changed;
         }
 
-        /// <summary>世界坐标 → 屏幕。X 用 0..总长，竖直用 ±最大半径（两个视图共用同一比例，形变才看得见）。</summary>
-        private void Map(IntakeProfile p, double x, double y, Rect r, out float sx, out float sy)
+        /// <summary>
+        /// 拖动时冻结的视野。为什么要冻结：`Map`/`Unmap` 的竖直量程是"整条型线里最大那个半尺寸"，
+        /// 而这个最大值**正被手上这个点改变**——你往上拖边缘，量程跟着变大，同一个屏幕位置
+        /// 对应的世界坐标就变小，于是算出来的尺寸反而往回缩，下一帧再反过来……
+        /// 表现就是"小数在拖动时诡异乱跳"。冻结之后，拖动期间坐标换算是常数，
+        /// 手在哪里就是多少，松手再按新的量程重画。
+        /// </summary>
+        private bool _boxFrozen;
+        private double _boxX0, _boxSpan, _boxHalf;
+
+        private void ComputeBox(IntakeProfile p, out double x0, out double span, out double half)
         {
-            double x0 = p.Sections[0].X;
+            x0 = p.Sections[0].X;
             double x1 = p.Sections[p.Sections.Count - 1].X;
-            double span = Math.Max(x1 - x0, 0.05);
-            double half = 0.05;
+            span = Math.Max(x1 - x0, 0.05);
+            half = 0.05;
             for (int i = 0; i < p.Sections.Count; i++)
             {
                 IntakeSection s = p.Sections[i];
@@ -76,23 +85,29 @@ namespace JetForge.UI
                 if (ext > half) half = ext;
             }
             half *= 1.15;
+        }
+
+        private void FreezeBox(IntakeProfile p)
+        {
+            ComputeBox(p, out _boxX0, out _boxSpan, out _boxHalf);
+            _boxFrozen = true;
+        }
+
+        /// <summary>世界坐标 → 屏幕。X 用 0..总长，竖直用 ±最大半径（两个视图共用同一比例，形变才看得见）。</summary>
+        private void Map(IntakeProfile p, double x, double y, Rect r, out float sx, out float sy)
+        {
+            double x0, span, half;
+            if (_boxFrozen) { x0 = _boxX0; span = _boxSpan; half = _boxHalf; }
+            else ComputeBox(p, out x0, out span, out half);
             sx = r.x + PadX + (float)((x - x0) / span) * (r.width - 2f * PadX);
             sy = r.y + r.height * 0.5f - (float)(y / half) * (r.height * 0.5f - PadY);
         }
 
         private void Unmap(IntakeProfile p, float px, float py, Rect r, out double x, out double y)
         {
-            double x0 = p.Sections[0].X;
-            double x1 = p.Sections[p.Sections.Count - 1].X;
-            double span = Math.Max(x1 - x0, 0.05);
-            double half = 0.05;
-            for (int i = 0; i < p.Sections.Count; i++)
-            {
-                IntakeSection s = p.Sections[i];
-                double ext = 0.5 * (TopView ? s.Width : s.Height) + Math.Abs(TopView ? s.OffsetZ : s.OffsetY);
-                if (ext > half) half = ext;
-            }
-            half *= 1.15;
+            double x0, span, half;
+            if (_boxFrozen) { x0 = _boxX0; span = _boxSpan; half = _boxHalf; }
+            else ComputeBox(p, out x0, out span, out half);
             x = x0 + (px - (r.x + PadX)) / Math.Max(r.width - 2f * PadX, 1f) * span;
             y = (r.y + r.height * 0.5f - py) / Math.Max(r.height * 0.5f - PadY, 1f) * half;
         }
@@ -111,21 +126,16 @@ namespace JetForge.UI
 
             if (e.type == EventType.MouseDown && e.button == 0)
             {
-                // 命中判定按"离哪个手柄最近"，优先边缘/中心（它们更小），最后才认轴向拖动
-                float sx, sy;
-                Map(p, sel.X, center + halfSize, r, out sx, out sy);
+                // 先冻结视野再判定：拖动期间坐标换算必须是常数，否则"量程随手指变"会把数值抖起来。
+                FreezeBox(p);
+
+                // 命中判定只看两件事：中心手柄（改偏移）与别处（改轴向位置）。
+                // **尺寸不在这两页改**——侧视/俯视只负责"这些截面摆在哪儿"，
+                // 每个截面自己长什么样，在单截面 2D 页里改（那里才是改宽高的地方）。
                 float cx, cy;
                 Map(p, sel.X, center, r, out cx, out cy);
-                float hx, hy;
-                Map(p, sel.X, center - halfSize, r, out hx, out hy);
                 Vector2 m = e.mousePosition;
-                float tol = 8f;
-                if (Vector2.Distance(m, new Vector2(sx, sy)) < tol || Vector2.Distance(m, new Vector2(hx, hy)) < tol)
-                    Drag = 2;
-                else if (Vector2.Distance(m, new Vector2(cx, cy)) < tol)
-                    Drag = 3;
-                else
-                    Drag = 1;
+                Drag = Vector2.Distance(m, new Vector2(cx, cy)) < 10f ? 3 : 1;
 
                 // 点到别的截面附近就切换选中（按轴向距离最近的那段）
                 int best = Selected;
@@ -154,15 +164,6 @@ namespace JetForge.UI
                     double nx = Math.Min(Math.Max(mx, lo), hi);
                     if (Math.Abs(nx - sel.X) > 1e-4) { sel.X = nx; e.Use(); return true; }
                 }
-                else if (Drag == 2)
-                {
-                    double size = Math.Max(Math.Abs(my - center) * 2.0, 0.04);
-                    double cur = TopView ? sel.Width : sel.Height;
-                    double target = fine ? cur + (size - cur) * k : size;
-                    target = Math.Min(Math.Max(target, 0.04), 3.0);
-                    if (TopView) sel.Width = target; else sel.Height = target;
-                    e.Use(); return true;
-                }
                 else if (Drag == 3)
                 {
                     double target = fine ? center + (my - center) * k : my;
@@ -174,7 +175,13 @@ namespace JetForge.UI
 
             if (e.type == EventType.MouseUp)
             {
-                if (Drag != 0) { Drag = 0; e.Use(); }
+                if (Drag != 0)
+                {
+                    Drag = 0;
+                    _boxFrozen = false;      // 松手才按新的量程重画
+                    MarkDirty();
+                    e.Use();
+                }
             }
             return false;
         }
