@@ -1823,6 +1823,22 @@ namespace JetForge.KSP
             if (Consts != null && Consts.IdleFuelFlow > 0.0)
                 sb.AppendFormat("慢车最低喷油量 {0:F3} kg/s（{1:F0} kg/h）\n",
                     Consts.IdleFuelFlow, Consts.IdleFuelFlow * 3600.0);
+            // 逐轴转矩：设计点是稳态，这里应当接近 0。玩家看不见"功率"，
+            // 但看得懂"这根轴还在加速还是已经定住了"——它也是"油门推到底为什么还不走"的答案。
+            if (!UseSimple && DesignPoint != null)
+            {
+                try
+                {
+                    List<ShaftTorque> shafts = TorqueBalance.Build(Design, DesignPoint, null);
+                    for (int i = 0; i < shafts.Count; i++)
+                    {
+                        ShaftTorque t = shafts[i];
+                        sb.AppendFormat("{0} 净转矩 {1:F0} N·m（涡轮 {2:F0} kW / 负载 {3:F0} kW / J {4:F1} kg·m²）\n",
+                            t.Name, t.NetTorque, t.TurbinePower / 1000.0, t.LoadPower / 1000.0, t.Inertia);
+                    }
+                }
+                catch { }
+            }
             if (LastReport != null && LastReport.Worst != Level.Ok)
                 sb.AppendFormat("<color=#ffcc44>判据 {0}（{1} 条警告 / {2} 条不合格）</color>\n",
                     LastReport.Worst, LastReport.Warns.Count, LastReport.Fails.Count);

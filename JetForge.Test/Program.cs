@@ -371,12 +371,17 @@ namespace JetForge.Test
             Console.WriteLine("== 第 68 段 流量匹配：面马赫由面积比反解、供气不足时核心机被真限流 ==");
             RunInletMatchCases();
 
+            Console.WriteLine();
+            Console.WriteLine("== 第 69 段 喷管推力分项：动量项 + 压力项，加起来必须等于总推力 ==");
+            RunNozzleSplitCases();
+
+            Console.WriteLine();
             Console.WriteLine("== 第 70 段 几何接口：进出口截面对不上要报出来，坏数据必须报错 ==");
             RunPortChainCases();
 
             Console.WriteLine();
-            Console.WriteLine("== 第 69 段 喷管推力分项：动量项 + 压力项，加起来必须等于总推力 ==");
-            RunNozzleSplitCases();
+            Console.WriteLine("== 第 71 段 逐轴转矩平衡：J·dω/dt = τ_涡轮 − τ_压气机 − τ_附件 ==");
+            RunTorqueCases();
 
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
@@ -1659,6 +1664,103 @@ namespace JetForge.Test
             for (int i = 0; i < links.Count; i++)
                 if (links[i].Downstream.Label.Contains("涡轮进口")) return links[i].AreaRatio;
             return 0.0;
+        }
+
+        /// <summary>
+        /// 第 71 段：逐轴转矩平衡。
+        ///
+        /// 交接文档 A §七要求的是 `J·dω/dt = τ_涡轮 − τ_压气机 − τ_附件`，而不是"每根轴各拍一个时间常数"。
+        /// 这一段验四件事：
+        /// ① 转矩的数算对没有（拿手算的数对：200 kW 涡轮、150 kW 负载、10 kW 附件、η 0.99、ω 70）；
+        /// ② 惯量翻倍，同样功率下角加速度减半——这是"大机器推油门半天不走"的全部物理；
+        /// ③ 附件吃功率要真的吃掉（几十 kW 在慢车上就是"到底了还差一点"）；
+        /// ④ 多轴各积分各的：风扇轴与核心轴负载不同，转速就不该同步，而且全部平衡才算稳态。
+        /// </summary>
+        private static void RunTorqueCases()
+        {
+            // ① 手算对账：净功率 = 200 kW × 0.99 − 150 kW − 10 kW = 38 kW
+            //    转矩 = 38000 / 70 = 542.857 N·m；角加速度 = 542.857 / 2.0 = 271.43 rad/s²
+            ShaftTorque a = new ShaftTorque();
+            a.Name = "N1";
+            a.Inertia = 2.0;
+            a.OmegaDesign = 100.0;
+            a.Omega = 70.0;
+            a.TurbinePower = 200000.0;
+            a.LoadPower = 150000.0;
+            a.AccessoryPower = 10000.0;
+            a.MechanicalEfficiency = 0.99;
+            Check("转矩：净功率（kW）", a.NetPower / 1000.0, 38.0, 0.1, "kW");
+            Check("转矩：净转矩（N·m）", a.NetTorque, 38000.0 / 70.0, 0.1, "N·m");
+            Check("转矩：角加速度（rad/s²）", a.AngularAcceleration, 38000.0 / 70.0 / 2.0, 0.1, "rad/s²");
+            double alphaA = a.AngularAcceleration;      // 先存下来：Step 会改 ω，之后再比就不是同一个起点了
+            double dw = a.Step(0.01);
+            Check("转矩：一步 10 ms 的增量（rad/s）", dw, 38000.0 / 70.0 / 2.0 * 0.01, 0.5, "rad/s");
+
+            // ② 惯量翻倍：角加速度减半，同样的 10 ms 增量也减半
+            ShaftTorque b = new ShaftTorque();
+            b.Name = "N1"; b.Inertia = 4.0; b.OmegaDesign = 100.0; b.Omega = 70.0;
+            b.TurbinePower = 200000.0; b.LoadPower = 150000.0; b.AccessoryPower = 10000.0;
+            b.MechanicalEfficiency = 0.99;
+            Check("转矩：惯量翻倍后角加速度减半", b.AngularAcceleration / alphaA, 0.5, 0.5, "×");
+            ExpectTrue("转矩：惯量翻倍后转速增量更小", Math.Abs(b.Step(0.01)) < Math.Abs(dw));
+
+            // ③ 附件多吃 40 kW：净功率 38 → −2 kW，从加速变成掉转
+            ShaftTorque c = new ShaftTorque();
+            c.Name = "N1"; c.Inertia = 2.0; c.OmegaDesign = 100.0; c.Omega = 70.0;
+            c.TurbinePower = 200000.0; c.LoadPower = 150000.0; c.AccessoryPower = 50000.0;
+            c.MechanicalEfficiency = 0.99;
+            ExpectTrue("转矩：附件多吃 40 kW 就从加速变掉转", c.NetPower < 0.0 && c.AngularAcceleration < 0.0);
+
+            // ④ 平衡点：涡轮恰好等于（负载+附件）/η 时净功率为 0
+            ShaftTorque e = new ShaftTorque();
+            e.Name = "N1"; e.Inertia = 2.0; e.OmegaDesign = 100.0; e.Omega = 70.0;
+            e.LoadPower = 150000.0; e.AccessoryPower = 10000.0;
+            e.MechanicalEfficiency = 0.99;
+            e.TurbinePower = (150000.0 + 10000.0) / 0.99;
+            ExpectTrue("转矩：功率配平后不加速", e.Balanced(0.1) && Math.Abs(e.AngularAcceleration) < 0.05);
+
+            // ⑤ 逐轴分工：涡扇的轴 1 只背风扇、核心轴只背压气机
+            EngineDesignData fan = new EngineDesignData();
+            fan.Fan.Stages = 3;
+            OffDesignResult r = new OffDesignResult();
+            r.Ok = true;
+            r.WFan = 12000000.0;
+            r.WComp = 30000000.0;
+            r.CapLpt = 11000000.0;
+            r.CapHpt = 26000000.0;
+            r.CapIpt = 5000000.0;
+            List<ShaftTorque> rows = TorqueBalance.Build(fan, r, null);
+            ExpectTrue("转矩：涡扇至少两根轴", rows.Count >= 2);
+            if (rows.Count >= 2)
+            {
+                ShaftTorque s1 = rows[0], s2 = rows[1];
+                Check("转矩：风扇轴负载 = 风扇功（MW）", s1.LoadPower / 1.0e6, 12.0, 0.1, "MW");
+                Check("转矩：核心轴负载 = 压气机功（MW）", s2.LoadPower / 1.0e6, 30.0, 0.1, "MW");
+                Check("转矩：核心轴涡轮 = HPT（MW，IPT 级数 0 不计）", s2.TurbinePower / 1.0e6, 26.0, 0.1, "MW");
+                ExpectTrue("转矩：两轴各算各的（负载不同，角加速度就不同）",
+                    Math.Abs(s1.AngularAcceleration - s2.AngularAcceleration) > 1e-6);
+                // 涡轮 26 MW、压气机 30 MW：核心轴这一刻在掉转。符号必须跟着功率差走。
+                ExpectTrue("转矩：核心轴此刻在掉转（涡轮 26 MW < 压气机 30 MW）", s2.AngularAcceleration < 0.0);
+                ExpectTrue("转矩：风扇轴此刻在掉转（涡轮 11 MW < 风扇 12 MW）", s1.AngularAcceleration < 0.0);
+                OffDesignResult r2 = new OffDesignResult();
+                r2.Ok = true;
+                r2.WFan = 12000000.0; r2.WComp = 30000000.0;
+                r2.CapLpt = 11000000.0; r2.CapHpt = 34000000.0; r2.CapIpt = 0.0;
+                List<ShaftTorque> up = TorqueBalance.Build(fan, r2, null);
+                ExpectTrue("转矩：多给 8 MW 涡轮功核心轴就转加速", up.Count >= 2 && up[1].AngularAcceleration > 0.0);
+                ExpectTrue("转矩：不是所有轴都平衡时 AllBalanced 为假", !TorqueBalance.AllBalanced(rows, 0.1));
+            }
+
+            // ⑥ 全部配平：把每根轴的涡轮功率调成它自己的负载/η，AllBalanced 必须为真
+            List<ShaftTorque> flat = TorqueBalance.Build(fan, r, null);
+            for (int i = 0; i < flat.Count; i++)
+                flat[i].TurbinePower = (flat[i].LoadPower + flat[i].AccessoryPower) / Math.Max(flat[i].MechanicalEfficiency, 1e-6);
+            ExpectTrue("转矩：每根轴各自配平后算稳态", TorqueBalance.AllBalanced(flat, 0.1));
+
+            // ⑦ 一行读数能写出来，且不出现 NaN
+            string line = TorqueBalance.Describe(flat);
+            ExpectTrue("转矩：读数里有净转矩与角加速度", line.Contains("净转矩") && line.Contains("dω/dt"));
+            ExpectTrue("转矩：读数里没有 NaN", line.IndexOf("NaN", StringComparison.Ordinal) < 0);
         }
 
         /// <summary>造一份"看着像正常解"的 CycleResult，只改要测的那一项。</summary>

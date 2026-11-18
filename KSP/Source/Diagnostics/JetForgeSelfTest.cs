@@ -923,6 +923,28 @@ namespace JetForge.Diagnostics
             }
             catch (Exception e) { Log("截面接口异常: " + e); }
 
+            // 逐轴转矩平衡：设计点按定义是稳态，各轴净转矩必须≈0。
+            // 这条能抓住"只改了一侧功率"的错误——那种错不会让任何部件报错，只会让整机悄悄永远在加速。
+            try
+            {
+                CycleResult cr = Cycle.SolveDesignPoint(design);
+                List<ShaftTorque> shafts = TorqueBalance.Build(design, cr, null);
+                Log(string.Format("  逐轴转矩：{0} 根轴", shafts.Count));
+                for (int i = 0; i < shafts.Count; i++)
+                    Log("    " + shafts[i].Describe());
+                bool bal = TorqueBalance.AllBalanced(shafts, 5.0);
+                double worst = 0.0;
+                for (int i = 0; i < shafts.Count; i++)
+                {
+                    double scale = Math.Abs(shafts[i].LoadPower) + Math.Abs(shafts[i].AccessoryPower) + 1e-9;
+                    double rel = Math.Abs(shafts[i].NetPower) / scale * 100.0;
+                    if (rel > worst) worst = rel;
+                }
+                Log(string.Format("  断言：设计点各轴都接近平衡 {0}（最差净功率失衡 {1:F2}%）",
+                    bal ? "True" : "False", worst));
+            }
+            catch (Exception e) { Log("逐轴转矩异常: " + e); }
+
             // 矢量喷口：偏转方向与力矩方向必须自洽
             // 这里验的是"力偏了、力矩轴对不对"，不是"能不能偏"。
             //
