@@ -873,6 +873,13 @@ namespace JetForge.UI
             Row("SFC", _preview.Sfc, "kg/(N·h)", "F4");
             Row("SFC", _preview.Sfc / 0.10197, "lb/(lbf·h)", "F3");
             Row("燃油流量", _preview.FuelFlow, "kg/s", "F3");
+            if (_idleFuel > 1e-6)
+            {
+                // 只读：这是设计点反解出来的慢车油量，飞行时低于它转速就会自己往下掉。
+                Row("最低喷油量（只读）", _idleFuel, "kg/s", "F3");
+                if (_preview.FuelFlow > 1e-6)
+                    GUILayout.Label(string.Format("  设计点耗油是最低量的 {0:F1} 倍", _preview.FuelFlow / _idleFuel));
+            }
             GUILayout.Space(3f);
             Row("进气量", _preview.MdotAir, "kg/s", "F1");
             Row("核心流量", _preview.MdotCore, "kg/s", "F1");
