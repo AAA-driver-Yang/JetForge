@@ -977,6 +977,35 @@ namespace JetForge.Diagnostics
             }
             catch (Exception e) { Log("气路契约异常: " + e); }
 
+            // 分层刷新：改迎角侧滑不许触发重建，改型线才许。
+            // 这条放在自检里是因为它只在真机上有意义——它管的是"每帧别白干活"。
+            try
+            {
+                IntakeSpec rp = new IntakeSpec();
+                rp.Kind = IntakeKind.Ramp;
+                rp.Shape = IntakeProfile.Default(1.2, 0.8);
+                string g0 = RefreshStamps.IntakeGeometry(rp, 0.8, 1.2);
+                string p0 = RefreshStamps.IntakePerformance(rp, design.Tech);
+                RefreshStamp s0 = new RefreshStamp(g0, p0, "v1");
+
+                rp.AlphaDeg = 11.0;
+                rp.BetaDeg = -6.0;
+                RefreshPlan angleOnly = RefreshPlan.Compare(s0,
+                    new RefreshStamp(RefreshStamps.IntakeGeometry(rp, 0.8, 1.2),
+                                     RefreshStamps.IntakePerformance(rp, design.Tech), "v1"));
+
+                rp.Shape.Sections[1].Width = 0.52;
+                RefreshPlan afterShape = RefreshPlan.Compare(s0,
+                    new RefreshStamp(RefreshStamps.IntakeGeometry(rp, 0.8, 1.2),
+                                     RefreshStamps.IntakePerformance(rp, design.Tech), "v1"));
+
+                Log(string.Format("  分层刷新：只改迎角侧滑 → {0}｜改喉道截面 → {1}", angleOnly, afterShape));
+                Log(string.Format("  断言：迎角侧滑不触发重建 {0}｜型线收窄触发几何重建 {1}",
+                    angleOnly.Anything ? "False" : "True",
+                    afterShape.Geometry ? "True" : "False"));
+            }
+            catch (Exception e) { Log("分层刷新异常: " + e); }
+
             // 矢量喷口：偏转方向与力矩方向必须自洽
             // 这里验的是"力偏了、力矩轴对不对"，不是"能不能偏"。
             //

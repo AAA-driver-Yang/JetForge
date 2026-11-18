@@ -91,6 +91,39 @@ namespace JetForge.KSP
             base.OnStart(state);
             if (Spec == null) Spec = new IntakeSpec();
             RefreshMesh();
+            _stamp = CurrentStamp();
+        }
+
+        /// <summary>
+        /// 上一次建网格时的三层指纹。分层的意义：几何没变就别重建网格，
+        /// 性能没变就别重算性能网格，表现没变就别重分材质槽。
+        /// 见 <see cref="RefreshPlan"/>。
+        /// </summary>
+        private RefreshStamp _stamp;
+        private int _stampAge;
+
+        private RefreshStamp CurrentStamp()
+        {
+            return new RefreshStamp(
+                RefreshStamps.IntakeGeometry(Spec, FaceDiameter, length),
+                RefreshStamps.IntakePerformance(Spec, Tech),
+                RefreshStamps.IntakePresentation(Spec, "5slot"));
+        }
+
+        /// <summary>
+        /// 按指纹决定要不要重建。返回这次的结论（面板与自检读它，看得见"为什么没重建"）。
+        /// 只读操作：几何变了才动网格，其余层这里不碰（本零件没有自己的性能网格）。
+        /// </summary>
+        public RefreshPlan RefreshIfNeeded(bool force = false)
+        {
+            RefreshStamp now = CurrentStamp();
+            RefreshPlan plan = force ? new RefreshPlan { Layers = RefreshLayer.All, Why = "强制" } : RefreshPlan.Compare(_stamp, now);
+            if (plan.Geometry)
+            {
+                if (part != null) JetForgeMeshBuilder.RefreshIntakeMesh(part, Spec, FaceDiameter, length);
+            }
+            _stamp = now;
+            return plan;
         }
 
         /// <summary>
@@ -121,6 +154,11 @@ namespace JetForge.KSP
         public void FixedUpdate()
         {
             UpdateFlightAngles();
+            // 每 15 帧比一次指纹：迎角侧滑每帧都在改 Spec，但它们不在指纹里，
+            // 所以正常情况下这里一直返回"三层都没变"，什么都不重建。
+            if (++_stampAge < 15) return;
+            _stampAge = 0;
+            RefreshIfNeeded();
         }
 
         /// <summary>

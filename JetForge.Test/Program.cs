@@ -392,6 +392,10 @@ namespace JetForge.Test
             RunGasContractCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 74 段 分层刷新：几何/性能/表现各刷各的 ==");
+            RunRefreshPlanCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -2016,6 +2020,59 @@ namespace JetForge.Test
             Console.WriteLine("  链路：{0} 个测站｜不合格 {1} 个｜告警 {2} 条", stations, bad, net.Warnings.Count);
         }
 
+        /// <summary>
+        /// 第 74 段：分层刷新。
+        ///
+        /// 要证的不是"能重建"，而是**不该重建的时候真的没重建**：
+        /// 迎角侧滑每帧都在变，它们不进指纹；改弦长/喉道才让几何脏。
+        /// </summary>
+        private static void RunRefreshPlanCases()
+        {
+            RefreshPlan none = RefreshPlan.Compare(new RefreshStamp("g1", "p1", "v1"), new RefreshStamp("g1", "p1", "v1"));
+            _fails += Expect("三层都没变 → 什么都不建", (int)none.Layers, (int)RefreshLayer.None);
+
+            RefreshPlan first = RefreshPlan.Compare(new RefreshStamp("", "", ""), new RefreshStamp("g1", "p1", "v1"));
+            _fails += Expect("首次建立 → 三层全建", (int)first.Layers, (int)RefreshLayer.All);
+
+            RefreshPlan geo = RefreshPlan.Compare(new RefreshStamp("g1", "p1", "v1"), new RefreshStamp("g2", "p1", "v1"));
+            _fails += Expect("几何变了 → 性能跟着重算", geo.Performance, true);
+            _fails += Expect("几何变了 → 表现也跟着重算", geo.Presentation, true);
+            _fails += ExpectTrue("理由点名几何", geo.Why.Contains("几何"));
+
+            RefreshPlan perf = RefreshPlan.Compare(new RefreshStamp("g1", "p1", "v1"), new RefreshStamp("g1", "p2", "v1"));
+            _fails += Expect("只有性能变 → 不重建几何（省一次网格）", perf.Geometry, false);
+            _fails += Expect("只有性能变 → 表现要重算", perf.Presentation, true);
+            _fails += Expect("只有性能变 → 层是 性能+表现", (int)perf.Layers, (int)(RefreshLayer.Performance | RefreshLayer.Presentation));
+
+            RefreshPlan pres = RefreshPlan.Compare(new RefreshStamp("g1", "p1", "v1"), new RefreshStamp("g1", "p1", "v2"));
+            _fails += Expect("只有贴图/材质变 → 只重建表现", (int)pres.Layers, (int)RefreshLayer.Presentation);
+
+            _fails += Expect("三层名字：全建", RefreshPlan.Names(RefreshLayer.All), "几何+性能+表现");
+            _fails += Expect("三层名字：空", RefreshPlan.Names(RefreshLayer.None), "无");
+
+            // 指纹本身的两条要点：迎角侧滑不进性能指纹，几何指纹认得型线。
+            IntakeSpec sp = new IntakeSpec();
+            sp.Kind = IntakeKind.Ramp;
+            sp.Shape = IntakeProfile.Default(1.2, 0.8);
+            EngineDesignData d = Presets.Build("J79");
+            string p0 = RefreshStamps.IntakePerformance(sp, d.Tech);
+            sp.AlphaDeg = 9.0; sp.BetaDeg = -4.0;
+            string p1 = RefreshStamps.IntakePerformance(sp, d.Tech);
+            _fails += Expect("迎角侧滑变了，性能指纹不变（每帧变的东西不能进指纹）", p0 == p1, true);
+
+            string g0 = RefreshStamps.IntakeGeometry(sp, 0.8, 1.2);
+            sp.Shape.Sections[1].Width = 0.5;
+            string g1 = RefreshStamps.IntakeGeometry(sp, 0.8, 1.2);
+            _fails += Expect("喉道截面收窄 → 几何指纹变了", g0 != g1, true);
+
+            string g2 = RefreshStamps.IntakeGeometry(sp, 0.8, 1.2);
+            _fails += Expect("同样的型线再取一次 → 指纹一样", g1 == g2, true);
+
+            RefreshPlan live = RefreshPlan.Compare(new RefreshStamp(g0, p0, "v1"), new RefreshStamp(g1, p1, "v1"));
+            _fails += Expect("型线变了而迎角变了：依然按几何重建", (int)live.Layers, (int)RefreshLayer.All);
+            Console.WriteLine("  指纹：几何 {0} 字符｜理由「{1}」", g1.Length, live.Why);
+        }
+
         private static int Expect(string label, bool got, bool want)
         {
             bool ok = got == want;
@@ -2030,6 +2087,13 @@ namespace JetForge.Test
         }
 
         /// <summary>整数比较（"有几个不合格"这种计数断言）。</summary>
+        private static int Expect(string label, string got, string want)
+        {
+            bool ok = got == want;
+            Console.WriteLine("  {0,-26} 实得 {1,-5} 期望 {2,-5} {3}", label, got, want, ok ? "OK" : "**超差**");
+            return ok ? 0 : 1;
+        }
+
         private static int Expect(string label, int got, int want)
         {
             bool ok = got == want;
