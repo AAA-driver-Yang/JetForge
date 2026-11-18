@@ -1871,6 +1871,20 @@ namespace JetForge.KSP
                 }
                 catch { }
             }
+            // 压气机特性图：判据说的"喘振裕度"是个比值代理，这里给的是图上的真数。
+            // 两个数不一致时先看图——图上算的是"工作点到喘振线多远"，
+            // 判据算的是"流道对这么多流量宽不宽"，不是同一把尺（见 §120）。
+            if (!UseSimple && DesignPoint != null && DesignPoint.Chart != null)
+            {
+                try
+                {
+                    CompressorChart cht = DesignPoint.Chart;
+                    MapPoint op = cht.WorkingPoint(1.0);
+                    sb.AppendFormat("压气机图：{0} 条转速线｜工作点 Wc {1:F1} kg/s／π {2:F2}／η {3:F2}｜喘振裕度 {4:F1}%\n",
+                        cht.Lines.Count, op.Wc, op.Pr, op.Eta, cht.SurgeMargin(op));
+                }
+                catch { }
+            }
             if (LastReport != null && LastReport.Worst != Level.Ok)
                 sb.AppendFormat("<color=#ffcc44>判据 {0}（{1} 条警告 / {2} 条不合格）</color>\n",
                     LastReport.Worst, LastReport.Warns.Count, LastReport.Fails.Count);

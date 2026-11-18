@@ -1006,6 +1006,35 @@ namespace JetForge.Diagnostics
             }
             catch (Exception e) { Log("分层刷新异常: " + e); }
 
+            // 压气机特性图：设计点必须落在自己的图上，喘振裕度要是个能对账的数。
+            // 放在自检里是因为这张图的坐标口径（相对流量系数）只有真机预设才暴露——
+            // 用绝对 φ 时 J79 的喘振线会跑到设计点左边去，回归看不出来。
+            try
+            {
+                NetworkSolution cn = EngineNetwork.SolveDesign(design);
+                CompressorChart ch = cn != null ? cn.Chart : null;
+                if (ch != null)
+                {
+                    MapPoint op = ch.WorkingPoint(1.0);
+                    double sm = ch.SurgeMargin(op);
+                    SpeedLine line = ch.LineFor(1.0);
+                    Log(ch.Describe());
+                    Log(string.Format("  设计点：Nc {0:F2}｜Wc {1:F2} kg/s｜π {2:F3}｜η {3:F3}",
+                        op.Nc, op.Wc, op.Pr, op.Eta));
+                    Log(string.Format("  喘振线：Wc {0:F2}｜π {1:F3}｜η {2:F3}｜堵塞线：Wc {3:F2}｜π {4:F3}",
+                        ch.SurgeAt(1.0).Wc, ch.SurgeAt(1.0).Pr, ch.SurgeAt(1.0).Eta,
+                        ch.ChokeAt(1.0).Wc, ch.ChokeAt(1.0).Pr));
+                    Log(string.Format("  工作点裕度 {0:F1}%（设计点 {1:F1}%）", sm, ch.SurgeMargin(op)));
+                    Log(string.Format("  断言：设计点压比取回 {0}｜喘振压比高于设计 {1}｜裕度为正 {2}｜等转速线 {3} 条",
+                        Math.Abs(op.Pr - ch.DesignPr) < 1e-6 ? "True" : "False",
+                        ch.SurgeAt(1.0).Pr > ch.DesignPr ? "True" : "False",
+                        sm > 0.0 ? "True" : "False",
+                        ch.Lines.Count));
+                }
+                else Log("  特性图：无（这台机器没建出图）");
+            }
+            catch (Exception e) { Log("特性图异常: " + e); }
+
             // 矢量喷口：偏转方向与力矩方向必须自洽
             // 这里验的是"力偏了、力矩轴对不对"，不是"能不能偏"。
             //

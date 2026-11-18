@@ -73,6 +73,7 @@
     <Compile Include="..\KSP\Source\Core\Arch\EngineLength.cs" Link="Core\Arch\EngineLength.cs" />
     <Compile Include="..\KSP\Source\Core\Arch\Ports.cs" Link="Core\Arch\Ports.cs" />
     <Compile Include="..\KSP\Source\Core\Arch\TorqueBalance.cs" Link="Core\Arch\TorqueBalance.cs" />
+    <Compile Include="..\KSP\Source\Core\Arch\CompressorChart.cs" Link="Core\Arch\CompressorChart.cs" />
     <Compile Include="..\KSP\Source\Core\Arch\RefreshPlan.cs" Link="Core\Arch\RefreshPlan.cs" />
     <Compile Include="..\KSP\Source\Core\Intake\IntakeProfile.cs" Link="Core\Intake\IntakeProfile.cs" />
     <Compile Include="..\KSP\Source\Core\FuelSchedule.cs" Link="Core\FuelSchedule.cs" />

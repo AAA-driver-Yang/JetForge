@@ -396,6 +396,10 @@ namespace JetForge.Test
             RunRefreshPlanCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 75 段 压气机特性图：喘振线、堵塞线、工作线、裕度 ==");
+            RunCompressorChartCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -2071,6 +2075,71 @@ namespace JetForge.Test
             RefreshPlan live = RefreshPlan.Compare(new RefreshStamp(g0, p0, "v1"), new RefreshStamp(g1, p1, "v1"));
             _fails += Expect("型线变了而迎角变了：依然按几何重建", (int)live.Layers, (int)RefreshLayer.All);
             Console.WriteLine("  指纹：几何 {0} 字符｜理由「{1}」", g1.Length, live.Why);
+        }
+
+        /// <summary>
+        /// 第 75 段：压气机特性图。
+        ///
+        /// 要证三件事：①设计点能原样取回（图不是另编的一套数）；
+        /// ②几条线的走向对（φ 减小→压比升；喘振点裕度恰为 0；堵塞点流量最大）；
+        /// ③换个叶尖直径图会跟着变（图是从机器几何来的，不是常量表）。
+        /// </summary>
+        private static void RunCompressorChartCases()
+        {
+            EngineDesignData d = Presets.Build("J79");
+            NetworkSolution net = EngineNetwork.SolveDesign(d);
+            CompressorChart ch = net.Chart;
+            if (ch == null)
+            {
+                _fails += Expect("J79 该有一张压气机图", false, true);
+                return;
+            }
+
+            string why;
+            _fails += Expect("图自洽（设计点能取回、边界单调）", ch.SelfCheck(out why), true);
+            if (why.Length > 0) Console.WriteLine("  自洽检查说：{0}", why);
+
+            MapPoint des = ch.PointAt(1.0, ch.DesignPhi);
+            Check("设计点压比取回", des.Pr, ch.DesignPr, 1e-6, "");
+            Check("设计点换算流量取回", des.Wc, ch.DesignWc, 1e-6, "kg/s");
+
+            MapPoint surge = ch.SurgeAt(1.0);
+            MapPoint choke = ch.ChokeAt(1.0);
+            _fails += Expect("喘振点压比高于设计点", surge.Pr > des.Pr, true);
+            _fails += Expect("喘振点流量小于设计点", surge.Wc < des.Wc, true);
+            _fails += Expect("堵塞点流量大于设计点", choke.Wc > des.Wc, true);
+            _fails += Expect("堵塞点压比低于喘振点", choke.Pr < surge.Pr, true);
+
+            Check("喘振点自身裕度为 0", ch.SurgeMargin(surge), 0.0, 1e-9, "%");
+            _fails += Expect("工作点裕度为正", ch.SurgeMargin(ch.WorkingPoint(1.0)) > 0.0, true);
+
+            // 走向：同一条转速线上 φ 变大 → 压比变小（单调），这条错了整张图就没意义。
+            SpeedLine ln = ch.LineFor(1.0);
+            bool mono = true;
+            for (int i = 1; i < ln.Points.Count; i++)
+                if (ln.Points[i].Pr > ln.Points[i - 1].Pr + 1e-9) { mono = false; break; }
+            _fails += Expect("等转速线上：流量越大压比越低", mono, true);
+
+            // 裕度随流量收窄而变小：靠近喘振线的点上裕度必须更小。
+            double smMid = ch.SurgeMargin(ch.PointAt(1.0, 0.5 * (ch.PhiStall + ch.DesignPhi)));
+            double smDesign = ch.SurgeMargin(des);
+            _fails += Expect("往喘振线靠 → 裕度变小", smMid < smDesign, true);
+
+            // 图随几何变：叶尖直径换掉，设计流量系数跟着变。
+            EngineDesignData narrow = Presets.Build("J79");
+            narrow.Hpc.TipDiameter = 0.30;
+            narrow.Hpc.StageTip.Clear();
+            NetworkSolution net2 = EngineNetwork.SolveDesign(narrow);
+            _fails += Expect("换叶尖直径后图也变了（叶尖速度不同 → 压比/流量都不同）",
+                net2.Chart != null && Math.Abs(net2.Chart.DesignTipSpeed - ch.DesignTipSpeed) > 1.0, true);
+
+            // 转速线数量与转速范围是约定值（图上要有低转速段才画得出工作线）。
+            _fails += Expect("转速线 12 条（0.50~1.05）", ch.Lines.Count, 12);
+            _fails += Expect("最低转速 0.50", (int)Math.Round(ch.Lines[0].Nc * 100.0), 50);
+
+            Console.WriteLine("  {0}", ch.Describe());
+            Console.WriteLine("  设计点：{0}｜喘振线：{1}｜堵塞线：{2}", des, surge, choke);
+            Console.WriteLine("  工作点裕度 {0:F1}%（设计点 {1:F1}%）", ch.SurgeMargin(ch.WorkingPoint(1.0)), smDesign);
         }
 
         private static int Expect(string label, bool got, bool want)

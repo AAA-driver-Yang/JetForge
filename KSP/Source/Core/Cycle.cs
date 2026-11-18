@@ -55,6 +55,13 @@ namespace JetForge.Core
         /// <summary>被限流掉的那部分（kg/s）：需求 − 可用。</summary>
         public double InletMassFlowShortfall;
 
+        /// <summary>
+        /// 高压压气机特性图（由设计点反推，见 `Core/Arch/CompressorChart.cs`）。
+        /// 只做读数与面板展示，不参与推力计算；可能为 null（没压气机/求不出设计点）。
+        /// 放在这里是因为模块侧只拿得到 CycleResult，拿不到链路站表。
+        /// </summary>
+        public CompressorChart Chart;
+
         public List<StageRow> Stages = new List<StageRow>();
         public Dictionary<string, ScaleInfo> Scale = new Dictionary<string, ScaleInfo>();
     }

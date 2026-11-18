@@ -19,6 +19,8 @@ namespace JetForge.Core
         public IntakeSolution Intake;
         /// <summary>几何接口表：每个部件进出口的截面与相邻两截面的面积比。只描述几何，不参与热力计算。</summary>
         public List<PortLink> Ports;
+        /// <summary>高压压气机特性图（由设计点反推，见 <see cref="CompressorChart"/>）。可能为 null。</summary>
+        public CompressorChart Chart;
         /// <summary>全链路是否真的走完了（进气道→喷管）。</summary>
         public bool Complete;
 
@@ -437,6 +439,28 @@ namespace JetForge.Core
             catch (Exception e)
             {
                 sol.Warn("截面接口校核异常：" + e.Message);
+            }
+
+            // 压气机特性图：热力学只给了一个设计点，而"这个点离喘振线多远"必须看图。
+            // 图是从这台机器自己的设计点生成的（见 CompressorChart 的说明——坐标是
+            // 相对流量系数，设计点恒在 f=1），所以它与几何误差脱钩；
+            // 但**不要**拿它跟判据里的 φ/φ_失速 混比：那两个问题不是同一把尺。
+            try
+            {
+                GasState hpcIn = null, hpcOut = null;
+                sol.StationTable.TryGetValue(Stations.HpcExit, out hpcOut);
+                // 涡扇：LPC 出口；涡喷：进气口直接进压气机（站表里根本没有 LPC/FAN 那两站）。
+                if (!sol.StationTable.TryGetValue(Stations.LpcExit, out hpcIn)
+                    && !sol.StationTable.TryGetValue(Stations.FanExit, out hpcIn))
+                    sol.StationTable.TryGetValue(Stations.IntakeExit, out hpcIn);
+                sol.Chart = CompressorChart.ForHighPressureCompressor(d, hpcIn, hpcOut, tech);
+                // 顺手挂到总账上：模块侧只拿得到 CycleResult（它没有站表），
+                // 面板要显示"裕度多少"就得靠这个引用，而不是在 UI 里重算一遍图。
+                if (sol.Result != null) sol.Result.Chart = sol.Chart;
+            }
+            catch (Exception e)
+            {
+                sol.Warn("特性图异常：" + e.Message);
             }
 
             return sol;
