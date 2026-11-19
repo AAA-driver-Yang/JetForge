@@ -459,13 +459,13 @@ namespace JetForge.Test
             // 1) 干态定尺寸 + 开加力 → 收敛喷管过不了这么多流量，只能把进气量压下去
             //    （旧版本这里是判"憋住"标志位；现在喷管容量进了求解器，标志位不再是主要症状，
             //      真正的症状是流量被压、推力因此反而低于干态）
-            _fails += Expect("收敛喷管加力被限流", abCapped[0], true);
-            _fails += Expect("收敛喷管加力推力低于干态", abThrust[0] < dryThrust[0], true);
+            Expect("收敛喷管加力被限流", abCapped[0], true);
+            Expect("收敛喷管加力推力低于干态", abThrust[0] < dryThrust[0], true);
             // 2) 可变面积喷管把喉道撑开 24%，过不了的那部分流量少一大截
             //    注意这里不判"完全不限流"：把 T7 从 1085 K 拉到 2000 K，同样的喉道容量掉 36%，
             //    真机撑开 20~35% 也补不满，靠的是流量略降 + 涡轮前压力上升一起分摊。
-            _fails += Expect("可变喷管开加力真的加推力", abThrust[1] > dryThrust[1] * 1.02, true);
-            _fails += Expect("可变喷管比收敛多给 15% 以上推力",
+            Expect("可变喷管开加力真的加推力", abThrust[1] > dryThrust[1] * 1.02, true);
+            Expect("可变喷管比收敛多给 15% 以上推力",
                 abThrust[1] > abThrust[0] * 1.15, true);
             // 3) 收扩喷管出口必须是超声速膨胀，推力不低于收敛解
             //    注意：这台机器的核心喷管落压比只有 ~2，收扩带来的增益本来就小；
@@ -476,12 +476,12 @@ namespace JetForge.Test
             // 这台机器的核心落压比只有 2.5 上下，喷口又没有真的做大，分离是正常结果，
             // 唯一必须成立的是"别比收敛更差"。
             if (!abSeparated[2])
-                _fails += Expect("收扩出口超声速", abMach[2] > 1.0, true);
+                Expect("收扩出口超声速", abMach[2] > 1.0, true);
             else
                 Console.WriteLine("  收扩在这个落压比下过膨胀贴在喷口壁上 → 按收敛解算（真机同样会贴壁）");
-            _fails += Expect("收扩加力推力不低于收敛", gain >= -0.1, true);
+            Expect("收扩加力推力不低于收敛", gain >= -0.1, true);
             // 4) 收扩的 SFC 不该比收敛差
-            _fails += Expect("收扩 SFC 不劣于收敛", abSfc[2] <= abSfc[0] * 1.001, true);
+            Expect("收扩 SFC 不劣于收敛", abSfc[2] <= abSfc[0] * 1.001, true);
 
             // 5) 这条惩罚必须能被判据看见——否则玩家配了固定喷口开加力，只会觉得"加力怎么越开越慢"
             {
@@ -500,7 +500,7 @@ namespace JetForge.Test
                 OffDesignResult rab = OffDesign.Solve(dcap, 0.0, 0.0, 1.0, 1.0);
                 Console.WriteLine(string.Format("  加力自解：ok={0} 限流={1} 进气 {2:F1} kg/s 推力 {3:F1} kN t7={4:F0}",
                     rab.Ok, rab.NozzleCapped, rab.MdotAir, rab.NetThrust / 1000.0, rab.T7));
-                _fails += Expect("固定收敛 + 加力：判据报出喷管容量不足", hasCap, true);
+                Expect("固定收敛 + 加力：判据报出喷管容量不足", hasCap, true);
             }
         }
 
@@ -540,13 +540,13 @@ namespace JetForge.Test
                     if (key == "J79")
                     {
                         // 单轴涡喷：全部流量经过核心机，加力增益应当是正儿八经的 30% 以上
-                        _fails += Expect("涡喷加力增益 > 25%", gain > 25.0, true);
-                        _fails += Expect("涡喷加力推力大于干态", rw.NetThrust > rd.NetThrust, true);
+                        Expect("涡喷加力增益 > 25%", gain > 25.0, true);
+                        Expect("涡喷加力推力大于干态", rw.NetThrust > rd.NetThrust, true);
                     }
                     if (key == "JF-1")
                     {
                         // 大涵道比：核心机只占小头，加力增益必然小，但不能是负的
-                        _fails += Expect("大涵道比加力仍有增益但小于 25%", gain > 0.0 && gain < 25.0, true);
+                        Expect("大涵道比加力仍有增益但小于 25%", gain > 0.0 && gain < 25.0, true);
                     }
                 }
                 catch (Exception ex)
@@ -604,7 +604,7 @@ namespace JetForge.Test
                     if (key == "JF-1")
                     {
                         // 两种口径的差不该超过 4%——超了说明 cp 的取法有问题
-                        _fails += Expect("T5 两种口径相差 <4%",
+                        Expect("T5 两种口径相差 <4%",
                             Math.Abs(r.T5 - t5Int) / Math.Max(r.T5, 1.0) < 0.04, true);
                     }
                 }
@@ -643,16 +643,16 @@ namespace JetForge.Test
                 "  俯仰满指令：偏 {0:F2}°｜推力 {1}｜轴向分量 {2:F4}｜侧向 {3:F4}｜力矩 X {4:F3}",
                 ang, dPitch.ToString(), Vec3.Dot(dPitch, up),
                 Math.Sqrt(Math.Max(0.0, 1.0 - Vec3.Dot(dPitch, up) * Vec3.Dot(dPitch, up))), tauPitch.X));
-            _fails += Expect("偏转角 = 最大偏转角", Math.Abs(ang - 15.0) < 0.05, true);
-            _fails += Expect("轴向分量 = cos15°", Math.Abs(Vec3.Dot(dPitch, up) - Math.Cos(15.0 * Math.PI / 180.0)) < 0.002, true);
+            Expect("偏转角 = 最大偏转角", Math.Abs(ang - 15.0) < 0.05, true);
+            Expect("轴向分量 = cos15°", Math.Abs(Vec3.Dot(dPitch, up) - Math.Cos(15.0 * Math.PI / 180.0)) < 0.002, true);
             // KSP 约定：`ctrlState.pitch` 为正 = 抬头。Unity 里绕机体系 +X 正转让机头往下压，
             // 所以"抬头"的力矩必须是 -X。玩家报的"矢量喷口控制方向反了"就是这么来的。
-            _fails += Expect("抬头指令 → 力矩沿 -X（KSP 约定）", tauPitch.X < 0.0, true);
+            Expect("抬头指令 → 力矩沿 -X（KSP 约定）", tauPitch.X < 0.0, true);
 
             Vec3 dYaw = ThrustVector.Direction(up, rTail, pAxis, yAxis, 0.0, 1.0, 15.0, out ang);
             Vec3 tauYaw = Vec3.Cross(rTail, dYaw);
             Console.WriteLine(string.Format("  偏航满指令：偏 {0:F2}°｜力矩 Z {1:F3}", ang, tauYaw.Z));
-            _fails += Expect("偏航力矩同号", tauYaw.Z > 0.0, true);
+            Expect("偏航力矩同号", tauYaw.Z > 0.0, true);
 
             // 倒装：发动机装在质心另一侧（r 反号）。同一句"抬头"指令，
             // 力矩仍要沿 -X——变的是气流往哪边掰，不是它绕哪根轴转。
@@ -661,20 +661,20 @@ namespace JetForge.Test
             Vec3 tauInv = Vec3.Cross(rNose, dInv);
             Console.WriteLine(string.Format("  倒装同一指令：偏 {0:F2}°｜推力 {1}｜力矩 X {2:F3}（应同为 -X）",
                 ang, dInv.ToString(), tauInv.X));
-            _fails += Expect("倒装时力矩轴不变、方向同号", tauInv.X < 0.0, true);
-            _fails += Expect("倒装时侧向分量反号", dInv.Z * dPitch.Z < 0.0, true);
+            Expect("倒装时力矩轴不变、方向同号", tauInv.X < 0.0, true);
+            Expect("倒装时侧向分量反号", dInv.Z * dPitch.Z < 0.0, true);
 
             // 零指令 / 最大角为零：一动不动
             Vec3 dZero = ThrustVector.Direction(up, rTail, pAxis, yAxis, 0.0, 0.0, 15.0, out ang);
             Vec3 dNoMax = ThrustVector.Direction(up, rTail, pAxis, yAxis, 1.0, 1.0, 0.0, out ang);
             Console.WriteLine(string.Format("  零指令：偏 {0:F3}°｜最大角 0：{1}", ang, dNoMax.ToString()));
-            _fails += Expect("零指令不偏", Math.Abs(Vec3.Dot(dZero, up) - 1.0) < 1e-9, true);
-            _fails += Expect("最大角为零时不偏", Math.Abs(Vec3.Dot(dNoMax, up) - 1.0) < 1e-9, true);
+            Expect("零指令不偏", Math.Abs(Vec3.Dot(dZero, up) - 1.0) < 1e-9, true);
+            Expect("最大角为零时不偏", Math.Abs(Vec3.Dot(dNoMax, up) - 1.0) < 1e-9, true);
 
             // 斜着压杆（pitch=yaw=1）：合向量截断，偏角不该超过最大值
             Vec3 dDiag = ThrustVector.Direction(up, rTail, pAxis, yAxis, 1.0, 1.0, 15.0, out ang);
             Console.WriteLine(string.Format("  俯仰+偏航同时满：偏 {0:F2}°（不该超过 15°）", ang));
-            _fails += Expect("斜向指令按合向量截断", ang <= 15.05, true);
+            Expect("斜向指令按合向量截断", ang <= 15.05, true);
         }
 
         /// <summary>
@@ -1001,14 +1001,14 @@ namespace JetForge.Test
                 maxOut = Math.Max(maxOut, Math.Abs(vc.Pitch) + Math.Abs(vc.Yaw) + Math.Abs(vc.Roll));
             }
             Console.WriteLine(string.Format("  5 秒 SAS 噪声（±0.02）：输出峰值 {0:E2}（死区 {1:F2}）", maxOut, VectorCommand.Deadzone));
-            _fails += Expect("噪声落在死区里，喷口一帧都不动", maxOut < 1e-9, true);
-            _fails += Expect("死区会把输入记成噪声", vc.PitchDead && vc.YawDead, true);
+            Expect("噪声落在死区里，喷口一帧都不动", maxOut < 1e-9, true);
+            Expect("死区会把输入记成噪声", vc.PitchDead && vc.YawDead, true);
 
             // ---- ② 死在死区边缘：不是一脚踏过去就跳 4% ----
             vc.Reset();
             vc.Step(0.05, 0.0, 0.0, FrameDt, true, true, true);
             Console.WriteLine(string.Format("  刚出死区（0.05）：第一帧输出 {0:F4}（不该一跳 4%）", vc.Pitch));
-            _fails += Expect("出死区是连续的", vc.Pitch > 0.0 && vc.Pitch < 0.02, true);
+            Expect("出死区是连续的", vc.Pitch > 0.0 && vc.Pitch < 0.02, true);
 
             // ---- ③ 限速率：满指令不能一帧到位，但半秒内要跟上 ----
             vc.Reset();
@@ -1019,24 +1019,24 @@ namespace JetForge.Test
             for (int i = 6; i < 36; i++) vc.Step(1.0, 0.0, 0.0, FrameDt, true, true, true);
             double half = vc.Pitch;
             Console.WriteLine(string.Format("  满指令：一帧 {0:F3}｜0.1 s {1:F3}｜0.6 s {2:F3}", oneFrame, tenth, half));
-            _fails += Expect("一帧走不完", oneFrame < 0.10, true);
-            _fails += Expect("0.1 s 不会跳满", tenth < 0.40, true);
-            _fails += Expect("0.6 s 基本跟上", half > 0.95, true);
+            Expect("一帧走不完", oneFrame < 0.10, true);
+            Expect("0.1 s 不会跳满", tenth < 0.40, true);
+            Expect("0.6 s 基本跟上", half > 0.95, true);
 
             // ---- ④ 三个方向各关各的：关掉偏航，俯仰照常 ----
             vc.Reset();
             for (int i = 0; i < 60; i++)
                 vc.Step(1.0, 1.0, 1.0, FrameDt, true, false, true);
             Console.WriteLine(string.Format("  只关偏航：{0}", vc.Describe()));
-            _fails += Expect("偏航轴关掉后恒为 0", Math.Abs(vc.Yaw) < 1e-12, true);
-            _fails += Expect("俯仰照常跟", vc.Pitch > 0.95, true);
-            _fails += Expect("滚转照常跟", vc.Roll > 0.95, true);
-            _fails += Expect("关掉的轴仍记着玩家给过输入", vc.YawDead, true);
+            Expect("偏航轴关掉后恒为 0", Math.Abs(vc.Yaw) < 1e-12, true);
+            Expect("俯仰照常跟", vc.Pitch > 0.95, true);
+            Expect("滚转照常跟", vc.Roll > 0.95, true);
+            Expect("关掉的轴仍记着玩家给过输入", vc.YawDead, true);
 
             vc.Reset();
             for (int i = 0; i < 60; i++)
                 vc.Step(1.0, 1.0, 1.0, FrameDt, false, false, false);
-            _fails += Expect("三轴全关 = 一动不动", Math.Abs(vc.Pitch) + Math.Abs(vc.Yaw) + Math.Abs(vc.Roll) < 1e-12, true);
+            Expect("三轴全关 = 一动不动", Math.Abs(vc.Pitch) + Math.Abs(vc.Yaw) + Math.Abs(vc.Roll) < 1e-12, true);
 
             // ---- ⑤ 三轴 Direction：滚转只有在喷口偏离质心中轴线时才有力矩 ----
             Vec3 up = new Vec3(0.0, 1.0, 0.0);
@@ -1047,33 +1047,33 @@ namespace JetForge.Test
             double ang;
 
             Vec3 dRollCenter = ThrustVector.Direction(up, rTail, pAxis, yAxis, 0.0, 0.0, 1.0, true, true, true, 15.0, out ang);
-            _fails += Expect("喷口在轴线上：滚转指令不产生偏转", Math.Abs(ang) < 1e-9, true);
+            Expect("喷口在轴线上：滚转指令不产生偏转", Math.Abs(ang) < 1e-9, true);
 
             Vec3 dRoll = ThrustVector.Direction(up, rOff, pAxis, yAxis, 0.0, 0.0, 1.0, true, true, true, 15.0, out ang);
             Vec3 tauRoll = Vec3.Cross(rOff, dRoll);
             double rollTorque = Vec3.Dot(tauRoll, up);
             Console.WriteLine(string.Format("  离轴 0.6 m 滚转满指令：偏 {0:F2}°｜绕推力轴力矩 {1:F3}", ang, rollTorque));
-            _fails += Expect("离轴时滚转真的偏", ang > 14.0, true);
-            _fails += Expect("正滚转 → 绕推力轴正力矩", rollTorque > 0.0, true);
+            Expect("离轴时滚转真的偏", ang > 14.0, true);
+            Expect("正滚转 → 绕推力轴正力矩", rollTorque > 0.0, true);
 
             // 轴掩码：同一句满偏航，掩掉偏航就跟没打一样
             Vec3 dYawOn = ThrustVector.Direction(up, rTail, pAxis, yAxis, 0.0, 1.0, 0.0, true, true, false, 15.0, out ang);
             double angOn = ang;
             Vec3 dYawOff = ThrustVector.Direction(up, rTail, pAxis, yAxis, 0.0, 1.0, 0.0, true, false, false, 15.0, out ang);
             Console.WriteLine(string.Format("  偏航掩码：开 {0:F2}°｜关 {1:F2}°", angOn, ang));
-            _fails += Expect("偏航掩码关掉就不偏", ang < 1e-9, true);
-            _fails += Expect("偏航掩码开着就偏满", angOn > 14.0, true);
-            _fails += Expect("掩码不影响别的轴", Math.Abs(Vec3.Dot(dYawOff, up) - 1.0) < 1e-9, true);
+            Expect("偏航掩码关掉就不偏", ang < 1e-9, true);
+            Expect("偏航掩码开着就偏满", angOn > 14.0, true);
+            Expect("掩码不影响别的轴", Math.Abs(Vec3.Dot(dYawOff, up) - 1.0) < 1e-9, true);
 
             // 三轴合成也要被最大角截断
             Vec3 dAll = ThrustVector.Direction(up, rOff, pAxis, yAxis, 1.0, 1.0, 1.0, true, true, true, 15.0, out ang);
             Console.WriteLine(string.Format("  三轴同时满：偏 {0:F2}°（上限 15°）", ang));
-            _fails += Expect("三轴合成按合向量截断", ang <= 15.05, true);
-            _fails += Expect("三轴合成确实用上了滚转", Math.Abs(dAll.Z - dRoll.Z) > 1e-9 || Math.Abs(dAll.X) > 1e-9, true);
+            Expect("三轴合成按合向量截断", ang <= 15.05, true);
+            Expect("三轴合成确实用上了滚转", Math.Abs(dAll.Z - dRoll.Z) > 1e-9 || Math.Abs(dAll.X) > 1e-9, true);
 
             // Reset 要真的归零（换装机/重新挂载时会走到）
             vc.Reset();
-            _fails += Expect("Reset 归零", Math.Abs(vc.Pitch) + Math.Abs(vc.Yaw) + Math.Abs(vc.Roll) < 1e-12, true);
+            Expect("Reset 归零", Math.Abs(vc.Pitch) + Math.Abs(vc.Yaw) + Math.Abs(vc.Roll) < 1e-12, true);
         }
 
         /// <summary>
@@ -1110,8 +1110,8 @@ namespace JetForge.Test
             Console.WriteLine(string.Format(
                 "  指令走完 20%→100%：无控 {0:F2} s｜液压 {1:F2} s｜数字 {2:F2} s",
                 slew[0], slew[1], slew[2]));
-            _fails += Expect("无控立刻跟上指令", slew[0] < 0.02, true);
-            _fails += Expect("液压比数字慢", slew[1] > slew[2] * 1.5, true);
+            Expect("无控立刻跟上指令", slew[0] < 0.02, true);
+            Expect("液压比数字慢", slew[1] > slew[2] * 1.5, true);
 
             // ---- ② 十秒猛推：喘振次数与超温时长 ----
             // 转子用同一套时间常数、同一个设计裕度（0.45，一台"边界偏紧"的机器），
@@ -1146,13 +1146,13 @@ namespace JetForge.Test
                     names[i], sg.Events, surgeSeconds, overTemp, peakT4, t4Limit, rt.Note));
                 if (i == 0)
                 {
-                    _fails += Expect("无控猛推会喘", sg.Events > 0, true);
-                    _fails += Expect("无控不管超温", overTemp > 0.5, true);
+                    Expect("无控猛推会喘", sg.Events > 0, true);
+                    Expect("无控不管超温", overTemp > 0.5, true);
                 }
                 else
                 {
-                    _fails += Expect(names[i] + "猛推不喘", sg.Events == 0, true);
-                    _fails += Expect(names[i] + "把 T4 压在限值下", overTemp < 0.05, true);
+                    Expect(names[i] + "猛推不喘", sg.Events == 0, true);
+                    Expect(names[i] + "把 T4 压在限值下", overTemp < 0.05, true);
                 }
             }
 
@@ -1163,16 +1163,16 @@ namespace JetForge.Test
             double cut = ControlSystem.Step(rtF, ControlKind.Fadec, 1.00, 0.6, 85, 1300, t4Limit, 1.10, 1.0 / 60.0);
             Console.WriteLine(string.Format(
                 "  数字控制遇喘振风险 0.95：油门被压到 {0:F2}（涨不上去）｜风险 1.10：{1:F2}（主动收回）", held, cut));
-            _fails += Expect("喘振裕度见底时加不上车", held <= 0.62, true);
-            _fails += Expect("已经喘起来会主动收油", cut < held, true);
+            Expect("喘振裕度见底时加不上车", held <= 0.62, true);
+            Expect("已经喘起来会主动收油", cut < held, true);
 
             // ---- ④ 年代解锁 ----
             string era40 = ControlSystem.KindName(ControlSystem.Allowed(TechLevel.Get("1940s")));
             string era60 = ControlSystem.KindName(ControlSystem.Allowed(TechLevel.Get("1960s")));
             string era90 = ControlSystem.KindName(ControlSystem.Allowed(TechLevel.Get("1990s")));
             Console.WriteLine(string.Format("  年代上限：1940s {0}｜1960s {1}｜1990s {2}", era40, era60, era90));
-            _fails += Expect("1940s 只有无控", era40 == "无控", true);
-            _fails += Expect("1990s 才有数字", era90 == "全权限数字", true);
+            Expect("1940s 只有无控", era40 == "无控", true);
+            Expect("1990s 才有数字", era90 == "全权限数字", true);
 
             // ---- ⑤ 判据：超年代要点出来，无控也要说清楚它意味着什么 ----
             EngineDesignData over = d.Clone();
@@ -1181,7 +1181,7 @@ namespace JetForge.Test
             List<Finding> fs = Criteria.CheckControl(over);
             string first = fs.Count > 0 ? fs[0].Line() : "（没有判据）";
             Console.WriteLine("  判据（1940s 却选数字控制）：" + first);
-            _fails += Expect("超年代会被判据点出来", first.Contains("造不出"), true);
+            Expect("超年代会被判据点出来", first.Contains("造不出"), true);
         }
 
         private static void RunGeometryCases()
@@ -1204,11 +1204,11 @@ namespace JetForge.Test
                     intake, fanDuct, core, nozzle);
 
                 Check(k + " 四段之和", intake + fanDuct + core + nozzle, 1.0, 2.0);
-                _fails += Expect(k + " 核心机占比 45~80%", core > 0.45 && core < 0.80, true);
-                _fails += Expect(k + " 喷管占比 3~25%", nozzle > 0.03 && nozzle < 0.25, true);
-                _fails += Expect(k + " 风扇叶尖在唇口里", s.RFan <= s.RIn * 1.001, true);
+                Expect(k + " 核心机占比 45~80%", core > 0.45 && core < 0.80, true);
+                Expect(k + " 喷管占比 3~25%", nozzle > 0.03 && nozzle < 0.25, true);
+                Expect(k + " 风扇叶尖在唇口里", s.RFan <= s.RIn * 1.001, true);
                 if (s.HasFan)
-                    _fails += Expect(k + " 风扇/核心直径 1.3~2.7", s.RFan / Math.Max(s.RCore, 1e-6) > 1.30 &&
+                    Expect(k + " 风扇/核心直径 1.3~2.7", s.RFan / Math.Max(s.RCore, 1e-6) > 1.30 &&
                                                    s.RFan / Math.Max(s.RCore, 1e-6) < 2.70, true);
             }
 
@@ -1370,8 +1370,8 @@ namespace JetForge.Test
             Check("正激波 M2 总压比", pt2, 0.7209, 0.5);
             Check("正激波 M2 波后马赫", m2, 0.5774, 0.5);
             Check("马赫 1 处不该有损失", Shock.NormalShockPtRatio(1.0), 1.0, 0.01);
-            _fails += Expect("亚声速不产生激波", Shock.NormalShockPtRatio(0.6) >= 0.9999, true);
-            _fails += Expect("正激波损失随马赫单调变大",
+            Expect("亚声速不产生激波", Shock.NormalShockPtRatio(0.6) >= 0.9999, true);
+            Expect("正激波损失随马赫单调变大",
                 Shock.NormalShockPtRatio(2.5) < Shock.NormalShockPtRatio(2.0) &&
                 Shock.NormalShockPtRatio(2.0) < Shock.NormalShockPtRatio(1.5), true);
 
@@ -1380,16 +1380,16 @@ namespace JetForge.Test
             double thetaMax15 = Shock.MaxDeflectionDeg(1.5);
             Console.WriteLine("  最大偏转角：M2 {0:F2}°（教科书 22.97）｜M1.5 {1:F2}°", thetaMax2, thetaMax15);
             Check("M2 最大偏转角", thetaMax2, 22.97, 2.0);
-            _fails += Expect("偏转角随马赫单调升", thetaMax2 > thetaMax15, true);
+            Expect("偏转角随马赫单调升", thetaMax2 > thetaMax15, true);
 
             double beta, mOut, ptOut;
             bool ok = Shock.ObliqueShock(2.0, 10.0, out beta, out mOut, out ptOut);
             Console.WriteLine("  M2 / 10° 斜激波：β {0:F2}°（教科书 39.3）｜波后 {1:F3}｜总压比 {2:F4}", beta, mOut, ptOut);
-            _fails += Expect("10° 偏转有弱解", ok, true);
+            Expect("10° 偏转有弱解", ok, true);
             Check("弱解激波角", beta, 39.3, 5.0);
-            _fails += Expect("斜激波后仍是超声速", mOut > 1.0, true);
-            _fails += Expect("斜激波比正激波便宜", ptOut > Shock.NormalShockPtRatio(2.0), true);
-            _fails += Expect("超过 θmax 就脱体", Shock.ObliqueShock(2.0, thetaMax2 + 5.0, out beta, out mOut, out ptOut), false);
+            Expect("斜激波后仍是超声速", mOut > 1.0, true);
+            Expect("斜激波比正激波便宜", ptOut > Shock.NormalShockPtRatio(2.0), true);
+            Expect("超过 θmax 就脱体", Shock.ObliqueShock(2.0, thetaMax2 + 5.0, out beta, out mOut, out ptOut), false);
 
             // ---- 多级压缩：斜板该比皮托强 ----
             double ratio;
@@ -1399,13 +1399,13 @@ namespace JetForge.Test
             bool compressionOk = Shock.CompressionsTotal(2.0, 13.0, 2, out mOut, out ratio);
             Console.WriteLine("  M2 两级共 13° 压缩 + 结尾正激波：总压比 {0:F4}（纯正激波只剩 {1:F4}）｜有解 {2}",
                 ratio, Shock.NormalShockPtRatio(2.0), compressionOk);
-            _fails += Expect("两级压缩有弱解", compressionOk, true);
-            _fails += Expect("两级压缩优于纯正激波", ratio > Shock.NormalShockPtRatio(2.0) * 1.05, true);
+            Expect("两级压缩有弱解", compressionOk, true);
+            Expect("两级压缩优于纯正激波", ratio > Shock.NormalShockPtRatio(2.0) * 1.05, true);
 
             // ---- 锥激波：损失按同偏角斜激波再乘一点 ----
             double coneM, conePt = Shock.ConeShockPtRatio(2.0, 10.0, out coneM);
-            _fails += Expect("锥激波有解", conePt > 0.0, true);
-            _fails += Expect("锥激波比同偏角斜激波更亏", conePt < ptOut, true);
+            Expect("锥激波有解", conePt > 0.0, true);
+            Expect("锥激波比同偏角斜激波更亏", conePt < ptOut, true);
 
             // ---- 接进进气道恢复：型式与模式的差异要真的显出来 ----
             TechLevel tech = baseDesign.Tech;
@@ -1415,8 +1415,8 @@ namespace JetForge.Test
             double ramp2 = Intake.Recovery(ramp, tech, 2.0, 2.0);
             Console.WriteLine("  M2 恢复系数：皮托 {0:F4}｜斜板 {1:F4}（经验曲线斜板 {2:F4}）",
                 pitot2, ramp2, Intake.Recovery(new IntakeSpec { Kind = IntakeKind.Ramp, ThroatRatio = 0.90 }, tech, 2.0, 2.0));
-            _fails += Expect("M2 斜板优于皮托", ramp2 > pitot2, true);
-            _fails += Expect("激波模式比经验曲线保守（超声速）", ramp2 < Intake.Recovery(new IntakeSpec { Kind = IntakeKind.Ramp, ThroatRatio = 0.90 }, tech, 2.0, 2.0), true);
+            Expect("M2 斜板优于皮托", ramp2 > pitot2, true);
+            Expect("激波模式比经验曲线保守（超声速）", ramp2 < Intake.Recovery(new IntakeSpec { Kind = IntakeKind.Ramp, ThroatRatio = 0.90 }, tech, 2.0, 2.0), true);
 
             // M=1.0 两侧必须接得上，否则面板上滑一下马赫会跳一个数
             IntakeSpec ax = new IntakeSpec { Kind = IntakeKind.Axial, Model = RecoveryModel.Shock };
@@ -1433,7 +1433,7 @@ namespace JetForge.Test
                 if (cur > prev) mono = false;
                 prev = cur;
             }
-            _fails += Expect("皮托激波模式随马赫单调降", mono, true);
+            Expect("皮托激波模式随马赫单调降", mono, true);
 
             // ---- 未起动：压缩角超过这个马赫的 θmax 就脱体 ----
             // 设计马赫 5.0 的斜板在 M1.5 上：几何角 20°，而 M1.5 的 θmax 只有 12° 上下
@@ -1444,10 +1444,10 @@ namespace JetForge.Test
             double tprShallow = Intake.Recovery(new IntakeSpec { Kind = IntakeKind.Ramp, Model = RecoveryModel.Shock, ThroatRatio = 0.90 }, tech, 1.5, 1.5);
             Console.WriteLine("  设计 M5 的斜板几何角 {0:F1}°｜M1.5 起动 {1}｜恢复 {2:F4}（几何角合适的同型 {3:F4}）",
                 mA, started15, tprUnstart, tprShallow);
-            _fails += Expect("陡斜板在低速未起动", started15, false);
-            _fails += Expect("未起动比正常起动更亏", tprUnstart < tprShallow, true);
-            _fails += Expect("缓斜板在同马赫起动", Intake.Started(steep, 1.5, 1.5), true);
-            _fails += Expect("经验模式不报未起动", Intake.Started(new IntakeSpec { Kind = IntakeKind.Ramp }, 1.5, 5.0), true);
+            Expect("陡斜板在低速未起动", started15, false);
+            Expect("未起动比正常起动更亏", tprUnstart < tprShallow, true);
+            Expect("缓斜板在同马赫起动", Intake.Started(steep, 1.5, 1.5), true);
+            Expect("经验模式不报未起动", Intake.Started(new IntakeSpec { Kind = IntakeKind.Ramp }, 1.5, 5.0), true);
 
             // ---- 交错的两次评估不许串型（P1-1 那条静态字段的虫）----
             EngineDesignData r = baseDesign.Clone();
@@ -1456,20 +1456,20 @@ namespace JetForge.Test
             p.Intake = new IntakeSpec { Kind = IntakeKind.Pitot, CaptureDiameter = 0.9, Model = RecoveryModel.Empirical };
             IntakeState sR = Intake.Evaluate(r, 2.0, 0.0);
             IntakeState sP = Intake.Evaluate(p, 2.0, 0.0);
-            _fails += Expect("交错评估不串型式", sR.Kind == IntakeKind.Ramp && sP.Kind == IntakeKind.Pitot, true);
+            Expect("交错评估不串型式", sR.Kind == IntakeKind.Ramp && sP.Kind == IntakeKind.Pitot, true);
 
             // ---- 状态表达：面积算不出来时不许说 Ok ----
             EngineDesignData bad = baseDesign.Clone();
             bad.Intake = new IntakeSpec { Kind = IntakeKind.Axial, ThroatRatio = double.NaN, CaptureDiameter = 0.8 };
             IntakeState sBad = Intake.Evaluate(bad, 2.0, 0.0);
             Console.WriteLine("  非法喉道比 → Ok={0}｜告警：{1}", sBad.Ok, sBad.Warning);
-            _fails += Expect("面积算不出来就 Ok=false", sBad.Ok, false);
-            _fails += Expect("失败必须带一句话", !string.IsNullOrEmpty(sBad.Warning), true);
+            Expect("面积算不出来就 Ok=false", sBad.Ok, false);
+            Expect("失败必须带一句话", !string.IsNullOrEmpty(sBad.Warning), true);
 
             EngineDesignData good = baseDesign.Clone();
             good.Intake = new IntakeSpec { Kind = IntakeKind.Axial, CaptureDiameter = 0.8, ThroatRatio = 0.85 };
             IntakeState sGood = Intake.Evaluate(good, 2.0, 0.0);
-            _fails += Expect("正常构型 Ok=true", sGood.Ok, true);
+            Expect("正常构型 Ok=true", sGood.Ok, true);
 
             // ---- 存档：模式要能存回来 ----
             IntakeSpec src = new IntakeSpec { Kind = IntakeKind.Cone, Model = RecoveryModel.Shock, CaptureDiameter = 0.72, ThroatRatio = 0.88 };
@@ -1551,19 +1551,19 @@ namespace JetForge.Test
             Console.WriteLine("  扫了 {0} 个预设 × (设计点 + 4 档非设计点 + 20 档进气道)", presets);
             Console.WriteLine("  矛盾条数：设计点 {0}｜非设计点 {1}｜进气道 {2}", designIssues, offIssues, intakeIssues);
             if (firstProblem != null) Console.WriteLine("  第一条：" + firstProblem);
-            _fails += Expect("真机构型的设计点自洽", designIssues == 0, true);
-            _fails += Expect("真机构型的非设计点自洽", offIssues == 0, true);
-            _fails += Expect("真机构型的进气道自洽", intakeIssues == 0, true);
+            Expect("真机构型的设计点自洽", designIssues == 0, true);
+            Expect("真机构型的非设计点自洽", offIssues == 0, true);
+            Expect("真机构型的进气道自洽", intakeIssues == 0, true);
 
             // ---- 反向：故意造烂结果，审计必须抓得住 ----
             CycleResult okButErrors = new CycleResult();
             okButErrors.Ok = true;
             okButErrors.Errors.Add("故意留一条");
-            _fails += Expect("抓住「Ok 了但还带着错误」", StateAudit.ErrorCount(StateAudit.AuditDesign(okButErrors, baseDesign)) > 0, true);
+            Expect("抓住「Ok 了但还带着错误」", StateAudit.ErrorCount(StateAudit.AuditDesign(okButErrors, baseDesign)) > 0, true);
 
             CycleResult nanThrust = CycleResultLike(baseDesign);
             nanThrust.Thrust = double.NaN;
-            _fails += Expect("抓住「推力是 NaN」", StateAudit.ErrorCount(StateAudit.AuditDesign(nanThrust, baseDesign)) > 0, true);
+            Expect("抓住「推力是 NaN」", StateAudit.ErrorCount(StateAudit.AuditDesign(nanThrust, baseDesign)) > 0, true);
 
             CycleResult phantomBypass = CycleResultLike(baseDesign);
             phantomBypass.MdotAir = 100.0; phantomBypass.MdotCore = 100.0;
@@ -1571,7 +1571,7 @@ namespace JetForge.Test
             EngineDesignData turbojet = new EngineDesignData();
             turbojet.Kind = EngineKind.Turbojet;
             turbojet.Fan.Diameter = 0.0;
-            _fails += Expect("抓住「涡喷报涵道比」", StateAudit.ErrorCount(StateAudit.AuditDesign(phantomBypass, turbojet)) > 0, true);
+            Expect("抓住「涡喷报涵道比」", StateAudit.ErrorCount(StateAudit.AuditDesign(phantomBypass, turbojet)) > 0, true);
 
             IntakeSolution deadThroat = new IntakeSolution();
             deadThroat.Valid = true;
@@ -1580,7 +1580,7 @@ namespace JetForge.Test
             deadThroat.FaceArea = 0.4;
             deadThroat.Tpr = 0.95;
             deadThroat.FaceMach = 0.5;
-            _fails += Expect("抓住「喉道面积 0 还标 Valid」", StateAudit.ErrorCount(StateAudit.AuditIntake(deadThroat)) > 0, true);
+            Expect("抓住「喉道面积 0 还标 Valid」", StateAudit.ErrorCount(StateAudit.AuditIntake(deadThroat)) > 0, true);
 
             IntakeSolution overUnity = new IntakeSolution();
             overUnity.Valid = true;
@@ -1589,7 +1589,7 @@ namespace JetForge.Test
             overUnity.CaptureArea = 0.6;
             overUnity.FaceArea = 0.4;
             overUnity.FaceMach = 0.5;
-            _fails += Expect("抓住「总压恢复大于 1」", StateAudit.ErrorCount(StateAudit.AuditIntake(overUnity)) > 0, true);
+            Expect("抓住「总压恢复大于 1」", StateAudit.ErrorCount(StateAudit.AuditIntake(overUnity)) > 0, true);
 
             IntakeSolution freeAir = new IntakeSolution();
             freeAir.Valid = true;
@@ -1601,11 +1601,11 @@ namespace JetForge.Test
             freeAir.RequiredMassFlow = 50.0;
             freeAir.CapturedMassFlow = 80.0;   // 比需求还多
             freeAir.AvailableMassFlow = 90.0;
-            _fails += Expect("抓住「捕获超过需求」", StateAudit.ErrorCount(StateAudit.AuditIntake(freeAir)) > 0, true);
+            Expect("抓住「捕获超过需求」", StateAudit.ErrorCount(StateAudit.AuditIntake(freeAir)) > 0, true);
 
             // 审计自己不许造假：干净的结果必须一条都不报
             IntakeSolution clean = IntakeSolver.SolveAt(new IntakeSpec { Kind = IntakeKind.Ramp, CaptureDiameter = 0.8 }, baseDesign, 0.0, 2.0, 0.0, 0.0);
-            _fails += Expect("干净结果不许误报", StateAudit.ErrorCount(StateAudit.AuditIntake(clean)) == 0, true);
+            Expect("干净结果不许误报", StateAudit.ErrorCount(StateAudit.AuditIntake(clean)) == 0, true);
             Console.WriteLine("  " + StateAudit.Summarize(StateAudit.AuditIntake(clean)));
         }
 
@@ -1620,24 +1620,24 @@ namespace JetForge.Test
             double aA = FlowPort.Annulus(1.0, 0.5, "环").Area;
             Check("Ø1.0 圆管面积", aC, Math.PI * 0.25, 0.01, "m²");
             Check("Ø1.0/Ø0.5 环道面积", aA, Math.PI * 0.25 * 0.75, 0.01, "m²");
-            _fails += ExpectTrue("同一外径下环道比圆管小", aA < aC);
-            _fails += ExpectTrue("轮毂比 0.42 的通流面积比 0.75 大", 
+            ExpectTrue("同一外径下环道比圆管小", aA < aC);
+            ExpectTrue("轮毂比 0.42 的通流面积比 0.75 大", 
                 FlowPort.Annulus(1.0, 0.42, "a").Area > FlowPort.Annulus(1.0, 0.75, "b").Area);
 
             // J79：涡喷，没有风扇，接口从进气道直接进压气机
             EngineDesignData d = Presets.Build("J79");
             List<PortLink> links = Ports.Chain(d);
             Console.WriteLine("  " + Ports.Describe(links, Ports.DefaultTolerancePct).Replace("\n  ", "\n    "));
-            _fails += ExpectTrue("J79 接口表不为空", links.Count >= 3);
+            ExpectTrue("J79 接口表不为空", links.Count >= 3);
             string pm;
             int bad = Ports.Problems(links, out pm);
-            _fails += ExpectTrue("J79 没有坏接口", bad == 0);
+            ExpectTrue("J79 没有坏接口", bad == 0);
             if (bad > 0) Console.WriteLine("    问题：" + pm);
-            _fails += ExpectTrue("每条链的上游面积都是正数",
+            ExpectTrue("每条链的上游面积都是正数",
                 links.TrueForAll(l => l.Upstream.Area > 0.0));
-            _fails += ExpectTrue("每条链的下游面积都是正数",
+            ExpectTrue("每条链的下游面积都是正数",
                 links.TrueForAll(l => l.Downstream.Area > 0.0));
-            _fails += ExpectTrue("尾接口接在涡轮上",
+            ExpectTrue("尾接口接在涡轮上",
                 Ports.Terminal(d).Label.Contains("涡轮"));
 
             // 进气道喉道那端要能与 Intake.CaptureAreaOf 对上（同一个口径）
@@ -1647,8 +1647,8 @@ namespace JetForge.Test
             // 涡扇：多出风扇那一段（进气道 → 风扇进口）
             EngineDesignData tf = new EngineDesignData();
             List<PortLink> tfl = Ports.Chain(tf);
-            _fails += ExpectTrue("涡扇接口表比涡喷长", tfl.Count > links.Count);
-            _fails += ExpectTrue("涡扇第一段是进气道接风扇",
+            ExpectTrue("涡扇接口表比涡喷长", tfl.Count > links.Count);
+            ExpectTrue("涡扇第一段是进气道接风扇",
                 tfl[0].Downstream.Label.Contains("风扇进口"));
 
             // 坏数据：轮毂比 ≥1 的环形道根本不存在
@@ -1656,7 +1656,7 @@ namespace JetForge.Test
             broken.Hpc.HubTipRatio = 1.20;
             List<PortLink> bl = Ports.Chain(broken);
             int badB = Ports.Problems(bl, out pm);
-            _fails += ExpectTrue("轮毂比 ≥1 被判成坏接口", badB > 0);
+            ExpectTrue("轮毂比 ≥1 被判成坏接口", badB > 0);
             Console.WriteLine("    坏接口说明：" + pm);
 
             // 面积跳变：把高压压气机缩到十分之一，同一处的面积比必须明显塌下去
@@ -1666,16 +1666,16 @@ namespace JetForge.Test
             double rNorm = TurbineInletRatio(links);
             double rShrunk = TurbineInletRatio(jl);
             Console.WriteLine("    高压涡轮进口 面积比：正常 {0:F3}｜压气机缩到 1/10 后 {1:F3}", rNorm, rShrunk);
-            _fails += ExpectTrue("压气机缩小后涡轮进口面积比明显变大", rShrunk > rNorm * 3.0);
+            ExpectTrue("压气机缩小后涡轮进口面积比明显变大", rShrunk > rNorm * 3.0);
             int looseNormal = Ports.Loose(links, Ports.DefaultTolerancePct);
             int looseJump = Ports.Loose(jl, Ports.DefaultTolerancePct);
             Console.WriteLine("    面积跳变：正常 J79 {0} 处｜缩小压气机 {1} 处｜容差 {2:F0}%",
                 looseNormal, looseJump, Ports.DefaultTolerancePct);
-            _fails += ExpectTrue("正常 J79 的面积跳变不超过 1 处", looseNormal <= 1);
+            ExpectTrue("正常 J79 的面积跳变不超过 1 处", looseNormal <= 1);
 
             // 整机链路里也要带上接口表：求解完就能看
             NetworkSolution sol = EngineNetwork.SolveDesign(d);
-            _fails += ExpectTrue("求解结果带几何接口表", sol.Ports != null && sol.Ports.Count == links.Count);
+            ExpectTrue("求解结果带几何接口表", sol.Ports != null && sol.Ports.Count == links.Count);
         }
 
         private static double TurbineInletRatio(List<PortLink> links)
@@ -1806,7 +1806,7 @@ namespace JetForge.Test
             Check("面积比 1.3398 → M0.50", IntakeSolver.FaceMachFromAreaRatio(1.3398), 0.50, 2.0, "Ma");
             Check("面积比 1.4489 → M0.45", IntakeSolver.FaceMachFromAreaRatio(1.4489), 0.45, 2.0, "Ma");
             Check("NaN 面积比不炸（兜底 0.95）", IntakeSolver.FaceMachFromAreaRatio(double.NaN), 0.95, 1.0, "Ma");
-            _fails += ExpectTrue("面积比越大面马赫越低",
+            ExpectTrue("面积比越大面马赫越低",
                 IntakeSolver.FaceMachFromAreaRatio(2.0) < IntakeSolver.FaceMachFromAreaRatio(1.3));
 
             // ── ② 有型线的零件：面马赫由几何反解，不再吃型式缺省 ──
@@ -1829,10 +1829,10 @@ namespace JetForge.Test
             Console.WriteLine("  型线反解：喉道/面 1.256 → 面马赫 {0:F3}｜喉道/面 1.525 → 面马赫 {1:F3}",
                 sw.FaceMach, sn.FaceMach);
             Check("型线件面马赫由面积比反解", sw.FaceMach, 0.550, 3.0, "Ma");
-            _fails += ExpectTrue("面马赫不再等于型式缺省",
+            ExpectTrue("面马赫不再等于型式缺省",
                 Math.Abs(sw.FaceMach - IntakeSpec.DefaultFaceMach(IntakeKind.Axial)) > 0.02);
-            _fails += ExpectTrue("喉道更细 → 面马赫更低", sn.FaceMach < sw.FaceMach);
-            _fails += ExpectTrue("喉道更细 → 迎面速度低但总压恢复也低", sn.Tpr < sw.Tpr);
+            ExpectTrue("喉道更细 → 面马赫更低", sn.FaceMach < sw.FaceMach);
+            ExpectTrue("喉道更细 → 迎面速度低但总压恢复也低", sn.Tpr < sw.Tpr);
 
             // 没有型线的老口径必须原样：缺省面马赫 = 按型式
             IntakeSpec plain = new IntakeSpec();
@@ -1847,9 +1847,9 @@ namespace JetForge.Test
             CycleResult dp = Cycle.SolveDesignPoint(j79);
             Console.WriteLine("  设计点：需求 {0:F3} kg/s｜可用 {1:F3} kg/s｜限流 {2}",
                 dp.MdotAir, dp.InletAvailableMassFlow, dp.InletFlowLimited);
-            _fails += ExpectTrue("设计点报出进气道可用流量", dp.InletAvailableMassFlow > 1.0);
-            _fails += ExpectTrue("正常构型没被限流", !dp.InletFlowLimited);
-            _fails += ExpectTrue("流量不超过可用流量", dp.MdotAir <= dp.InletAvailableMassFlow * 1.001 + 1e-9);
+            ExpectTrue("设计点报出进气道可用流量", dp.InletAvailableMassFlow > 1.0);
+            ExpectTrue("正常构型没被限流", !dp.InletFlowLimited);
+            ExpectTrue("流量不超过可用流量", dp.MdotAir <= dp.InletAvailableMassFlow * 1.001 + 1e-9);
 
             // 整机报出来的可用流量，必须与进气道求解器单独算的是同一个数——
             // 两处各算一遍是这类项目最常见的老毛病（同一台机器的两个"权威口径"）。
@@ -1863,8 +1863,8 @@ namespace JetForge.Test
             OffDesignResult od = OffDesign.Solve(small, 11000.0, 1.60, 1.0);
             Console.WriteLine("  限流：实际进气 {0:F3} kg/s｜可用 {1:F3} kg/s｜标记 {2}",
                 od.MdotAir, od.IntakeCapacity, od.MdotAir <= od.IntakeCapacity * 1.001 + 1e-6);
-            _fails += ExpectTrue("非设计点报出可用流量", od.IntakeCapacity > 0.0);
-            _fails += ExpectTrue("非设计点流量被限制在可用值以内",
+            ExpectTrue("非设计点报出可用流量", od.IntakeCapacity > 0.0);
+            ExpectTrue("非设计点流量被限制在可用值以内",
                 od.MdotAir <= od.IntakeCapacity * 1.001 + 1e-6);
 
             // 同一台机器把进气道放大，流量必须跟着变大（不然"限流"只是个数字）
@@ -1873,7 +1873,7 @@ namespace JetForge.Test
             big.Intake.ThroatRatio = 0.95;
             OffDesignResult odb = OffDesign.Solve(big, 11000.0, 1.60, 1.0);
             Console.WriteLine("  放大进气道：进气 {0:F3} kg/s（可用 {1:F3}）", odb.MdotAir, odb.IntakeCapacity);
-            _fails += ExpectTrue("进气道放大后进气量变大", odb.MdotAir > od.MdotAir);
+            ExpectTrue("进气道放大后进气量变大", odb.MdotAir > od.MdotAir);
         }
 
         /// <summary>
@@ -1893,22 +1893,22 @@ namespace JetForge.Test
             // ① 第一次报告 = 新缺陷
             bool first = bk.Raise("喘振裕度不足", FaultTier.Design, FaultSeverity.Major,
                                   "喘振裕度", 0.03, 0.15, "", "设计不成立，飞行中降额运转", "回编辑器改设计");
-            _fails += ExpectTrue("第一次报告算新缺陷", first);
-            _fails += Expect("台账 1 条", bk.Count == 1, true);
+            ExpectTrue("第一次报告算新缺陷", first);
+            Expect("台账 1 条", bk.Count == 1, true);
 
             // ② 同码再报 = 不是新缺陷，不许二次罚
             bool second = bk.Raise("喘振裕度不足", FaultTier.Design, FaultSeverity.Major,
                                    "喘振裕度", 0.03, 0.15, "", "设计不成立，飞行中降额运转", "回编辑器改设计");
-            _fails += Expect("同码二次报告不算新缺陷", second, false);
-            _fails += Expect("同一条记录没被重复添加", bk.Count == 1, true);
-            _fails += ExpectTrue("去重计数动了", bk.Deduped >= 1);
+            Expect("同码二次报告不算新缺陷", second, false);
+            Expect("同一条记录没被重复添加", bk.Count == 1, true);
+            ExpectTrue("去重计数动了", bk.Deduped >= 1);
 
             // ③ 设计期已记，运行期同码升到"风险"：级别只升不降，但仍然只罚一次
             bool asRisk = bk.Raise("喘振裕度不足", FaultTier.Risk, FaultSeverity.Major,
                                    "喘振强度", 0.5, 1.0, "", "推力 ×0.45", "收油门");
-            _fails += Expect("同码跨级报告也不再算新缺陷", asRisk, false);
+            Expect("同码跨级报告也不再算新缺陷", asRisk, false);
             FaultRecord rec = bk.Find("喘振裕度不足");
-            _fails += Expect("级别升到运行风险", rec != null && rec.Tier == FaultTier.Risk, true);
+            Expect("级别升到运行风险", rec != null && rec.Tier == FaultTier.Risk, true);
 
             // ④ 判据报告整段落账：FAIL → Major，WARN → Minor，OK 不收
             CheckReport rep = new CheckReport();
@@ -1917,32 +1917,32 @@ namespace JetForge.Test
             rep.Add(new Finding("fan.tip", Level.Ok, "风扇叶尖马赫合适", 1.1, 1.2, ""));
             FaultBook repBook = new FaultBook();
             repBook.BookFindings(rep);
-            _fails += Expect("判据里两条不成立就记两条", repBook.Count == 2, true);
+            Expect("判据里两条不成立就记两条", repBook.Count == 2, true);
             FaultRecord failRec = repBook.Find("高压压气机级负荷过高");
-            _fails += Expect("FAIL 记成 Major", failRec != null && failRec.Severity == FaultSeverity.Major, true);
+            Expect("FAIL 记成 Major", failRec != null && failRec.Severity == FaultSeverity.Major, true);
             FaultRecord warnRec = repBook.Find("喷管出口面积偏小");
-            _fails += Expect("WARN 记成 Minor", warnRec != null && warnRec.Severity == FaultSeverity.Minor, true);
-            _fails += Expect("OK 不进台账", repBook.Find("风扇叶尖马赫合适") == null, true);
+            Expect("WARN 记成 Minor", warnRec != null && warnRec.Severity == FaultSeverity.Minor, true);
+            Expect("OK 不进台账", repBook.Find("风扇叶尖马赫合适") == null, true);
 
             // ⑤ 这就是要拦的那件事：设计期挂了账，运行期同码又报上来 → 判据重叠可见
             repBook.Raise("高压压气机级负荷过高", FaultTier.Risk, FaultSeverity.Major,
                           "喘振强度", 0.6, 1.0, "", "推力 ×0.45", "收油门");
             string overlap;
-            _fails += ExpectTrue("判据与运行风险同码时能认出来", repBook.DesignOverlapsRuntime(rep, out overlap));
-            _fails += Expect("认出来的就是那条判据", overlap == "高压压气机级负荷过高", true);
+            ExpectTrue("判据与运行风险同码时能认出来", repBook.DesignOverlapsRuntime(rep, out overlap));
+            Expect("认出来的就是那条判据", overlap == "高压压气机级负荷过高", true);
 
             // ⑥ 持续时间只算"还在发生"的那些：报 → 停 → 再报
             FaultBook t = new FaultBook();
             t.Raise("叶尖超速", FaultTier.Risk, FaultSeverity.Minor, "超速强度", 0.4, 1.0, "", "", "");
             t.Step(0.5);
             FaultRecord speed = t.Find("叶尖超速");
-            _fails += Expect("报过一帧就记 0.5 秒", Math.Abs(speed.Duration - 0.5) < 1e-9, true);
+            Expect("报过一帧就记 0.5 秒", Math.Abs(speed.Duration - 0.5) < 1e-9, true);
             t.Step(0.5);   // 这一帧没再报 → 风险收回
-            _fails += Expect("没再报就判为已恢复", speed.Active, false);
-            _fails += Expect("已恢复就不再累加时间", Math.Abs(speed.Duration - 0.5) < 1e-9, true);
+            Expect("没再报就判为已恢复", speed.Active, false);
+            Expect("已恢复就不再累加时间", Math.Abs(speed.Duration - 0.5) < 1e-9, true);
             t.Raise("叶尖超速", FaultTier.Risk, FaultSeverity.Minor, "超速强度", 0.4, 1.0, "", "", "");
-            _fails += Expect("再次出现算新的一轮（次数 +1）", speed.Count == 2, true);
-            _fails += Expect("历史没被清掉（还是 1 条记录）", t.Count == 1, true);
+            Expect("再次出现算新的一轮（次数 +1）", speed.Count == 2, true);
+            Expect("历史没被清掉（还是 1 条记录）", t.Count == 1, true);
 
             // ⑦ 故障事件：坏了就是坏了，不会被"这一帧没报"收回去
             FaultBook ev = new FaultBook();
@@ -1950,18 +1950,18 @@ namespace JetForge.Test
             ev.Step(1.0);
             ev.Step(1.0);
             FaultRecord burned = ev.Find("涡轮烧蚀降额");
-            _fails += Expect("故障事件不会被自动收回", burned.Active, true);
-            _fails += Expect("故障事件记满两秒", Math.Abs(burned.Duration - 2.0) < 1e-9, true);
+            Expect("故障事件不会被自动收回", burned.Active, true);
+            Expect("故障事件记满两秒", Math.Abs(burned.Duration - 2.0) < 1e-9, true);
 
             // ⑧ 三级都能说人话
             string line = ev.Describe();
-            _fails += ExpectTrue("摘要含三级字样或条目数", line.Contains("缺陷台账"));
-            _fails += ExpectTrue("条目里标出故障事件", line.Contains("故障事件"));
+            ExpectTrue("摘要含三级字样或条目数", line.Contains("缺陷台账"));
+            ExpectTrue("条目里标出故障事件", line.Contains("故障事件"));
 
             // ⑨ Reset 之后干净（索引也要清，否则下次去重会命中幽灵记录）
             ev.Reset();
-            _fails += Expect("Reset 清空台账", ev.Count == 0, true);
-            _fails += ExpectTrue("Reset 后同一个码又算新缺陷",
+            Expect("Reset 清空台账", ev.Count == 0, true);
+            ExpectTrue("Reset 后同一个码又算新缺陷",
                 ev.Raise("涡轮烧蚀降额", FaultTier.Event, FaultSeverity.Critical, "温端损伤", 1.0, 1.0, "", "", ""));
 
             Console.WriteLine("  台账样本：" + repBook.Describe(3).Replace("\n", "\n  "));
@@ -1980,34 +1980,34 @@ namespace JetForge.Test
             string why;
 
             GasState good = GasState.FromTotal(Stations.IntakeExit, 101325.0, 288.15, 77.0, FlowRole.Core);
-            _fails += Expect("正常状态合格", good.Validate(out why) == GasValidity.Valid, true);
-            _fails += Expect("正常状态 IsValid 也是真", good.IsValid, true);
-            _fails += Expect("合格时不该有理由", why.Length == 0, true);
+            Expect("正常状态合格", good.Validate(out why) == GasValidity.Valid, true);
+            Expect("正常状态 IsValid 也是真", good.IsValid, true);
+            Expect("合格时不该有理由", why.Length == 0, true);
 
             GasState zeroP = GasState.FromTotal(Stations.HpcExit, 0.0, 900.0, 40.0, FlowRole.Core);
-            _fails += Expect("总压为 0 → BadPressure", zeroP.Validate(out why) == GasValidity.BadPressure, true);
-            _fails += ExpectTrue("理由里点名总压", why.Contains("总压"));
+            Expect("总压为 0 → BadPressure", zeroP.Validate(out why) == GasValidity.BadPressure, true);
+            ExpectTrue("理由里点名总压", why.Contains("总压"));
 
             GasState zeroT = GasState.FromTotal(Stations.HpcExit, 5.0e5, 0.0, 40.0, FlowRole.Core);
-            _fails += Expect("总温为 0 → BadTemperature", zeroT.Validate(out why) == GasValidity.BadTemperature, true);
+            Expect("总温为 0 → BadTemperature", zeroT.Validate(out why) == GasValidity.BadTemperature, true);
 
             GasState negM = GasState.FromTotal(Stations.HpcExit, 5.0e5, 900.0, -1.0, FlowRole.Core);
-            _fails += Expect("负流量 → NegativeFlow", negM.Validate(out why) == GasValidity.NegativeFlow, true);
+            Expect("负流量 → NegativeFlow", negM.Validate(out why) == GasValidity.NegativeFlow, true);
 
             GasState fatFar = GasState.FromTotal(Stations.BurnerExit, 5.0e5, 1600.0, 40.0, FlowRole.Core, 0.42);
-            _fails += Expect("油气比 0.42 → BadComposition", fatFar.Validate(out why) == GasValidity.BadComposition, true);
+            Expect("油气比 0.42 → BadComposition", fatFar.Validate(out why) == GasValidity.BadComposition, true);
 
             GasState nanP = GasState.FromTotal(Stations.HpcExit, double.NaN, 900.0, 40.0, FlowRole.Core);
-            _fails += Expect("NaN 总压 → NotFinite", nanP.Validate(out why) == GasValidity.NotFinite, true);
-            _fails += Expect("NaN 状态 IsValid 为假", nanP.IsValid, false);
+            Expect("NaN 总压 → NotFinite", nanP.Validate(out why) == GasValidity.NotFinite, true);
+            Expect("NaN 状态 IsValid 为假", nanP.IsValid, false);
 
             GasState swapped = GasState.FromTotal(Stations.HpcExit, 5.0e5, 900.0, 40.0, FlowRole.Core);
             swapped.StaticPressure = 6.0e5;    // 静压比总压高 = 总/静混用
-            _fails += Expect("静压高于总压 → StaticAboveTotal", swapped.Validate(out why) == GasValidity.StaticAboveTotal, true);
+            Expect("静压高于总压 → StaticAboveTotal", swapped.Validate(out why) == GasValidity.StaticAboveTotal, true);
 
             // 零流量是合法状态（关车、外涵没开），别把它判成坏：
             GasState zeroFlow = GasState.FromTotal(Stations.BypassExit, 101325.0, 288.15, 0.0, FlowRole.Bypass);
-            _fails += Expect("零流量仍然合格（0 不等于未知）", zeroFlow.IsValid, true);
+            Expect("零流量仍然合格（0 不等于未知）", zeroFlow.IsValid, true);
 
             // 链路级：一台正常设计的每个测站都得合格，且不该冒出"不合格"的告警。
             EngineDesignData d = Presets.Build("J79");
@@ -2019,11 +2019,11 @@ namespace JetForge.Test
                 stations++;
                 if (!kv.Value.IsValid) bad++;
             }
-            _fails += Expect("设计点每个测站都合格", bad, 0);
+            Expect("设计点每个测站都合格", bad, 0);
             int invalidWarn = 0;
             for (int i = 0; i < net.Warnings.Count; i++)
                 if (net.Warnings[i].Contains("不合格")) invalidWarn++;
-            _fails += Expect("链路没有出现状态不合格告警", invalidWarn, 0);
+            Expect("链路没有出现状态不合格告警", invalidWarn, 0);
             Console.WriteLine("  链路：{0} 个测站｜不合格 {1} 个｜告警 {2} 条", stations, bad, net.Warnings.Count);
         }
 
@@ -2036,26 +2036,26 @@ namespace JetForge.Test
         private static void RunRefreshPlanCases()
         {
             RefreshPlan none = RefreshPlan.Compare(new RefreshStamp("g1", "p1", "v1"), new RefreshStamp("g1", "p1", "v1"));
-            _fails += Expect("三层都没变 → 什么都不建", (int)none.Layers, (int)RefreshLayer.None);
+            Expect("三层都没变 → 什么都不建", (int)none.Layers, (int)RefreshLayer.None);
 
             RefreshPlan first = RefreshPlan.Compare(new RefreshStamp("", "", ""), new RefreshStamp("g1", "p1", "v1"));
-            _fails += Expect("首次建立 → 三层全建", (int)first.Layers, (int)RefreshLayer.All);
+            Expect("首次建立 → 三层全建", (int)first.Layers, (int)RefreshLayer.All);
 
             RefreshPlan geo = RefreshPlan.Compare(new RefreshStamp("g1", "p1", "v1"), new RefreshStamp("g2", "p1", "v1"));
-            _fails += Expect("几何变了 → 性能跟着重算", geo.Performance, true);
-            _fails += Expect("几何变了 → 表现也跟着重算", geo.Presentation, true);
-            _fails += ExpectTrue("理由点名几何", geo.Why.Contains("几何"));
+            Expect("几何变了 → 性能跟着重算", geo.Performance, true);
+            Expect("几何变了 → 表现也跟着重算", geo.Presentation, true);
+            ExpectTrue("理由点名几何", geo.Why.Contains("几何"));
 
             RefreshPlan perf = RefreshPlan.Compare(new RefreshStamp("g1", "p1", "v1"), new RefreshStamp("g1", "p2", "v1"));
-            _fails += Expect("只有性能变 → 不重建几何（省一次网格）", perf.Geometry, false);
-            _fails += Expect("只有性能变 → 表现要重算", perf.Presentation, true);
-            _fails += Expect("只有性能变 → 层是 性能+表现", (int)perf.Layers, (int)(RefreshLayer.Performance | RefreshLayer.Presentation));
+            Expect("只有性能变 → 不重建几何（省一次网格）", perf.Geometry, false);
+            Expect("只有性能变 → 表现要重算", perf.Presentation, true);
+            Expect("只有性能变 → 层是 性能+表现", (int)perf.Layers, (int)(RefreshLayer.Performance | RefreshLayer.Presentation));
 
             RefreshPlan pres = RefreshPlan.Compare(new RefreshStamp("g1", "p1", "v1"), new RefreshStamp("g1", "p1", "v2"));
-            _fails += Expect("只有贴图/材质变 → 只重建表现", (int)pres.Layers, (int)RefreshLayer.Presentation);
+            Expect("只有贴图/材质变 → 只重建表现", (int)pres.Layers, (int)RefreshLayer.Presentation);
 
-            _fails += Expect("三层名字：全建", RefreshPlan.Names(RefreshLayer.All), "几何+性能+表现");
-            _fails += Expect("三层名字：空", RefreshPlan.Names(RefreshLayer.None), "无");
+            Expect("三层名字：全建", RefreshPlan.Names(RefreshLayer.All), "几何+性能+表现");
+            Expect("三层名字：空", RefreshPlan.Names(RefreshLayer.None), "无");
 
             // 指纹本身的两条要点：迎角侧滑不进性能指纹，几何指纹认得型线。
             IntakeSpec sp = new IntakeSpec();
@@ -2065,18 +2065,18 @@ namespace JetForge.Test
             string p0 = RefreshStamps.IntakePerformance(sp, d.Tech);
             sp.AlphaDeg = 9.0; sp.BetaDeg = -4.0;
             string p1 = RefreshStamps.IntakePerformance(sp, d.Tech);
-            _fails += Expect("迎角侧滑变了，性能指纹不变（每帧变的东西不能进指纹）", p0 == p1, true);
+            Expect("迎角侧滑变了，性能指纹不变（每帧变的东西不能进指纹）", p0 == p1, true);
 
             string g0 = RefreshStamps.IntakeGeometry(sp, 0.8, 1.2);
             sp.Shape.Sections[1].Width = 0.5;
             string g1 = RefreshStamps.IntakeGeometry(sp, 0.8, 1.2);
-            _fails += Expect("喉道截面收窄 → 几何指纹变了", g0 != g1, true);
+            Expect("喉道截面收窄 → 几何指纹变了", g0 != g1, true);
 
             string g2 = RefreshStamps.IntakeGeometry(sp, 0.8, 1.2);
-            _fails += Expect("同样的型线再取一次 → 指纹一样", g1 == g2, true);
+            Expect("同样的型线再取一次 → 指纹一样", g1 == g2, true);
 
             RefreshPlan live = RefreshPlan.Compare(new RefreshStamp(g0, p0, "v1"), new RefreshStamp(g1, p1, "v1"));
-            _fails += Expect("型线变了而迎角变了：依然按几何重建", (int)live.Layers, (int)RefreshLayer.All);
+            Expect("型线变了而迎角变了：依然按几何重建", (int)live.Layers, (int)RefreshLayer.All);
             Console.WriteLine("  指纹：几何 {0} 字符｜理由「{1}」", g1.Length, live.Why);
         }
 
@@ -2094,12 +2094,12 @@ namespace JetForge.Test
             CompressorChart ch = net.Chart;
             if (ch == null)
             {
-                _fails += Expect("J79 该有一张压气机图", false, true);
+                Expect("J79 该有一张压气机图", false, true);
                 return;
             }
 
             string why;
-            _fails += Expect("图自洽（设计点能取回、边界单调）", ch.SelfCheck(out why), true);
+            Expect("图自洽（设计点能取回、边界单调）", ch.SelfCheck(out why), true);
             if (why.Length > 0) Console.WriteLine("  自洽检查说：{0}", why);
 
             MapPoint des = ch.PointAt(1.0, ch.DesignPhi);
@@ -2108,37 +2108,37 @@ namespace JetForge.Test
 
             MapPoint surge = ch.SurgeAt(1.0);
             MapPoint choke = ch.ChokeAt(1.0);
-            _fails += Expect("喘振点压比高于设计点", surge.Pr > des.Pr, true);
-            _fails += Expect("喘振点流量小于设计点", surge.Wc < des.Wc, true);
-            _fails += Expect("堵塞点流量大于设计点", choke.Wc > des.Wc, true);
-            _fails += Expect("堵塞点压比低于喘振点", choke.Pr < surge.Pr, true);
+            Expect("喘振点压比高于设计点", surge.Pr > des.Pr, true);
+            Expect("喘振点流量小于设计点", surge.Wc < des.Wc, true);
+            Expect("堵塞点流量大于设计点", choke.Wc > des.Wc, true);
+            Expect("堵塞点压比低于喘振点", choke.Pr < surge.Pr, true);
 
             Check("喘振点自身裕度为 0", ch.SurgeMargin(surge), 0.0, 1e-9, "%");
-            _fails += Expect("工作点裕度为正", ch.SurgeMargin(ch.WorkingPoint(1.0)) > 0.0, true);
+            Expect("工作点裕度为正", ch.SurgeMargin(ch.WorkingPoint(1.0)) > 0.0, true);
 
             // 走向：同一条转速线上 φ 变大 → 压比变小（单调），这条错了整张图就没意义。
             SpeedLine ln = ch.LineFor(1.0);
             bool mono = true;
             for (int i = 1; i < ln.Points.Count; i++)
                 if (ln.Points[i].Pr > ln.Points[i - 1].Pr + 1e-9) { mono = false; break; }
-            _fails += Expect("等转速线上：流量越大压比越低", mono, true);
+            Expect("等转速线上：流量越大压比越低", mono, true);
 
             // 裕度随流量收窄而变小：靠近喘振线的点上裕度必须更小。
             double smMid = ch.SurgeMargin(ch.PointAt(1.0, 0.5 * (ch.PhiStall + ch.DesignPhi)));
             double smDesign = ch.SurgeMargin(des);
-            _fails += Expect("往喘振线靠 → 裕度变小", smMid < smDesign, true);
+            Expect("往喘振线靠 → 裕度变小", smMid < smDesign, true);
 
             // 图随几何变：叶尖直径换掉，设计流量系数跟着变。
             EngineDesignData narrow = Presets.Build("J79");
             narrow.Hpc.TipDiameter = 0.30;
             narrow.Hpc.StageTip.Clear();
             NetworkSolution net2 = EngineNetwork.SolveDesign(narrow);
-            _fails += Expect("换叶尖直径后图也变了（叶尖速度不同 → 压比/流量都不同）",
+            Expect("换叶尖直径后图也变了（叶尖速度不同 → 压比/流量都不同）",
                 net2.Chart != null && Math.Abs(net2.Chart.DesignTipSpeed - ch.DesignTipSpeed) > 1.0, true);
 
             // 转速线数量与转速范围是约定值（图上要有低转速段才画得出工作线）。
-            _fails += Expect("转速线 12 条（0.50~1.05）", ch.Lines.Count, 12);
-            _fails += Expect("最低转速 0.50", (int)Math.Round(ch.Lines[0].Nc * 100.0), 50);
+            Expect("转速线 12 条（0.50~1.05）", ch.Lines.Count, 12);
+            Expect("最低转速 0.50", (int)Math.Round(ch.Lines[0].Nc * 100.0), 50);
 
             Console.WriteLine("  {0}", ch.Describe());
             Console.WriteLine("  设计点：{0}｜喘振线：{1}｜堵塞线：{2}", des, surge, choke);
@@ -2151,7 +2151,7 @@ namespace JetForge.Test
             // 这一段的重点不是"收窄多少"，而是**开关关着时一个字都不许动**。
             IntakeSpec plain = new IntakeSpec();
             plain.Kind = IntakeKind.Cone;
-            _fails += Expect("没装机构 → 因子恒 1（M2.0）", Math.Abs(Intake.ThroatFactor(plain, 2.0) - 1.0) < 1e-12, true);
+            Expect("没装机构 → 因子恒 1（M2.0）", Math.Abs(Intake.ThroatFactor(plain, 2.0) - 1.0) < 1e-12, true);
 
             IntakeSpec vg = new IntakeSpec();
             vg.Kind = IntakeKind.Cone;
@@ -2183,7 +2183,7 @@ namespace JetForge.Test
             double t20 = (2.0 - Intake.VariableGeometryOn) / (Intake.VariableGeometryFull - Intake.VariableGeometryOn);
             Check("M2.0 喉道收到 1−18%×行程", a1.ThroatArea / Math.Max(a0.ThroatArea, 1e-9),
                 1.0 - Intake.VariableGeometryThroatLoss * t20, 1e-6, "");
-            _fails += ExpectTrue("可用流量跟着变小", a1.AvailableMassFlow < a0.AvailableMassFlow);
+            ExpectTrue("可用流量跟着变小", a1.AvailableMassFlow < a0.AvailableMassFlow);
             Check("恢复系数不变（机构不动压缩角）", a1.Tpr, a0.Tpr, 1e-6, "");
 
             IntakeSolution b0 = IntakeSolver.SolveAt(d0.Intake, d0, 3000.0, 0.8, 0.0, 0.0);
@@ -2194,17 +2194,26 @@ namespace JetForge.Test
             ConfigNode n = new ConfigNode(IntakeSpecCodec.NodeName);
             IntakeSpecCodec.Save(n, vg);
             IntakeSpec back = IntakeSpecCodec.Load(n, new IntakeSpec());
-            _fails += Expect("存读保住可调几何开关", back.VariableGeometry, true);
-            _fails += Expect("存读没把缺省打开", new IntakeSpec().VariableGeometry, false);
+            Expect("存读保住可调几何开关", back.VariableGeometry, true);
+            Expect("存读没把缺省打开", new IntakeSpec().VariableGeometry, false);
 
             Console.WriteLine("  可调锥：M1.2 起作动｜M2.0 喉道 {0:P0}｜M2.6 收 {1:P0}｜可用流量 {2:F1} → {3:F1} kg/s",
                 1.0 - Intake.VariableGeometryThroatLoss * ((2.0 - Intake.VariableGeometryOn) / (Intake.VariableGeometryFull - Intake.VariableGeometryOn)),
                 1.0 - Intake.VariableGeometryThroatLoss, a0.AvailableMassFlow, a1.AvailableMassFlow);
         }
 
+        /// <summary>
+        /// 断言：自己计失败数。
+        ///
+        /// 以前是"调用点写 `_fails += Expect(...)` 才算数"——于是漏写一处，
+        /// 屏幕上明明打印着 **超差**，末尾却还是"全部回归通过。"。
+        /// 本轮就踩到了：三条镜像断言红了、总结行还是绿的（第 65 段）。
+        /// 计数放在这里，谁忘了接收返回值都不会再骗人。
+        /// </summary>
         private static int Expect(string label, bool got, bool want)
         {
             bool ok = got == want;
+            if (!ok) _fails++;
             Console.WriteLine("  {0,-26} 实得 {1,-5} 期望 {2,-5} {3}", label, got, want, ok ? "OK" : "**超差**");
             return ok ? 0 : 1;
         }
@@ -2215,10 +2224,11 @@ namespace JetForge.Test
             return Expect(label, got, true);
         }
 
-        /// <summary>整数比较（"有几个不合格"这种计数断言）。</summary>
+        /// <summary>字符串比较（型别名/层名这种）。整数比较见下面那个重载。</summary>
         private static int Expect(string label, string got, string want)
         {
             bool ok = got == want;
+            if (!ok) _fails++;
             Console.WriteLine("  {0,-26} 实得 {1,-5} 期望 {2,-5} {3}", label, got, want, ok ? "OK" : "**超差**");
             return ok ? 0 : 1;
         }
@@ -2226,6 +2236,7 @@ namespace JetForge.Test
         private static int Expect(string label, int got, int want)
         {
             bool ok = got == want;
+            if (!ok) _fails++;
             Console.WriteLine("  {0,-26} 实得 {1,-5} 期望 {2,-5} {3}", label, got, want, ok ? "OK" : "**超差**");
             return ok ? 0 : 1;
         }
@@ -2250,14 +2261,14 @@ namespace JetForge.Test
             Console.WriteLine("  收扩（欠膨胀）：设计面积比 {0:F2} 给 {1:F2}｜动量 {2:F1} N｜压力 {3:F1} N｜总 {4:F1} N｜出口压 {5:F0} Pa",
                 arDesign, arUnder, cd.Momentum, cd.Pressure, cd.Thrust, cd.Pe);
             Check("收扩 动量+压力 = 总推力", cd.Momentum + cd.Pressure, cd.Thrust, 0.001, "N");
-            _fails += ExpectTrue("收扩喷管欠膨胀：压力项为正", cd.Pressure > 0.0);
-            _fails += ExpectTrue("动量项是主项（压力项不到它的三分之一）", cd.Pressure * 3.0 < cd.Momentum);
+            ExpectTrue("收扩喷管欠膨胀：压力项为正", cd.Pressure > 0.0);
+            ExpectTrue("动量项是主项（压力项不到它的三分之一）", cd.Pressure * 3.0 < cd.Momentum);
 
             Gas.NozzleState cdm = Gas.NozzleFlow(mdot, pt, tt, pAmb, 0.98, NozzleKind.ConvergingDiverging, aThroat, arDesign);
             Console.WriteLine("  收扩（完全膨胀）：出口压 {0:F0} Pa（环境 {1:F0}）｜压力项 {2:F1} N",
                 cdm.Pe, pAmb, cdm.Pressure);
-            _fails += ExpectTrue("按设计面积比膨胀：出口压≈环境压", Math.Abs(cdm.Pe - pAmb) < pAmb * 0.02);
-            _fails += ExpectTrue("完全膨胀时压力项≈0", Math.Abs(cdm.Pressure) < Math.Abs(cdm.Thrust) * 0.01);
+            ExpectTrue("按设计面积比膨胀：出口压≈环境压", Math.Abs(cdm.Pe - pAmb) < pAmb * 0.02);
+            ExpectTrue("完全膨胀时压力项≈0", Math.Abs(cdm.Pressure) < Math.Abs(cdm.Thrust) * 0.01);
 
             // 收敛喷管未窒息时出口压力就是环境压力，压力项精确为 0。
             // 这里走老接口 Gas.Nozzle（不是 NozzleFlow）：未窒息的固定喉道要反解出口马赫，
@@ -2268,14 +2279,14 @@ namespace JetForge.Test
             Gas.Nozzle(mdot, ptLow, tt, pAmb, 0.98, out ve0, out ae0, out pe0, out gross0, out choked0);
             Console.WriteLine("  收敛（未窒息）：Ve {0:F0} m/s｜出口压 {1:F0} Pa｜压力项 {2:F1} N｜总 {3:F1} N",
                 ve0, pe0, (pe0 - pAmb) * ae0, gross0);
-            _fails += ExpectTrue("未窒息时没有壅塞", !choked0);
-            _fails += ExpectTrue("收敛未窒息：出口就是环境压，压力项=0", Math.Abs(pe0 - pAmb) < 1e-9);
+            ExpectTrue("未窒息时没有壅塞", !choked0);
+            ExpectTrue("收敛未窒息：出口就是环境压，压力项=0", Math.Abs(pe0 - pAmb) < 1e-9);
             Check("未窒息 总推力 = 动量项", gross0, mdot * ve0, 0.001, "N");
 
             // 同一工况下欠膨胀的收扩必须比"只膨胀到喉道"的收敛喷管推力大——
             // 压力项被漏掉的时候这条会立刻掉下去。
             Gas.NozzleState cvChoked = Gas.NozzleFlow(mdot, pt, tt, pAmb, 0.98, NozzleKind.Converging, aThroat, 1.0);
-            _fails += ExpectTrue("收扩欠膨胀比收敛多出推力", cd.Thrust > cvChoked.Thrust);
+            ExpectTrue("收扩欠膨胀比收敛多出推力", cd.Thrust > cvChoked.Thrust);
 
             // 真机流程里也走一遍：NozzleComponent 上报的两项加起来要等于它自己的 gross
             EngineDesignData j79 = Presets.Build("J79");
@@ -2285,7 +2296,7 @@ namespace JetForge.Test
             {
                 double mo = nr.Get("momentum"), pr = nr.Get("pressure"), gr = nr.Get("gross");
                 Console.WriteLine("  链路：动量 {0:F1} N｜压力 {1:F1} N｜总 {2:F1} N｜失配 {3:E1} N", mo, pr, gr, nr.Get("split_err"));
-                _fails += ExpectTrue("链路上报的分项加起来等于总推力",
+                ExpectTrue("链路上报的分项加起来等于总推力",
                     Math.Abs(mo + pr - gr) <= Math.Abs(gr) * 1e-9 + 1e-6);
             }
         }
@@ -4514,15 +4525,15 @@ namespace JetForge.Test
             if (!rAx.Ok && rAx.Errors.Count > 0)
                 Console.WriteLine("  9 级轴流为什么不成立：" + rAx.Errors[0]);
 
-            _fails += Expect("同样的 2 级，离心 OPR 明显高于轴流（ψ 是两倍上下）",
+            Expect("同样的 2 级，离心 OPR 明显高于轴流（ψ 是两倍上下）",
                              rCe2.Ok && rAx2.Ok && rCe2.Opr > rAx2.Opr * 1.25, true);
             // 期望值口径：比的是"整机 OPR"，里面还含着风扇与 LPC，所以 2 级离心
             // 不该拿去跟 9 级轴流的整机压比掰手腕。只要求它到三分之一。
-            _fails += Expect("2 级离心的 OPR 至少到 9 级轴流的三分之一",
+            Expect("2 级离心的 OPR 至少到 9 级轴流的三分之一",
                              rCe2.Ok && rCe2.Opr > rAx.Opr / 3.0, true);
-            _fails += Expect("离心级数上限是 2（真机很少超过）",
+            Expect("离心级数上限是 2（真机很少超过）",
                              CompressorPhysics.PracticalStageLimit(CompressorKind.Centrifugal) == 2, true);
-            _fails += Expect("离心效率罚 -1.5 点",
+            Expect("离心效率罚 -1.5 点",
                              Math.Abs(CompressorPhysics.EtaDelta(CompressorKind.Centrifugal) + 0.015) < 1e-9, true);
 
             // 判据：3 级离心要报出来
@@ -4530,14 +4541,14 @@ namespace JetForge.Test
             bool warned = false;
             foreach (Finding fd in rep.Findings)
                 if (fd.Key == "comp.hpc.stages" && fd.LevelValue == Level.Warn) warned = true;
-            _fails += Expect("3 级离心：判据标出级数超上限", warned, true);
+            Expect("3 级离心：判据标出级数超上限", warned, true);
 
             // 9 级轴流不该报
             CheckReport repAx = Criteria.Evaluate(ax, Criteria.ViewOf(Cycle.SolveDesignPoint(ax)));
             bool axWarn = false;
             foreach (Finding fd in repAx.Findings)
                 if (fd.Key == "comp.hpc.stages" && fd.LevelValue == Level.Warn) axWarn = true;
-            _fails += Expect("9 级轴流：不报级数问题", axWarn, false);
+            Expect("9 级轴流：不报级数问题", axWarn, false);
         }
 
         /// <summary>
@@ -4577,11 +4588,11 @@ namespace JetForge.Test
                 "L/H 1.0：η {0:F3}（缺省 {1:F3}）　ΔP/P {2:F3}｜L/H 5.0：η {3:F3}　ΔP/P {4:F3}",
                 bShort.Eta, bAnn.Eta, 1.0 - bShort.Sigma, bLong.Eta, 1.0 - bLong.Sigma));
 
-            _fails += Expect("火焰筒太短：效率明显低于缺省（>10%）",
+            Expect("火焰筒太短：效率明显低于缺省（>10%）",
                              bShort.Eta < bAnn.Eta * 0.90, true);
-            _fails += Expect("火焰筒太长：总压损失明显高于缺省（>20%）",
+            Expect("火焰筒太长：总压损失明显高于缺省（>20%）",
                              1.0 - bLong.Sigma > (1.0 - bAnn.Sigma) * 1.20, true);
-            _fails += Expect("罐式出口温度不均比环形更差",
+            Expect("罐式出口温度不均比环形更差",
                              bCan.PatternFactor > bAnn.PatternFactor, true);
 
             // 设计点：效率掉一点，推力应该跟着掉
@@ -4596,25 +4607,25 @@ namespace JetForge.Test
                 rg.Thrust / 1000.0, rg.Sfc, rb.Thrust / 1000.0, rb.Sfc, (rb.Sfc / rg.Sfc - 1.0) * 100.0));
             // 设计点固定在 T4 上：燃烧效率掉了并不掉推力，掉的是油耗——
             // 想省的那份燃油必须多烧出来。断言写"推力下降"是我一开始想把两件事混在一起。
-            _fails += Expect("火焰筒太短时推力基本不变（设计点锁的是 T4）",
+            Expect("火焰筒太短时推力基本不变（设计点锁的是 T4）",
                              rb.Ok && Math.Abs(rb.Thrust / rg.Thrust - 1.0) < 0.02, true);
-            _fails += Expect("火焰筒太短让油耗明显上升（>10%）",
+            Expect("火焰筒太短让油耗明显上升（>10%）",
                              rb.Sfc > rg.Sfc * 1.10, true);
 
             // 判据：三条都要报
             EngineDesignData warnShort = d.Clone();
             warnShort.Burner.LinerLd = 1.0;
-            _fails += Expect("短火焰筒被判据标出", HasFinding(warnShort, "burner.liner", Level.Warn), true);
+            Expect("短火焰筒被判据标出", HasFinding(warnShort, "burner.liner", Level.Warn), true);
 
             EngineDesignData warnCans = d.Clone();
             warnCans.Burner.Kind = BurnerKind.Annular;
             warnCans.Burner.CanCount = 10;
-            _fails += Expect("环形设罐数被判据标出", HasFinding(warnCans, "burner.shape", Level.Warn), true);
+            Expect("环形设罐数被判据标出", HasFinding(warnCans, "burner.shape", Level.Warn), true);
 
             EngineDesignData warnFew = d.Clone();
             warnFew.Burner.Kind = BurnerKind.Can;
             warnFew.Burner.CanCount = 2;
-            _fails += Expect("罐式只有 2 罐被判据标出", HasFinding(warnFew, "burner.cans", Level.Warn), true);
+            Expect("罐式只有 2 罐被判据标出", HasFinding(warnFew, "burner.cans", Level.Warn), true);
         }
 
         /// <summary>
@@ -4642,7 +4653,7 @@ namespace JetForge.Test
 
             string p1 = UserLibrary.Save(dir, mine.DesignName, mine);
             Console.WriteLine("存到：" + p1);
-            _fails += Expect("文件真的写出来了", System.IO.File.Exists(p1), true);
+            Expect("文件真的写出来了", System.IO.File.Exists(p1), true);
 
             List<UserDesignEntry> list = UserLibrary.List(dir);
             ExpectEq("目录里 1 个设计", list.Count, 1);
@@ -4650,7 +4661,7 @@ namespace JetForge.Test
 
             string err;
             EngineDesignData back = UserLibrary.Load(p1, out err);
-            _fails += Expect("读得回来", back != null, true);
+            Expect("读得回来", back != null, true);
             if (back != null)
             {
                 List<string> diffs = new List<string>();
@@ -4658,7 +4669,7 @@ namespace JetForge.Test
                 ExpectEq("读回来字段一致", diffs.Count, 0);
                 if (diffs.Count > 0) Console.WriteLine("  不一致：" + string.Join("；", diffs.ToArray()));
                 ExpectEq("燃烧室形状也回来了", back.Burner.CanCount, 12);
-                _fails += Expect("压气机形式也回来了", back.Hpc.Kind == CompressorKind.Centrifugal, true);
+                Expect("压气机形式也回来了", back.Hpc.Kind == CompressorKind.Centrifugal, true);
             }
 
             // 同名再存一次：覆盖，不是新增
@@ -4675,7 +4686,7 @@ namespace JetForge.Test
             ExpectEq("斜杠被替换掉", UserLibrary.Sanitize("a/b"), "a_b");
             ExpectEq("冒号被替换掉", UserLibrary.Sanitize("a:b"), "a_b");
             ExpectEq("空名字有兜底", UserLibrary.Sanitize("   "), "未命名");
-            _fails += Expect("超长名字被截断", UserLibrary.Sanitize(new string('x', 80)).Length <= UserLibrary.MaxNameLength, true);
+            Expect("超长名字被截断", UserLibrary.Sanitize(new string('x', 80)).Length <= UserLibrary.MaxNameLength, true);
             Console.WriteLine(string.Format("名字净化：a/b → {0}　空 → {1}　80 个 x → {2} 字符",
                 UserLibrary.Sanitize("a/b"), UserLibrary.Sanitize("   "), UserLibrary.Sanitize(new string('x', 80)).Length));
 
@@ -4687,17 +4698,17 @@ namespace JetForge.Test
             bool threw = false;
             try { broken = UserLibrary.Load(badPath, out brokenErr); }
             catch (Exception) { threw = true; }
-            _fails += Expect("坏文件不抛异常", threw, false);
-            _fails += Expect("坏文件读不出设计", broken == null, true);
-            _fails += Expect("坏文件给出理由", !string.IsNullOrEmpty(brokenErr), true);
+            Expect("坏文件不抛异常", threw, false);
+            Expect("坏文件读不出设计", broken == null, true);
+            Expect("坏文件给出理由", !string.IsNullOrEmpty(brokenErr), true);
             Console.WriteLine("坏文件：" + (brokenErr ?? "（没给理由）"));
 
             // 删除
-            _fails += Expect("删除成功", UserLibrary.Delete(p1), true);
+            Expect("删除成功", UserLibrary.Delete(p1), true);
             // 目录里还留着「二号机」和那个故意写坏的 cfg——列表是按文件列的，
             // 坏文件也会出现在列表里（玩家看得见、点了会得到一句"不是有效的 cfg"）。
             ExpectEq("删完还剩两个文件", UserLibrary.List(dir).Count, 2);
-            _fails += Expect("删不存在的文件返回 false", UserLibrary.Delete(p1), false);
+            Expect("删不存在的文件返回 false", UserLibrary.Delete(p1), false);
 
             try { System.IO.Directory.Delete(dir, true); }
             catch (Exception) { }
@@ -4764,8 +4775,8 @@ namespace JetForge.Test
 
             // 涡喷的谷底应该落在大功率段（真机 J79 在 90% 附近）。我们落在 0.65/0.75，
             // 偏低但形状是对的——这一段是在提醒"别把位置偏差当形状错误"。
-            _fails += Expect("J79 的 SFC 谷底在大功率段（>=0.50）", f2 >= 0.50, true);
-            _fails += Expect("J57 的 SFC 谷底在大功率段（>=0.50）", f3 >= 0.50, true);
+            Expect("J79 的 SFC 谷底在大功率段（>=0.50）", f2 >= 0.50, true);
+            Expect("J57 的 SFC 谷底在大功率段（>=0.50）", f3 >= 0.50, true);
 
             // 涡扇这一条现在必红——留着当"已知偏差"的刻度尺，收窄它才是这轮真正的活儿
             // （根因是涵道比与风扇转速都没有独立解，见文档 §43）。
@@ -4893,9 +4904,9 @@ namespace JetForge.Test
             }
             Console.WriteLine(string.Format("点火建立：50% 用 {0:F2}s，95% 用 {1:F2}s，最终 {2:F2}（{3}）",
                 t50, t95, st.Frac, AfterburnerTransient.Describe(st)));
-            _fails += Expect("点火建立 50% 在 0.6~0.7 s", t50 > 0.6 && t50 < 0.72, true);
-            _fails += Expect("点火建立 95% 在 1.2~1.3 s", t95 > 1.2 && t95 < 1.32, true);
-            _fails += Expect("建立完成后是满加力", st.Frac > 0.999 && st.Phase == AbPhase.Lit, true);
+            Expect("点火建立 50% 在 0.6~0.7 s", t50 > 0.6 && t50 < 0.72, true);
+            Expect("点火建立 95% 在 1.2~1.3 s", t95 > 1.2 && t95 < 1.32, true);
+            Expect("建立完成后是满加力", st.Frac > 0.999 && st.Phase == AbPhase.Lit, true);
 
             // ② 松开加力：余焰退干净的时刻
             double tOff = -1.0;
@@ -4906,8 +4917,8 @@ namespace JetForge.Test
                 if (st.Frac <= 0.0) { tOff = t; break; }
             }
             Console.WriteLine(string.Format("熄火：{0:F2}s 退干净，末态 {1}", tOff, AfterburnerTransient.Describe(st)));
-            _fails += Expect("熄火在 0.55~0.65 s 内退干净", tOff > 0.54 && tOff < 0.66, true);
-            _fails += Expect("退干净后是 Off", st.Phase == AbPhase.Off && st.Frac == 0.0, true);
+            Expect("熄火在 0.55~0.65 s 内退干净", tOff > 0.54 && tOff < 0.66, true);
+            Expect("退干净后是 Off", st.Phase == AbPhase.Off && st.Frac == 0.0, true);
 
             // ③ 开关亮着但点不着：残余推力要退掉，不能变成"半加力"
             AbState st2 = new AbState();
@@ -4920,7 +4931,7 @@ namespace JetForge.Test
                 if (st2.Frac <= 0.0) { tf = t; break; }
             }
             Console.WriteLine(string.Format("点不着时残余推力退掉：{0:F2}s，末态 {1}", tf, AfterburnerTransient.Describe(st2)));
-            _fails += Expect("点不着时残余在 0.4 s 左右退掉", tf > 0.34 && tf < 0.46, true);
+            Expect("点不着时残余在 0.4 s 左右退掉", tf > 0.34 && tf < 0.46, true);
 
             // ④ 两张表之间的插值：0.5 时推力应当正好在干态与湿态中间
             try
@@ -4957,9 +4968,9 @@ namespace JetForge.Test
                 Console.WriteLine(string.Format("插值：干态 {0:F2} kN｜加力 {1:F2} kN（+{2:F1}%）｜比例 {3:F2} 时 {4:F2} kN（插值误差 {5:F2}%）",
                     dryN / 1000.0, wetN / 1000.0, (wetN / dryN - 1.0) * 100.0, st3.Frac, half / 1000.0,
                     (half - (dryN + wetN) * 0.5) / ((dryN + wetN) * 0.5) * 100.0));
-                _fails += Expect("加力比干态多 10% 以上", wetN > dryN * 1.10, true);
-                _fails += Expect("半开加力推力在两者中间（±3%）", Math.Abs(half - (dryN + wetN) * 0.5) < (dryN + wetN) * 0.5 * 0.03, true);
-                _fails += Expect("r0 未开加力时比例是 0", r0.AbFrac == 0.0, true);
+                Expect("加力比干态多 10% 以上", wetN > dryN * 1.10, true);
+                Expect("半开加力推力在两者中间（±3%）", Math.Abs(half - (dryN + wetN) * 0.5) < (dryN + wetN) * 0.5 * 0.03, true);
+                Expect("r0 未开加力时比例是 0", r0.AbFrac == 0.0, true);
             }
             catch (Exception e) { Expect("加力插值不抛异常", false, true); Console.WriteLine("  加力插值异常：" + e.Message); }
 
@@ -4978,12 +4989,12 @@ namespace JetForge.Test
                     sb.AppendFormat("{0:P0}→{1:F2} ", th, t);
                 }
                 Console.WriteLine(sb.ToString());
-                _fails += Expect("70% 以下不加力", AfterburnerTransient.Target(0.70, 0.70, true, false) < 1e-9, true);
-                _fails += Expect("85% 油门半加力（±0.02）", Math.Abs(AfterburnerTransient.Target(0.85, 0.70, true, false) - 0.5) < 0.02, true);
-                _fails += Expect("满油门满加力", Math.Abs(AfterburnerTransient.Target(1.0, 0.70, true, false) - 1.0) < 1e-9, true);
-                _fails += Expect("目标随油门单调不降", monotone, true);
-                _fails += Expect("手动开关在低油门也能满加力", Math.Abs(AfterburnerTransient.Target(0.40, 0.70, true, true) - 1.0) < 1e-9, true);
-                _fails += Expect("关掉自动就只剩手动", AfterburnerTransient.Target(1.00, 0.70, false, false) < 1e-9, true);
+                Expect("70% 以下不加力", AfterburnerTransient.Target(0.70, 0.70, true, false) < 1e-9, true);
+                Expect("85% 油门半加力（±0.02）", Math.Abs(AfterburnerTransient.Target(0.85, 0.70, true, false) - 0.5) < 0.02, true);
+                Expect("满油门满加力", Math.Abs(AfterburnerTransient.Target(1.0, 0.70, true, false) - 1.0) < 1e-9, true);
+                Expect("目标随油门单调不降", monotone, true);
+                Expect("手动开关在低油门也能满加力", Math.Abs(AfterburnerTransient.Target(0.40, 0.70, true, true) - 1.0) < 1e-9, true);
+                Expect("关掉自动就只剩手动", AfterburnerTransient.Target(1.00, 0.70, false, false) < 1e-9, true);
 
                 // 目标从 0 爬到 0.7 需要多久：应当是 0.7 × LightSeconds，不是整整 1.3 s
                 AbState ramp = new AbState();
@@ -4994,9 +5005,9 @@ namespace JetForge.Test
                     if (t07 < 0.0 && ramp.Frac >= 0.699) { t07 = i * 0.01; break; }
                 }
                 Console.WriteLine(string.Format("  爬升到 70% 加力用 {0:F2}s（满加力 1.3 s 的七成 = {1:F2}s）", t07, 1.3 * 0.7));
-                _fails += Expect("爬升速率与满建立同一条曲线", t07 > 0.85 && t07 < 0.95, true);
-                _fails += Expect("停在目标比例而不是爬到 100%", Math.Abs(ramp.Frac - 0.7) < 1e-6, true);
-                _fails += Expect("中间比例算 Lighting 而不是 Lit", ramp.Phase == AbPhase.Lighting, true);
+                Expect("爬升速率与满建立同一条曲线", t07 > 0.85 && t07 < 0.95, true);
+                Expect("停在目标比例而不是爬到 100%", Math.Abs(ramp.Frac - 0.7) < 1e-6, true);
+                Expect("中间比例算 Lighting 而不是 Lit", ramp.Phase == AbPhase.Lighting, true);
 
                 // ⑥ 三档（关 / 自动 / 强制开）。以前两个语义挤进一个布尔，
                 // 点"自动"等于把开关关掉，火永远不亮——这是实飞报的"自动模式不自动开启"。
@@ -5009,18 +5020,18 @@ namespace JetForge.Test
                     cyc.AppendFormat("{0}{1}", AbModes.Label(AbModes.Of(man, aut), 0.70), i < 2 ? " → " : "");
                 }
                 Console.WriteLine(cyc.ToString());
-                _fails += Expect("三档一圈回到强制开", man && !aut, true);
+                Expect("三档一圈回到强制开", man && !aut, true);
 
                 AbModes.Next(false, false, out man, out aut);   // 关 → 自动
-                _fails += Expect("关之后是自动", !man && aut, true);
+                Expect("关之后是自动", !man && aut, true);
                 double autoT = AbModes.Target(AbModes.Of(man, aut), 1.0, 0.70);
-                _fails += Expect("自动档满油门给满加力", Math.Abs(autoT - 1.0) < 1e-9, true);
+                Expect("自动档满油门给满加力", Math.Abs(autoT - 1.0) < 1e-9, true);
                 double autoLow = AbModes.Target(AbModes.Of(man, aut), 0.50, 0.70);
-                _fails += Expect("自动档低油门不给加力", autoLow < 1e-9, true);
+                Expect("自动档低油门不给加力", autoLow < 1e-9, true);
                 double offT = AbModes.Target(AbModeKind.Off, 1.0, 0.70);
-                _fails += Expect("关档满油门也不给加力", offT < 1e-9, true);
+                Expect("关档满油门也不给加力", offT < 1e-9, true);
                 double manT = AbModes.Target(AbModeKind.Manual, 0.30, 0.70);
-                _fails += Expect("强制开档低油门也给满加力", Math.Abs(manT - 1.0) < 1e-9, true);
+                Expect("强制开档低油门也给满加力", Math.Abs(manT - 1.0) < 1e-9, true);
 
                 // 自动档必须真的能把火点着：这一条是"命令"与"点火边界"的接线，
                 // 以前模块把 afterburnerLit（自动档下恒为 false）当命令传进去，
@@ -5029,7 +5040,7 @@ namespace JetForge.Test
                 bool wanted = autoT > 0.02;
                 for (int i = 0; i < 400; i++) AfterburnerTransient.Step(autoRamp, 0.01, autoT, wanted);
                 Console.WriteLine(string.Format("  自动档满油门 4 秒后加力 {0:P0}（命令={1}）", autoRamp.Frac, wanted));
-                _fails += Expect("自动档能真的点着火", autoRamp.Frac > 0.99, true);
+                Expect("自动档能真的点着火", autoRamp.Frac > 0.99, true);
 
                 // 桥断电：设计不成立时不能靠上一份 maxFuelFlow 继续出力。
                 // 注意 Idle 分支故意给 IdleFlow=1e-4 t/s、Isp=1.0（让原版走点火但基本不烧），
@@ -5038,7 +5049,7 @@ namespace JetForge.Test
                 double deadKn = dead.MaxFuelFlow * 1000.0 * dead.Isp * JetForge.Core.Gas.G0 / 1000.0;
                 Console.WriteLine(string.Format("  断电：maxFuelFlow={0:F6} t/s Isp={1:F0} s → 约 {2:F4} kN（Idle 分支的余量）",
                     dead.MaxFuelFlow, dead.Isp, deadKn));
-                _fails += Expect("断电后推力可忽略（<0.01 kN）", deadKn < 0.01, true);
+                Expect("断电后推力可忽略（<0.01 kN）", deadKn < 0.01, true);
             }
             catch (Exception e) { Expect("AJE 比例不抛异常", false, true); Console.WriteLine("  AJE 比例异常：" + e.Message); }
         }
@@ -5311,9 +5322,9 @@ namespace JetForge.Test
             if (e6.Length > 0) Console.WriteLine("  ⑥例：" + e6);
             if (eFin.Length > 0) Console.WriteLine("  非有限/异常例：" + eFin);
 
-            _fails += Expect("没有任何一例出 NaN/Inf 或建表抛异常", nonfinite + buildThrow == 0, true);
+            Expect("没有任何一例出 NaN/Inf 或建表抛异常", nonfinite + buildThrow == 0, true);
             // 随机几何本来大半不成立（级数、ψ、叶尖直径随便抽），要求的是样本够做统计。
-            _fails += Expect("成立的样本足够多（>=60 台）", solved >= 60, true);
+            Expect("成立的样本足够多（>=60 台）", solved >= 60, true);
         }
 
         private static bool HasFinding(EngineDesignData dd, string key, string level)
@@ -5363,50 +5374,50 @@ namespace JetForge.Test
             Console.WriteLine(string.Format("   20km M0.90   {0,-10} {1}", top.Status, top.Note));
             Console.WriteLine(string.Format("   20km M2.00   {0,-10} {1}", topFast.Status, topFast.Note));
 
-            _fails += Expect("海平面静止能点着", sl.Lit, true);
-            _fails += Expect("11km 巡航能点着", cruise.Lit, true);
-            _fails += Expect("15km 仍能点着", high.Lit, true);
-            _fails += Expect("20km M0.9 点不着（压力不够）", top.Status == AbLightStatus.LowPressure, true);
-            _fails += Expect("20km 提到 M2 又能点着（冲压把压力抬回来）", topFast.Lit, true);
-            _fails += Expect("加力段压力随高度单调降", sl.DuctKPa > cruise.DuctKPa && cruise.DuctKPa > top.DuctKPa, true);
+            Expect("海平面静止能点着", sl.Lit, true);
+            Expect("11km 巡航能点着", cruise.Lit, true);
+            Expect("15km 仍能点着", high.Lit, true);
+            Expect("20km M0.9 点不着（压力不够）", top.Status == AbLightStatus.LowPressure, true);
+            Expect("20km 提到 M2 又能点着（冲压把压力抬回来）", topFast.Lit, true);
+            Expect("加力段压力随高度单调降", sl.DuctKPa > cruise.DuctKPa && cruise.DuctKPa > top.DuctKPa, true);
 
             EngineDesignData lean = ab.Clone();
             lean.Afterburner.FuelRatio = 0.002;
             AbResult leanR = AfterburnerLight.Check(lean, 0.0, 0.0, true);
             Console.WriteLine(string.Format("   贫油 0.002   {0,-10} {1}", leanR.Status, leanR.Note));
-            _fails += Expect("油气比 0.002 判贫油", leanR.Status == AbLightStatus.TooLean, true);
+            Expect("油气比 0.002 判贫油", leanR.Status == AbLightStatus.TooLean, true);
 
             EngineDesignData rich = ab.Clone();
             rich.Afterburner.FuelRatio = 0.080;
             AbResult richR = AfterburnerLight.Check(rich, 0.0, 0.0, true);
             Console.WriteLine(string.Format("   富油 0.080   {0,-10} {1}", richR.Status, richR.Note));
-            _fails += Expect("油气比 0.080 判富油吹熄", richR.Status == AbLightStatus.TooRich, true);
+            Expect("油气比 0.080 判富油吹熄", richR.Status == AbLightStatus.TooRich, true);
 
             AbResult offCmd = AfterburnerLight.Check(ab, 0.0, 0.0, false);
-            _fails += Expect("没开加力时不判点火边界", offCmd.Status == AbLightStatus.Off, true);
+            Expect("没开加力时不判点火边界", offCmd.Status == AbLightStatus.Off, true);
             AbResult noAb = AfterburnerLight.Check(baseDesign, 0.0, 0.0, true);
-            _fails += Expect("没配加力的机器直接 Off", noAb.Status == AbLightStatus.Off, true);
+            Expect("没配加力的机器直接 Off", noAb.Status == AbLightStatus.Off, true);
 
             double ceilSlow = AfterburnerLight.CeilingMeters(ab, 0.90);
             double ceilFast = AfterburnerLight.CeilingMeters(ab, 2.00);
             Console.WriteLine(string.Format("   加力高度上限：M0.90 ≈ {0:F0} m｜M2.00 ≈ {1:F0} m", ceilSlow, ceilFast));
             Check("M0.9 加力高度上限", ceilSlow, 19000.0, 12.0, " m");
-            _fails += Expect("飞得快就能更高", ceilFast > ceilSlow + 1000.0, true);
+            Expect("飞得快就能更高", ceilFast > ceilSlow + 1000.0, true);
 
             EngineDesignData badDesign = ab.Clone();
             badDesign.DesignAlt = 20000.0;
             badDesign.DesignMach = 0.90;
-            _fails += Expect("设计点定在 20km M0.9：判据标出「点不着」",
+            Expect("设计点定在 20km M0.9：判据标出「点不着」",
                 HasFinding(badDesign, "ab.light", Level.Warn), true);
             EngineDesignData goodDesign = ab.Clone();
             goodDesign.DesignAlt = 0.0;
             goodDesign.DesignMach = 0.0;
-            _fails += Expect("设计点定在海平面：判据不报点不着",
+            Expect("设计点定在海平面：判据不报点不着",
                 HasFinding(goodDesign, "ab.light", Level.Warn), false);
 
             EngineDesignData richDesign = ab.Clone();
             richDesign.Afterburner.FuelRatio = 0.062;
-            _fails += Expect("油气比 0.062 被判据标成偏高",
+            Expect("油气比 0.062 被判据标成偏高",
                 HasFinding(richDesign, "ab.far_rich", Level.Warn), true);
         }
 
@@ -5425,7 +5436,7 @@ namespace JetForge.Test
             string msg;
             bool ok = FanMap.DesignPointSelfCheck(fprD, out msg);
             Console.WriteLine("  自检：{0} → {1}", msg, ok ? "过" : "不过");
-            _fails += Expect("风扇工作线在设计点原样返回", ok, true);
+            Expect("风扇工作线在设计点原样返回", ok, true);
 
             Console.WriteLine("  转速   压比     流量系数   每公斤风扇功 kJ/kg");
             double[] ncs = { 0.50, 0.70, 0.85, 1.00, 1.05 };
@@ -5442,8 +5453,8 @@ namespace JetForge.Test
                 if (flow <= prevFlow) monoFlow = false;
                 prevFpr = fpr; prevFlow = flow;
             }
-            _fails += Expect("压比随转速单调上升", monoFpr, true);
-            _fails += Expect("换算流量随转速单调上升", monoFlow, true);
+            Expect("压比随转速单调上升", monoFpr, true);
+            Expect("换算流量随转速单调上升", monoFlow, true);
 
             double fpr70 = FanMap.PressureRatio(fprD, 0.70);
             double fpr50 = FanMap.PressureRatio(fprD, 0.50);
@@ -5452,19 +5463,19 @@ namespace JetForge.Test
             // （第一版我按"转速降 30%、压比增量也降 30%"写的，那是把压比当线性了——超差当场抓住）。
             double inc70 = (fpr70 - 1.0) / (fprD - 1.0);
             Console.WriteLine("  70% 转速的压比增量是设计增量的 {0:P0}", inc70);
-            _fails += Expect("70% 转速的压比增量只剩设计增量的四到六成",
+            Expect("70% 转速的压比增量只剩设计增量的四到六成",
                 inc70 >= 0.40 && inc70 <= 0.60, true);
-            _fails += Expect("50% 转速的压比不到设计增量的一半",
+            Expect("50% 转速的压比不到设计增量的一半",
                 fpr50 - 1.0 < (fprD - 1.0) * 0.5, true);
 
             double w1 = FanMap.FanWorkPerKg(Gas.T0, fprD, 0.90, Gas.GammaAir, Gas.CpAir);
             double w70 = FanMap.FanWorkPerKg(Gas.T0, fpr70, 0.90, Gas.GammaAir, Gas.CpAir);
             Console.WriteLine("  风扇功 70%/设计 = {0:P0}", w70 / w1);
-            _fails += Expect("70% 转速的风扇功只剩三到六成", w70 / w1 >= 0.30 && w70 / w1 <= 0.60, true);
+            Expect("70% 转速的风扇功只剩三到六成", w70 / w1 >= 0.30 && w70 / w1 <= 0.60, true);
 
             double fprJ79 = 1.0;
             Console.WriteLine("  涡喷(fpr 设计=1)：任何转速都给 1.000 → {0:F3}", FanMap.PressureRatio(fprJ79, 0.6));
-            _fails += Expect("没有风扇的设计任何时候压比都是 1",
+            Expect("没有风扇的设计任何时候压比都是 1",
                 Math.Abs(FanMap.PressureRatio(fprJ79, 0.60) - 1.0) < 1e-9, true);
         }
 
@@ -5509,7 +5520,7 @@ namespace JetForge.Test
                 if (r.Fpr > fprMap * 1.10) bad++;
             }
             Console.WriteLine("  压比比特性线高 10% 以上的油门点：{0} 个", bad);
-            _fails += Expect("至少能解出大部分油门点", bad <= 2, true);
+            Expect("至少能解出大部分油门点", bad <= 2, true);
         }
 
         /// <summary>
@@ -5552,7 +5563,7 @@ namespace JetForge.Test
             Console.WriteLine("  高出 10% 以上的油门点：{0} 个（最坏 {1:F2}× 在油门 {2:F2}）", big, worst, worstThr);
             Console.WriteLine("  读法：高出越多，说明核心机在低功率时把风扇少要的功吃掉了。");
             Console.WriteLine("        真机上压比由工作线定死，吃不下就是吃不下——涡轮会落到更低的落压比。");
-            _fails += Expect("设计点严格落在工作线上", Math.Abs(CompressorMap.PressureRatio(cprD, 1.0, d.Hpc.Kind) - cprD) < 1e-6, true);
+            Expect("设计点严格落在工作线上", Math.Abs(CompressorMap.PressureRatio(cprD, 1.0, d.Hpc.Kind) - cprD) < 1e-6, true);
         }
 
         /// <summary>
@@ -5585,15 +5596,15 @@ namespace JetForge.Test
             Console.WriteLine("  加力：T7 {0:F0} K｜far_ab {1:F4}｜油耗 {2:F3} kg/s（干态 {3:F3}）",
                 wet.T7, wet.FarAb, wet.FuelFlow, dry.FuelFlow);
 
-            _fails += Expect("核心流量小于总进气量", wet.MdotCore < wet.MdotAir * 0.9, true);
-            _fails += Expect("加力不改进气量", Math.Abs(wet.MdotAir - dry.MdotAir) < dry.MdotAir * 0.02, true);
-            _fails += Expect("加力不改涵道推力",
+            Expect("核心流量小于总进气量", wet.MdotCore < wet.MdotAir * 0.9, true);
+            Expect("加力不改进气量", Math.Abs(wet.MdotAir - dry.MdotAir) < dry.MdotAir * 0.02, true);
+            Expect("加力不改涵道推力",
                 Math.Abs(wet.ThrustBypass - dry.ThrustBypass) < Math.Abs(dry.ThrustBypass) * 0.02 + 50.0, true);
-            _fails += Expect("加力推力增量全在核心那一路",
+            Expect("加力推力增量全在核心那一路",
                 (wet.ThrustCore - dry.ThrustCore) > (wet.NetThrust - dry.NetThrust) * 0.9, true);
             // 加力油气比是相对**核心**气流的：拿总流量算会低到 0.001 量级，烧不出温度
-            _fails += Expect("加力油气比按核心流量算", wet.FarAb > 0.008 && wet.FarAb < 0.060, true);
-            _fails += Expect("加力后 T7 高于干态", wet.T7 > dry.T7 + 100.0, true);
+            Expect("加力油气比按核心流量算", wet.FarAb > 0.008 && wet.FarAb < 0.060, true);
+            Expect("加力后 T7 高于干态", wet.T7 > dry.T7 + 100.0, true);
 
             // ---- ② 真正的大涵道（BPR 6.5，1.70 m 风扇）：设计点上只看流量与油耗口径 ----
             //
@@ -5617,10 +5628,10 @@ namespace JetForge.Test
             double abFuel = Math.Max(hbWet.FuelFlow - hbDry.FuelFlow, 0.0);
             Console.WriteLine("  大涵道设计点：BPR={0:F2} 进气 {1:F1}｜核心 {2:F1}（占 {3:P0}）｜加力多烧 {4:F3} kg/s = 核心流量的 {5:F4}",
                 hbWet.Bpr, hbWet.MdotAir, hbWet.MdotCore, coreShare, abFuel, abFuel / Math.Max(hbWet.MdotCore, 1e-6));
-            _fails += Expect("大涵道核心流量占比低于 25%", coreShare < 0.25, true);
-            _fails += Expect("大涵道加力油耗相对核心流量在合理区间",
+            Expect("大涵道核心流量占比低于 25%", coreShare < 0.25, true);
+            Expect("大涵道加力油耗相对核心流量在合理区间",
                 abFuel / Math.Max(hbWet.MdotCore, 1e-6) > 0.010 && abFuel / Math.Max(hbWet.MdotCore, 1e-6) < 0.080, true);
-            _fails += Expect("大涵道加力不改进气量", Math.Abs(hbWet.MdotAir - hbDry.MdotAir) < hbDry.MdotAir * 0.02, true);
+            Expect("大涵道加力不改进气量", Math.Abs(hbWet.MdotAir - hbDry.MdotAir) < hbDry.MdotAir * 0.02, true);
         }
 
         /// <summary>
@@ -5659,8 +5670,8 @@ namespace JetForge.Test
                     thr, alt, mach, gp.Thrust / 1000.0, gp.MassFlow, sp.Thrust / 1000.0, sp.MassFlow);
             }
             Console.WriteLine("  两种实现最大偏差：推力 {0:P2}｜流量 {1:P2}", worstThrust, worstFlow);
-            _fails += Expect("实时与网格同点推力一致（<2%）", worstThrust < 0.02, true);
-            _fails += Expect("实时与网格同点流量一致（<2%）", worstFlow < 0.02, true);
+            Expect("实时与网格同点推力一致（<2%）", worstThrust < 0.02, true);
+            Expect("实时与网格同点流量一致（<2%）", worstFlow < 0.02, true);
 
             // ---- ② 一次 Solve 要多久 ----
             rt.Invalidate();
@@ -5677,7 +5688,7 @@ namespace JetForge.Test
             Console.WriteLine("  一次实时解算：{0:F2} ms（{1} 次平均）→ 12 Hz 占帧时间 {2:F1} ms/s",
                 per, n, per * 12.0);
             Console.WriteLine("  解算器自述：{0}", rt.Describe());
-            _fails += Expect("单次解算不超过 8 ms", per <= 8.0, true);
+            Expect("单次解算不超过 8 ms", per <= 8.0, true);
         }
 
         /// <summary>
@@ -5695,11 +5706,11 @@ namespace JetForge.Test
             Defects.Risk rk = Defects.Read(fs);
             Console.WriteLine("  风险档案：喘振 {0:F2}｜超温 {1:F2}｜熄火 {2:F2}｜超速 {3:F2}",
                 rk.Surge, rk.OverTemp, rk.Blowout, rk.Overspeed);
-            _fails += Expect("级负荷过高被读成喘振风险", rk.Surge > 0.3, true);
-            _fails += Expect("T4 超限被读成超温风险", rk.OverTemp > 0.0, true);
-            _fails += Expect("贫油被读成熄火风险", rk.Blowout >= 0.29, true);
-            _fails += Expect("叶尖超速被读成超速风险", rk.Overspeed > 0.0, true);
-            _fails += Expect("起因指向具体那条判据", rk.SurgeCause.Contains("单级压比"), true);
+            Expect("级负荷过高被读成喘振风险", rk.Surge > 0.3, true);
+            Expect("T4 超限被读成超温风险", rk.OverTemp > 0.0, true);
+            Expect("贫油被读成熄火风险", rk.Blowout >= 0.29, true);
+            Expect("叶尖超速被读成超速风险", rk.Overspeed > 0.0, true);
+            Expect("起因指向具体那条判据", rk.SurgeCause.Contains("单级压比"), true);
 
             // ---- ② 健康设计：不该凭空出缺陷 ----
             CheckReport rep = Criteria.Evaluate(d, Criteria.ViewOf(Cycle.SolveDesignPoint(d)), d.Tech, Gas.P0, 0.0);
@@ -5708,8 +5719,8 @@ namespace JetForge.Test
             for (int i = 0; i < 40; i++) Defects.Step(healthy, rtOk, 0.05, 1.0, 1450.0, 1500.0, 0.02, 3000.0);
             Console.WriteLine("  JF-1 满油门 2 秒：{0}｜推力 ×{1:F3}｜损伤 {2:P0}",
                 rtOk.State, rtOk.ThrustScale, rtOk.Damage);
-            _fails += Expect("健康设计不出缺陷", rtOk.State == "正常", true);
-            _fails += Expect("健康设计推力不打折", Math.Abs(rtOk.ThrustScale - 1.0) < 1e-9, true);
+            Expect("健康设计不出缺陷", rtOk.State == "正常", true);
+            Expect("健康设计推力不打折", Math.Abs(rtOk.ThrustScale - 1.0) < 1e-9, true);
 
             // ---- ③ 喘振：间歇性的，不是一直抖 ----
             var rtSurge = new DefectRuntime();
@@ -5730,16 +5741,16 @@ namespace JetForge.Test
             double duty = (double)surging / n;
             Console.WriteLine("  喘振：4 秒里 {0:F0}% 的时间在喘（设计占空比 {1:F0}%）｜最低推力 ×{2:F2}｜最高油耗 ×{3:F2}",
                 duty * 100.0, Defects.SurgeDuty * 100.0, minThrust, maxFuel);
-            _fails += Expect("喘振占空比接近设计值", Math.Abs(duty - Defects.SurgeDuty) < 0.15, true);
-            _fails += Expect("喘振时推力只剩 45%", Math.Abs(minThrust - Defects.SurgeThrust) < 1e-6, true);
-            _fails += Expect("喘振时油耗相对暴涨", maxFuel > 1.5, true);
-            _fails += Expect("风险档案里的起因被带到状态里", rtSurge.Cause.Length > 0, true);
+            Expect("喘振占空比接近设计值", Math.Abs(duty - Defects.SurgeDuty) < 0.15, true);
+            Expect("喘振时推力只剩 45%", Math.Abs(minThrust - Defects.SurgeThrust) < 1e-6, true);
+            Expect("喘振时油耗相对暴涨", maxFuel > 1.5, true);
+            Expect("风险档案里的起因被带到状态里", rtSurge.Cause.Length > 0, true);
 
             // 慢车不该喘：真机慢车压比低、裕度大
             var rtIdle = new DefectRuntime();
             for (int i = 0; i < 100; i++) Defects.Step(riskSurge, rtIdle, 0.01, 0.20, 900.0, 1500.0, 0.01, 3000.0);
             Console.WriteLine("  同一台机慢车 1 秒：{0}", rtIdle.State);
-            _fails += Expect("慢车不喘", rtIdle.Surging, false);
+            Expect("慢车不喘", rtIdle.Surging, false);
 
             // ---- ④ 超温：累计损伤，90 秒烧穿后永久降额 ----
             var rtHot = new DefectRuntime();
@@ -5753,17 +5764,17 @@ namespace JetForge.Test
             }
             Console.WriteLine("  超温 12%：{0:F1} 秒烧穿｜终态「{1}」｜推力 ×{2:F2}｜损伤 {3:P0}",
                 burnSeconds, rtHot.State, rtHot.ThrustScale, rtHot.Damage);
-            _fails += Expect("超温 12% 约 90 秒烧穿", Math.Abs(burnSeconds - Defects.DamageSeconds) < 12.0, true);
+            Expect("超温 12% 约 90 秒烧穿", Math.Abs(burnSeconds - Defects.DamageSeconds) < 12.0, true);
             // 烧穿那一刻是"永久降额 0.85"；再继续超温 20 秒才是叶片烧穿报废（推力归零）。
-            _fails += Expect("烧穿后永久降额", Math.Abs(thrustAtBurn - Defects.BurntDerate) < 1e-6, true);
-            _fails += Expect("烧穿仍超温 20 秒后彻底报废", rtHot.Failed && rtHot.ThrustScale < 1e-9, true);
-            _fails += Expect("烧穿后状态说清楚", rtHot.State.Contains("烧蚀") || rtHot.State.Contains("降额"), true);
+            Expect("烧穿后永久降额", Math.Abs(thrustAtBurn - Defects.BurntDerate) < 1e-6, true);
+            Expect("烧穿仍超温 20 秒后彻底报废", rtHot.Failed && rtHot.ThrustScale < 1e-9, true);
+            Expect("烧穿后状态说清楚", rtHot.State.Contains("烧蚀") || rtHot.State.Contains("降额"), true);
 
             // 超温 3% 不该那么快烧穿（这是"能扛一会儿"的地方）
             var rtWarm = new DefectRuntime();
             for (int i = 0; i < 120; i++) Defects.Step(riskHot, rtWarm, 0.5, 1.0, 1500.0 * 1.03, 1500.0, 0.02, 3000.0);
             Console.WriteLine("  超温 3% 跑 60 秒：损伤 {0:P0}（还没烧穿）", rtWarm.Damage);
-            _fails += Expect("轻度超温不立刻烧穿", rtWarm.Damage < 1.0, true);
+            Expect("轻度超温不立刻烧穿", rtWarm.Damage < 1.0, true);
 
             // ---- ⑤ 贫油熄火：只有高空 + 贫油 + 不是满油门才犯 ----
             var riskLean = new Defects.Risk { Blowout = 0.8, BlowCause = "燃烧室太短，贫油吹熄" };
@@ -5777,9 +5788,9 @@ namespace JetForge.Test
                 rtHigh.JustBlownOut ? "熄火" : "正常",
                 rtLow.JustBlownOut ? "熄火" : "正常",
                 rtRich.JustBlownOut ? "熄火" : "正常");
-            _fails += Expect("高空贫油吹熄", rtHigh.JustBlownOut, true);
-            _fails += Expect("低空同样贫油不熄火", rtLow.JustBlownOut, false);
-            _fails += Expect("高空但油够就不熄火", rtRich.JustBlownOut, false);
+            Expect("高空贫油吹熄", rtHigh.JustBlownOut, true);
+            Expect("低空同样贫油不熄火", rtLow.JustBlownOut, false);
+            Expect("高空但油够就不熄火", rtRich.JustBlownOut, false);
 
             // ---- ⑥ 叶尖超速：不熄火，但推力打折、油耗上升 ----
             var rtFast = new DefectRuntime();
@@ -5787,8 +5798,8 @@ namespace JetForge.Test
             Defects.Step(riskFast, rtFast, 0.1, 0.6, 1200.0, 1500.0, 0.012, 5000.0);
             Console.WriteLine("  叶尖超速：{0}｜推力 ×{1:F3}｜油耗 ×{2:F3}",
                 rtFast.State, rtFast.ThrustScale, rtFast.FuelScale);
-            _fails += Expect("超速打折但不熄火", rtFast.ThrustScale < 1.0 && rtFast.ThrustScale > 0.85, true);
-            _fails += Expect("超速油耗上升", rtFast.FuelScale > 1.0, true);
+            Expect("超速打折但不熄火", rtFast.ThrustScale < 1.0 && rtFast.ThrustScale > 0.85, true);
+            Expect("超速油耗上升", rtFast.FuelScale > 1.0, true);
         }
 
         /// <summary>
@@ -5812,7 +5823,7 @@ namespace JetForge.Test
             }
             Console.WriteLine("  缓推 0.20→1.00（0.20/s）：{0}｜风险 {1:F2}｜喘 {2} 次",
                 slow.Active ? "喘振中" : "平稳", slow.Risk, slow.Events);
-            _fails += Expect("缓推不喘", slow.Events == 0, true);
+            Expect("缓推不喘", slow.Events == 0, true);
 
             // ---- ② 猛推：一帧 0.02 秒 0.20→1.00，转子还停在 0.25 ----
             var slam = new SurgeRuntime();
@@ -5821,8 +5832,8 @@ namespace JetForge.Test
             Surge.Step(slam, 1.00, rateSlam, 0.25, 0.30, 0.10, 0.02);
             Console.WriteLine("  猛推（{0:F0}/s）：{1}｜喘 {2} 次｜叶片磨损 {3:P1}",
                 rateSlam, slam.Active ? "喘振中" : "平稳", slam.Events, slam.Wear);
-            _fails += Expect("猛推必喘", slam.Events > 0, true);
-            _fails += Expect("喘一次就磨掉一点叶片", slam.Wear > 0.0, true);
+            Expect("猛推必喘", slam.Events > 0, true);
+            Expect("喘一次就磨掉一点叶片", slam.Wear > 0.0, true);
 
             // ---- ③ 拍子：推力在 0.35 与 0.92 之间来回，排气温度上冲 ----
             double lo = 9.0, hi = 0.0, kick = 0.0;
@@ -5834,9 +5845,9 @@ namespace JetForge.Test
                 kick = Math.Max(kick, slam.EgtKick);
             }
             Console.WriteLine("  拍子：推力 ×{0:F2}~×{1:F2}｜温升 {2:F0} K", lo, hi, kick);
-            _fails += Expect("喘振推力掉到四成以下", lo < 0.45, true);
-            _fails += Expect("间隙里推力回到九成", hi > 0.85, true);
-            _fails += Expect("喘振时排气温度上冲", kick > 100.0, true);
+            Expect("喘振推力掉到四成以下", lo < 0.45, true);
+            Expect("间隙里推力回到九成", hi > 0.85, true);
+            Expect("喘振时排气温度上冲", kick > 100.0, true);
 
             // ---- ④ 同样一手中等油门（0.55/s）：坏设计喘、好设计不喘 ----
             var weak = new SurgeRuntime();
@@ -5847,8 +5858,8 @@ namespace JetForge.Test
                 Surge.Step(good, 0.90, 0.55, 0.70, 0.30, 0.10, 1.0 / 30.0);
             }
             Console.WriteLine("  中等推 0.55/s：坏设计喘 {0} 次｜好设计喘 {1} 次", weak.Events, good.Events);
-            _fails += Expect("裕度不足的机器中等推也会喘", weak.Events > 0, true);
-            _fails += Expect("健康机同样一手油门不喘", good.Events == 0, true);
+            Expect("裕度不足的机器中等推也会喘", weak.Events > 0, true);
+            Expect("健康机同样一手油门不喘", good.Events == 0, true);
 
             // ---- ⑤ 收油门就该收住：静默期里不再续杯 ----
             var cooled = new SurgeRuntime();
@@ -5857,8 +5868,8 @@ namespace JetForge.Test
             for (int i = 0; i < 300; i++) Surge.Step(cooled, 0.30, 0.0, 0.30, 0.30, 0.10, 1.0 / 30.0);
             Console.WriteLine("  松油门后 10 秒：喘 {0} 次（喘前 {1} 次）｜风险 {2:F2}",
                 cooled.Events, before, cooled.Risk);
-            _fails += Expect("松油门不再续喘", cooled.Events == before, true);
-            _fails += Expect("收油门后风险归低", cooled.Risk < 0.60, true);
+            Expect("松油门不再续喘", cooled.Events == before, true);
+            Expect("收油门后风险归低", cooled.Risk < 0.60, true);
         }
 
         private static void RunSpoolDynamicsCases()
@@ -5894,7 +5905,7 @@ namespace JetForge.Test
                     SpoolDynamics.HeadroomW(r) / 1.0e6, SpoolDynamics.HeadroomW(rp) / 1.0e6);
             }
             Console.WriteLine("  五个预设最大偏差 {0:P0}（整体系数 {1:F3}）", worst, SpoolDynamics.Calibration);
-            _fails += Expect("加速时间与真机同量级（±25%）", worst < 0.25, true);
+            Expect("加速时间与真机同量级（±25%）", worst < 0.25, true);
 
             // ---- 小机比大机快：J85 的转子惯量小、单位惯量摊到的功率多 ----
             EngineDesignData small = Presets.Build("J85");
@@ -5903,7 +5914,7 @@ namespace JetForge.Test
             double wSmall = SpoolDynamics.DesignOmega(small), wBig = SpoolDynamics.DesignOmega(big);
             Console.WriteLine("  惯量 J85 {0:F1} kg·m²（ω {1:F0}）｜J57 {2:F1} kg·m²（ω {3:F0}）",
                 jSmall, wSmall, jBig, wBig);
-            _fails += Expect("大机惯量更大", jBig > jSmall, true);
+            Expect("大机惯量更大", jBig > jSmall, true);
 
             SpoolDynamics.Law lawS = new SpoolDynamics.Law();
             DesignConstants cs = OffDesign.DeriveDesignConstants(small);
@@ -5918,7 +5929,7 @@ namespace JetForge.Test
             double ts = SpoolDynamics.SettleTime(lawS, 0.20, 0.95);
             double tb = SpoolDynamics.SettleTime(lawB, 0.20, 0.95);
             Console.WriteLine("  J85 0.2→0.95 用 {0:F2} s｜J57 用 {1:F2} s", ts, tb);
-            _fails += Expect("小机加速更快", ts < tb, true);
+            Expect("小机加速更快", ts < tb, true);
 
             // ---- 功率越大越快：同一个设计，压气机功翻倍，加速时间正好减半 ----
             EngineDesignData jf = new EngineDesignData();
@@ -5936,7 +5947,7 @@ namespace JetForge.Test
             double t2 = SpoolDynamics.SettleTime(law2, 0.20, 0.95);
             Console.WriteLine("  JF-1 压气机功 {0:F1} MW → {1:F2} s｜翻倍 → {2:F2} s（应当减半）",
                 law1.W0 / 1.0e6, t1, t2);
-            _fails += Expect("功率翻倍、加速时间减半", Math.Abs(t2 / t1 - 0.5) < 0.02, true);
+            Expect("功率翻倍、加速时间减半", Math.Abs(t2 / t1 - 0.5) < 0.02, true);
 
             // ---- 惯量翻倍：时间也翻倍（J 在分母上，跟功率是同一个量纲的两头） ----
             SpoolDynamics.Law law3 = new SpoolDynamics.Law();
@@ -5945,12 +5956,12 @@ namespace JetForge.Test
             law3.OmegaDesign = law1.OmegaDesign;
             double t3 = SpoolDynamics.SettleTime(law3, 0.20, 0.95);
             Console.WriteLine("  JF-1 惯量翻倍 {0:F1} kg·m² → {1:F2} s", law3.Inertia, t3);
-            _fails += Expect("惯量翻倍、加速时间翻倍", Math.Abs(t3 / t1 - 2.0) < 0.06, true);
+            Expect("惯量翻倍、加速时间翻倍", Math.Abs(t3 / t1 - 2.0) < 0.06, true);
 
             // ---- 没有剩余功率不许给 0：退回上限，转速缓慢爬而不是冻住 ----
             double t0 = SpoolDynamics.TauUp(jf, 0.0);
             Console.WriteLine("  剩余功率 0 → {0:F2} s（上限，别冻住转速）", t0);
-            _fails += Expect("没有剩余功率也不给零", t0 > 1.0, true);
+            Expect("没有剩余功率也不给零", t0 > 1.0, true);
         }
 
         /// <summary>
@@ -5969,7 +5980,7 @@ namespace JetForge.Test
             // 喉道面积：老代码 aIn = π(D/2)²（有风扇按风扇，没风扇按核心机进气口径）
             double legA = Math.PI * Math.Pow(jf.Fan.Diameter / 2.0, 2);
             Check("喉道面积（老口径）", Intake.ThroatAreaOf(jf), legA, 0.001, "m²");
-            _fails += Expect("缺省就是轴对称", jf.Intake.Kind == IntakeKind.Axial, true);
+            Expect("缺省就是轴对称", jf.Intake.Kind == IntakeKind.Axial, true);
 
             // 恢复系数：M0.85 / M1.5 / M2.0 三个点上必须等于 tech.IntakeTpr()
             double[] machs = { 0.0, 0.85, 1.5, 2.0 };
@@ -5982,7 +5993,7 @@ namespace JetForge.Test
                 if (drift > worstDrift) worstDrift = drift;
             }
             Console.WriteLine("  轴对称恢复系数与 tech.IntakeTpr() 最大差 {0:E1}", worstDrift);
-            _fails += Expect("缺省型式不改恢复系数", worstDrift < 1e-9, true);
+            Expect("缺省型式不改恢复系数", worstDrift < 1e-9, true);
 
             // 型式差异：M2 时斜板/锥体必须比轴对称好，皮托必须更差
             Console.WriteLine("  型式对照（总压恢复）：");
@@ -5998,14 +6009,14 @@ namespace JetForge.Test
             double rPitot = Intake.Recovery(new IntakeSpec { Kind = IntakeKind.Pitot }, tech, 2.0);
             double rRamp = Intake.Recovery(new IntakeSpec { Kind = IntakeKind.Ramp }, tech, 2.0);
             double rCone = Intake.Recovery(new IntakeSpec { Kind = IntakeKind.Cone }, tech, 2.0);
-            _fails += Expect("超声速：皮托比轴对称差", rPitot < ax - 0.01, true);
-            _fails += Expect("超声速：斜板比轴对称好", rRamp > ax + 0.005, true);
-            _fails += Expect("斜板又比锥体好一点", rRamp > rCone, true);
+            Expect("超声速：皮托比轴对称差", rPitot < ax - 0.01, true);
+            Expect("超声速：斜板比轴对称好", rRamp > ax + 0.005, true);
+            Expect("斜板又比锥体好一点", rRamp > rCone, true);
             // 亚声速四型都在 0.96 以上：直管最好，要掰弯的略差
             bool subOk = true;
             foreach (IntakeKind k in kinds)
                 if (Intake.Recovery(new IntakeSpec { Kind = k }, tech, 0.9) < 0.955) subOk = false;
-            _fails += Expect("亚声速四型都近乎无损失", subOk, true);
+            Expect("亚声速四型都近乎无损失", subOk, true);
 
             // 设计点对照：把 JF-1 的设计马赫抬到 2.0，四种进气道各解一遍
             // 工况点选 11 km / M1.8 / 85% 油门，而不是"把设计点抬到 M2"：
@@ -6027,8 +6038,8 @@ namespace JetForge.Test
                     Intake.Recovery(new IntakeSpec { Kind = k }, tech, 1.80),
                     cr.Errors.Count > 0 ? cr.Errors[0] : "—");
             }
-            _fails += Expect("工况点：皮托推力更低", thPitot < thAx, true);
-            _fails += Expect("工况点：斜板推力更高", thRamp > thAx, true);
+            Expect("工况点：皮托推力更低", thPitot < thAx, true);
+            Expect("工况点：斜板推力更高", thRamp > thAx, true);
 
             // 捕获直径 + 喉道比：显式给了就用玩家的
             EngineDesignData cap = new EngineDesignData { Intake = new IntakeSpec { CaptureDiameter = 1.00, ThroatRatio = 0.85 } };
@@ -6048,8 +6059,8 @@ namespace JetForge.Test
                 Console.WriteLine("  抽气 5%：进气量 {0:F1} → {1:F1} kg/s（{2:P1}）", r0.MdotAir, rb.MdotAir, ratio);
                 // 不是正好 95%：抽气把换算流量压低之后，解算器要在"同一 T4"下重新配平转速，
                 // 转速一变 wcFrac 又变，所以落到 93% 上下。断言只钉"确实折了、没折过头"。
-                _fails += Expect("抽气确实折流量（<96%）", ratio < 0.96, true);
-                _fails += Expect("抽气没折过头（>90%）", ratio > 0.90, true);
+                Expect("抽气确实折流量（<96%）", ratio < 0.96, true);
+                Expect("抽气没折过头（>90%）", ratio > 0.90, true);
             }
 
             // 型式与设计点配不配：只报警，不改数
@@ -6059,9 +6070,9 @@ namespace JetForge.Test
             EngineDesignData ok1 = new EngineDesignData { DesignMach = 0.30, Intake = new IntakeSpec { Kind = IntakeKind.Axial } };
             Console.WriteLine("    亚声速用斜板：{0}", Intake.Mismatch(sub, sub.Intake.Resolved()) ?? "（没报）");
             Console.WriteLine("    超声速用皮托：{0}", Intake.Mismatch(sup, sup.Intake.Resolved()) ?? "（没报）");
-            _fails += Expect("亚声速用斜板要报警", Intake.Mismatch(sub, sub.Intake.Resolved()) != null, true);
-            _fails += Expect("超声速用皮托要报警", Intake.Mismatch(sup, sup.Intake.Resolved()) != null, true);
-            _fails += Expect("亚声速用轴对称不报警", Intake.Mismatch(ok1, ok1.Intake.Resolved()) == null, true);
+            Expect("亚声速用斜板要报警", Intake.Mismatch(sub, sub.Intake.Resolved()) != null, true);
+            Expect("超声速用皮托要报警", Intake.Mismatch(sup, sup.Intake.Resolved()) != null, true);
+            Expect("亚声速用轴对称不报警", Intake.Mismatch(ok1, ok1.Intake.Resolved()) == null, true);
 
             // 存盘往返：五个字段一个都不许丢
             EngineDesignData sv = new EngineDesignData
@@ -6084,12 +6095,12 @@ namespace JetForge.Test
                 back.Intake.Kind, IntakeSpec.KindName(back.Intake.Kind),
                 back.Intake.CaptureDiameter, back.Intake.ThroatRatio,
                 back.Intake.FaceMachDesign, back.Intake.BleedFrac);
-            _fails += Expect("进气道五个字段存得住", same, true);
+            Expect("进气道五个字段存得住", same, true);
 
             // ---- 字段元数据层：可视化编辑器以后就按这张表铺控件 ----
             Console.WriteLine("  字段元数据：" + DesignSchema.Report());
-            _fails += Expect("元数据不少于 40 条", DesignSchema.All().Count >= 40, true);
-            _fails += Expect("分组不少于 7 个", DesignSchema.Groups().Count >= 7, true);
+            Expect("元数据不少于 40 条", DesignSchema.All().Count >= 40, true);
+            Expect("分组不少于 7 个", DesignSchema.Groups().Count >= 7, true);
             // 按路径读写：可视化编辑器靠这一对函数回写，路径写错要"返回 false"而不是静默
             EngineDesignData rw = new EngineDesignData();
             bool okW = DesignSchema.Write(rw, "Hpc.Stages", 11);
@@ -6100,11 +6111,11 @@ namespace JetForge.Test
             bool okGone = DesignSchema.Write(rw, "Intake.Kind", (double)IntakeKind.Cone);
             Console.WriteLine("    按路径读写：Hpc.Stages → {0:F0}｜Fan.HubTipRatio → {1:F2}｜错路径返回 {2}｜进气道字段已撤掉 {3}",
                 gotS, gotH, okBad, !okGone);
-            _fails += Expect("按路径写进去、读得回", okW && okW2 && Math.Abs(gotS - 11) < 1e-9 && Math.Abs(gotH - 0.42) < 1e-9, true);
-            _fails += Expect("错路径明确失败", okBad, false);
+            Expect("按路径写进去、读得回", okW && okW2 && Math.Abs(gotS - 11) < 1e-9 && Math.Abs(gotH - 0.42) < 1e-9, true);
+            Expect("错路径明确失败", okBad, false);
             // 进气道不再是发动机设计器的选项。注意 Write 是按对象反射走的，所以
             // "路径还能写进去"并不能证明它还在编辑器里 —— 判据必须是**元数据里没有条目**。
-            _fails += Expect("进气道在元数据里一条都不剩",
+            Expect("进气道在元数据里一条都不剩",
                 DesignSchema.Find("Intake.Kind") == null && DesignSchema.Find("Intake.Model") == null
                 && DesignSchema.Find("Intake.AlphaDeg") == null, true);
         }
@@ -6130,7 +6141,7 @@ namespace JetForge.Test
             for (int i = 0; i < same.Hpc.Stages; i++) same.Hpc.StageTip[i] = same.Hpc.TipDiameter;
             double oprSame = Cycle.SolveDesignPoint(same).Opr;
             Console.WriteLine("  逐级全填缺省：OPR {0:F3}（与基准差 {1:E2}）", oprSame, Math.Abs(oprSame - oprBase));
-            _fails += Expect("逐级全同 = 单一叶尖（不改变老结果）", Math.Abs(oprSame - oprBase) < 1e-9, true);
+            Expect("逐级全同 = 单一叶尖（不改变老结果）", Math.Abs(oprSame - oprBase) < 1e-9, true);
 
             // 2) 流道收敛：最后一级只有第一级的 0.72 → 后面几级线速度低，压比必须掉
             EngineDesignData tap = d.Clone();
@@ -6142,7 +6153,7 @@ namespace JetForge.Test
             }
             double oprTap = Cycle.SolveDesignPoint(tap).Opr;
             Console.WriteLine("  收缩流道 1.00→0.72：OPR {0:F3}（{1:+0.0;-0.0}%）", oprTap, (oprTap / oprBase - 1.0) * 100.0);
-            _fails += Expect("叶尖收缩 → 压比下降", oprTap < oprBase - 0.05, true);
+            Expect("叶尖收缩 → 压比下降", oprTap < oprBase - 0.05, true);
 
             // 3) 逐级载荷：最后两级 ψ 抬到 1.4 → 压比必须涨
             EngineDesignData hot = d.Clone();
@@ -6150,7 +6161,7 @@ namespace JetForge.Test
             for (int i = hot.Hpc.Stages - 2; i < hot.Hpc.Stages; i++) hot.Hpc.StagePsi[i] = 1.40;
             double oprHot = Cycle.SolveDesignPoint(hot).Opr;
             Console.WriteLine("  末两级 ψ=1.40：OPR {0:F3}（{1:+0.0;-0.0}%）", oprHot, (oprHot / oprBase - 1.0) * 100.0);
-            _fails += Expect("末两级载荷提高 → 压比上升", oprHot > oprBase + 0.02, true);
+            Expect("末两级载荷提高 → 压比上升", oprHot > oprBase + 0.02, true);
 
             // 4) 涡轮逐级：容量按"每级各自的叶尖速度"累加，不是"最大直径 × 级数"
             EngineDesignData tt = d.Clone();
@@ -6165,7 +6176,7 @@ namespace JetForge.Test
             TurbineCapacity(tt.Lpt, out capTap);
             Console.WriteLine("  LPT 容量：均匀 {0:F1} K｜前大后小 {1:F1} K（{2:+0.0;-0.0}%）",
                 capBase, capTap, (capTap / Math.Max(1e-9, capBase) - 1.0) * 100.0);
-            _fails += Expect("涡轮逐级容量按级累加（不是按最大直径）", capTap < capBase - 1.0, true);
+            Expect("涡轮逐级容量按级累加（不是按最大直径）", capTap < capBase - 1.0, true);
 
             // 5) 越界与缺项：项数为 0 / 负数 / 短表都不能抛
             EngineDesignData edge = d.Clone();
@@ -6185,7 +6196,7 @@ namespace JetForge.Test
             {
                 okEdge = false;
             }
-            _fails += Expect("短表/零值/负值退回缺省而不抛", okEdge, true);
+            Expect("短表/零值/负值退回缺省而不抛", okEdge, true);
         }
 
         /// <summary>
@@ -6260,45 +6271,45 @@ namespace JetForge.Test
             Console.WriteLine("    10 kN 熄火（惰转 τ={0:F2} s）：0.1 s 后 {1:F2} kN｜1 s 后 {2:F2} kN｜3 s 后 {3:F2} kN｜20 s 后 {4:F3} kN",
                 tauCoast, at100ms, at1s, at3s, prev);
 
-            _fails += Expect("一帧之内推力不会掉（关机不是切电源）",
+            Expect("一帧之内推力不会掉（关机不是切电源）",
                 CoastThrust.Slide(start, 1.0, 1.0) == start, true);
-            _fails += Expect("0.1 s 后仍留着九成以上（老口径这里只剩 63%）", at100ms > start * 0.90, true);
-            _fails += Expect("1 s 后还看得见（不是两百毫秒抹平）", at1s > start * 0.20, true);
-            _fails += Expect("20 s 后彻底归零", prev == 0.0, true);
-            _fails += Expect("衰减一路单调", monotone, true);
+            Expect("0.1 s 后仍留着九成以上（老口径这里只剩 63%）", at100ms > start * 0.90, true);
+            Expect("1 s 后还看得见（不是两百毫秒抹平）", at1s > start * 0.20, true);
+            Expect("20 s 后彻底归零", prev == 0.0, true);
+            Expect("衰减一路单调", monotone, true);
 
             // 与转速同源：转速掉一半，推力正好剩四分之一
-            _fails += Expect("转速一半 → 推力四分之一（F ∝ ω²）",
+            Expect("转速一半 → 推力四分之一（F ∝ ω²）",
                 Math.Abs(CoastThrust.Slide(start, 1.0, 0.5) - start * 0.25) < 1e-9, true);
-            _fails += Expect("转速掉到风车 → 推力归零",
+            Expect("转速掉到风车 → 推力归零",
                 CoastThrust.Slide(start, 1.0, CoastThrust.MinSpoolFraction) == 0.0, true);
-            _fails += Expect("转速倒退不会凭空多出推力",
+            Expect("转速倒退不会凭空多出推力",
                 CoastThrust.Slide(start, 0.5, 0.8) == start, true);
-            _fails += Expect("熄火前就没转 → 没有残余推力",
+            Expect("熄火前就没转 → 没有残余推力",
                 CoastThrust.Slide(start, 0.0, 0.0) == 0.0, true);
-            _fails += Expect("负值与 NaN 不会反号",
+            Expect("负值与 NaN 不会反号",
                 CoastThrust.Slide(-5.0, 1.0, 0.5) == 0.0 &&
                 CoastThrust.Slide(double.NaN, 1.0, 0.5) == 0.0 &&
                 CoastThrust.Slide(start, double.NaN, 0.5) == 0.0, true);
-            _fails += Expect("低于地板直接判零",
+            Expect("低于地板直接判零",
                 CoastThrust.Slide(CoastThrust.FloorKN * 0.9, 1.0, 1.0) == 0.0, true);
 
             // ---- 老口径那条腿还留着：余气排空的 0.22 s 短尺度 ----
             double first = CoastThrust.Step(start, dt);
-            _fails += Expect("余气排空一帧内不会归零", first > start * 0.85, true);
+            Expect("余气排空一帧内不会归零", first > start * 0.85, true);
             double tauAt = CoastThrust.Step(start, CoastThrust.TauSeconds);
-            _fails += Expect("余气时间常数掉到 1/e",
+            Expect("余气时间常数掉到 1/e",
                 Math.Abs(tauAt - start * Math.Exp(-1.0)) < start * 0.02, true);
 
             double f0 = 0.0004;
-            _fails += Expect("残余油与残余推力同曲线（转速一半 → 油也四分之一）",
+            Expect("残余油与残余推力同曲线（转速一半 → 油也四分之一）",
                 Math.Abs(CoastThrust.SlideFuel(f0, 1.0, 0.5) - f0 * 0.25) < 1e-12, true);
 
             // 惰转用的是 tauCoast（FlightStep 里 max(2.5, tauUp*3)），不是 tauUp 本身——
             // 拿 tauUp 1.5 s 去比会得出 6.8 倍，看着像"同一个量级"，其实是拿错了量。
             Console.WriteLine("    时间尺度：增速 {0:F2} s｜惰转 {1:F2} s｜推力与转速同一条曲线", tauUp, tauCoast);
-            _fails += Expect("惰转慢到看得见（≥2 s，不是一帧滑到底）", tauCoast >= 2.0, true);
-            _fails += Expect("推力曲线不再由 0.22 s 那个短常数决定（老口径正是玩家说的啪一下）",
+            Expect("惰转慢到看得见（≥2 s，不是一帧滑到底）", tauCoast >= 2.0, true);
+            Expect("推力曲线不再由 0.22 s 那个短常数决定（老口径正是玩家说的啪一下）",
                 CoastThrust.SpoolExponent >= 1.5 && CoastThrust.TauSeconds < 0.5, true);
         }
 
@@ -6372,10 +6383,10 @@ namespace JetForge.Test
             Console.WriteLine("  同一台烧不住的机推杆到 40%：{0}｜到 60%：{1}",
                 pushed ? "熄火" : "不熄火", notBottom ? "熄火" : "不熄火");
 
-            _fails += Expect("油门到底 + 烧不住 → 判熄火", starve, true);
-            _fails += Expect("本机型油门到底不该误判", fine, false);
-            _fails += Expect("推杆到 40% 不该判熄火", pushed, false);
-            _fails += Expect("抬底带内才算到底（0.60 不算）", notBottom, false);
+            Expect("油门到底 + 烧不住 → 判熄火", starve, true);
+            Expect("本机型油门到底不该误判", fine, false);
+            Expect("推杆到 40% 不该判熄火", pushed, false);
+            Expect("抬底带内才算到底（0.60 不算）", notBottom, false);
         }
 
         private static void RunConfigurableIdleCases(EngineDesignData d)
@@ -6395,13 +6406,13 @@ namespace JetForge.Test
                 Console.WriteLine("  旧档写的慢车占比 {0:P0}：反解 T4 慢车 {1:F0} K｜推力占比 {2:P1}｜N2 {3:F1}%｜油气比 {4:F4}",
                     frac, c.T4Idle, got, idle.N2Pct, c.IdleFar);
                 if (double.IsNaN(t4Ref)) { t4Ref = c.T4Idle; fracRef = got; }
-                _fails += Expect("旧旋钮不再改变慢车 T4", Math.Abs(c.T4Idle - t4Ref) < 1e-6, true);
-                _fails += Expect("旧旋钮不再改变慢车推力占比", Math.Abs(got - fracRef) < 1e-6, true);
-                _fails += Expect("反解出来的慢车点烧得住",
+                Expect("旧旋钮不再改变慢车 T4", Math.Abs(c.T4Idle - t4Ref) < 1e-6, true);
+                Expect("旧旋钮不再改变慢车推力占比", Math.Abs(got - fracRef) < 1e-6, true);
+                Expect("反解出来的慢车点烧得住",
                     c.IdleSustainable && c.IdleFar >= c.LeanFar * DesignConstants.IdleLeanMargin * 0.98, true);
-                _fails += Expect("油门到底的油量就是最低可用油量",
+                Expect("油门到底的油量就是最低可用油量",
                     Math.Abs(idle.FuelFlow - c.IdleFuelFlow) <= Math.Max(c.IdleFuelFlow * 0.05, 1e-5), true);
-                _fails += Expect("慢车推力占比落在真机带内（1%~30%）",
+                Expect("慢车推力占比落在真机带内（1%~30%）",
                     got > 0.01 && got < 0.30, true);
             }
 
@@ -6412,9 +6423,9 @@ namespace JetForge.Test
             double leanFloor = cn.LeanFar * DesignConstants.IdleLeanMargin;
             Console.WriteLine("  慢车自洽：T4 {0:F0} K｜油气比 {1:F4}｜下限×余量 {2:F4}｜N2 {3:F1}%｜油量 {4:F4} kg/s",
                 cn.T4Idle, cn.IdleFar, leanFloor, idleN.N2Pct, cn.IdleFuelFlow);
-            _fails += Expect("慢车油气比落在贫油下限与上下限之间",
+            Expect("慢车油气比落在贫油下限与上下限之间",
                 cn.IdleFar >= leanFloor * 0.98 && cn.IdleFar < cn.RichFar, true);
-            _fails += Expect("慢车点自己跑得动（求解收敛、有正流量）",
+            Expect("慢车点自己跑得动（求解收敛、有正流量）",
                 idleN.Ok && idleN.MdotCore > 1e-6, true);
         }
 
@@ -6442,10 +6453,10 @@ namespace JetForge.Test
             Check("喉道半径 = √(A/π)", g.RThroat, Math.Sqrt(g.ThroatArea / Math.PI), 1e-9, "m");
             Console.WriteLine("  缺省几何：捕获 R{0:F3}｜喉道 R{1:F3}｜面 R{2:F3}｜长 {3:F2} m｜{4}",
                 g.RCapture, g.RThroat, g.RFace, g.Length, IntakeSpec.KindName(g.Kind));
-            _fails += Expect("缺省没有中心锥", g.HasCenterBody, false);
-            _fails += Expect("缺省唇口不捅穿短舱", g.RCapture <= st.RIn * 0.985 + 1e-9, true);
-            _fails += Expect("缺省唇口在机头", Math.Abs(g.YFront - st.YIn) < 1e-9, true);
-            _fails += Expect("喉道在唇口与发动机面之间",
+            Expect("缺省没有中心锥", g.HasCenterBody, false);
+            Expect("缺省唇口不捅穿短舱", g.RCapture <= st.RIn * 0.985 + 1e-9, true);
+            Expect("缺省唇口在机头", Math.Abs(g.YFront - st.YIn) < 1e-9, true);
+            Expect("喉道在唇口与发动机面之间",
                 g.YThroat < g.YFront && g.YThroat > g.YFace, true);
 
             // ② 面积互不顶替
@@ -6471,8 +6482,8 @@ namespace JetForge.Test
 
             // 短舱跟着捕获直径长（否则唇口比短舱还粗 = 穿模）
             EngineStations stBig = EngineGeometry.Of(big);
-            _fails += Expect("捕获直径大 → 短舱半径跟着长", stBig.RIn >= gb.RCapture - 1e-9, true);
-            _fails += Expect("捕获直径大 → 唇口没被短舱夹", gb.CaptureClamped, false);
+            Expect("捕获直径大 → 短舱半径跟着长", stBig.RIn >= gb.RCapture - 1e-9, true);
+            Expect("捕获直径大 → 唇口没被短舱夹", gb.CaptureClamped, false);
 
             // ②b 喉道配小了，非设计点必须真的限流（不是只在面板上写一行提示）
             {
@@ -6488,14 +6499,14 @@ namespace JetForge.Test
                 OffDesignResult rt = OffDesign.Solve(tight, 0.0, 0.8, 1.0, 0.0, ct);
                 Console.WriteLine("  小喉道 M0.8：ok={0} 限流={1} 可用 {2:F1} kg/s 实到 {3:F1} kg/s tpr {4:F3}",
                     rt.Ok, rt.IntakeLimited, rt.IntakeCapacity, rt.MdotAir, rt.IntakeTpr);
-                _fails += Expect("小喉道 → 非设计点限流", rt.IntakeLimited, true);
-                _fails += Expect("限流后进气量不超过可用流量", rt.MdotAir <= rt.IntakeCapacity * 1.005 + 1e-6, true);
+                Expect("小喉道 → 非设计点限流", rt.IntakeLimited, true);
+                Expect("限流后进气量不超过可用流量", rt.MdotAir <= rt.IntakeCapacity * 1.005 + 1e-6, true);
 
                 DesignConstants cd0 = OffDesign.DeriveDesignConstants(d);
                 OffDesignResult rd0 = OffDesign.Solve(d, 0.0, 0.8, 1.0, 0.0, cd0);
                 Console.WriteLine("  缺省喉道 M0.8：限流={0} 可用 {1:F1} kg/s 实到 {2:F1} kg/s",
                     rd0.IntakeLimited, rd0.IntakeCapacity, rd0.MdotAir);
-                _fails += Expect("缺省喉道不限流", rd0.IntakeLimited, false);
+                Expect("缺省喉道不限流", rd0.IntakeLimited, false);
             }
 
             // ③ 型式：中心锥与压缩角
@@ -6515,18 +6526,18 @@ namespace JetForge.Test
             coneHi.Intake.Kind = IntakeKind.Cone; coneHi.DesignMach = 2.0;
             double thLo = IntakeGeometry.Of(coneLo).RampAngleDeg;
             double thHi = IntakeGeometry.Of(coneHi).RampAngleDeg;
-            _fails += Expect("锥体压缩角随设计马赫变大", thHi > thLo, true);
-            _fails += Expect("轴对称没有中心锥", IntakeGeometry.Of(
+            Expect("锥体压缩角随设计马赫变大", thHi > thLo, true);
+            Expect("轴对称没有中心锥", IntakeGeometry.Of(
                 WithKind(d, IntakeKind.Axial)).HasCenterBody, false);
-            _fails += Expect("皮托没有中心锥", IntakeGeometry.Of(WithKind(d, IntakeKind.Pitot)).HasCenterBody, false);
-            _fails += Expect("斜板有中心锥", IntakeGeometry.Of(WithKind(d, IntakeKind.Ramp)).HasCenterBody, true);
-            _fails += Expect("超声速唇口要薄（斜板唇口 < 轴对称唇口）",
+            Expect("皮托没有中心锥", IntakeGeometry.Of(WithKind(d, IntakeKind.Pitot)).HasCenterBody, false);
+            Expect("斜板有中心锥", IntakeGeometry.Of(WithKind(d, IntakeKind.Ramp)).HasCenterBody, true);
+            Expect("超声速唇口要薄（斜板唇口 < 轴对称唇口）",
                 IntakeGeometry.Of(WithKind(d, IntakeKind.Ramp)).LipRadius
                 < IntakeGeometry.Of(WithKind(d, IntakeKind.Axial)).LipRadius, true);
 
             // ④ 型线确实有单调段，能画
-            _fails += Expect("气道型线至少 3 点", g.Duct.Count >= 3, true);
-            _fails += Expect("气道从唇口一路往后", g.Duct[0].Y > g.Duct[g.Duct.Count - 1].Y, true);
+            Expect("气道型线至少 3 点", g.Duct.Count >= 3, true);
+            Expect("气道从唇口一路往后", g.Duct[0].Y > g.Duct[g.Duct.Count - 1].Y, true);
             Check("型线插值在发动机面收敛到 RFace",
                 IntakeGeometry.RadiusAt(g.Duct, g.YFace), g.RFace, 0.5);
 
@@ -6555,8 +6566,8 @@ namespace JetForge.Test
             NetworkSolution net = EngineNetwork.SolveDesign(d);
             CycleResult r = net.Result;
 
-            _fails += Expect("网络解成功", r.Ok, true);
-            _fails += Expect("站表非空", net.StationTable.Count >= 6, true);
+            Expect("网络解成功", r.Ok, true);
+            Expect("站表非空", net.StationTable.Count >= 6, true);
             Console.WriteLine("  {0}", net.Path.Describe());
             Console.WriteLine("  {0}", net.DescribeStations());
 
@@ -6568,7 +6579,7 @@ namespace JetForge.Test
                 if (g == null || !GasState.IsFinite(g.TotalPressure) || !GasState.IsFinite(g.TotalTemperature)) { bad++; continue; }
                 if (g.TotalPressure <= 0.0 || g.TotalTemperature <= 100.0) bad++;
             }
-            _fails += Expect("每站参数都有限且在物理区间", bad == 0, true);
+            Expect("每站参数都有限且在物理区间", bad == 0, true);
 
             // 压气机出口总压必须高于风扇出口，涡轮出口必须低于燃烧室出口
             GasState fanOut = net.Station(Stations.FanExit);
@@ -6577,9 +6588,9 @@ namespace JetForge.Test
             GasState turbOut = net.Station(Stations.TurbineExit);
             if (fanOut != null && compOut != null && burnOut != null && turbOut != null)
             {
-                _fails += Expect("压气机出口压力 > 风扇出口", compOut.TotalPressure > fanOut.TotalPressure, true);
-                _fails += Expect("燃烧室出口温度 > 压气机出口", burnOut.TotalTemperature > compOut.TotalTemperature, true);
-                _fails += Expect("涡轮出口压力 < 燃烧室出口", turbOut.TotalPressure < burnOut.TotalPressure, true);
+                Expect("压气机出口压力 > 风扇出口", compOut.TotalPressure > fanOut.TotalPressure, true);
+                Expect("燃烧室出口温度 > 压气机出口", burnOut.TotalTemperature > compOut.TotalTemperature, true);
+                Expect("涡轮出口压力 < 燃烧室出口", turbOut.TotalPressure < burnOut.TotalPressure, true);
             }
             else _fails++;
 
@@ -6591,7 +6602,7 @@ namespace JetForge.Test
 
             // ③ 逐轴状态
             ShaftSet set = ShaftSet.Build(d);
-            _fails += Expect("轴数 = ShaftCount", set.States.Count == Math.Max(1, d.ShaftCount), true);
+            Expect("轴数 = ShaftCount", set.States.Count == Math.Max(1, d.ShaftCount), true);
             bool sane = set.States.Count > 0;
             int minId = int.MaxValue, maxId = int.MinValue;
             foreach (ShaftState st in set.States.Values)
@@ -6600,7 +6611,7 @@ namespace JetForge.Test
                 if (st.Id < minId) minId = st.Id;
                 if (st.Id > maxId) maxId = st.Id;
             }
-            _fails += Expect("每根轴都有惯量与设计转速", sane, true);
+            Expect("每根轴都有惯量与设计转速", sane, true);
             set.SyncDesignPoint(d, r);
             Console.WriteLine("  " + set.Describe());
             double minPct = 1e9;
@@ -6613,12 +6624,12 @@ namespace JetForge.Test
             s0.SpeedFraction = upFrom;
             s0.UpdatePower(s0.LoadPower * 2.0 + 5.0e4, s0.LoadPower);   // 涡轮给得比负载多
             double dUp = s0.StepToward(1.0, 0.2);
-            _fails += Expect("涡轮盈余 → 转速上升", dUp > 0.0, true);
+            Expect("涡轮盈余 → 转速上升", dUp > 0.0, true);
 
             s0.SpeedFraction = upFrom;
             s0.UpdatePower(s0.LoadPower * 0.30, s0.LoadPower);   // 涡轮只给负载的三成
             double dDown = s0.StepToward(1.0, 0.2);
-            _fails += Expect("涡轮不够 → 转速下降", dDown < 0.0, true);
+            Expect("涡轮不够 → 转速下降", dDown < 0.0, true);
 
             // 每根轴各走各的：推一根，别的轴一动不动
             if (set.States.Count > 1)
@@ -6629,9 +6640,9 @@ namespace JetForge.Test
                 double bBefore = b.SpeedFraction;
                 a.UpdatePower(a.LoadPower * 1.5 + 1.0e4, a.LoadPower);
                 a.StepToward(1.0, 0.5);
-                _fails += Expect("另一根轴不会被拽着动",
+                Expect("另一根轴不会被拽着动",
                     Math.Abs(b.SpeedFraction - bBefore) < 1e-12, true);
-                _fails += Expect("被推的那根轴确实在往上走", a.SpeedFraction > 0.70, true);
+                Expect("被推的那根轴确实在往上走", a.SpeedFraction > 0.70, true);
                 Console.WriteLine("  分轴：{0} {1:F1}% → {2:F2}%（另一根 {3} 保持 {4:F1}%）",
                     a.Name, 70.0, a.Percent, b.Name, b.Percent);
             }
@@ -6655,11 +6666,11 @@ namespace JetForge.Test
             // ① 传 NaN = 老行为（按马赫估），这是全包线不动的保证
             double oldRisk = Surge.RiskOf(1.00, 0.0, 1.00, 1.60, 0.10);
             double nanRisk = Surge.RiskOf(1.00, 0.0, 1.00, 1.60, 0.10, double.NaN);
-            _fails += Expect("畸变 NaN 与旧版逐位同值", Math.Abs(oldRisk - nanRisk) < 1e-12, true);
+            Expect("畸变 NaN 与旧版逐位同值", Math.Abs(oldRisk - nanRisk) < 1e-12, true);
             Check("M1.6 马赫代理项 = (1.6-1.2)×0.30", oldRisk - 0.10, 0.12, 0.001, "risk");
 
             // ② 亚声速畸变就是基线 0.02，风险项该是 0（不能凭空给亚声速加风险）
-            _fails += Expect("亚声速畸变 = 基线 0.02",
+            Expect("亚声速畸变 = 基线 0.02",
                 Math.Abs(IntakeSolver.DistortionOf(d, 0.90) - Surge.DistortionBaseline) < 1e-9, true);
             Check("亚声速畸变项为 0", Surge.RiskOf(1.00, 0.0, 1.00, 0.90, 0.10,
                 IntakeSolver.DistortionOf(d, 0.90)), 0.10, 0.0001, "risk");
@@ -6675,10 +6686,10 @@ namespace JetForge.Test
             bent.Intake.DuctBendDeg = 45.0;
             double distStraight = IntakeSolver.DistortionOf(d, 1.30);
             double distBent = IntakeSolver.DistortionOf(bent, 1.30);
-            _fails += Expect("弯 45° 的畸变明显更大", distBent > distStraight + 0.10, true);
+            Expect("弯 45° 的畸变明显更大", distBent > distStraight + 0.10, true);
             double riskStraight = Surge.RiskOf(0.90, 0.0, 0.90, 1.30, 0.85, distStraight);
             double riskBent = Surge.RiskOf(0.90, 0.0, 0.90, 1.30, 0.85, distBent);
-            _fails += Expect("同一手油门弯管风险更高", riskBent > riskStraight, true);
+            Expect("同一手油门弯管风险更高", riskBent > riskStraight, true);
             Console.WriteLine("  M1.30 直管畸变 {0:F3}→风险 {1:F3}｜弯 45° 畸变 {2:F3}→风险 {3:F3}",
                 distStraight, riskStraight, distBent, riskBent);
 
@@ -6690,8 +6701,8 @@ namespace JetForge.Test
             SurgeRuntime rtBent = new SurgeRuntime();
             Surge.Step(rtStraight, 0.90, 0.0, 0.90, 1.30, 0.85, 1.0 / 60.0, distStraight);
             Surge.Step(rtBent, 0.90, 0.0, 0.90, 1.30, 0.85, 1.0 / 60.0, distBent);
-            _fails += Expect("直管不喘", rtStraight.Events == 0, true);
-            _fails += Expect("弯管喘了", rtBent.Events == 1, true);
+            Expect("直管不喘", rtStraight.Events == 0, true);
+            Expect("弯管喘了", rtBent.Events == 1, true);
             Console.WriteLine("  " + Surge.Explain(0.90, 0.0, 0.90, 1.30, 0.85, distBent));
         }
 
@@ -6708,10 +6719,10 @@ namespace JetForge.Test
             var sd = new SimpleDesign();
             sd.Normalize();
             SimpleConstants c = Simple.DesignConstants(sd);
-            _fails += Expect("简单模式设计点能解", c.Ok, true);
+            Expect("简单模式设计点能解", c.Ok, true);
 
             SimpleResult baseR = Simple.Solve(sd, 0.0, 0.90, 1.0, -1.0, c);
-            _fails += Expect("基准工况能解", baseR.Ok, true);
+            Expect("基准工况能解", baseR.Ok, true);
 
             // ① 缺省：喉道比 0 = 不限流，一个数都不动
             SimpleDesign same = sd.Clone();
@@ -6720,17 +6731,17 @@ namespace JetForge.Test
             Check("缺省推力不动", sameR.NetThrust, baseR.NetThrust, 1e-9, "N");
             bool chokedWarn = false;
             foreach (string w in sameR.Warnings) if (w.Contains("壅塞")) chokedWarn = true;
-            _fails += Expect("缺省不报喉道壅塞", chokedWarn, false);
+            Expect("缺省不报喉道壅塞", chokedWarn, false);
 
             // ② 喉道比 0.5：高马赫下被憋住，流量与推力一起掉，而且要说清楚为什么
             SimpleDesign th = sd.Clone();
             th.IntakeThroatRatio = 0.50;
             SimpleResult thR = Simple.Solve(th, 0.0, 0.90, 1.0, -1.0, c);
-            _fails += Expect("喉道比 0.5 → 流量确实被卡住", thR.MdotAir < baseR.MdotAir * 0.995, true);
-            _fails += Expect("喉道比 0.5 → 推力跟着掉", thR.NetThrust < baseR.NetThrust, true);
+            Expect("喉道比 0.5 → 流量确实被卡住", thR.MdotAir < baseR.MdotAir * 0.995, true);
+            Expect("喉道比 0.5 → 推力跟着掉", thR.NetThrust < baseR.NetThrust, true);
             chokedWarn = false;
             foreach (string w in thR.Warnings) if (w.Contains("壅塞")) chokedWarn = true;
-            _fails += Expect("限流时给出壅塞告警", chokedWarn, true);
+            Expect("限流时给出壅塞告警", chokedWarn, true);
             Console.WriteLine("  喉道/捕获 0.50：进气 {0:F1} → {1:F1} kg/s（{2:P1}）｜推力 {3:F2} → {4:F2} kN",
                 baseR.MdotAir, thR.MdotAir, thR.MdotAir / Math.Max(baseR.MdotAir, 1e-9),
                 baseR.NetThrust / 1000.0, thR.NetThrust / 1000.0);
@@ -6740,21 +6751,21 @@ namespace JetForge.Test
             bl.IntakeBleedFrac = 0.10;
             SimpleResult blR = Simple.Solve(bl, 0.0, 0.90, 1.0, -1.0, c);
             Check("抽气 10% → 进气量 ×0.90", blR.MdotAir, baseR.MdotAir * 0.90, 0.5, "kg/s");
-            _fails += Expect("抽气 10% → 推力下降", blR.NetThrust < baseR.NetThrust, true);
+            Expect("抽气 10% → 推力下降", blR.NetThrust < baseR.NetThrust, true);
 
             // ④ 弯管：每 10° 掉 0.8% 总压，60° 就是 4.8%，一个系数两处共用
             Check("60° 弯管损失系数", IntakeSolver.BendLoss(60.0), 0.952, 0.1, "");
             SimpleDesign bd = sd.Clone();
             bd.IntakeDuctBendDeg = 60.0;
             SimpleResult bdR = Simple.Solve(bd, 0.0, 0.90, 1.0, -1.0, c);
-            _fails += Expect("弯管 → 推力下降", bdR.NetThrust < baseR.NetThrust, true);
+            Expect("弯管 → 推力下降", bdR.NetThrust < baseR.NetThrust, true);
             // 4.8% 的总压损失换来 15% 的净推力损失，不是算错了：M0.9 下净推力是
             // ṁ(v_jet − v_0) 两个大数相减，v_jet 掉一点点，差值就掉一大截。
             // 这正是"高速巡航对进气道恢复异常敏感"的来源，别把它当 bug 抹平。
             double bendDrop = 1.0 - bdR.NetThrust / Math.Max(baseR.NetThrust, 1e-9);
-            _fails += Expect("弯管 60° 净推力掉在 8%~25%（高速下被放大）",
+            Expect("弯管 60° 净推力掉在 8%~25%（高速下被放大）",
                 bendDrop > 0.08 && bendDrop < 0.25, true);
-            _fails += Expect("弯管比抽气更伤（4.8% 总压 > 10% 空气在高速下的等价）",
+            Expect("弯管比抽气更伤（4.8% 总压 > 10% 空气在高速下的等价）",
                 bdR.NetThrust < blR.NetThrust, true);
             Console.WriteLine("  抽气 10%：{0:F2} kN｜弯 60°：{1:F2} kN｜直管：{2:F2} kN",
                 blR.NetThrust / 1000.0, bdR.NetThrust / 1000.0, baseR.NetThrust / 1000.0);
@@ -6765,7 +6776,7 @@ namespace JetForge.Test
             SimpleResult pitR = Simple.Solve(pit, 0.0, 1.60, 1.0, -1.0, c);
             SimpleDesign ax = sd.Clone();
             SimpleResult axR = Simple.Solve(ax, 0.0, 1.60, 1.0, -1.0, c);
-            _fails += Expect("M1.6 皮托比轴对称吃亏", pitR.MdotAir < axR.MdotAir, true);
+            Expect("M1.6 皮托比轴对称吃亏", pitR.MdotAir < axR.MdotAir, true);
             Console.WriteLine("  M1.60 轴对称 {0:F1} kg/s｜皮托 {1:F1} kg/s", axR.MdotAir, pitR.MdotAir);
 
             // ⑥ 存档：三个新字段必须存得回来（反射扫描在别处已覆盖，这里点一次名）
@@ -6773,7 +6784,7 @@ namespace JetForge.Test
             SimpleDesignPersistence.Save(bd, node);
             SimpleDesign back = SimpleDesignPersistence.Load(node);
             Check("管道弯曲角存得回来", back.IntakeDuctBendDeg, 60.0, 1e-6, "°");
-            _fails += Expect("喉道比与抽气也回来了",
+            Expect("喉道比与抽气也回来了",
                 Math.Abs(back.IntakeThroatRatio - bd.IntakeThroatRatio) < 1e-9
                 && Math.Abs(back.IntakeBleedFrac - bd.IntakeBleedFrac) < 1e-9, true);
         }
@@ -6791,17 +6802,17 @@ namespace JetForge.Test
             EngineDesignData d0 = baseDesign.Clone();
             d0.Intake.Kind = IntakeKind.Axial;
             IntakeSolution zero = IntakeSolver.Solve(d0, 0.90, 0.0);
-            _fails += Expect("缺省迎角为 0", d0.Intake.AlphaDeg == 0.0, true);
+            Expect("缺省迎角为 0", d0.Intake.AlphaDeg == 0.0, true);
 
             // ① 0° / 0°：横向角 0，折减系数正好 1.0，读数逐位相同
-            _fails += Expect("横向角 0°", zero.CrossflowDeg == 0.0, true);
+            Expect("横向角 0°", zero.CrossflowDeg == 0.0, true);
             EngineDesignData d0b = d0.Clone();
             d0b.Intake.AlphaDeg = 0.0;
             d0b.Intake.BetaDeg = 0.0;
             IntakeSolution zero2 = IntakeSolver.Solve(d0b, 0.90, 0.0);
             Check("0° 总压恢复逐位不动", zero2.Tpr, zero.Tpr, 1e-12, "");
             Check("0° 畸变逐位不动", zero2.DistortionIndex, zero.DistortionIndex, 1e-12, "");
-            _fails += Expect("折减系数正好是 1", Intake.IncidenceLossFactor(IntakeKind.Axial, 0.0) == 1.0, true);
+            Expect("折减系数正好是 1", Intake.IncidenceLossFactor(IntakeKind.Axial, 0.0) == 1.0, true);
 
             // ② 迎角 10°：亚声速型式每度 0.12%，10° 就是 1.2%
             EngineDesignData a10 = d0.Clone();
@@ -6809,37 +6820,37 @@ namespace JetForge.Test
             IntakeSolution a10R = IntakeSolver.Solve(a10, 0.90, 0.0);
             Check("10° 迎角 → 横向角 10°", a10R.CrossflowDeg, 10.0, 1e-9, "°");
             Check("10° 迎角 → 总压恢复 ×0.988", Intake.IncidenceLossFactor(IntakeKind.Axial, 10.0), 0.988, 0.05, "");
-            _fails += Expect("10° 迎角 → 总压恢复确实降", a10R.Tpr < zero.Tpr * 0.999, true);
-            _fails += Expect("10° 迎角 → 畸变升高", a10R.DistortionIndex > zero.DistortionIndex, true);
+            Expect("10° 迎角 → 总压恢复确实降", a10R.Tpr < zero.Tpr * 0.999, true);
+            Expect("10° 迎角 → 畸变升高", a10R.DistortionIndex > zero.DistortionIndex, true);
 
             // ③ 侧滑打七折：10° 侧滑不如 10° 迎角伤
             EngineDesignData b10 = d0.Clone();
             b10.Intake.BetaDeg = 10.0;
             IntakeSolution b10R = IntakeSolver.Solve(b10, 0.90, 0.0);
-            _fails += Expect("10° 侧滑的横向角小于 10° 迎角", b10R.CrossflowDeg < a10R.CrossflowDeg, true);
-            _fails += Expect("10° 侧滑比 10° 迎角少吃一点", b10R.Tpr > a10R.Tpr, true);
+            Expect("10° 侧滑的横向角小于 10° 迎角", b10R.CrossflowDeg < a10R.CrossflowDeg, true);
+            Expect("10° 侧滑比 10° 迎角少吃一点", b10R.Tpr > a10R.Tpr, true);
             Console.WriteLine("  10° 迎角：横向角 {0:F1}°｜TPR {1:F4}｜10° 侧滑：横向角 {2:F1}°｜TPR {3:F4}",
                 a10R.CrossflowDeg, a10R.Tpr, b10R.CrossflowDeg, b10R.Tpr);
 
             // ④ 斜板/锥体对角度更敏感：同样的 10°，压缩型式掉得比亚声速型式多
             Check("斜板 10° 折减 0.965", Intake.IncidenceLossFactor(IntakeKind.Ramp, 10.0), 0.965, 0.05, "");
-            _fails += Expect("同样 10°：斜板比亚轴对称掉得多",
+            Expect("同样 10°：斜板比亚轴对称掉得多",
                 Intake.IncidenceLossFactor(IntakeKind.Ramp, 10.0) < Intake.IncidenceLossFactor(IntakeKind.Axial, 10.0), true);
 
             // ⑤ 大横向角要说人话：超过阈值必须有一条告警，阈值之下不许念
-            _fails += Expect("5° 不报警", Intake.IncidenceWarning(IntakeKind.Axial, 5.0, 0.9) == null, true);
-            _fails += Expect("20° 亚声速要报警", Intake.IncidenceWarning(IntakeKind.Axial, 20.0, 0.9) != null, true);
-            _fails += Expect("M1.8 斜板 14° 要报警", Intake.IncidenceWarning(IntakeKind.Ramp, 14.0, 1.8) != null, true);
+            Expect("5° 不报警", Intake.IncidenceWarning(IntakeKind.Axial, 5.0, 0.9) == null, true);
+            Expect("20° 亚声速要报警", Intake.IncidenceWarning(IntakeKind.Axial, 20.0, 0.9) != null, true);
+            Expect("M1.8 斜板 14° 要报警", Intake.IncidenceWarning(IntakeKind.Ramp, 14.0, 1.8) != null, true);
             EngineDesignData ramp = d0.Clone();
             ramp.Intake.Kind = IntakeKind.Ramp;
             ramp.Intake.AlphaDeg = 16.0;
             IntakeSolution rampR = IntakeSolver.Solve(ramp, 1.80, 0.0);
             bool incWarned = false;
             foreach (string w in rampR.Warnings) if (w.Contains("横向角")) incWarned = true;
-            _fails += Expect("解算器把横向角告警带出来了", incWarned, true);
+            Expect("解算器把横向角告警带出来了", incWarned, true);
 
             // ⑥ 折减系数有下限：再斜也不至于把总压掐死（那是"没起动"，不是"迎角大"）
-            _fails += Expect("折减系数不低于 0.80", Intake.IncidenceLossFactor(IntakeKind.Cone, 60.0) >= 0.80 - 1e-9, true);
+            Expect("折减系数不低于 0.80", Intake.IncidenceLossFactor(IntakeKind.Cone, 60.0) >= 0.80 - 1e-9, true);
 
             // ⑦ 存盘：两个新字段往返
             EngineDesignData save = baseDesign.Clone();
@@ -6852,8 +6863,8 @@ namespace JetForge.Test
             Check("侧滑角存得回来", back.Intake.BetaDeg, -6.0, 1e-6, "°");
 
             // ⑧ 设计器元数据：迎角/侧滑角已经**搬到进气道零件面板**，发动机这边的 schema 里必须一条都不剩
-            _fails += Expect("DesignSchema 里已经没有迎角", DesignSchema.Find("Intake.AlphaDeg") == null, true);
-            _fails += Expect("DesignSchema 里已经没有侧滑角", DesignSchema.Find("Intake.BetaDeg") == null, true);
+            Expect("DesignSchema 里已经没有迎角", DesignSchema.Find("Intake.AlphaDeg") == null, true);
+            Expect("DesignSchema 里已经没有侧滑角", DesignSchema.Find("Intake.BetaDeg") == null, true);
             Console.WriteLine("  斜板 M1.8 迎角 16°：TPR {0:F4}｜畸变 {1:F3}｜告警 {2} 条",
                 rampR.Tpr, rampR.DistortionIndex, rampR.Warnings.Count);
         }
@@ -6878,7 +6889,7 @@ namespace JetForge.Test
                 EngineDesignData d = Presets.Build(names[i]);
                 d.LengthAuto = true;
                 double est = d.EffectiveLength;
-                _fails += Expect(string.Format("{0} 按部件算的长度认得出真机（{1:F2} vs {2:F2} m）", names[i], est, real[i]),
+                Expect(string.Format("{0} 按部件算的长度认得出真机（{1:F2} vs {2:F2} m）", names[i], est, real[i]),
                     Math.Abs(est - real[i]) / real[i] < 0.10, true);
             }
 
@@ -6887,13 +6898,13 @@ namespace JetForge.Test
             s8.LengthAuto = true;
             double len8 = s8.EffectiveLength;
             s8.Hpc.Stages += 4;
-            _fails += Expect("高压级数 +4 让整机变长", s8.EffectiveLength > len8 + 0.05, true);
+            Expect("高压级数 +4 让整机变长", s8.EffectiveLength > len8 + 0.05, true);
 
             // 同样的级数、更大的直径也要变长（每级轴向长按 0.06·D+0.08 走）。
             EngineDesignData big = Presets.Build("J79");
             big.LengthAuto = true;
             big.Hpc.TipDiameter *= 1.4;
-            _fails += Expect("压气机直径大一截，整机跟着变长", big.EffectiveLength > len8, true);
+            Expect("压气机直径大一截，整机跟着变长", big.EffectiveLength > len8, true);
 
             // 加力段是要占地方的：开了加力，长度必须往上涨。
             EngineDesignData dry = Presets.Build("J79");
@@ -6902,7 +6913,7 @@ namespace JetForge.Test
             EngineDesignData wet = Presets.Build("J79");
             wet.LengthAuto = true;
             wet.Afterburner.Enabled = true;
-            _fails += Expect("开加力之后整机更长", wet.EffectiveLength > dry.EffectiveLength + 0.1, true);
+            Expect("开加力之后整机更长", wet.EffectiveLength > dry.EffectiveLength + 0.1, true);
 
             // 手填兜底：钉住就用钉住的，但太短的会被抬到下限（0.4 m 以下不是发动机）。
             EngineDesignData pin = Presets.Build("J79");
@@ -6914,8 +6925,8 @@ namespace JetForge.Test
 
             // 分段表要真的分段：面板上那行文字不能是空壳。
             string bd = EngineLength.Breakdown(Presets.Build("J79"));
-            _fails += Expect("分段表有内容", bd != null && bd.Length > 10, true);
-            _fails += Expect("分段表里看得到喷管那一段", bd != null && bd.IndexOf("喷管") >= 0, true);
+            Expect("分段表有内容", bd != null && bd.Length > 10, true);
+            Expect("分段表里看得到喷管那一段", bd != null && bd.IndexOf("喷管") >= 0, true);
 
             Console.WriteLine("    长度估算：{0}", bd);
         }
@@ -6932,7 +6943,7 @@ namespace JetForge.Test
         {
             FuelCurveSampler s = new FuelCurveSampler(monotone: true);
             FuelSchedule sch = FuelSchedule.Build(s, 0.0, 0.0, 0.0);
-            _fails += Expect("油量-转速表建得起来", sch != null && sch.Valid, true);
+            Expect("油量-转速表建得起来", sch != null && sch.Valid, true);
 
             // 表底 = 0.15 那一档的油量；表顶 = 满转速油量
             Check("表底油量 kg/s", sch.MinFuel, 0.02 + 0.18 * 0.15 * 0.15, 1.0);
@@ -6944,7 +6955,7 @@ namespace JetForge.Test
             Check("按油量反查转速（x=0.85）", sch.SpoolFor(0.02 + 0.18 * 0.7225), 0.85, 2.0);
 
             // 低于表底：维持不了任何转速 → 返回 0，让转子自己掉
-            _fails += Expect("油量低于表底时反查给 0（没有平衡点）", sch.SpoolFor(sch.MinFuel * 0.5) <= 1e-9, true);
+            Expect("油量低于表底时反查给 0（没有平衡点）", sch.SpoolFor(sch.MinFuel * 0.5) <= 1e-9, true);
 
             // 单调化：解算器在低转速段给出"转速更低反而更费油"的坏点时，表不许因此倒挂
             FuelCurveSampler bad = new FuelCurveSampler(monotone: false);
@@ -6952,7 +6963,7 @@ namespace JetForge.Test
             bool mono = true;
             for (int i = 0; i < FuelSchedule.Points - 1; i++)
                 if (sbad.Fuel[i + 1] < sbad.Fuel[i] - 1e-9) mono = false;
-            _fails += Expect("坏点被单调化（油越多转速越高这条不许倒挂）", mono, true);
+            Expect("坏点被单调化（油越多转速越高这条不许倒挂）", mono, true);
 
             // 无控制系统：杆位就是油量，杆到底 = 慢车油量（不是 0）
             FuelLoop hyd = new FuelLoop();
@@ -6961,11 +6972,11 @@ namespace JetForge.Test
             hyd.Reset();
             double sp0 = hyd.Step(0.0, 0.02, sch);
             Check("液压杆到底 = 慢车油量 kg/s", hyd.Fuel, sch.MinFuel, 0.5);
-            _fails += Expect("液压杆到底不算低于最低油量", hyd.BelowIdle, false);
+            Expect("液压杆到底不算低于最低油量", hyd.BelowIdle, false);
             double sp1 = hyd.Step(1.0, 0.02, sch);
             Check("液压满杆 = 满转速油量 kg/s", hyd.Fuel, sch.MaxFuel, 0.5);
-            _fails += Expect("液压满杆目标转速在满转", sp1 > 0.97, true);
-            _fails += Expect("液压目标转速随杆位单调升", sp1 > sp0, true);
+            Expect("液压满杆目标转速在满转", sp1 > 0.97, true);
+            Expect("液压目标转速随杆位单调升", sp1 > sp0, true);
 
             // FADEC：杆位是目标推力。要的推力比慢车还低时，控制器一路减油 → 低于最低油量
             FuelLoop f = new FuelLoop();
@@ -6986,8 +6997,8 @@ namespace JetForge.Test
                 prevTrim = f.Trim;
                 if (f.BelowIdle) { wentBelow = true; break; }
             }
-            _fails += Expect("FADEC 要的推力低于慢车时，油量一路减到最低以下", wentBelow, true);
-            _fails += Expect("  而且是一路往下减，不是跳一下", monotoneDown, true);
+            Expect("FADEC 要的推力低于慢车时，油量一路减到最低以下", wentBelow, true);
+            Expect("  而且是一路往下减，不是跳一下", monotoneDown, true);
 
             // FADEC 稳态：目标推力等于实际推力时油量不再动（这就是"闭环收敛"）
             FuelLoop hold = new FuelLoop();
@@ -7010,8 +7021,8 @@ namespace JetForge.Test
                 if (x > prev + 1e-9) strict = false;
                 prev = x;
             }
-            _fails += Expect("目标转速 0 时转速单调不升", strict, true);
-            _fails += Expect("  10 s 后确实掉下来了", x < 0.9, true);
+            Expect("目标转速 0 时转速单调不升", strict, true);
+            Expect("  10 s 后确实掉下来了", x < 0.9, true);
 
             Console.WriteLine("    油量表：{0}", sch.Describe());
             Console.WriteLine("    液压：{0}", hyd.Describe());
@@ -7056,9 +7067,9 @@ namespace JetForge.Test
             square.Shape = IntakeSectionShape.Superellipse;
             square.Exponent = 4.0;
             double f4 = IntakeSection.SuperellipseFactor(4.0);
-            _fails += Expect("n=4 面积系数在 π/4 与 1 之间", f4 > Math.PI / 4.0 + 1e-6 && f4 < 1.0, true);
+            Expect("n=4 面积系数在 π/4 与 1 之间", f4 > Math.PI / 4.0 + 1e-6 && f4 < 1.0, true);
             Check("n=4 截面面积 m²", square.Area, 0.36 * f4, 0.5);
-            _fails += Expect("方的比圆的能吃更多气", square.Area > circle.Area, true);
+            Expect("方的比圆的能吃更多气", square.Area > circle.Area, true);
 
             // 扁口：宽 0.8 高 0.4 的椭圆，面积 = πab
             IntakeSection flat = new IntakeSection(0.0, 0.8, 0.4);
@@ -7071,14 +7082,14 @@ namespace JetForge.Test
             p.Sections.Add(new IntakeSection(0.2, 0.5, 0.5));      // 喉道 Ø0.5
             p.Sections.Add(new IntakeSection(0.8, 0.55, 0.55));    // 出口 Ø0.55
 
-            _fails += Expect("喉道认在第二个截面", p.ThroatIndex == 1, true);
+            Expect("喉道认在第二个截面", p.ThroatIndex == 1, true);
             Check("喉道/捕获", p.ThroatRatio, (0.5 * 0.5) / (0.6 * 0.6), 0.5);
             Check("出口面积 m²", p.ExitArea, Math.PI * 0.275 * 0.275, 0.5);
             Check("型线长度 m", p.Length, 0.8, 0.2);
 
             // ③ 压缩角 = 内壁从捕获到喉道转过的角度（半高收缩 0.05 m / 轴向 0.2 m → 14.04°）
             Check("压缩角（内壁收缩）°", p.CompressionDeg, Math.Atan2(0.05, 0.2) * 180.0 / Math.PI, 0.5);
-            _fails += Expect("两级折点认得出", p.CompressionStages >= 1, true);
+            Expect("两级折点认得出", p.CompressionStages >= 1, true);
 
             // ④ 弯曲角：中线 Z 偏移连成折线，每段 26.57°
             IntakeProfile bend = new IntakeProfile();
@@ -7093,23 +7104,23 @@ namespace JetForge.Test
             cone.SpinnerLength = 0.3;
             cone.SpinnerRadiusRatio = 0.4;
             cone.SpinnerHalfAngleDeg = 10.0;
-            _fails += Expect("有中心体", cone.HasSpinner, true);
+            Expect("有中心体", cone.HasSpinner, true);
             Check("锥面 x=0.1 处半径 m", cone.SpinnerRadiusAt(0.1), Math.Tan(10.0 * Math.PI / 180.0) * 0.1, 1.0);
-            _fails += Expect("锥顶往前没东西", cone.SpinnerRadiusAt(-0.01) <= 0.0, true);
-            _fails += Expect("锥尾以半径封口", Math.Abs(cone.SpinnerRadiusAt(0.35) - cone.SpinnerRadius) < 1e-9
+            Expect("锥顶往前没东西", cone.SpinnerRadiusAt(-0.01) <= 0.0, true);
+            Expect("锥尾以半径封口", Math.Abs(cone.SpinnerRadiusAt(0.35) - cone.SpinnerRadius) < 1e-9
                                      || cone.SpinnerRadiusAt(0.35) == 0.0, true);
 
             // ⑥ 合法性：截面必须按轴向排、尺寸必须为正
             string why;
-            _fails += Expect("正常型线通过校验", p.Validate(out why), true);
+            Expect("正常型线通过校验", p.Validate(out why), true);
             IntakeProfile bad = p.Clone();
             bad.Sections[1].X = 0.0;
             bool badOk = bad.Validate(out why);
-            _fails += Expect("轴向没往后走要被抓住", !badOk && why.Contains("更靠后"), true);
+            Expect("轴向没往后走要被抓住", !badOk && why.Contains("更靠后"), true);
             IntakeProfile zero = p.Clone();
             zero.Sections[2].Width = 0.0;
             bool zeroOk = zero.Validate(out why);
-            _fails += Expect("截面为 0 要被抓住", !zeroOk && why.Contains("断开了"), true);
+            Expect("截面为 0 要被抓住", !zeroOk && why.Contains("断开了"), true);
 
             // ⑦ Resolved：型线量出来的数要顶掉手填的比例栏，并且强制走激波模型
             IntakeSpec spec = new IntakeSpec();
@@ -7118,11 +7129,11 @@ namespace JetForge.Test
             spec.Model = RecoveryModel.Empirical;
             spec.Shape = p;
             IntakeSpec rs = spec.Resolved();
-            _fails += Expect("型线存在 → 强制激波模型", rs.Model == RecoveryModel.Shock, true);
+            Expect("型线存在 → 强制激波模型", rs.Model == RecoveryModel.Shock, true);
             Check("捕获口径取等面积圆 m", rs.CaptureDiameter, p.EquivalentCaptureDiameter, 0.2);
             Check("喉道比取量出来的", rs.ThroatRatio, p.ThroatRatio, 0.5);
             Check("弯曲角取量出来的", rs.DuctBendDeg, p.BendDeg, 0.5);
-            _fails += Expect("型式不再参与（Pitot 也给了 0.69 喉道比）", Math.Abs(rs.ThroatRatio - 0.30) > 0.2, true);
+            Expect("型式不再参与（Pitot 也给了 0.69 喉道比）", Math.Abs(rs.ThroatRatio - 0.30) > 0.2, true);
             // 用老口径反算喉道面积，得跟型线上的喉道面积一致（两条口径必须对得上，否则流量会歪）
             Check("喉道面积与型线一致 m²", Math.PI * Math.Pow(rs.CaptureDiameter * 0.5, 2) * rs.ThroatRatio,
                 p.ThroatArea, 1.0);
@@ -7139,23 +7150,23 @@ namespace JetForge.Test
             double tprTight = Intake.Recovery(tight, tech, 2.0, 2.0);
             Console.WriteLine("  型线 M2 恢复：缓收 {0:F4}（压缩 {1:F1}°）｜狠收 {2:F4}（压缩 {3:F1}°）",
                 tprLoose, p.CompressionDeg, tprTight, tp.CompressionDeg);
-            _fails += Expect("收得越狠恢复越低", tprTight < tprLoose, true);
-            _fails += Expect("缓收的不该判脱体", Intake.Started(spec, 2.0, 2.0), true);
+            Expect("收得越狠恢复越低", tprTight < tprLoose, true);
+            Expect("缓收的不该判脱体", Intake.Started(spec, 2.0, 2.0), true);
 
             // ⑨ 型线存盘往返：段数、位置、中心体都要原样回来；半条型线要整条作废
             string txt = IntakeSpecCodec.ProfileToString(cone);
             IntakeProfile backP = IntakeSpecCodec.ParseProfile(txt);
-            _fails += Expect("型线存得回来", backP != null, true);
+            Expect("型线存得回来", backP != null, true);
             if (backP != null)
             {
-                _fails += Expect("段数一致", backP.Sections.Count == cone.Sections.Count, true);
+                Expect("段数一致", backP.Sections.Count == cone.Sections.Count, true);
                 Check("第 2 段轴向位置 m", backP.Sections[1].X, cone.Sections[1].X, 0.01);
                 Check("第 3 段宽度 m", backP.Sections[2].Width, cone.Sections[2].Width, 0.01);
                 Check("中心体长度 m", backP.SpinnerLength, cone.SpinnerLength, 0.01);
                 Check("往返后压缩角不变 °", backP.CompressionDeg, cone.CompressionDeg, 0.01);
             }
-            _fails += Expect("乱码型线整条作废", IntakeSpecCodec.ParseProfile("garbage") == null, true);
-            _fails += Expect("缺字段的型线整条作废", IntakeSpecCodec.ParseProfile("0,0.6;0.2,0.5") == null, true);
+            Expect("乱码型线整条作废", IntakeSpecCodec.ParseProfile("garbage") == null, true);
+            Expect("缺字段的型线整条作废", IntakeSpecCodec.ParseProfile("0,0.6;0.2,0.5") == null, true);
 
             // ⑩ 网格与面积同源：把截面轮廓按 256 点取样、用鞋带公式量面积，得跟解析面积一致。
             // 这条是"图与账对得上"的机器判据——参数化挪到别处、指数改错、宽高接反，它都会掉。
@@ -7284,6 +7295,18 @@ namespace JetForge.Test
                 IntakeSection br = new IntakeSection(0.5, 0.8, 0.8);
                 br.ApplyPreset(SectionPreset.Barrel);
                 Expect("预设：鼓形两侧比上下宽", BarrelWider(br), true);
+
+                // 真实外形 ≠ 名义框：鼓形 W 最远只到 0.786（r=(1+0.12cos2θ)/1.12），
+                // 所以 0.8 的框量出来是 0.8 宽 × 0.629 高。读数以前只报框，
+                // "宽 0.600 × 高 0.600"和"面积 0.2242 m²"摆在同一个窗口里没人能对上账。
+                double rw, rh;
+                br.RealExtent(out rw, out rh);
+                Check("鼓形真实宽度等于名义框（U 到 ±1）", rw, 0.8, 1.0);
+                Check("鼓形真实高度只有框的 78.6%", rh / 0.8, 0.786, 1.5);
+                IntakeSection cir = new IntakeSection(0.0, 0.8, 0.8);
+                cir.ApplyPreset(SectionPreset.Circle);
+                cir.RealExtent(out rw, out rh);
+                Check("圆形多边形真实外形就是 0.8×0.8（没有多余缩水）", rw + rh, 1.6, 1.0);
 
                 // 绕向不变量：放样网格按"逆时针"求法线与三角绕序，预设要是顺时针，
                 // 图上看着完全正常、3D 里法线朝内、面被背面剔除（玩家看到的是"镜像完形状就坏了"）。

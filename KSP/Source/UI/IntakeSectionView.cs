@@ -61,9 +61,18 @@ namespace JetForge.UI
             if (changed) MarkDirty();
             if (_dirty || _tex == null) Redraw(s);
             GUI.DrawTexture(sq, _tex);
-            GUI.Label(new Rect(sq.x + 4f, sq.y + 2f, sq.width - 8f, 18f),
-                string.Format("{0} 宽 {1:F3} × 高 {2:F3} m｜中心 {3:F3}, {4:F3}",
-                    ShapeName(s), s.Width, s.Height, s.OffsetZ, s.OffsetY));
+            // 读数报**真实外形**（多边形的包围盒），并在不等于名义框时把框也写出来。
+            // 以前这里只报 Width/Height，于是"宽 0.600 × 高 0.600"和"面积 0.2242 m²"
+            // 摆在同一个窗口里，谁也解释不了这俩为什么对不上——实际外形是 0.600 × 0.471。
+            double rw, rh;
+            s.RealExtent(out rw, out rh);
+            bool nominal = Math.Abs(rw - s.Width) > 5e-4 || Math.Abs(rh - s.Height) > 5e-4;
+            string head = nominal
+                ? string.Format("{0} 实际 {1:F3} × {2:F3} m（框 {3:F3} × {4:F3}）｜中心 {5:F3}, {6:F3}",
+                    ShapeName(s), rw, rh, s.Width, s.Height, s.OffsetZ, s.OffsetY)
+                : string.Format("{0} 宽 {1:F3} × 高 {2:F3} m｜中心 {3:F3}, {4:F3}",
+                    ShapeName(s), rw, rh, s.OffsetZ, s.OffsetY);
+            GUI.Label(new Rect(sq.x + 4f, sq.y + 2f, sq.width - 8f, 18f), head);
             return changed;
         }
 

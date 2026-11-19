@@ -101,6 +101,30 @@ namespace JetForge.Core
 
         public IntakeSection() { }
 
+        /// <summary>
+        /// 真实外形宽高（米）。
+        ///
+        /// **和 Width/Height 不是一回事**：那两个数是归一化框，多边形只用到框的一部分。
+        /// 鼓形 `r=(1+0.12cos2θ)/1.12` 的 W 最远只到 0.786，双凸透镜只到 0.55——
+        /// 于是"宽 0.600 × 高 0.600 m"报出来的其实是那个框，量出来却是 0.471 m 高。
+        /// 玩家看到"我的圆怎么面积对不上"就是这么来的：读数口径与实际外形脱了节。
+        /// </summary>
+        public void RealExtent(out double widthM, out double heightM)
+        {
+            if (!HasPolygon) { widthM = Width; heightM = Height; return; }
+            double uMin = 1.0, uMax = -1.0, wMin = 1.0, wMax = -1.0;
+            for (int i = 0; i < Polygon.Count; i++)
+            {
+                SectionPoint p = Polygon[i];
+                if (p.U < uMin) uMin = p.U;
+                if (p.U > uMax) uMax = p.U;
+                if (p.W < wMin) wMin = p.W;
+                if (p.W > wMax) wMax = p.W;
+            }
+            widthM = 0.5 * Width * (uMax - uMin);
+            heightM = 0.5 * Height * (wMax - wMin);
+        }
+
         public IntakeSection(double x, double width, double height)
         {
             X = x; Width = width; Height = height;
@@ -438,6 +462,7 @@ namespace JetForge.Core
             why = "";
             if (!HasPolygon) { why = "这不是自由多边形（圆/椭圆/超矩形本来就对称，不用拼）"; return false; }
             List<SectionPoint> before = new List<SectionPoint>(Polygon);
+            bool usedFold = false;
             List<SectionPoint> basePts = new List<SectionPoint>();
             for (int i = 0; i < Polygon.Count; i++)
             {
@@ -467,6 +492,7 @@ namespace JetForge.Core
                     return false;
                 }
                 basePts = folded;
+                usedFold = true;
             }
 
             List<SectionPoint> pts = new List<SectionPoint>(basePts.Count * 4);
@@ -512,6 +538,11 @@ namespace JetForge.Core
 
             // 形状比对：四象限拼回来的轮廓，在 24 个方向上半径都要和原来差不多。
             // 只比面积会放过梯形这类"面积凑巧接近、形状已经变了"的情况。
+            //
+            // **走了折象限那条路就不比**：折进来的点集本来就只保留 |U|、|W|，
+            // 拿它去跟折之前的原始轮廓（可能整条都在下半平面）比半径，必然差一大截，
+            // 结果是"合法的折象限被自己判成不对称"。折象限的产物按构造就是四份对称的。
+            if (!usedFold)
             {
                 double worst = 0.0;
                 for (int k = 0; k < 24; k++)
