@@ -5,3 +5,8 @@ obj/
 out/
 # 临时探针
 *.bak
+# 运行日志（KSP.log 曾经被误提交过，8 MB 的游戏日志不该进源码）
+*.log
+# Python 缓存
+__pycache__/
+*.pyc
