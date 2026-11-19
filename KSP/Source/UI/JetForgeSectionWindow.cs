@@ -160,15 +160,21 @@ namespace JetForge.UI
             }
             else
             {
-                if (GUILayout.Button("X 轴（上下翻）", GUILayout.Width(112f)))
+                // 两个镜像改成**独立的开关**：勾上就是"这一轴翻过来"，取消就是翻回去。
+                // 以前是按钮直接对顶点取反，按完第一个再按第二个，第一个的效果会被"翻转 + 旋转"
+                // 悄悄顶掉（玩家说"两个按钮叠在一起"）。现在两个开关都以同一份基准轮廓为起点，
+                // 四种组合（都不翻 / 只上下 / 只左右 / 都翻）各自确定，互不干扰。
+                bool mx = GUILayout.Toggle(sec.MirrorXOn, " X 轴（上下翻）", GUILayout.Width(126f));
+                if (mx != sec.MirrorXOn)
                 {
-                    sec.MirrorUpDown();
-                    Apply("已上下翻");
+                    sec.SetMirror(mx, sec.MirrorYOn);
+                    Apply(mx ? "已上下翻" : "已取消上下翻");
                 }
-                if (GUILayout.Button("Y 轴（左右翻）", GUILayout.Width(112f)))
+                bool my = GUILayout.Toggle(sec.MirrorYOn, " Y 轴（左右翻）", GUILayout.Width(126f));
+                if (my != sec.MirrorYOn)
                 {
-                    sec.MirrorLeftRight();
-                    Apply("已左右翻");
+                    sec.SetMirror(sec.MirrorXOn, my);
+                    Apply(my ? "已左右翻" : "已取消左右翻");
                 }
                 if (GUILayout.Button("XY 轴对称", GUILayout.Width(96f)))
                 {
@@ -186,7 +192,7 @@ namespace JetForge.UI
                 _view.LockQuarter = _symmetry;
             }
             GUILayout.EndHorizontal();
-            GUILayout.Label("X 轴镜像 = W 取反（上下翻）｜Y 轴镜像 = U 取反（左右翻）｜XY 轴对称 = 只编辑第一象限，四份镜像生成（不对称的形状会被拒绝并说明原因）。");
+            GUILayout.Label("X 轴镜像 = W 取反（上下翻）｜Y 轴镜像 = U 取反（左右翻）——两个开关各自独立，同时打开等于转 180°｜XY 轴对称 = 只编辑第一象限，四份镜像生成（不对称的形状会被拒绝并说明原因）。");
 
             // ---- 自由多边形 ----
             GUILayout.Space(2f);

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -1828,9 +1828,20 @@ namespace JetForge.Test
 
             Console.WriteLine("  型线反解：喉道/面 1.256 → 面马赫 {0:F3}｜喉道/面 1.525 → 面马赫 {1:F3}",
                 sw.FaceMach, sn.FaceMach);
-            Check("型线件面马赫由面积比反解", sw.FaceMach, 0.550, 3.0, "Ma");
-            ExpectTrue("面马赫不再等于型式缺省",
-                Math.Abs(sw.FaceMach - IntakeSpec.DefaultFaceMach(IntakeKind.Axial)) > 0.02);
+            // 期望值不写死常数：型线换了几段、喉道在哪个位置，这个数都会变。
+            // 写死 0.550 的下场是改默认型线（两段→四段）时这条断言自己红了，
+            // 而它真正想说的只有一句——**面马赫来自面积比**。
+            double wantFace = IntakeSolver.FaceMachFromAreaRatio(sw.FaceArea / sw.ThroatArea);
+            Check("型线件面马赫由面积比反解", sw.FaceMach, wantFace, 0.5, "Ma");
+            // 反过来：把喉道放宽 → 面积比变小 → 迎面马赫升高。
+            // 注意别去动最后一个截面：发动机面面积取的是风扇/进气口径，不是型线出口，
+            // 改出口只改"捕获直径"，对面马赫没影响（这个坑我踩过一次）。
+            IntakeSpec wider = wide.Clone();
+            wider.Shape = wide.Shape.Clone();
+            wider.Shape.Sections[1].Width = 0.62;
+            wider.Shape.Sections[1].Height = 0.62;
+            IntakeSolution sw2 = IntakeSolver.SolvePart(wider, 0.62, tech, 0.0, 0.60, 0.0, 0.0, 1.2);
+            ExpectTrue("喉道放宽 → 迎面马赫升高（面马赫由几何决定）", sw2.FaceMach > sw.FaceMach + 0.01);
             ExpectTrue("喉道更细 → 面马赫更低", sn.FaceMach < sw.FaceMach);
             ExpectTrue("喉道更细 → 迎面速度低但总压恢复也低", sn.Tpr < sw.Tpr);
 
@@ -7331,6 +7342,50 @@ namespace JetForge.Test
                     Expect("预设 " + handwritten[i] + "：Y 轴镜像后仍凸且逆时针", PolyConvexCcw(pc), true);
                 }
 
+                // 拧麻花的根因：放样按"从 0 号顶点走过的周长比例"取样，圆/椭圆却从 θ=0（正右）起。
+                // 两截面的 0 号点不在同一方位，相邻两环就错开一段连起来——壳面上是一道螺旋的拧，
+                // 中心体和内壁最明显；镜像把顶点顺序倒过来，于是"镜像一下就正常"。
+                // 不变量：任何截面的 0 号采样点都落在正右（U 取最大值处）。
+                for (int i = 0; i < handwritten.Length; i++)
+                {
+                    IntakeSection pc = new IntakeSection(0.50, 0.80, 0.70);
+                    pc.ApplyPreset(handwritten[i]);
+                    double u0, w0;
+                    pc.OutlinePoint(0.0, out u0, out w0);
+                    double maxU = -1e9;
+                    for (int k = 0; k < pc.Polygon.Count; k++) maxU = Math.Max(maxU, pc.Polygon[k].U);
+                    Check("预设 " + handwritten[i] + "：0 号采样点在正右（不拧）", u0, maxU * pc.Width * 0.5, 0.5);
+                    pc.MirrorUpDown();
+                    pc.OutlinePoint(0.0, out u0, out w0);
+                    maxU = -1e9;
+                    for (int k = 0; k < pc.Polygon.Count; k++) maxU = Math.Max(maxU, pc.Polygon[k].U);
+                    Check("预设 " + handwritten[i] + "：镜像之后 0 号采样点仍在正右", u0, maxU * pc.Width * 0.5, 0.5);
+                }
+                // 椭圆截面本身就是从正右起，两者必须对得上，否则圆过渡到多边形那一段就是拧的。
+                IntakeSection ell = new IntakeSection(0.50, 0.80, 0.60);
+                double eu, ew;
+                ell.OutlinePoint(0.0, out eu, out ew);
+                Check("椭圆截面 0 号采样点也在正右 m", eu, 0.40, 0.5);
+
+                // 两个镜像开关必须各自独立：勾 X 只翻 W，再勾 Y 才翻 U，都取消要精确回到原轮廓。
+                // 旧实现是每次直接在顶点上取反，按第二个时第一个会被"翻转 + 旋转"顶掉。
+                IntakeSection asym = new IntakeSection(0.50, 0.80, 0.60);
+                asym.Polygon = new List<SectionPoint>
+                {
+                    new SectionPoint(-0.5, 0.2), new SectionPoint(0.7, 0.5), new SectionPoint(0.2, -0.8),
+                };
+                asym.BakeMirrorBase();
+                List<SectionPoint> orig = IntakeSection.ClonePolygon(asym.Polygon);
+                asym.SetMirror(true, false);
+                Expect("镜像开关：只勾 X 轴只翻 W（U 不动）", SameShape(asym.Polygon, orig, false, true), true);
+                asym.SetMirror(true, true);
+                Expect("镜像开关：再勾 Y 轴，X 轴的效果还在（U、W 都翻）", SameShape(asym.Polygon, orig, true, true), true);
+                asym.SetMirror(false, true);
+                Expect("镜像开关：取消 X 轴，Y 轴仍保持", SameShape(asym.Polygon, orig, true, false), true);
+                asym.SetMirror(false, false);
+                Expect("镜像开关：两个都取消 → 精确回到原轮廓", SameShape(asym.Polygon, orig, false, false), true);
+                Expect("镜像开关：状态位跟着走", asym.MirrorXOn == false && asym.MirrorYOn == false, true);
+
                 // 镜像：X 轴翻 W 取反、Y 轴翻 U 取反，面积必须不变（翻错方向会把鞋带算成负的）。
                 // 用不对称的多边形验方向：拿菱形试是白试——菱形自己就上下对称，翻完看不出变化。
                 IntakeSection m = new IntakeSection(0.5, 0.8, 0.6);
@@ -7394,6 +7449,25 @@ namespace JetForge.Test
                 if (Math.Abs(Math.Abs(s.Polygon[i].U) - 1.0) < 1e-6) endW = Math.Max(endW, w);
             }
             return maxW > 0.2 && endW < 0.2 * maxW;
+        }
+
+        /// <summary>
+        /// 轮廓是不是"按给定的两个符号翻转之后"的样子（顶点集合按容差比，不管顺序）。
+        /// 镜像会顺带把顶点顺序掰成逆时针、起点转到正右，所以只能比集合不能比顺序。
+        /// </summary>
+        private static bool SameShape(List<SectionPoint> got, List<SectionPoint> basePoly, bool flipU, bool flipW)
+        {
+            if (got == null || basePoly == null || got.Count != basePoly.Count) return false;
+            for (int i = 0; i < basePoly.Count; i++)
+            {
+                double u = flipU ? -basePoly[i].U : basePoly[i].U;
+                double w = flipW ? -basePoly[i].W : basePoly[i].W;
+                bool hit = false;
+                for (int k = 0; k < got.Count && !hit; k++)
+                    if (Math.Abs(got[k].U - u) < 1e-6 && Math.Abs(got[k].W - w) < 1e-6) hit = true;
+                if (!hit) return false;
+            }
+            return true;
         }
 
         /// <summary>

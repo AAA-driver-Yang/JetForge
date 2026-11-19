@@ -822,6 +822,56 @@ namespace JetForge.KSP
         /// <summary>这台发动机现在接的是哪些进气道（合成后的合计口径；没装就是 null）。</summary>
         public IntakeInstall Install { get { return _install; } }
 
+        /// <summary>这一刻有没有接上的进气道（自带参数的件不算——那是设计说明书，不是硬件）。</summary>
+        public bool HasIntake { get { return _install != null; } }
+
+        /// <summary>
+        /// 没接进气道。发射台上不算（还没插到船体上、VAB 里也不该天天报警）。
+        /// 飞行中返回 true 时发动机按"不吸气"处理：点不着、也烧不出推力。
+        /// </summary>
+        public bool IntakeMissingNow()
+        {
+            if (part == null) return false;
+            if (HighLogic.LoadedSceneIsEditor) return !EditorIntakeNearby();
+            if (vessel == null) return false;
+            if (HighLogic.LoadedSceneIsFlight && vessel.situation == Vessel.Situations.PRELAUNCH) return false;
+            return _install == null;
+        }
+
+        private bool? _editorIntake;
+        private int _editorIntakeFrame = -1000;
+
+        /// <summary>
+        /// 编辑器里有没有进气道：VAB 里零件还没落到船上，`IntakeLink` 那套"同船 + 中心距 ≤ 12 m"
+        /// 对着一堆待装件是判不准的，所以这里只问"整艘船的零件列表里有没有进气道"。
+        /// 30 帧算一次：`GetInfo` 一开面板就每帧调，扫零件列表不该每帧付。
+        /// </summary>
+        private bool EditorIntakeNearby()
+        {
+            if (_editorIntake.HasValue && Time.frameCount - _editorIntakeFrame < 30) return _editorIntake.Value;
+            _editorIntakeFrame = Time.frameCount;
+            bool found = false;
+            try
+            {
+                if (EditorLogic.fetch != null && EditorLogic.fetch.ship != null && EditorLogic.fetch.ship.Parts != null)
+                {
+                    List<Part> ps = EditorLogic.fetch.ship.Parts;
+                    for (int i = 0; i < ps.Count && !found; i++)
+                    {
+                        Part p = ps[i];
+                        if (p == null) continue;
+                        if (p.FindModuleImplementing<ModuleJetForgeIntake>() != null) { found = true; break; }
+                        if (p.Modules != null)
+                            for (int k = 0; k < p.Modules.Count; k++)
+                                if (p.Modules[k] is ModuleResourceIntake) { found = true; break; }
+                    }
+                }
+            }
+            catch { found = false; }
+            _editorIntake = found;
+            return found;
+        }
+
         /// <summary>
         /// 重新扫一遍附近的进气道零件。
         /// 编辑器里按**设计点**工况算（面板上显示的就是"设计这东西时它有多少气"），
@@ -1326,7 +1376,11 @@ namespace JetForge.KSP
             // 停车是这条曲线自己走到头的结果，不是任何一行判据按出来的。
             bool idleStarvedNow = false;
             if (!EngineIgnited) _idleStarved = false;
-            bool flameoutNow = flameout || idleStarvedNow;
+            // ---- 没有进气道就不吸气 ----
+            // 以前 `_install` 只影响预解网格（可用流量封顶），飞行时进气道不在场也照样按设计流量解出推力，
+            // 于是"什么都不装也能飞"。物理上没有进气就没有质量流，烧不出推力——这条不是判据，是边界条件。
+            bool noIntakeNow = IntakeMissingNow();
+            bool flameoutNow = flameout || idleStarvedNow || noIntakeNow;
 
             // ---- 油量控制：杆位不是转速，是油量 ----
             //
@@ -1502,7 +1556,8 @@ namespace JetForge.KSP
                     else
                     {
                         readWindmill = "";
-                        SetState(r.Mode == FlightMode.NotIgnited ? "未点火" : "熄火");
+                        if (noIntakeNow) SetState("缺进气道（不吸气，点不着）");
+                        else SetState(r.Mode == FlightMode.NotIgnited ? "未点火" : "熄火");
                     }
                     ApplyStockBridge(0.0, 0.0, r.Command);
                     // 关车必须让声音跟着停。以前这个分支直接 return，出声那一行在下面，
@@ -1818,6 +1873,9 @@ namespace JetForge.KSP
         public override string GetInfo()
         {
             StringBuilder sb = new StringBuilder();
+            // 进气道是硬件，不是设计参数：没接上就不吸气，说清楚比让玩家去猜推力为什么是 0 好。
+            if (IntakeMissingNow())
+                sb.AppendLine("<color=#ffb347>· 没接进气道：这台发动机不吸气，点不着。接一个 JetForge 进气道或原版进气道（同船、中心距 ≤ 12 m）。</color>");
             if (!DesignOk())
             {
                 sb.AppendLine("<b>JetForge</b>：设计无法闭合");

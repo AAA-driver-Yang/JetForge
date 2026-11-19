@@ -175,6 +175,32 @@ namespace JetForge.Core
             return true;
         }
 
+        /// <summary>
+        /// 把多边形的**起点**转到"最右侧（U 最大），同样靠右时取更靠上"的那个顶点。
+        ///
+        /// **为什么非有不可**：放样采样是按"从第 0 个顶点起走过的周长比例"取的
+        /// （`PolygonPoint`），参数化截面（圆/椭圆）却是从 θ=0（正右）开始。
+        /// 两个截面的第 0 个点如果不在同一方位，相邻两环就是**错开一段**连起来的——
+        /// 壳面上出现一道螺旋状的拧、中心体和内壁更明显；镜像会把顶点顺序倒过来，
+        /// 于是"镜像一下反而正常了"。这正是玩家报的"预设最后四个 + X/Y 镜像时扭曲"。
+        ///
+        /// 把所有入口的起点都规整到同一处，环与环才对得上位。
+        /// </summary>
+        public void CanonicalStart()
+        {
+            if (!HasPolygon || Polygon.Count < 3) return;
+            int best = 0;
+            for (int i = 1; i < Polygon.Count; i++)
+            {
+                SectionPoint p = Polygon[i], b = Polygon[best];
+                if (p.U > b.U + 1e-9 || (Math.Abs(p.U - b.U) <= 1e-9 && p.W > b.W)) best = i;
+            }
+            if (best == 0) return;
+            List<SectionPoint> rot = new List<SectionPoint>(Polygon.Count);
+            for (int i = 0; i < Polygon.Count; i++) rot.Add(Polygon[(best + i) % Polygon.Count]);
+            Polygon = rot;
+        }
+
         public static List<SectionPoint> ClonePolygon(List<SectionPoint> src)
         {
             if (src == null) return null;
@@ -312,6 +338,7 @@ namespace JetForge.Core
             SectionPoint p = Polygon[index];
             SectionPoint q = Polygon[(index + 1) % Polygon.Count];
             Polygon.Insert(index + 1, new SectionPoint { U = 0.5 * (p.U + q.U), W = 0.5 * (p.W + q.W) });
+            BakeMirrorBase();
         }
 
         /// <summary>删掉第 index 个顶点；少于 3 个就拒绝（三角形是最少的闭合形状）。</summary>
@@ -320,6 +347,7 @@ namespace JetForge.Core
             if (!HasPolygon || Polygon.Count <= 3) return false;
             if (index < 0 || index >= Polygon.Count) return false;
             Polygon.RemoveAt(index);
+            BakeMirrorBase();
             return true;
         }
 
@@ -381,6 +409,11 @@ namespace JetForge.Core
             // 预设里那几个手写的多边形按"左上→右上→右下"顺着写的，是顺时针；
             // 统一掰成逆时针，3D 法线才朝外（见 SignedArea 的注释）。
             EnsureCounterClockwise();
+            // 起点也要规整：放样按"从第 0 个顶点走的周长比例"取样，起点不在正右，
+            // 相邻两环就错开一段连起来，壳面上是一道螺旋状的拧（见 CanonicalStart 的注释）。
+            CanonicalStart();
+            // 换预设等于换了个形状，镜像基准跟着换，不然勾着的镜像会把它翻回去。
+            BakeMirrorBase();
         }
 
         /// <summary>双凸透镜：上下各一段抛物线，两端收成尖角。</summary>
@@ -420,23 +453,64 @@ namespace JetForge.Core
 
         // ---------- 镜像 ----------
 
-        /// <summary>X 轴镜像（上下翻）：W → −W。</summary>
-        public bool MirrorUpDown()
+        private List<SectionPoint> _mirrorBase;
+        private bool _mirrorX;
+        private bool _mirrorY;
+
+        /// <summary>X 轴镜像（上下翻）现在是"勾选"状态：勾上=W 取反，取消=回到基准。</summary>
+        public bool MirrorXOn { get { return _mirrorX; } }
+
+        /// <summary>Y 轴镜像（左右翻）的勾选状态。</summary>
+        public bool MirrorYOn { get { return _mirrorY; } }
+
+        /// <summary>
+        /// 把当前轮廓记成"镜像基准"：之后两个镜像开关都以它为起点重新组合。
+        ///
+        /// **为什么要有基准**：以前每次按镜像都直接在顶点上取反，按第一次 W 反了、顺手把顶点顺序
+        /// 掰回逆时针，按第二次 U 又反一次——两次下来不是"各自翻一次"，而是"翻转 + 旋转"，
+        /// 玩家看到的是第一个开关被悄悄改掉了（"两个按钮叠在一起"）。
+        /// 有基准之后，X、Y 是**两个独立的开关**：想要哪种组合，就把基准按那组符号重算一遍。
+        /// 手工拖点、加减顶点、套预设之后要再调一次，否则勾着的镜像会把手改的形状抹掉。
+        /// </summary>
+        public void BakeMirrorBase()
+        {
+            _mirrorBase = HasPolygon ? ClonePolygon(Polygon) : null;
+            _mirrorX = false;
+            _mirrorY = false;
+        }
+
+        /// <summary>按两个开关重算轮廓；两个都关就等于回到基准。返回是否动作。</summary>
+        public bool SetMirror(bool xAxis, bool yAxis)
         {
             if (!HasPolygon) return false;
-            for (int i = 0; i < Polygon.Count; i++) Polygon[i].W = -Polygon[i].W;
-            // 取反一个轴等于把绕向翻了个面，不掰回来的话 3D 里法线就朝内了。
+            if (_mirrorBase == null || _mirrorBase.Count != Polygon.Count) BakeMirrorBase();
+            if (_mirrorBase == null) return false;
+            List<SectionPoint> p = new List<SectionPoint>(_mirrorBase.Count);
+            for (int i = 0; i < _mirrorBase.Count; i++)
+            {
+                // xAxis = 绕 X 轴翻（上下翻）→ W 取反；yAxis = 绕 Y 轴翻（左右翻）→ U 取反。
+                // 这里写反过一次：翻转的是"垂直于转轴"的那个坐标，X 轴镜像动的是 W。
+                SectionPoint b = _mirrorBase[i];
+                p.Add(new SectionPoint { U = yAxis ? -b.U : b.U, W = xAxis ? -b.W : b.W });
+            }
+            Polygon = p;
             EnsureCounterClockwise();
+            CanonicalStart();
+            _mirrorX = xAxis;
+            _mirrorY = yAxis;
             return true;
         }
 
-        /// <summary>Y 轴镜像（左右翻）：U → −U。</summary>
+        /// <summary>X 轴镜像（上下翻）：把"上下翻"这个开关切一下，另一轴保持原样。</summary>
+        public bool MirrorUpDown()
+        {
+            return SetMirror(!_mirrorX, _mirrorY);
+        }
+
+        /// <summary>Y 轴镜像（左右翻）：切"左右翻"，上下那个开关不受影响。</summary>
         public bool MirrorLeftRight()
         {
-            if (!HasPolygon) return false;
-            for (int i = 0; i < Polygon.Count; i++) Polygon[i].U = -Polygon[i].U;
-            EnsureCounterClockwise();
-            return true;
+            return SetMirror(_mirrorX, !_mirrorY);
         }
 
         /// <summary>
@@ -561,6 +635,8 @@ namespace JetForge.Core
                     return false;
                 }
             }
+            CanonicalStart();
+            BakeMirrorBase();
             return true;
         }
 
@@ -700,8 +776,14 @@ namespace JetForge.Core
             double d = captureDiameter > 0.0 ? captureDiameter : 0.6;
             double L = length > 0.0 ? length : 1.0;
             IntakeProfile p = new IntakeProfile();
+            // 四段而不是两段：唇口 → 喉道 → 扩压 → 发动机面。
+            // 两段放样只有一个锥面，收扩的分界落在半路上、看上去就是"一根直筒外加一道折"；
+            // 玩家自己加到四段才能得到的样子，没有理由让他每次手点两下。
+            // 喉道放在 32% 处、收到 0.88，后面缓慢扩到发动机面——这是亚声速皮托扩压器的常见比例。
             p.Sections.Add(new IntakeSection(0.0, d, d));
-            p.Sections.Add(new IntakeSection(L, d * 0.92, d * 0.92));
+            p.Sections.Add(new IntakeSection(0.32 * L, 0.88 * d, 0.88 * d));
+            p.Sections.Add(new IntakeSection(0.66 * L, 0.96 * d, 0.96 * d));
+            p.Sections.Add(new IntakeSection(L, d, d));
             return p;
         }
 

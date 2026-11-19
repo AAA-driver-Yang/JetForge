@@ -205,6 +205,9 @@ namespace JetForge.UI
                         }
                         s.Polygon[Vertex].U = nu;
                         s.Polygon[Vertex].W = nw;
+                        // 手工改过的形状就是新的"镜像基准"：不重设的话，
+                        // 勾着的镜像开关下次会拿旧基准重算，刚拖的点被抹掉。
+                        s.BakeMirrorBase();
                         e.Use(); return true;
                     }
                     return false;
