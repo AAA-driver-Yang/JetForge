@@ -339,6 +339,9 @@ namespace JetForge.UI
             _target.Spec = _edit.Clone();
             _target.length = _editLength;
             _target.RefreshMesh();
+            // 对称放置的另一件也得跟着改。不抄的话，一对里改一台另一台还停在旧值上，
+            // 机库里两件并排，看着就像"改的这台被另一台顶回去了"。
+            SymmetryCopy.Intake(_target);
         }
 
         /// <summary>

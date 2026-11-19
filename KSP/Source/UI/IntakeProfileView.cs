@@ -56,6 +56,13 @@ namespace JetForge.UI
         /// <summary>手柄命中半径（像素）。12 太小、18 会抢旁边的点，14 是试出来的手感。</summary>
         private const float GrabRadius = 14f;
 
+        /// <summary>
+        /// 截面竖线的可抓半宽（像素）。**画多宽就抓多宽**：`Redraw` 里那条带子
+        /// 用的就是这个数，命中判定也用这个数。22 px 是玩家反馈的"20~24 都行"的中间值，
+        /// 再宽下去相邻两段的带子会连成一片，反而分不清抓的是哪一根。
+        /// </summary>
+        private const int VLineHalf = 11;
+
         public void MarkDirty() { _dirty = true; }
 
         /// <summary>
@@ -218,7 +225,7 @@ namespace JetForge.UI
             // 以前排在最后，而相邻两段的轮廓线在截面竖线附近总会穿过 8 px 判定圈，
             // 于是"想左右拖这段、结果抓到了边"——也就是玩家说的"侧视里点不中"。
             // 竖线是整条可抓的，判据只有水平距离，上下随便点。
-            float bestX = 10f;
+            float bestX = VLineHalf + 1;
             int lineI = -1;
             for (int i = 0; i < p.Sections.Count; i++)
             {
@@ -421,9 +428,19 @@ namespace JetForge.UI
                 Map(p, s.X, c - h, r, out xb, out yb);
                 bool hot = HoverIndex == i && HoverKind == 1;
                 Color32 lc = hot ? hover : (i == 0 ? lip : (i == p.Sections.Count - 1 && i != 0 ? face : mid));
-                Line(px, xa, ya, xb, yb, lc);
+                // 画成一条**带**而不是一根线，宽度就是能抓的范围（22 px）：看得见的都能点中。
+                // 以前画 1 px、命中 8 px，"看得见"和"点得着"两回事，玩家自然觉得拖不动。
+                for (int k = -VLineHalf; k <= VLineHalf; k++)
+                {
+                    Color32 c2 = lc;
+                    int a = 60 + (VLineHalf - Math.Abs(k)) * 14;
+                    if (a > lc.a) a = lc.a;
+                    c2.a = (byte)a;
+                    Line(px, xa + k, ya, xb + k, yb, c2);
+                }
+                Line(px, xa, ya, xb, yb, lc);                       // 中间一根实线，边界清楚
                 if (i == 0 || i == p.Sections.Count - 1 || hot)
-                    Line(px, xa + 1f, ya, xb + 1f, yb, lc);   // 特征线加粗一像素，看得见也点得中
+                    Line(px, xa + 1f, ya, xb + 1f, yb, lc);
             }
 
             // 手柄：每个截面上边缘、中心、下边缘（悬停那颗画个绿环，按下时也算"你能抓这里"）

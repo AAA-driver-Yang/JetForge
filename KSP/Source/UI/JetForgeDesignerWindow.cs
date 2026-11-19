@@ -1059,6 +1059,9 @@ namespace JetForge.UI
                         _target.Consts = null;
                     }
                     _target.GridDirty = true;
+                    // 对称放置的另一台发动机跟着改：一层一层抄太容易漏，
+                    // 干脆整套设计抄过去（含简单模式那套），网格标记脏让它们自己重建。
+                    SymmetryCopy.Engine(_target);
                     _target.EnsureReady();
                     _target.RebuildGrid();
                     _status = "网格：" + (_target.Grid != null ? _target.Grid.Summary() : "构建失败");

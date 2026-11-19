@@ -3075,6 +3075,20 @@ namespace JetForge.Test
             Expect("怠速档推力接近 0", off.StockThrust(1.0) < 0.01, true);
             Expect("油门低于阈值→怠速档", StockBridge.Compute(50.0, 0.001, 0.01).Idle, true);
             Expect("负推力→怠速档", StockBridge.Compute(-5.0, 0.001, 1.0).Idle, true);
+
+            // 4) 原版那层油门重映射：`throttleUseAlternate` 让 0~1 变成 Lerp(0.02, 1, x)。
+            //
+            // 这是"实飞推力明显大于热力图"的真根因：我们以前拿玩家原始油门当分母反解
+            // maxFuelFlow，原版再乘 Lerp 之后的那个数回来，越往低油门抬得越多
+            // （10% 油门抬 18%、5% 油门抬 38%）。这里把两条都钉住。
+            Check("重映射：油门 0 → 0.02", StockBridge.EffectiveThrottle(0.0), StockBridge.InputFloor, 1e-9, "");
+            Check("重映射：油门 1 → 1", StockBridge.EffectiveThrottle(1.0), 1.0, 1e-9, "");
+            Check("重映射：油门 0.5 → 0.51", StockBridge.EffectiveThrottle(0.5), 0.51, 1e-9, "");
+            double tkLow = 12.0, ftLow = tkLow / (3400.0 * Gas.G0);   // 随便一个 3400 s 的工况
+            FuelBridge bLow = StockBridge.Compute(tkLow, ftLow, 0.10);
+            Check("低油门往返（10%）", StockBridge.RoundTripError(tkLow, ftLow, 0.10, bLow) * 100.0, 0.0, 0.001, " %");
+            double oldWay = ftLow / 0.10 * StockBridge.EffectiveThrottle(0.10) * bLow.Isp * Gas.G0;
+            Check("若分母仍用原始油门，这里会高 18%（对照组）", oldWay / tkLow * 100.0, 118.0, 0.5, " %");
         }
 
         private static void RunMissionCases(EngineDesignData d, DesignConstants c)
