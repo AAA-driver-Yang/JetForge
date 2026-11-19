@@ -1284,10 +1284,8 @@ namespace JetForge.Diagnostics
                     Math.Abs(i0.FuelFlow - ci.IdleFuelFlow) <= Math.Max(ci.IdleFuelFlow * 0.05, 1e-5) ? "True" : "False",
                     (frac > 0.01 && frac < 0.30) ? "True" : "False"));
 
-                // 燃料口径：没有 RealFuels 时必须是原版煤油数，装了则按它的燃料热值。
-                Log(string.Format("  燃料：{0}", JetForge.KSP.RealFuelsSupport.Describe()));
-                Log(string.Format("  断言：热值口径一致 {0}",
-                    Math.Abs(JetForge.Core.Gas.LhvJet - JetForge.KSP.RealFuelsSupport.Current.Lhv) < 1.0e4 * Math.Max(1.0, JetForge.Core.Gas.LhvJet / 4.3e7) ? "True" : "False"));
+                // 燃料口径：恒为原版煤油（RealFuels 那一套已撤除）。
+                Log(string.Format("  燃料：原版 LiquidFuel｜热值 {0:F1} MJ/kg", JetForge.Core.Gas.LhvJet / 1e6));
 
                 // 结构：过载开关与加强系统的门槛/重量成对变化（增重换抗 g）。
                 {

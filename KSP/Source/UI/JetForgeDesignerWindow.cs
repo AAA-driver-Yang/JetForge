@@ -1046,27 +1046,38 @@ namespace JetForge.UI
                 if (_target != null)
                 {
                     DateTime t0 = DateTime.UtcNow;
+                    // 以前这里是"直接给 _target.Design 赋值 + 只抄给对称件"，绕过了 ApplyDesign，
+                    // 于是同船另一台**手动摆的**同款发动机收不到任何通知，进飞行后还是初始设计
+                    // （存档里两台一台 test3、一台 JF-1 就是这么来的）。
+                    // 现在统一走 ApplyDesign：它按"改动前的设计指纹"找同款一起改，
+                    // 玩家故意做成两台不同参数的发动机不会被顺手抹掉。
                     if (_useSimple)
                     {
-                        _target.SimpleCfg = _simpleEdit.Clone();
-                        _target.UseSimple = true;
-                        _target.SimpleConsts = null;
+                        _target.ApplySimpleDesign(_simpleEdit.Clone(), false);
                     }
                     else
                     {
-                        _target.Design = _edit.Clone();
-                        _target.UseSimple = false;
-                        _target.Consts = null;
+                        _target.ApplyDesign(_edit.Clone(), false);
                     }
                     _target.GridDirty = true;
-                    // 对称放置的另一台发动机跟着改：一层一层抄太容易漏，
-                    // 干脆整套设计抄过去（含简单模式那套），网格标记脏让它们自己重建。
-                    SymmetryCopy.Engine(_target);
                     _target.EnsureReady();
                     _target.RebuildGrid();
                     _status = "网格：" + (_target.Grid != null ? _target.Grid.Summary() : "构建失败");
                 }
             }
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("同型全部跟着改", GUILayout.Width(160f)))
+            {
+                // 自动同步只认"改动前和我一样"的，两台已经分叉（老存档里一台还是初始设计）就够不着。
+                // 这个按钮不看指纹，点了就是"全船同型都照这一台"。
+                if (_target != null)
+                {
+                    int n = _target.SyncToSameType();
+                    _status = n > 0 ? "已经同步给 " + n + " 台同型发动机" : "船上没有别的同型发动机";
+                }
+            }
+            GUILayout.Label("已经改跑偏、或者老存档里两台不一样的，用这个点名覆盖。", GUILayout.ExpandWidth(false));
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("热力图（独立窗口）", GUILayout.Width(160f)))

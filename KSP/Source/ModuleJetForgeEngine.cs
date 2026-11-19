@@ -47,6 +47,19 @@ namespace JetForge.KSP
         /// <summary>设计变了就把网格标脏，编辑器与飞行中都生效。</summary>
         public bool GridDirty = true;
 
+        /// <summary>现在这具外形是按哪套设计建的（指纹）。对不上就重建，见 RefreshPartMeshIfNeeded。</summary>
+        private string _meshSig;
+
+        /// <summary>
+        /// 设计指纹的短打印形式。指纹本身是整个设计对象的逐字段文本（几千字符），
+        /// 直接写进日志会把 KSP.log 灌满，而调试要看的是"两台是不是同一套"，一个 8 位哈希就够。
+        /// </summary>
+        private static string ShortSig(string sig)
+        {
+            if (string.IsNullOrEmpty(sig)) return "无";
+            unchecked { return ((uint)sig.GetHashCode()).ToString("X8"); }
+        }
+
         // ---- 独立进气道零件（气从哪来）----
         //
         // 进气道是**另一个零件**：它有自己的 cfg、存档、质量、造价和面板。这里只做一件事——
@@ -471,11 +484,19 @@ namespace JetForge.KSP
             base.OnStart(state);
             if (Design == null) Design = new EngineDesignData();
             if (SimpleCfg == null) SimpleCfg = new SimpleDesign();
-            // RealFuels 在场时，燃料名与热值必须在这一帧就定下来：热值进物理（同样 T4 的油量）、
-            // 资源名进原版那层（不然烧的是瓶里没有的东西）。没有 RealFuels 就什么都不动。
-            RealFuelsSupport.Initialize();
-            RealFuelsSupport.ApplyTo(part);
+            // 设计参数、常数、网格这一串依赖关系要先联动一遍再对外报数。
             EnsureReady();
+            // 与 OnLoad 那行配对：读档时是什么、开始运行时还是不是同一个，两行一比就知道
+            // 设计是"根本没读进来"还是"读进来又被谁改了"。
+            try
+            {
+                string sig = Design != null ? DesignSignature.Of(Design) : "空";
+                Debug.Log("[JetForge] 起飞准备 " + (part != null && part.partInfo != null ? part.partInfo.name : "?") +
+                          "｜" + (HighLogic.LoadedSceneIsFlight ? "飞行" : "编辑器") +
+                          "｜设计名 " + (Design != null ? Design.DesignName : "空") +
+                          "｜指纹 " + ShortSig(sig));
+            }
+            catch { }
             // 硬依赖：Waterfall（羽流）+ RSE（干态声音）。缺了不崩，但要说清楚缺什么。
             Dependencies.LogOnce();
             PruneStockPaw();
@@ -547,6 +568,26 @@ namespace JetForge.KSP
             }
             string mode = node.GetValue("useSimple");
             if (!string.IsNullOrEmpty(mode)) UseSimple = mode == "True";
+
+            // 读档时把"这一台读到了什么"写一行日志。
+            // 现场症状是"同款两台，进飞行后有一台回到初始设计"：那种情况下日志里会出现
+            // 一台"设计节点 有"、另一台"设计节点 没有"，一眼就能分清是存档没写全还是被后来的代码盖掉。
+            // 注意这段必须在最外层兜住：OnLoad 阶段 `part`/`partInfo` 可能还没挂好，
+            // 日志自己抛异常会把 OnLoad 后面的事全废掉（第一次就踩了：NRE，被 catch 吃掉，什么也没写）。
+            string whose, sig;
+            try { whose = part != null && part.partInfo != null ? part.partInfo.name : "?"; }
+            catch { whose = "?"; }
+            try { sig = Design != null ? DesignSignature.Of(Design) : "空"; }
+            catch { sig = "(指纹算不出来)"; }
+            try
+            {
+                Debug.Log("[JetForge] 读档 " + whose +
+                          "｜设计节点 " + (d != null ? "有" : "没有") +
+                          "｜简单模式 " + (UseSimple ? "是" : "否") +
+                          "｜设计名 " + (Design != null ? Design.DesignName : "空") +
+                          "｜指纹 " + ShortSig(sig));
+            }
+            catch { }
         }
 
         public override void OnSave(ConfigNode node)
@@ -650,9 +691,16 @@ namespace JetForge.KSP
             {
                 EngineDesignData md = UseSimple ? MeshDesignFromSimple(SimpleCfg) : Design;
                 if (md == null) return;
-                // 已经有自家的格子就不必每次 EnsureReady 都重建（会白扔一次网格）
-                if (part.FindModelTransform(JetForgeMeshBuilder.VisualObjectName) == null)
+                // 外形是"按某一套设计"建出来的，所以判据必须是"这个外形是不是当前这套设计的"，
+                // 不能只查"有没有那个节点"。节点在、内容却是另一套（对称复制、读档、同型多台）
+                // 时，只查节点会让玩家看到"另一台的外形"或者干脆是 cfg 里的默认占位模型。
+                string sig = null;
+                try { sig = DesignSignature.Of(md); } catch { sig = null; }
+                if (_meshSig != sig || part.FindModelTransform(JetForgeMeshBuilder.VisualObjectName) == null)
+                {
                     JetForgeMeshBuilder.RefreshPartMesh(part, md);
+                    _meshSig = sig;
+                }
                 RefreshThrustTransforms(md);
             }
             catch (Exception ex)
@@ -2071,6 +2119,7 @@ namespace JetForge.KSP
             if (!HasAfterburner()) afterburnerLit = false;
             RefreshAbButton();
             JetForgeMeshBuilder.RefreshPartMesh(part, Design);
+            try { _meshSig = DesignSignature.Of(Design); } catch { _meshSig = null; }
             RefreshThrustTransforms(Design);
             RefreshMass();
             // 外形重建了，喷口位置与口径也跟着变，尾焰挂点必须一起重建。
@@ -2110,6 +2159,40 @@ namespace JetForge.KSP
             {
                 Debug.LogWarning("[JetForge] 设计同步失败（不影响这一台）：" + ex.Message);
             }
+        }
+
+        /// <summary>
+        /// 把这一台的设计**无条件**推给同型的所有 JetForge 发动机。
+        ///
+        /// <see cref="PropagateDesign"/> 只碰"改动前和我一模一样"的那些，那是为了不抹掉玩家
+        /// 故意做的两台不同参数。可代价是：一旦两台已经分叉（比如老版本存下的存档里一台是
+        /// 初始设计），自动同步就再也够不着它——玩家看到的就是"进飞行后一台是原样"。
+        /// 这个入口是给那种情况点名覆盖用的，不做任何猜测。
+        /// </summary>
+        public int SyncToSameType()
+        {
+            int n = 0;
+            try
+            {
+                List<Part> all = null;
+                if (EditorLogic.fetch != null && EditorLogic.fetch.ship != null) all = EditorLogic.fetch.ship.parts;
+                else if (vessel != null) all = vessel.parts;
+                if (all == null || Design == null) return 0;
+                string mine = part != null && part.partInfo != null ? part.partInfo.name : null;
+                for (int i = 0; i < all.Count; i++)
+                {
+                    Part p = all[i];
+                    if (p == null || p == part) continue;
+                    if (mine != null && (p.partInfo == null || p.partInfo.name != mine)) continue;
+                    ModuleJetForgeEngine m = p.FindModuleImplementing<ModuleJetForgeEngine>();
+                    if (m == null) continue;
+                    m.ApplyDesign(Design.Clone(), false, false);
+                    n++;
+                }
+                if (n > 0) Debug.Log("[JetForge] 点名同步：" + n + " 台同型发动机改成了这一台的设计");
+            }
+            catch (Exception ex) { Debug.LogWarning("[JetForge] 点名同步失败：" + ex.Message); }
+            return n;
         }
 
         /// <summary>设计器改完参数后回调（简单模式）。</summary>

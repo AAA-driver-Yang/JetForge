@@ -56,29 +56,9 @@ public static class SymmetryCopy
         return n;
     }
 
-    /// <summary>
-    /// 发动机：设计参数整套抄过去。
-    /// 网格不在这里重建——只把 <c>GridDirty</c> 打开，让下一帧自己按需重建，
-    /// 否则一次"应用"会在编辑器里卡好几帧。
-    /// </summary>
-    public static int Engine(ModuleJetForgeEngine src)
-    {
-        if (src == null || src.part == null) return 0;
-        List<Part> twins = Twins(src.part);
-        int n = 0;
-        for (int i = 0; i < twins.Count; i++)
-        {
-            ModuleJetForgeEngine m = twins[i].FindModuleImplementing<ModuleJetForgeEngine>();
-            if (m == null || m == src) continue;
-            if (src.Design != null) m.Design = src.Design.Clone();
-            if (src.SimpleCfg != null) m.SimpleCfg = src.SimpleCfg.Clone();
-            m.UseSimple = src.UseSimple;
-            m.Consts = null;
-            m.SimpleConsts = null;
-            m.GridDirty = true;
-            n++;
-        }
-        return n;
-    }
+    // 发动机的"对称件跟着改"已经并进 ModuleJetForgeEngine.ApplyDesign →
+    // PropagateDesign 那条路（按"改动前的设计指纹"找人，比只看 symmetryCounterparts 更宽：
+    // 手动摆的第二台也能收到）。两份机制各管一半的话，迟早出现"改了一个地方、另一个地方没跟上"，
+    // 所以这里只留进气道这一份。
 }
 }
