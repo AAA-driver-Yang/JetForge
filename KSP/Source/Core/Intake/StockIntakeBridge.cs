@@ -55,19 +55,40 @@ namespace JetForge.Core
         }
 
         /// <summary>
-        /// 换算后的捕获面积（m²）。优先用零件外形量出来的口径，量不到才退回 cfg 面积。
+        /// 换算后的捕获面积（m²）。两个口径都算出来，**取小的那个**。
         ///
         /// <paramref name="mouthDiameter"/> 是**已经算过缩放**的唇口直径（外形包围盒量出来的
-        /// 就是这个数）；退回 cfg 面积时缩放按平方算（缩放 mod 缩的是线尺寸）。
+        /// 就是这个数）；<paramref name="areaKps"/> 是 cfg 里那个游戏口径的面积，
+        /// 不乘缩放平方（原版件的 rescaleFactor 已经含在它对应的尺寸里，见下）。
         /// </summary>
         public static double PhysicalCaptureArea(double areaKps, double scale, double mouthDiameter)
         {
+            double fromMouth = 0.0;
             if (mouthDiameter > MinMouthDiameter && !double.IsNaN(mouthDiameter))
-                return Math.PI * 0.25 * mouthDiameter * mouthDiameter;
+                fromMouth = Math.PI * 0.25 * mouthDiameter * mouthDiameter;
 
-            if (double.IsNaN(areaKps) || areaKps <= 0.0) return 0.0;
-            double s = scale > 1e-6 ? scale : 1.0;      // 缩放系数非法时按原件算
-            return areaKps * KspAreaToPhysical * s * s;
+            double fromCfg = 0.0;
+            if (!double.IsNaN(areaKps) && areaKps > 0.0)
+            {
+                // **不再乘缩放系数的平方**。`area` 是 cfg 里对"这个零件在游戏里的尺寸"写的数，
+                // 零件的 rescaleFactor（原版件普遍 1.25）已经含在它对应的那个尺寸里了；
+                // 再乘一遍 s² 就是重复计入：实测 ramAirIntake 会被算成 Ø0.97 m，
+                // 而它自己的 cfg 折算只有 Ø0.78 m。真接了缩放 mod 的件，量出来的口径
+                // 会跟着变大，那时取 min 会选 cfg 那侧——偏保守，不会凭空空出一截推力。
+                fromCfg = areaKps * KspAreaToPhysical;
+            }
+
+            // 两边都有的时候取**小的那个**。
+            //
+            // 量外形本来是更可信的路子（cfg 的 area 是游戏口径），但它有个已知的坑：
+            // 某些原版件的网格包围盒带着 prefab 缩放，量出来会大一圈——实测 `ramAirIntake`
+            // 与 `shockConeIntake` 都量成 Ø1.25 m（面积比 cfg 折算值大 2.6 倍），
+            // 而 CircularIntake 只差 0.9 倍。按量出来的算，那两件就成了"小件给大流量"：
+            // 玩家装上原版进气道，推力比不装还离谱。取小值即"谁也不许比本体声明的能力更大"，
+            // 偏保守——保守的进气道只会让推力低一点，不会让飞机凭空多出氧气。
+            if (fromMouth > 0.0 && fromCfg > 0.0) return Math.Min(fromMouth, fromCfg);
+            if (fromMouth > 0.0) return fromMouth;
+            return fromCfg;
         }
 
         /// <summary>换算后的捕获直径（m）。</summary>

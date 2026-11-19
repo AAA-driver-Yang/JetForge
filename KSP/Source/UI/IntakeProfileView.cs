@@ -214,6 +214,21 @@ namespace JetForge.UI
             }
             if (bestI >= 0) { kind = bestKind; ia = bestI; return true; }
 
+            // 截面的竖线（改轴向位置）：**排在边之前**。
+            // 以前排在最后，而相邻两段的轮廓线在截面竖线附近总会穿过 8 px 判定圈，
+            // 于是"想左右拖这段、结果抓到了边"——也就是玩家说的"侧视里点不中"。
+            // 竖线是整条可抓的，判据只有水平距离，上下随便点。
+            float bestX = 10f;
+            int lineI = -1;
+            for (int i = 0; i < p.Sections.Count; i++)
+            {
+                float px, py;
+                Map(p, p.Sections[i].X, CenterOf(p.Sections[i]), r, out px, out py);
+                float d = Math.Abs(m.x - px);
+                if (d < bestX) { bestX = d; lineI = i; }
+            }
+            if (lineI >= 0) { kind = 1; ia = lineI; return true; }
+
             // 边：相邻两段之间的上/下轮廓线，8 px 内算抓住
             float bestE = 8f;
             for (int i = 0; i + 1 < p.Sections.Count; i++)
@@ -230,17 +245,7 @@ namespace JetForge.UI
                 }
             }
             if (kind != 0) return true;
-
-            // 截面的竖线：只判水平距离，拖动它就是改轴向位置
-            float bestX = 8f;
-            for (int i = 0; i < p.Sections.Count; i++)
-            {
-                float px, py;
-                Map(p, p.Sections[i].X, CenterOf(p.Sections[i]), r, out px, out py);
-                float d = Math.Abs(m.x - px);
-                if (d < bestX) { bestX = d; kind = 1; ia = i; }
-            }
-            return kind != 0;
+            return false;
         }
 
         private static float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b)
@@ -401,6 +406,25 @@ namespace JetForge.UI
             Map(p, x0, 0.0, r, out ax0, out ay0);
             Map(p, x1, 0.0, r, out ax1, out ay1);
             Line(px, ax0, ay0, ax1, ay1, axis);
+
+            // 每一段的竖线：拖它就是改这一段的轴向位置（前后）。
+            // 首尾两根单独上色——那是唇口与发动机面这两条"特征线"，玩家最常调的就是它们。
+            Color32 lip = new Color32(120, 230, 150, 255);
+            Color32 face = new Color32(255, 140, 110, 255);
+            Color32 mid = new Color32(90, 150, 190, 255);
+            for (int i = 0; i < p.Sections.Count; i++)
+            {
+                IntakeSection s = p.Sections[i];
+                double c = CenterOf(s), h = 0.5 * SizeOf(s);
+                float xa, ya, xb, yb;
+                Map(p, s.X, c + h, r, out xa, out ya);
+                Map(p, s.X, c - h, r, out xb, out yb);
+                bool hot = HoverIndex == i && HoverKind == 1;
+                Color32 lc = hot ? hover : (i == 0 ? lip : (i == p.Sections.Count - 1 && i != 0 ? face : mid));
+                Line(px, xa, ya, xb, yb, lc);
+                if (i == 0 || i == p.Sections.Count - 1 || hot)
+                    Line(px, xa + 1f, ya, xb + 1f, yb, lc);   // 特征线加粗一像素，看得见也点得中
+            }
 
             // 手柄：每个截面上边缘、中心、下边缘（悬停那颗画个绿环，按下时也算"你能抓这里"）
             for (int i = 0; i < p.Sections.Count; i++)

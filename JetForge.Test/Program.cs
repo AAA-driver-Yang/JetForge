@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -819,9 +819,17 @@ namespace JetForge.Test
                   Math.PI * 0.25 * 0.36, 1e-6, "m²");
             Check("量不到口径：退回 cfg × 64", StockIntakeBridge.PhysicalCaptureArea(0.0125, 1.0, 0.0),
                   0.0125 * StockIntakeBridge.KspAreaToPhysical, 1e-6, "m²");
-            Check("退回时缩放按平方走（×2 → 面积 ×4）",
+            Check("退回时不再乘缩放平方（area 已经是对着游戏里那个尺寸写的）",
                   StockIntakeBridge.PhysicalCaptureArea(0.0125, 2.0, 0.0),
-                  0.0125 * StockIntakeBridge.KspAreaToPhysical * 4.0, 1e-6, "m²");
+                  0.0125 * StockIntakeBridge.KspAreaToPhysical, 1e-6, "m²");
+            // 两条口径打架时取小的那个：量外形 1.25 m 的 ramAirIntake 曾算出比 cfg 折算大 2.6 倍，
+            // 于是"小件给大流量"、玩家装上原版进气道推力反而比不装还高。
+            Check("量外形远大于 cfg 折算时取小的（小件不许给大流量）",
+                  StockIntakeBridge.PhysicalCaptureArea(0.0074, 1.0, 1.25),
+                  0.0074 * StockIntakeBridge.KspAreaToPhysical, 1e-6, "m²");
+            Check("量外形小于 cfg 折算时取外形（CircularIntake 的真实情况：0.345 对 0.384）",
+                  StockIntakeBridge.PhysicalCaptureArea(0.0060, 1.0, 0.66),
+                  Math.PI * 0.25 * 0.66 * 0.66, 1e-6, "m²");
             Check("缩放系数 0 当原件处理", StockIntakeBridge.PhysicalCaptureArea(0.0125, 0.0, 0.0),
                   0.0125 * StockIntakeBridge.KspAreaToPhysical, 1e-6, "m²");
             Check("面积 0 且量不到口径 → 0", StockIntakeBridge.PhysicalCaptureArea(0.0, 2.0, 0.0), 0.0, 0.0, "m²");

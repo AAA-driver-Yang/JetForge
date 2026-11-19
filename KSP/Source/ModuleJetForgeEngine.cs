@@ -842,7 +842,7 @@ namespace JetForge.KSP
         private int _editorIntakeFrame = -1000;
 
         /// <summary>
-        /// 编辑器里有没有进气道：VAB 里零件还没落到船上，`IntakeLink` 那套"同船 + 中心距 ≤ 12 m"
+        /// 编辑器里有没有进气道：VAB 里零件还没落到船上，`IntakeLink` 那套"同船零件列表"
         /// 对着一堆待装件是判不准的，所以这里只问"整艘船的零件列表里有没有进气道"。
         /// 30 帧算一次：`GetInfo` 一开面板就每帧调，扫零件列表不该每帧付。
         /// </summary>
@@ -1879,7 +1879,7 @@ namespace JetForge.KSP
             StringBuilder sb = new StringBuilder();
             // 进气道是硬件，不是设计参数：没接上就不吸气，说清楚比让玩家去猜推力为什么是 0 好。
             if (IntakeMissingNow())
-                sb.AppendLine("<color=#ffb347>· 没接进气道：这台发动机不吸气，点不着。接一个 JetForge 进气道或原版进气道（同船、中心距 ≤ 12 m）。</color>");
+                sb.AppendLine("<color=#ffb347>· 没接进气道：这台发动机不吸气，点不着。同一艘船上装一个 JetForge 进气道或原版进气道即可。</color>");
             if (!DesignOk())
             {
                 sb.AppendLine("<b>JetForge</b>：设计无法闭合");

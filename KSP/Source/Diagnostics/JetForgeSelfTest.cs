@@ -3282,7 +3282,7 @@ namespace JetForge.Diagnostics
                                     cfgArea, Math.Sqrt(4.0 * cfgArea * 64.0 / Math.PI), mouth,
                                     mouth > 0.0 ? (Math.PI * 0.25 * mouth * mouth) / (cfgArea * 64.0) : -1.0));
                         }
-                        Log(string.Format("  原版件 {0}：量到口径 {1:F3} m｜折进气道 {2} 个｜{3}｜M2.5 供气 {4:P0}｜捕获 {5:F3} m²{6}",
+                        Log(string.Format("  原版件 {0}：量到口径 {1:F3} m｜折进气道 {2} 个｜{3}｜M2.5 供气 {4:P0}｜捕获直径 {5:F3} m{6}",
                             probes[q], mouth, n, curve, sup25, got.Count > 0 ? got[0].Spec.CaptureDiameter : 0.0, dbg));
                     }
                 }

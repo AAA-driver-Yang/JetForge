@@ -23,8 +23,16 @@ namespace JetForge.KSP
     /// </summary>
     public static class IntakeLink
     {
-        /// <summary>算"接上"的最大距离（米）。大约是一个机身段的长度。</summary>
-        public const double MaxDistance = 12.0;
+        /// <summary>
+        /// 算"接上"的距离阈值：现在**不设限**。
+        ///
+        /// 以前是 12 m（约一个机身段），本意是防止船首的进气道喂到船尾的发动机。
+        /// 但在 KSP 里这没有意义：一艘船就是一个系统，玩家把进气道装在机头、发动机装在机尾，
+        /// 中间的机身可能有二三十米长；12 m 一卡，S 形长管道装机就整片失效，
+        /// 而"到底接上了没有"在面板上没有任何提示，表现只是"推力莫名其妙不对"。
+        /// 所以现在同船的所有进气道都算——要排除某一件，拆掉它。
+        /// </summary>
+        public const double MaxDistance = double.PositiveInfinity;
 
         /// <summary>把一件进气道包成合计口径要的最小信息。</summary>
         public static IntakeUnit UnitOf(ModuleJetForgeIntake m)
@@ -42,13 +50,14 @@ namespace JetForge.KSP
             if (enginePart == null || enginePart.vessel == null) return units;
 
             double max2 = maxDistance * maxDistance;
+            bool unlimited = double.IsInfinity(maxDistance);
             List<Part> near = new List<Part>();
             List<Part> parts = enginePart.vessel.parts;
             for (int i = 0; i < parts.Count; i++)
             {
                 Part p = parts[i];
                 if (p == null || p == enginePart) continue;
-                if ((p.transform.position - enginePart.transform.position).sqrMagnitude > max2) continue;
+                if (!unlimited && (p.transform.position - enginePart.transform.position).sqrMagnitude > max2) continue;
                 near.Add(p);
             }
             near.Sort(delegate (Part a, Part b)
@@ -301,13 +310,15 @@ namespace JetForge.KSP
             if (intakePart == null || intakePart.vessel == null) return 0;
             int n = 0;
             double max2 = maxDistance * maxDistance;
+            bool unlimited = double.IsInfinity(maxDistance);
             List<Part> parts = intakePart.vessel.parts;
             for (int i = 0; i < parts.Count; i++)
             {
                 Part p = parts[i];
                 if (p == null || p == intakePart) continue;
                 if (p.FindModuleImplementing<ModuleJetForgeEngine>() == null) continue;
-                if ((p.transform.position - intakePart.transform.position).sqrMagnitude <= max2) n++;
+                if (!unlimited && (p.transform.position - intakePart.transform.position).sqrMagnitude > max2) continue;
+                n++;
             }
             return n;
         }
