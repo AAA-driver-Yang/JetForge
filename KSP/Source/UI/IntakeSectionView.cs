@@ -27,6 +27,13 @@ namespace JetForge.UI
         /// <summary>正在拖的那个多边形顶点（Drag == 4 时有效）。</summary>
         public int Vertex = -1;
 
+        /// <summary>开着 XY 轴对称时只让顶点动第一象限（U≥0、W≥0）。</summary>
+        public bool LockQuarter;
+
+        // 按下那一刻的指针与初值。拖动只认增量，不然"按下"这一帧就把形状拽到指针底下。
+        private double _pressU, _pressW;
+        private double _width0, _height0, _offsetZ0, _offsetY0, _polyU0, _polyW0;
+
         private Texture2D _tex;
         private Color32[] _flip;
         private bool _dirty = true;
@@ -119,6 +126,13 @@ namespace JetForge.UI
             {
                 ComputeBox(s);
                 _frozen = true;
+                // 记下"按下那一刻"的指针位置与全部初值。拖动只认增量——
+                // 以前是拿指针的绝对位置直接算新尺寸/新顶点，于是"按下"这一帧就把形状
+                // 拽到指针底下：手柄画在顶点旁边几像素，点下去顶点就跳几像素，看着像乱跳。
+                _pressU = u; _pressW = w;
+                _width0 = s.Width; _height0 = s.Height;
+                _offsetZ0 = s.OffsetZ; _offsetY0 = s.OffsetY;
+                _polyU0 = 0.0; _polyW0 = 0.0;
                 Vector2 m = e.mousePosition;
                 const float tol = 10f;
 
@@ -138,6 +152,8 @@ namespace JetForge.UI
                     {
                         Drag = 4;
                         Vertex = best;
+                        _polyU0 = s.Polygon[best].U;
+                        _polyW0 = s.Polygon[best].W;
                         e.Use();
                         return false;
                     }
@@ -159,20 +175,24 @@ namespace JetForge.UI
             if (e.type == EventType.MouseDrag && Drag != 0)
             {
                 double k = e.shift ? 0.2 : 1.0;
+                double du = (u - _pressU) * k;
+                double dw = (w - _pressW) * k;
                 if (Drag == 4)
                 {
                     // 顶点存的是归一化坐标：这里先换算成"相对这一截面半宽/半高"的比例，
                     // 于是以后改宽高时形状不变、只是整体缩放。
                     if (s.HasPolygon && Vertex >= 0 && Vertex < s.Polygon.Count)
                     {
-                        double nu = (u - s.OffsetZ) / Math.Max(halfW, 1e-6);
-                        double nw = (w - s.OffsetY) / Math.Max(halfH, 1e-6);
+                        double nu = _polyU0 + du / Math.Max(halfW, 1e-6);
+                        double nw = _polyW0 + dw / Math.Max(halfH, 1e-6);
                         nu = Math.Min(Math.Max(nu, -1.6), 1.6);
                         nw = Math.Min(Math.Max(nw, -1.6), 1.6);
-                        if (e.shift)
+                        // 开着 XY 轴对称时只让动第一象限：点在别的象限会被镜像过来变样，
+                        // 与其生成一个玩家没画过的形状，不如把点顶在轴上。
+                        if (LockQuarter)
                         {
-                            nu = s.Polygon[Vertex].U + (nu - s.Polygon[Vertex].U) * k;
-                            nw = s.Polygon[Vertex].W + (nw - s.Polygon[Vertex].W) * k;
+                            nu = Math.Max(nu, 0.0);
+                            nw = Math.Max(nw, 0.0);
                         }
                         s.Polygon[Vertex].U = nu;
                         s.Polygon[Vertex].W = nw;
@@ -184,26 +204,20 @@ namespace JetForge.UI
                 {
                     // 拖右缘：宽变两倍"中心到手指"的距离。中心不动，所以左边跟着对称走——
                     // 这就是"改尺寸"，不是"挪位置"。
-                    double target = Math.Abs(u - s.OffsetZ) * 2.0;
-                    double cur = s.Width;
-                    target = Math.Min(Math.Max(e.shift ? cur + (target - cur) * k : target, 0.04), 3.0);
-                    s.Width = target;
+                    double target = _width0 + 2.0 * du;
+                    s.Width = Math.Min(Math.Max(target, 0.04), 3.0);
                     e.Use(); return true;
                 }
                 if (Drag == 2)
                 {
-                    double target = Math.Abs(w - s.OffsetY) * 2.0;
-                    double cur = s.Height;
-                    target = Math.Min(Math.Max(e.shift ? cur + (target - cur) * k : target, 0.04), 3.0);
-                    s.Height = target;
+                    double target = _height0 + 2.0 * dw;
+                    s.Height = Math.Min(Math.Max(target, 0.04), 3.0);
                     e.Use(); return true;
                 }
                 if (Drag == 3)
                 {
-                    double nu = e.shift ? s.OffsetZ + (u - s.OffsetZ) * k : u;
-                    double nw = e.shift ? s.OffsetY + (w - s.OffsetY) * k : w;
-                    s.OffsetZ = Math.Min(Math.Max(nu, -1.5), 1.5);
-                    s.OffsetY = Math.Min(Math.Max(nw, -1.5), 1.5);
+                    s.OffsetZ = Math.Min(Math.Max(_offsetZ0 + du, -1.5), 1.5);
+                    s.OffsetY = Math.Min(Math.Max(_offsetY0 + dw, -1.5), 1.5);
                     e.Use(); return true;
                 }
             }

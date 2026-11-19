@@ -39,9 +39,11 @@ namespace JetForge.Core
             node.SetValue("control", ((int)Control).ToString(), true);
             node.SetValue("detail", ((int)Detail).ToString(), true);
             node.SetValue("soundGain", F(SoundGain), true);
+            node.SetValue("forceOwnBase", ForceOwnBaseSound ? "1" : "0", true);
+            // 慢车那两个旋钮已经撤了（慢车由求解器反解）。仍旧存读，只为两件事：
+            // 老存档读得回来不报错、以及"每个公共字段都存得回来"那条回归仍然成立。
             node.SetValue("idleThrustFrac", F(IdleThrustFrac), true);
             node.SetValue("idleN2Pct", F(IdleN2Pct), true);
-            node.SetValue("forceOwnBase", ForceOwnBaseSound ? "1" : "0", true);
 
             ConfigNode fan = node.AddNode("FAN");
             fan.SetValue("diameter", F(Fan.Diameter), true);
@@ -163,9 +165,9 @@ namespace JetForge.Core
             d.Control = (ControlKind)(int)GetD(node, "control", 0.0);
             d.Detail = DetailSpec.Parse((int)GetD(node, "detail", 1.0));
             d.SoundGain = GetD(node, "soundGain", 1.0);
-            d.IdleThrustFrac = GetD(node, "idleThrustFrac", 0.08);
-            d.IdleN2Pct = GetD(node, "idleN2Pct", 0.60);
             d.ForceOwnBaseSound = GetD(node, "forceOwnBase", 0.0) > 0.5;
+            d.IdleThrustFrac = GetD(node, "idleThrustFrac", 0.0);
+            d.IdleN2Pct = GetD(node, "idleN2Pct", 0.0);
 
             ConfigNode fan = node.GetNode("FAN");
             if (fan != null)

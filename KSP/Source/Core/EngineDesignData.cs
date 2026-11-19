@@ -372,17 +372,16 @@ namespace JetForge.Core
         /// 三层永远自己放，这个开关没有意义了；字段留着只为读旧存档不报错。</summary>
         public bool ForceOwnBaseSound = false;
 
-        /// <summary>
-        /// 慢车推力占满油门的比例（0~0.40）。0 = 不按推力定，改用 <see cref="IdleN2Pct"/>。
+        /// <summary>（已停用）慢车推力占比与慢车 N2 目标——这两个旋钮撤掉了。
         ///
-        /// 慢车不是热力学算出来的，是燃油调节器的一个**设计选择**：既能稳住燃烧、
-        /// 又能快速加速。真机落在 6~8%。以前这里写死 0.08，玩家想做成"慢车就有 20%
-        /// 推力"的老式大涵道（或者反过来做成慢车只有 3% 的高压比机）都调不了。
-        /// </summary>
-        public double IdleThrustFrac = 0.08;
+        /// 慢车不是设计选择，是"这台机器自己转着、火还留得住"的最低那一档，由求解器反解
+        /// （`OffDesign.CalibrateIdleAuto`）。玩家填的份额一旦不是那个点，模型只能静默夹取
+        /// 或烧一个维不住的 T4——前者让读数骗人，后者让慢车变成"随时熄火"的旋钮。
+        /// 字段留着只为读旧存档不报错，不再有任何效果。</summary>
+        public double IdleThrustFrac = 0.0;
 
-        /// <summary>慢车 N2 目标（0.30~0.95）。只在 <see cref="IdleThrustFrac"/> 为 0 时生效。</summary>
-        public double IdleN2Pct = 0.60;
+        /// <summary>（已停用）见 <see cref="IdleThrustFrac"/>。</summary>
+        public double IdleN2Pct = 0.0;
 
         public TechLevel Tech { get { return TechLevel.Get(TechName); } }
 

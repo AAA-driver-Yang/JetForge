@@ -293,11 +293,11 @@ namespace JetForge.Test
             Console.WriteLine("== 第 47 段 逐级编辑：每一级自己的叶尖直径与载荷 ==");
             RunStageEditCases(d);
             Console.WriteLine();
-            Console.WriteLine("== 第 48 段 慢车由玩家定：给推力占比，还是给 N2 ==");
+            Console.WriteLine("== 第 48 段 慢车是反解出来的：旧存档那两个旋钮不再有任何效果 ==");
             RunConfigurableIdleCases(d);
 
             Console.WriteLine();
-            Console.WriteLine("== 第 49 段 慢车档烧不住就熄火：判定只看油门到底 + 这一档给不出 ==");
+            Console.WriteLine("== 第 49 段 慢车档烧不住就熄火：判定只看油门到底 + 这一档烧不住 ==");
             RunIdleStarveCases(d);
 
             Console.WriteLine();
@@ -6352,61 +6352,70 @@ namespace JetForge.Test
 
         private static void RunIdleStarveCases(EngineDesignData d)
         {
-            EngineDesignData lean = d.Clone();
-            lean.IdleThrustFrac = 0.02;
-            DesignConstants cl = OffDesign.DeriveDesignConstants(lean);
+            // 现在"烧不住"不能靠玩家填一个小数字造出来（那个旋钮已经撤了），
+            // 所以直接把慢车点判成烧不住，验守卫自己的契约：只要油门到底 + 这一档烧不住就熄火。
+            DesignConstants c = OffDesign.DeriveDesignConstants(d.Clone());
+            c.IdleSustainable = false;
 
-            EngineDesignData ok = d.Clone();
-            ok.IdleThrustFrac = 0.12;
-            DesignConstants co = OffDesign.DeriveDesignConstants(ok);
+            DesignConstants co = OffDesign.DeriveDesignConstants(d.Clone());
 
-            Console.WriteLine("  设 2%：{0}", EngineGuard.Describe(lean, cl));
-            Console.WriteLine("  设 12%：{0}", EngineGuard.Describe(ok, co));
+            Console.WriteLine("  造例（慢车点烧不住）：{0}", EngineGuard.Describe(d, c));
+            Console.WriteLine("  本机型（反解出来的慢车点）：{0}", EngineGuard.Describe(d, co));
 
-            bool starve = EngineGuard.IdleStarves(cl, StockBridge.InputFloor);
+            bool starve = EngineGuard.IdleStarves(c, StockBridge.InputFloor);
             bool fine = EngineGuard.IdleStarves(co, StockBridge.InputFloor);
-            bool pushed = EngineGuard.IdleStarves(cl, 0.40);
-            bool notBottom = EngineGuard.IdleStarves(cl, 0.60);
+            bool pushed = EngineGuard.IdleStarves(c, 0.40);
+            bool notBottom = EngineGuard.IdleStarves(c, 0.60);
 
-            Console.WriteLine("  油门到底（命令 {0:F3}）：2% 机 {1}｜12% 机 {2}",
+            Console.WriteLine("  油门到底（命令 {0:F3}）：烧不住的机 {1}｜本机型 {2}",
                 StockBridge.InputFloor, starve ? "熄火" : "不熄火", fine ? "熄火" : "不熄火");
-            Console.WriteLine("  同一台 2% 机推杆到 40%：{0}｜到 60%：{1}",
+            Console.WriteLine("  同一台烧不住的机推杆到 40%：{0}｜到 60%：{1}",
                 pushed ? "熄火" : "不熄火", notBottom ? "熄火" : "不熄火");
 
-            _fails += Expect("设 2% 油门到底判成留不住火", starve, true);
-            _fails += Expect("设 12% 油门到底不该误判", fine, false);
+            _fails += Expect("油门到底 + 烧不住 → 判熄火", starve, true);
+            _fails += Expect("本机型油门到底不该误判", fine, false);
             _fails += Expect("推杆到 40% 不该判熄火", pushed, false);
             _fails += Expect("抬底带内才算到底（0.60 不算）", notBottom, false);
         }
 
         private static void RunConfigurableIdleCases(EngineDesignData d)
         {
+            // 两个旧旋钮还在存档字段里（读旧档不报错），但不再影响任何数：
+            // 填 4%、12%、22% 三档，反解出来的慢车点必须一模一样。
+            double t4Ref = double.NaN, fracRef = double.NaN;
             foreach (double frac in new[] { 0.04, 0.12, 0.22 })
             {
                 EngineDesignData x = d.Clone();
-                x.IdleThrustFrac = frac;
+                x.IdleThrustFrac = frac;             // 旧字段，故意写进去
+                x.IdleN2Pct = 0.30 + frac;           // 同上
                 DesignConstants c = OffDesign.DeriveDesignConstants(x);
                 OffDesignResult idle = OffDesign.Solve(x, 0.0, 0.0, 0.0, 0.0, c, 40);
                 OffDesignResult full = OffDesign.Solve(x, 0.0, 0.0, 1.0, 0.0, c, 40);
                 double got = full.Ok && full.NetThrust > 1.0 ? idle.NetThrust / full.NetThrust : 0.0;
-                Console.WriteLine("  慢车口径 {0:P0}：实得 {1:P1}｜T4 慢车 {2:F0} K｜N2 {3:F1}%",
-                    frac, got, c.T4Idle, idle.N2Pct);
-                if (got > frac + 0.015)
-                    Console.WriteLine("    （目标太低：这台机器能自持的最低推力就在 {0:P1}，二分停在可自持的下沿）", got);
-                // 目标够得着时按目标；够不着时停在能自持的最低点——两种都算对，
-                // 但"比目标还低"永远不对：再低就熄火了。
-                _fails += Expect("慢车推力占比不低过设定、不高过一截",
-                    got >= frac - 0.010 && got <= frac + 0.050, true);
+                Console.WriteLine("  旧档写的慢车占比 {0:P0}：反解 T4 慢车 {1:F0} K｜推力占比 {2:P1}｜N2 {3:F1}%｜油气比 {4:F4}",
+                    frac, c.T4Idle, got, idle.N2Pct, c.IdleFar);
+                if (double.IsNaN(t4Ref)) { t4Ref = c.T4Idle; fracRef = got; }
+                _fails += Expect("旧旋钮不再改变慢车 T4", Math.Abs(c.T4Idle - t4Ref) < 1e-6, true);
+                _fails += Expect("旧旋钮不再改变慢车推力占比", Math.Abs(got - fracRef) < 1e-6, true);
+                _fails += Expect("反解出来的慢车点烧得住",
+                    c.IdleSustainable && c.IdleFar >= c.LeanFar * DesignConstants.IdleLeanMargin * 0.98, true);
+                _fails += Expect("油门到底的油量就是最低可用油量",
+                    Math.Abs(idle.FuelFlow - c.IdleFuelFlow) <= Math.Max(c.IdleFuelFlow * 0.05, 1e-5), true);
+                _fails += Expect("慢车推力占比落在真机带内（1%~30%）",
+                    got > 0.01 && got < 0.30, true);
             }
 
-            // 靠 N2 定：推力占比清零，慢车 N2 应该落在设定值附近
-            EngineDesignData n = d.Clone();
-            n.IdleThrustFrac = 0.0;
-            n.IdleN2Pct = 0.72;
-            DesignConstants cn = OffDesign.DeriveDesignConstants(n);
-            OffDesignResult idleN = OffDesign.Solve(n, 0.0, 0.0, 0.0, 0.0, cn, 40);
-            Console.WriteLine("  按 N2 定 72%：实得 N2 {0:F1}%｜T4 {1:F0} K", idleN.N2Pct, cn.T4Idle);
-            _fails += Expect("慢车 N2 跟设定一致", Math.Abs(idleN.N2Pct - 72.0) < 4.0, true);
+            // 慢车点的自洽性：反解出来之后，再按这个 T4 跑一遍，油气比必须还在可燃窗口里，
+            // 而且离贫油下限有《IdleLeanMargin》那点余量——"刚好能烧住"和"贴着熄火线停"不是一回事。
+            DesignConstants cn = OffDesign.DeriveDesignConstants(d.Clone());
+            OffDesignResult idleN = OffDesign.Solve(d.Clone(), 0.0, 0.0, 0.0, 0.0, cn, 40);
+            double leanFloor = cn.LeanFar * DesignConstants.IdleLeanMargin;
+            Console.WriteLine("  慢车自洽：T4 {0:F0} K｜油气比 {1:F4}｜下限×余量 {2:F4}｜N2 {3:F1}%｜油量 {4:F4} kg/s",
+                cn.T4Idle, cn.IdleFar, leanFloor, idleN.N2Pct, cn.IdleFuelFlow);
+            _fails += Expect("慢车油气比落在贫油下限与上下限之间",
+                cn.IdleFar >= leanFloor * 0.98 && cn.IdleFar < cn.RichFar, true);
+            _fails += Expect("慢车点自己跑得动（求解收敛、有正流量）",
+                idleN.Ok && idleN.MdotCore > 1e-6, true);
         }
 
         /// <summary>

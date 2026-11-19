@@ -421,7 +421,23 @@ namespace JetForge.Core
         /// </summary>
         public bool MirrorQuarter()
         {
-            if (!HasPolygon) return false;
+            string why;
+            return MirrorQuarter(out why);
+        }
+
+        /// <summary>
+        /// 1/4 镜像：只留第一象限（U≥0 且 W≥0）的顶点，再生成四份对称副本。
+        ///
+        /// **不只是"点数够不够"，还要问"拼回去还是原来那个形状吗"**：
+        /// 梯形这种上下不对称的形状，折进第一象限再四份展开会变成一个近似的矩形——
+        /// 面积变化不大，形状却已经不是玩家画的那个了（截图里那圈"看着还行、其实变了"就是这么来的）。
+        /// 所以拼完先在 24 个方向上比一遍半径，走样超过 12% 就整体回滚、返回 false 并说明理由。
+        /// </summary>
+        public bool MirrorQuarter(out string why)
+        {
+            why = "";
+            if (!HasPolygon) { why = "这不是自由多边形（圆/椭圆/超矩形本来就对称，不用拼）"; return false; }
+            List<SectionPoint> before = new List<SectionPoint>(Polygon);
             List<SectionPoint> basePts = new List<SectionPoint>();
             for (int i = 0; i < Polygon.Count; i++)
             {
@@ -445,7 +461,11 @@ namespace JetForge.Core
                     if (fu < 1e-9 && fw < 1e-9) continue;
                     AddUnique(folded, fu, fw);
                 }
-                if (folded.Count < 2) return false;
+                if (folded.Count < 2)
+                {
+                    why = "第一象限里的点不够（至少要 2 个），而且整圈折进来也不够";
+                    return false;
+                }
                 basePts = folded;
             }
 
@@ -485,11 +505,53 @@ namespace JetForge.Core
                 }
                 ring.Add(p);
             }
-            if (ring.Count < 3) return false;
+            if (ring.Count < 3) { Polygon = before; why = "拼出来的轮廓闭合不了（点数不够），没动形状"; return false; }
             Polygon = ring;
             // 极角升序本来就是逆时针，这里再兜一次底：以后有人改了排序方式也不会把绕向弄反。
             EnsureCounterClockwise();
+
+            // 形状比对：四象限拼回来的轮廓，在 24 个方向上半径都要和原来差不多。
+            // 只比面积会放过梯形这类"面积凑巧接近、形状已经变了"的情况。
+            {
+                double worst = 0.0;
+                for (int k = 0; k < 24; k++)
+                {
+                    double th = k * (2.0 * Math.PI / 24.0);
+                    double r0 = RingRadius(before, th);
+                    double r1 = RingRadius(Polygon, th);
+                    if (r0 <= 1e-6) continue;
+                    worst = Math.Max(worst, Math.Abs(r1 - r0) / r0);
+                }
+                if (worst > 0.12)
+                {
+                    Polygon = before;
+                    why = string.Format("这个形状上下/左右不对称：拼成四象限后外轮廓最大偏了 {0:P0}，" +
+                                        "已经不是原来那条线了。要么先用对称的预设，要么别开 XY 轴对称", worst);
+                    return false;
+                }
+            }
             return true;
+        }
+
+        /// <summary>从原点沿 <paramref name="theta"/> 方向打到轮廓上的距离（找不到返回 0）。</summary>
+        private static double RingRadius(List<SectionPoint> ring, double theta)
+        {
+            if (ring == null || ring.Count < 3) return 0.0;
+            double du = Math.Cos(theta), dw = Math.Sin(theta);
+            double best = double.MaxValue;
+            for (int i = 0; i < ring.Count; i++)
+            {
+                SectionPoint a = ring[i], b = ring[(i + 1) % ring.Count];
+                double eu = b.U - a.U, ew = b.W - a.W;
+                // 联立 a + t·e = s·d，解出 s（t∈[0,1] 且 s>0 才算打到边上）
+                double den = -eu * dw + du * ew;
+                if (Math.Abs(den) < 1e-12) continue;
+                double t = (a.U * dw - du * a.W) / den;
+                double s = (-eu * a.W + a.U * ew) / den;
+                if (t < -1e-9 || t > 1.0 + 1e-9 || s <= 1e-9) continue;
+                if (s < best) best = s;
+            }
+            return best == double.MaxValue ? 0.0 : best;
         }
 
         private static void AddUnique(List<SectionPoint> into, double u, double w)

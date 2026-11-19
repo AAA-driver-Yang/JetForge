@@ -122,6 +122,17 @@ namespace JetForge.Core
         /// </summary>
         public double IdleFuelFlow = 0.0;
         /// <summary>
+        /// 反解出来的慢车推力占满油门的比例——**这是读数，不是输入**。
+        /// 以前它是玩家填的设计参数，于是"慢车"变成一个旋钮：填 20% 就把 T4 顶到
+        /// 能烧出 20% 推力的地方。真机上慢车只有一个位置：火还留得住的最低那一档。
+        /// </summary>
+        public double IdleThrustFrac = 0.0;
+        /// <summary>
+        /// 慢车油气比相对贫油下限的余量。真机慢车离吹熄不会贴着红线停，
+        /// 1.6 倍是"再收一点油门还烧得住、但已经不能再少"的位置。
+        /// </summary>
+        public const double IdleLeanMargin = 1.60;
+        /// <summary>
         /// 玩家要的慢车比这台机器能给的最低档还低——校准只好停在能自持的下沿。
         ///
         /// 这不是"调到极限"，是"这一档根本不存在"：真机推到那一带，火就吹了。
@@ -322,11 +333,14 @@ namespace JetForge.Core
             double ncDesign = InvertSpeed(d, corePrDesign, T0Sl, c.RpmDesign);
             c.NcDesign = ncDesign > 0.05 ? ncDesign : 1.0;
 
-            // 慢车点由玩家在界面里定：要么给"推力占满油门多少"，要么给"N2 落在几成"。
-            // 以前这里是写死的 0.08 / 0.60，玩家想做成慢车就有一大截推力的老机也调不了。
-            double idleFrac = Math.Max(0.0, Math.Min(0.40, d.IdleThrustFrac));
-            double idleN2 = Math.Max(0.30, Math.Min(0.95, d.IdleN2Pct));
-            c.T4Idle = CalibrateIdle(d, c, idleN2, idleFrac);
+            // 慢车点不再让玩家填：它是"这台机器自己转着、火还留得住"的最低那一档，
+            // 由求解器反解（见 CalibrateIdleAuto）。
+            //
+            // 为什么撤掉"慢车推力占满油门多少"：那是把结果当输入。玩家填 20%，
+            // 求解器就得把 T4 推到能烧出 20% 推力的地方——于是"慢车"变成一个旋钮，
+            // 而真机上慢车只有一个位置。填 2% 更糟：那团火维不住，模型只好替玩家兜底
+            // （IdleClamped 一类的静默夹取），读数于是永远说"都挺好"。
+            c.T4Idle = CalibrateIdleAuto(d, c);
 
             // 慢车烧不烧得住：拿反解出来的那一点 T4 真跑一遍，看油气比。
             // 这一步不能省——T4 是"温度目标"，油气比才是"这团火有没有得烧"。
@@ -354,8 +368,8 @@ namespace JetForge.Core
                 // t4Override 必须给 -1（"用求解器的"），给 0 会被当成"目标温度 0 K"。
                 OffDesignResult full = Solve(d, 0.0, 0.0, 1.0, 0.0, c, 30, -1.0, 0.0);
                 double got = full.Ok && full.NetThrust > 1.0 ? idle.NetThrust / full.NetThrust : 0.0;
-                c.IdleClamped = idleFrac > 0.005 && got > idleFrac + 0.012;
-                if (c.IdleClamped) c.IdleSustainable = false;
+                c.IdleThrustFrac = got;
+                c.IdleClamped = false;   // 慢车档不再由玩家指定，也就不存在"要不起"这回事
             }
 
             // 富油上限按设计点油气比拉开 1.9 倍（真机富油吹熄也在正常工作点之上一个身位），
@@ -376,6 +390,45 @@ namespace JetForge.Core
         public static double CalibrateIdle(EngineDesignData d, DesignConstants c, double targetN2)
         {
             return CalibrateIdle(d, c, targetN2, 0.0);
+        }
+
+        /// <summary>
+        /// 反解"这台机器自己转着、火还留得住"的最低慢车点（T4）。
+        ///
+        /// 判据不是推力、也不是 N2，而是**油气比**：T4 是温度目标，油气比才是这团火
+        /// 有没有得烧。油气比随 T4 单调升，所以在 [t3*1.02, T4Max*0.98] 上二分找
+        /// "刚够烧住"的那一点，留 <see cref="IdleLeanMargin"/> 倍余量。
+        ///
+        /// 为什么不再问玩家要"慢车推力占几成"：那是把结果当输入。玩家填的数一旦
+        /// 不是这台机器自己撑得住的那一点，模型就只能二选一——要么静默夹取（于是读数
+        /// 骗人），要么照填的数烧一个维不住的 T4（于是慢车变成"随时会熄火"的旋钮）。
+        /// 两者都不是慢车。
+        /// </summary>
+        public static double CalibrateIdleAuto(EngineDesignData d, DesignConstants c)
+        {
+            CycleResult r = Cycle.SolveDesignPoint(d);
+            double t3Design = r.T3 > 0.0 ? r.T3 : 400.0;
+            double lo = t3Design * 1.02;
+            double hi = c.T4Max * 0.98;
+            if (hi <= lo) return c.T4Max * 0.75;
+
+            double lean = c.LeanFar > 1e-6 ? c.LeanFar : 0.0050;
+            double floor = lean * DesignConstants.IdleLeanMargin;
+            double best = -1.0;
+            for (int i = 0; i < 24; i++)
+            {
+                double mid = 0.5 * (lo + hi);
+                OffDesignResult res = Solve(d, 0.0, 0.0, 0.0, 0.0, c, 30, mid, 0.0);
+                double far = res.Ok
+                    ? (res.MdotCore > 1e-6 ? res.FuelFlow / res.MdotCore : res.Far)
+                    : 0.0;
+                if (res.Ok && far >= floor) { best = mid; hi = mid; }
+                else lo = mid;
+                if (hi - lo < 2.0) break;
+            }
+            if (best > 0.0) return best;
+            // 连"刚够烧住"都找不到：宁可把慢车放高一点，也不能报一个烧不住的点。
+            return c.T4Idle > 0.0 ? c.T4Idle : Math.Min(c.T4Max * 0.72, 1000.0);
         }
 
         /// <summary>

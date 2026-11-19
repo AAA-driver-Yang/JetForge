@@ -1265,53 +1265,39 @@ namespace JetForge.Diagnostics
             }
             catch (Exception e) { Log("逐级编辑异常: " + e.Message); }
 
-            // 慢车口径：玩家设多少，油门 0 就该给多少
+            // 慢车口径：不再是"玩家设多少就给多少"，而是"这台机器自己转着、火还留得住"的最低点。
+            // 三件事要钉住：①反解出来的点烧得住（油气比有裕度）②油门到底的求解点就是它
+            // ③它对应的推力占比落在真机那一带（不是被谁夹出来的）。
             try
             {
-                EngineDesignData idl = design.Clone();
-                idl.IdleThrustFrac = 0.12;
-                DesignConstants ci = OffDesign.DeriveDesignConstants(idl);
-                OffDesignResult i0 = OffDesign.Solve(idl, 0.0, 0.0, 0.0, 0.0, ci, 40);
-                OffDesignResult i1 = OffDesign.Solve(idl, 0.0, 0.0, 1.0, 0.0, ci, 40);
+                DesignConstants ci = OffDesign.DeriveDesignConstants(design);
+                OffDesignResult i0 = OffDesign.Solve(design, 0.0, 0.0, 0.0, 0.0, ci, 40);
+                OffDesignResult i1 = OffDesign.Solve(design, 0.0, 0.0, 1.0, 0.0, ci, 40);
                 double frac = i1.Ok && i1.NetThrust > 1.0 ? i0.NetThrust / i1.NetThrust : 0.0;
-                Log(string.Format("  慢车设定 12%：实得 {0:P1}｜T4 {1:F0} K｜N2 {2:F1}%｜推力 {3:F2} kN",
-                    frac, ci.T4Idle, i0.N2Pct, i0.NetThrust / 1000.0));
-                Log(string.Format("  断言：慢车按玩家设定兑现 {0}", Math.Abs(frac - 0.12) < 0.03 ? "True" : "False"));
-
-                // 慢车设得太低 → 油气比掉到贫油下限以下 → 这一档根本烧不住。
-                // 以前 CalibrateIdle 会替玩家兜底（停在能自持的下沿），玩家设 2% 也照样转；
-                // 现在要如实说"这团火在这儿灭了"，与 Flyout 的手感一致。
-                EngineDesignData starve = design.Clone();
-                starve.IdleThrustFrac = 0.02;
-                DesignConstants cs = OffDesign.DeriveDesignConstants(starve);
-                Log(string.Format("  慢车设 2%：油气比 {0:F4}（贫油下限 {1:F4}）｜夹到能给的最低档 {2}｜烧得住 {3}",
-                    cs.IdleFar, cs.LeanFar, cs.IdleClamped ? "True" : "False",
-                    cs.IdleSustainable ? "True" : "False"));
-                Log(string.Format("  断言：12% 烧得住 {0}｜2% 判成烧不住 {1}｜只有 2% 被夹到给不出的档 {2}",
+                Log(string.Format("  慢车（自动反解）：T4 {0:F0} K｜油气比 {1:F4}（贫油下限 {2:F4}，余量 {3:F2}×）｜N2 {4:F1}%",
+                    ci.T4Idle, ci.IdleFar, ci.LeanFar,
+                    ci.LeanFar > 1e-9 ? ci.IdleFar / ci.LeanFar : 0.0, i0.N2Pct));
+                Log(string.Format("  油门到底：油量 {0:F4} kg/s（最低可用 {1:F4}）｜推力 {2:F2} kN｜占满油门 {3:P1}",
+                    i0.FuelFlow, ci.IdleFuelFlow, i0.NetThrust / 1000.0, frac));
+                Log(string.Format("  断言：慢车烧得住 {0}｜油门到底就是最低油量 {1}｜推力占比在真机带内 {2}",
                     ci.IdleSustainable ? "True" : "False",
-                    cs.IdleSustainable ? "False" : "True",
-                    (cs.IdleClamped && !ci.IdleClamped) ? "True" : "False"));
+                    Math.Abs(i0.FuelFlow - ci.IdleFuelFlow) <= Math.Max(ci.IdleFuelFlow * 0.05, 1e-5) ? "True" : "False",
+                    (frac > 0.01 && frac < 0.30) ? "True" : "False"));
 
                 // 可燃窗口：贫油 0.005、富油按设计点拉开 1.9 倍（地板 0.040）。
-                // 这三个数把"喷油量 ↔ 进气量 ↔ 状态"连成一条线，界面上有读数。
                 Log(string.Format("  可燃窗口：贫油 {0:F4}｜富油 {1:F4}｜慢车油气比 {2:F4}",
                     ci.LeanFar, ci.RichFar, ci.IdleFar));
                 Log(string.Format("  断言：富油线高于贫油线 {0}｜慢车落在窗口内 {1}",
                     ci.RichFar > ci.LeanFar * 3.0 ? "True" : "False",
                     (ci.IdleFar > ci.LeanFar && ci.IdleFar < ci.RichFar) ? "True" : "False"));
 
-                // 熄火判定：以前模块里写的是"给不出这一档 且 这一帧还烧得着"，
-                // 两句话互相抵消，玩家把慢车设成 2% 什么都不会发生。
-                // 判定搬到 EngineGuard 之后，这里钉三条：到底该灭、不低不该灭、推杆就活。
-                bool gStarve = JetForge.Core.EngineGuard.IdleStarves(cs, JetForge.Core.StockBridge.InputFloor);
+                // 熄火判定：只有"慢车点本身烧不住"或"油门高于到底"时口径才该说没事。
                 bool gFine = JetForge.Core.EngineGuard.IdleStarves(ci, JetForge.Core.StockBridge.InputFloor);
-                bool gPushed = JetForge.Core.EngineGuard.IdleStarves(cs, 0.40);
-                Log(string.Format("  熄火判定：设 2% 的机 {0}｜本机型 {1}｜设 2% 的机推杆 40% {2}",
-                    JetForge.Core.EngineGuard.Describe(starve, cs),
+                bool gPushed = JetForge.Core.EngineGuard.IdleStarves(ci, 0.40);
+                Log(string.Format("  熄火判定：本机型 {0}｜推杆 40% {1}",
                     JetForge.Core.EngineGuard.Describe(design, ci),
                     gPushed ? "仍判熄火" : "不熄火"));
-                Log(string.Format("  断言：到底该灭 {0}｜健康的机不该灭 {1}｜推杆就活 {2}",
-                    gStarve ? "True" : "False",
+                Log(string.Format("  断言：健康的机不该灭 {0}｜推杆就活 {1}",
                     gFine ? "False" : "True",
                     gPushed ? "False" : "True"));
             }

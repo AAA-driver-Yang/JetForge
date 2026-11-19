@@ -38,9 +38,9 @@ namespace JetForge.Core
         public static string Describe(EngineDesignData d, DesignConstants c)
         {
             if (c == null) return "";
-            string verdict = c.IdleSustainable ? "可稳定" : (c.IdleClamped ? "给不出这一档" : "贫油熄火");
-            return string.Format("{0:P0}｜油气比 {1:F4}｜贫油 {2:F4}｜{3}",
-                d != null ? d.IdleThrustFrac : 0.0, c.IdleFar, c.LeanFar, verdict);
+            string verdict = c.IdleSustainable ? "可稳定" : "贫油熄火";
+            return string.Format("推力 {0:P1}｜油气比 {1:F4}｜贫油 {2:F4}｜{3}",
+                c.IdleThrustFrac, c.IdleFar, c.LeanFar, verdict);
         }
     }
 }

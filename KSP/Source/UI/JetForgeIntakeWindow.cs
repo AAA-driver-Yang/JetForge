@@ -141,11 +141,24 @@ namespace JetForge.UI
                 GUILayout.Label("选中哪段就编辑哪段", GUILayout.ExpandWidth(true));
                 GUILayout.EndHorizontal();
 
-                Rect viewRect = GUILayoutUtility.GetRect(360f, 210f, GUILayout.ExpandWidth(true));
-                if (_view.Draw(viewRect, prof))
+                // 骨架拖动搬去自己的窗口了（见 JetForgeProfileWindow）。
+                // 以前这里嵌一张 360×210 的缩略图，进了滚动区就被压扁：
+                // 横向是"整条型线的长度/像素"，纵向是"最大半高度/像素"，两套比例。
+                // 于是往上拖与往左拖走的不是同一个换算，量程还随着手上的那个点在变——
+                // 玩家看到的"拖一下就乱跳"就是这么来的。窗口里横竖同一比例，问题从根上没有了。
+                GUILayout.BeginHorizontal();
+                if (GUILayout.Button("打开型线骨架窗口…（侧视 / 俯视拖动）", GUILayout.Width(280f)))
                 {
-                    SyncProfile(prof);
+                    int openAt = Mathf.Clamp(_view.Selected, 0, prof.Sections.Count - 1);
+                    IntakeProfile opened = prof;
+                    JetForgeProfileWindow.Open(opened, openAt,
+                        delegate { SyncProfile(opened); },
+                        delegate { return _edit.Shape == opened; },
+                        delegate (int i) { _view.Selected = i; });
                 }
+                GUILayout.Label(JetForgeProfileWindow.IsOpenFor(prof) ? "（窗口已开，拖完回来看读数）" : "（还没开）",
+                    GUILayout.ExpandWidth(true));
+                GUILayout.EndHorizontal();
 
                 int sel = Mathf.Clamp(_view.Selected, 0, prof.Sections.Count - 1);
                 IntakeSection sec = prof.Sections[sel];

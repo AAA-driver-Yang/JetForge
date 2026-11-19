@@ -35,6 +35,9 @@ namespace JetForge.UI
         /// 不能放在 `OnGUI` 里每帧算。
         /// </summary>
         private double _idleFuel;
+        private double _idleFrac;
+        private double _idleFar;
+        private double _idleT4;
 
         // 1020×700：残酷模式一页里有五到七个滑杆加两三行读数，
         // 760×560 的时候中栏只有 336 px 宽，"核心机进口直径（0=自动）"这种标签
@@ -169,8 +172,11 @@ namespace JetForge.UI
             {
                 DesignConstants dc = OffDesign.DeriveDesignConstants(_edit);
                 _idleFuel = dc != null && dc.Ok ? dc.IdleFuelFlow : 0.0;
+                _idleFrac = dc != null && dc.Ok ? dc.IdleThrustFrac : 0.0;
+                _idleFar = dc != null && dc.Ok ? dc.IdleFar : 0.0;
+                _idleT4 = dc != null && dc.Ok ? dc.T4Idle : 0.0;
             }
-            catch { _idleFuel = 0.0; }
+            catch { _idleFuel = 0.0; _idleFrac = 0.0; _idleFar = 0.0; _idleT4 = 0.0; }
 
             _previewSeconds = (DateTime.UtcNow - t0).TotalMilliseconds;
         }
@@ -570,30 +576,24 @@ namespace JetForge.UI
             GUILayout.Label(string.Format("涵道比（由几何推出）：{0:F2}", _edit.BypassRatio()));
             if (Slider("涵道比覆盖（0=自动）", ref _edit.OverrideBpr, 0.0f, 12.0f, "F2", "", true)) { }
 
-            // 慢车：这是燃油调节器的设计选择，不是热力学算出来的。
-            // 真机落在满油门推力的 6~8%，但老式大涵道机能做到 15% 以上，
-            // 高性能机又能压到 4%——所以它必须是可调的。
+            // 慢车不再是一个旋钮。它是"这台机器自己转着、火还留得住"的最低那一档，
+            // 由求解器反解 T4（见 `OffDesign.CalibrateIdleAuto`），飞行里油门到底就是它。
+            // 以前这里让人填"慢车推力占满油门几成"，等于把结果当输入：填小一点是诈，
+            // 填大一点就把慢车变成"喘振/超温前的高功率档"。
             GUILayout.Space(4f);
-            GUILayout.Label("<b>慢车</b>");
-            if (Slider("慢车推力占满油门", ref _edit.IdleThrustFrac, 0.0f, 0.40f, "P1", "", true)) { }
-            if (_edit.IdleThrustFrac <= 0.0005)
+            GUILayout.Label("<b>慢车（自动）</b>");
+            if (_idleFuel > 1e-6)
             {
-                if (Slider("慢车 N2 目标", ref _edit.IdleN2Pct, 0.30f, 0.95f, "P0", "", true)) { }
-                GUILayout.Label("  按 N2 定：真机慢车 N2 在 55~65%。");
+                GUILayout.Label(string.Format("  慢车 T4 {0:F0} K｜油气比 {1:F4}（贫油下限 {2:F4}）",
+                    _idleT4, _idleFar, 0.0050));
+                GUILayout.Label(string.Format("  最低可用喷油量 {0:F3} kg/s（{1:F0} kg/h）——油门到底就是这一档",
+                    _idleFuel, _idleFuel * 3600.0));
+                GUILayout.Label(string.Format("  折算推力占满油门 {0:P1}（真机 6~8%，这个数由上面的几何与循环算出来）",
+                    _idleFrac));
             }
             else
             {
-                GUILayout.Label("  按推力定：真机 6~8%；填 0 改成按 N2 定。");
-            }
-            GUILayout.Label("  慢车 T4 由核在标定设计常数时反解，飞行里油门 0 就是它。" +
-                            "改这里会连同慢车转速、慢车油耗一起变。");
-            // 慢车"最低可用喷油量"：由求解器在校准设计常数时算出来（见 `DesignConstants.IdleFuelFlow`），
-            // 这里只读不写。它的意义是"油门到底那一档烧多少油"——再少，火留不住，
-            // 转速就会一路往下掉。玩家拿它跟飞行中的实际油耗一比，就知道自己离停车有多近。
-            if (_idleFuel > 1e-6)
-            {
-                GUILayout.Label(string.Format("  最低可用喷油量 {0:F3} kg/s（{1:F0} kg/h）——油门到底就是这一档",
-                    _idleFuel, _idleFuel * 3600.0));
+                GUILayout.Label("  反解失败：先看看判据页有没有 FAIL。慢车点算不出来时不会给你一个假数。");
             }
         }
 

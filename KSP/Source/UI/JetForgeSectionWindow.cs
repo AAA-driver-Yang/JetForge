@@ -32,7 +32,7 @@ namespace JetForge.UI
         private bool _visible;
         private string _status = "";
         /// <summary>1/4 对称开关：开着时每拖一下顶点就按第一象限重新生成四份。</summary>
-        private bool _quarter;
+        private bool _symmetry;   // XY 轴对称（取代原来的 1/4 对称）
 
         private readonly IntakeSectionView _view = new IntakeSectionView();
         /// <summary>数值框里"玩家打到一半"的原文，见 <see cref="Field"/>。</summary>
@@ -106,7 +106,7 @@ namespace JetForge.UI
             if (_view.Draw(canvas, sec))
             {
                 if (sec.Shape == IntakeSectionShape.Circle) sec.Height = sec.Width;
-                if (_quarter && sec.HasPolygon) RefitQuarter(sec);
+                if (_symmetry && sec.HasPolygon) RefitQuarter(sec);
                 _buf.Clear();
                 Changed();
             }
@@ -114,8 +114,8 @@ namespace JetForge.UI
             // ---- 数值 ----
             GUILayout.BeginHorizontal();
             Field("x", "轴向 m", ref sec.X);
-            Field("w", "宽 m", ref sec.Width);
-            Field("h", "高 m", ref sec.Height);
+            Field("w", "宽 m", ref sec.Width, 0.02);
+            Field("h", "高 m", ref sec.Height, 0.02);
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
@@ -170,21 +170,23 @@ namespace JetForge.UI
                     sec.MirrorLeftRight();
                     Apply("已左右翻");
                 }
-                if (GUILayout.Button("1/4 镜像", GUILayout.Width(80f)))
+                if (GUILayout.Button("XY 轴对称", GUILayout.Width(96f)))
                 {
-                    _quarter = true;
-                    if (RefitQuarter(sec)) Apply("已按第一象限生成四象限对称");
-                    else _status = "第一象限里的点不够（至少要 2 个），没动形状";
+                    // 先做一遍：做不成就别把开关打开——以前是先置位再试，
+                    // 失败了开关还亮着，下一次任意拖动都会再拼一次，形状就一点点被抹平。
+                    if (RefitQuarter(sec)) { _symmetry = true; Apply("已按第一象限生成四象限对称"); }
                 }
-                bool q = GUILayout.Toggle(_quarter, " 1/4 对称（拖动时自动镜像）", GUILayout.Width(190f));
-                if (q != _quarter)
+                bool q = GUILayout.Toggle(_symmetry, " XY 轴对称（只编辑第一象限）", GUILayout.Width(186f));
+                if (q != _symmetry)
                 {
-                    _quarter = q;
-                    if (_quarter && !RefitQuarter(sec)) _status = "第一象限里的点不够（至少要 2 个）";
+                    if (!q) { _symmetry = false; _status = "已退出轴对称（形状保留）"; }
+                    else if (RefitQuarter(sec)) { _symmetry = true; Apply("已按第一象限生成四象限对称"); }
+                    else _symmetry = false;   // RefitQuarter 已经把失败原因写进 _status
                 }
+                _view.LockQuarter = _symmetry;
             }
             GUILayout.EndHorizontal();
-            GUILayout.Label("X 轴镜像 = W 取反（上下翻）｜Y 轴镜像 = U 取反（左右翻）｜1/4 = 只编辑第一象限，四份对称生成。");
+            GUILayout.Label("X 轴镜像 = W 取反（上下翻）｜Y 轴镜像 = U 取反（左右翻）｜XY 轴对称 = 只编辑第一象限，四份镜像生成（不对称的形状会被拒绝并说明原因）。");
 
             // ---- 自由多边形 ----
             GUILayout.Space(2f);
@@ -329,23 +331,29 @@ namespace JetForge.UI
         {
             if (!GUILayout.Button(label, GUILayout.Width(84f))) return;
             sec.ApplyPreset(preset);
-            if (_quarter && sec.HasPolygon) RefitQuarter(sec);
+            if (_symmetry && sec.HasPolygon) RefitQuarter(sec);
             Apply("换成 " + label);
         }
 
         /// <summary>
-        /// 1/4 对称：把顶点收回第一象限再生成四份。拖动时顶点下标会变，
+        /// XY 轴对称：把顶点收回第一象限再生成四份。拖动时顶点下标会变，
         /// 所以按"拖完之后那个顶点的位置"重新找回它的新下标，不然松手瞬间会跳到别的点上。
+        /// 形状会走样（梯形这类不对称的）时由 `MirrorQuarter` 回滚并把原因交回来。
         /// </summary>
         private bool RefitQuarter(IntakeSection sec)
         {
-            if (sec == null || !sec.HasPolygon) return false;
+            if (sec == null || !sec.HasPolygon) { _status = "这一截面不是自由多边形"; return false; }
             int keep = _view.Vertex;
             double ku = 0.0, kw = 0.0;
             bool hasKeep = keep >= 0 && keep < sec.Polygon.Count;
             if (hasKeep) { ku = Math.Abs(sec.Polygon[keep].U); kw = Math.Abs(sec.Polygon[keep].W); }
 
-            if (!sec.MirrorQuarter()) return false;
+            string why;
+            if (!sec.MirrorQuarter(out why))
+            {
+                _status = why;
+                return false;
+            }
 
             if (hasKeep)
             {
@@ -371,20 +379,29 @@ namespace JetForge.UI
         /// <summary>
         /// 一格数值输入。原文留在 <c>_buf</c> 里，只有解析成功才写回——
         /// 否则玩家打的 "1." 会被下一帧格式化回去，表现成"怎么也打不进小数点"。
+        ///
+        /// <paramref name="min"/> 是"这一步打字的过程值不算数"的下限：宽/高打到 0 的时候
+        /// **不写回、也不动模型**，只把框标红。以前直接写 0，截面当场退化成一条线，
+        /// 放样出一堆退化三角形，再改回来还得靠撤销——打字打到一半不该毁模型。
         /// </summary>
-        private void Field(string key, string label, ref double value)
+        private void Field(string key, string label, ref double value, double min = double.NegativeInfinity)
         {
             GUILayout.BeginVertical(GUILayout.Width(112f));
             GUILayout.Label(label);
             string cur;
             if (!_buf.TryGetValue(key, out cur)) cur = value.ToString("F3");
+            Color old = GUI.color;
+            bool pending = _buf.ContainsKey(key);
+            if (pending) GUI.color = new Color(1f, 0.72f, 0.35f);   // 还没生效的输入：橙色，模型保持最后合法状态
             string typed = GUILayout.TextField(cur, GUILayout.Width(106f));
+            GUI.color = old;
             if (typed != cur)
             {
                 double v;
                 if (double.TryParse(typed, System.Globalization.NumberStyles.Float,
                                     System.Globalization.CultureInfo.InvariantCulture, out v)
-                    && !double.IsNaN(v) && !double.IsInfinity(v))
+                    && !double.IsNaN(v) && !double.IsInfinity(v)
+                    && v >= min)
                 {
                     value = v;
                     _buf.Remove(key);
@@ -392,6 +409,7 @@ namespace JetForge.UI
                     Changed();
                     return;
                 }
+                // 解析不出（打到一半的 "1." 或 "-"）或者低于下限：留在缓冲里，模型一个数都不动。
                 _buf[key] = typed;
             }
             GUILayout.EndVertical();
