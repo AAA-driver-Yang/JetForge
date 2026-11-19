@@ -904,16 +904,18 @@ namespace JetForge.KSP
         /// 装/拆/改进气道之后要让网格重算。用指纹比而不是每帧重建：
         /// 飞行中每帧扫船是几千个零件的遍历，只该在几十帧一次。
         /// </summary>
-        private void CheckIntakeStamp()
+        private bool CheckIntakeStamp()
         {
-            if (part == null || part.vessel == null) return;
-            if (Time.frameCount % 30 != 0) return;
+            if (part == null || part.vessel == null) return false;
+            if (Time.frameCount % 30 != 0) return false;
             string now = IntakeLink.Stamp(part);
             if (now != _installStamp)
             {
                 _installStamp = now;
                 GridDirty = true;
+                return true;
             }
+            return false;
         }
 
         public void RebuildGrid()
@@ -1290,8 +1292,10 @@ namespace JetForge.KSP
 
             // 时间步先算出来：抹平层要用它，转子滞后也要用它。
             double spoolDt = TimeWarp.fixedDeltaTime;
-            // 装/拆/改了进气道零件 → 性能网格得重算（每 30 帧查一次指纹）。
-            CheckIntakeStamp();
+            // 装/拆/改了进气道零件 → 性能网格与设计常数都得重算（每 30 帧查一次指纹）。
+            // 以前这里只置 GridDirty、没人来重建：装了原版进气道也不喂气，飞行里用的还是
+            // 上飞船那一刻的旧 install，读数自然跟热力图对不上。现在当场重来一遍。
+            if (CheckIntakeStamp()) EnsureReady();
             if (spoolDt <= 0.0 || spoolDt > 1.0) spoolDt = Time.fixedDeltaTime;
 
             // 输入先抹平：高度与马赫是刚体物理解出来的，帧与帧之间有微小振荡，
