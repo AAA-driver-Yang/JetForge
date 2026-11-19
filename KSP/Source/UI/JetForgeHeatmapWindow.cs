@@ -83,7 +83,9 @@ namespace JetForge.UI
             _consts = null;
             if (_design != null)
             {
-                try { _consts = OffDesign.DeriveDesignConstants(_design); }
+                // 常数也按"这一刻接上的进气道"推：设计常数里的设计流量/喉道面积都是进气道给的，
+                // 不传 install 就会推出另一套常数，跟飞行里那套分家。
+                try { _consts = OffDesign.DeriveDesignConstants(_design, target != null ? target.Install : null); }
                 catch { _consts = null; }
             }
             _visible = true;
@@ -141,7 +143,12 @@ namespace JetForge.UI
             try
             {
                 double abFrac = _ab ? 1.0 : 0.0;
-                OffDesignResult r = OffDesign.Solve(_design, alt, mach, _throttle, abFrac, _consts);
+                // 必须带上这一刻接上的进气道。不带的话，这张图算的是"进气道无限供气"的世界，
+                // 而飞行里发动机吃的是被进气道限住的流量——两套数当然对不上
+                // （玩家报的"热力图显示的低、实飞出来高"就是差在这里）。
+                IntakeInstall install = _target != null ? _target.Install : null;
+                OffDesignResult r = OffDesign.Solve(_design, alt, mach, _throttle, abFrac, _consts,
+                                                  24, -1.0, 0.0, 1.0, 0, install);
                 bool ok = r != null && r.Ok && r.NetThrust > 1.0;
                 _ok[k] = ok;
                 _thrust[k] = ok ? r.NetThrust : 0.0;
@@ -203,7 +210,13 @@ namespace JetForge.UI
         private string Sig()
         {
             if (_design == null) return "";
-            try { return DesignSignature.Of(_design); } catch { return ""; }
+            string s = "";
+            try { s = DesignSignature.Of(_design); } catch { s = ""; }
+            // 进气道换了，这张图整张都该作废——它是(高度,马赫)平面上的推力，
+            // 而进气道决定的就是"每个点上还能不能吃到那么多气"。
+            IntakeInstall install = _target != null ? _target.Install : null;
+            if (install != null) s += "|I" + install.Signature;
+            return s;
         }
 
         private double[] AltNodes()
