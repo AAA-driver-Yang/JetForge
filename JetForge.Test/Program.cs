@@ -7314,6 +7314,23 @@ namespace JetForge.Test
                     d2.SignedArea > 0.0 && tz.SignedArea > 0.0 && ln.SignedArea > 0.0 && br.SignedArea > 0.0, true);
                 Expect("双凸透镜端点不重复（2n−2 个顶点）", ln.Polygon != null && ln.Polygon.Count == 26, true);
 
+                // 玩家报的"有些预设直接用模型就异常、Y 轴镜像之后反而正常"：
+                // 四个手写预设逐个验——绕向必须是逆时针、轮廓必须是凸的（不自交、不拧麻花），
+                // 再各镜像一次，结论不许变。3D 网格按"环 0 是逆时针"求法线与三角绕序，
+                // 这两条一破，画面上就是面朝里、被背面剔除，看着像模型坏了。
+                SectionPreset[] handwritten = { SectionPreset.Diamond, SectionPreset.Trapezoid,
+                                                SectionPreset.Lens, SectionPreset.Barrel };
+                for (int i = 0; i < handwritten.Length; i++)
+                {
+                    IntakeSection pc = new IntakeSection(0.50, 0.80, 0.70);
+                    pc.ApplyPreset(handwritten[i]);
+                    Expect("预设 " + handwritten[i] + "：轮廓凸且逆时针", PolyConvexCcw(pc), true);
+                    pc.MirrorUpDown();
+                    Expect("预设 " + handwritten[i] + "：X 轴镜像后仍凸且逆时针", PolyConvexCcw(pc), true);
+                    pc.MirrorLeftRight();
+                    Expect("预设 " + handwritten[i] + "：Y 轴镜像后仍凸且逆时针", PolyConvexCcw(pc), true);
+                }
+
                 // 镜像：X 轴翻 W 取反、Y 轴翻 U 取反，面积必须不变（翻错方向会把鞋带算成负的）。
                 // 用不对称的多边形验方向：拿菱形试是白试——菱形自己就上下对称，翻完看不出变化。
                 IntakeSection m = new IntakeSection(0.5, 0.8, 0.6);
@@ -7377,6 +7394,29 @@ namespace JetForge.Test
                 if (Math.Abs(Math.Abs(s.Polygon[i].U) - 1.0) < 1e-6) endW = Math.Max(endW, w);
             }
             return maxW > 0.2 && endW < 0.2 * maxW;
+        }
+
+        /// <summary>
+        /// 轮廓是不是"凸 + 逆时针"。
+        ///
+        /// 凸：相邻三点的叉乘同号（不自交、不拧麻花）；逆时针：叉乘为正。
+        /// 这两个性质一破，放样网格的环就不是"绕一圈"，法线与三角绕序全跟着错——
+        /// 玩家看到的是"模型异常"，而 Y 轴镜像恰好把绕向翻回来，于是"镜像一下就好了"。
+        /// </summary>
+        private static bool PolyConvexCcw(IntakeSection s)
+        {
+            if (!s.HasPolygon || s.Polygon.Count < 3) return false;
+            if (s.SignedArea <= 0.0) return false;
+            int n = s.Polygon.Count;
+            for (int i = 0; i < n; i++)
+            {
+                SectionPoint a = s.Polygon[i];
+                SectionPoint b = s.Polygon[(i + 1) % n];
+                SectionPoint c = s.Polygon[(i + 2) % n];
+                double cross = (b.U - a.U) * (c.W - b.W) - (b.W - a.W) * (c.U - b.U);
+                if (cross <= 1e-9) return false;
+            }
+            return true;
         }
 
         /// <summary>鼓形：同一高度上，中间那行的横向跨度要大于中间那列的竖向跨度。</summary>
