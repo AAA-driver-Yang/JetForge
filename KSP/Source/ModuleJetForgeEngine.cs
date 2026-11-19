@@ -471,6 +471,10 @@ namespace JetForge.KSP
             base.OnStart(state);
             if (Design == null) Design = new EngineDesignData();
             if (SimpleCfg == null) SimpleCfg = new SimpleDesign();
+            // RealFuels 在场时，燃料名与热值必须在这一帧就定下来：热值进物理（同样 T4 的油量）、
+            // 资源名进原版那层（不然烧的是瓶里没有的东西）。没有 RealFuels 就什么都不动。
+            RealFuelsSupport.Initialize();
+            RealFuelsSupport.ApplyTo(part);
             EnsureReady();
             // 硬依赖：Waterfall（羽流）+ RSE（干态声音）。缺了不崩，但要说清楚缺什么。
             Dependencies.LogOnce();

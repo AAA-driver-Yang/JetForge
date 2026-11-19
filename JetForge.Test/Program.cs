@@ -403,8 +403,113 @@ namespace JetForge.Test
             RunVariableGeometryCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 77 段 燃料目录与过载损伤：换油换热值、加强系统增重换抗 g ==");
+            RunFuelAndGLimitCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
+        }
+
+        /// <summary>
+        /// 第 77 段：燃料目录（换油换热值）与过载损伤（开关 + 加强系统的重量代价）。
+        ///
+        /// 这两件事的共同点是"改一个数，别处全跟着变"：热值一变，同样 T4 要的油量就变；
+        /// 加强系统一打开，过载门槛上去了、重量也得上去。所以断言都成对写——
+        /// 只验"变大了"不够，还要验"变得对"（按比例）。
+        /// </summary>
+        private static void RunFuelAndGLimitCases()
+        {
+            // ---------- 燃料目录 ----------
+            FuelSpec kero, hyd;
+            ExpectTrue("认得煤油", FuelCatalog.TryGet("Kerosene", out kero));
+            ExpectTrue("认得液氢", FuelCatalog.TryGet("LqdHydrogen", out hyd));
+            Check("煤油热值 43 MJ/kg", kero.Lhv / 1e6, 43.0, 0.5, "MJ/kg");
+            Check("液氢热值 120 MJ/kg", hyd.Lhv / 1e6, 120.0, 0.5, "MJ/kg");
+            FuelSpec dummy;
+            Expect("不认识的名字老实返回 false", FuelCatalog.TryGet("Unobtanium", out dummy), false);
+
+            bool recognised;
+            FuelSpec picked = FuelCatalog.Pick(new List<string> { "LqdHydrogen", "Kerosene" }, out recognised);
+            Expect("两种都有时先挑煤油（喷气机不该默认烧液氢）", picked.Name, "Kerosene");
+            ExpectTrue("认出来的燃料名要标记成已识别", recognised);
+            picked = FuelCatalog.Pick(new List<string> { "LqdHydrogen" }, out recognised);
+            Expect("只有液氢时就烧液氢", picked.Name, "LqdHydrogen");
+            picked = FuelCatalog.Pick(new List<string>(), out recognised);
+            Expect("一个都没有就退回原版燃料", picked.Name, FuelCatalog.StockName);
+            Expect("退回来时不算识别成功", recognised, false);
+
+            // 单位换算：RealFuels 按体积装油，煤油 0.80 kg/L → 0.8 kg/s 正好 1 L/s
+            Check("煤油：0.8 kg/s = 1 单位/s", FuelCatalog.UnitsPerSecond(kero, 0.8), 1.0, 0.5, "单位/s");
+            Check("单位换回质量要能对上", FuelCatalog.KgPerSecond(kero, 1.0), 0.8, 0.5, "kg/s");
+
+            // ---------- 热值真的进物理 ----------
+            EngineDesignData d = Presets.Build("J79");
+            double keep = Gas.Lhv;
+            try
+            {
+                Gas.Lhv = Gas.LhvJetBaseline;
+                CycleResult asKero = Cycle.SolveDesignPoint(d);
+                Gas.Lhv = hyd.Lhv;
+                CycleResult asHyd = Cycle.SolveDesignPoint(d);
+                ExpectTrue("换燃料后设计点还解得出", asHyd.Ok);
+                // 同一个 T4 需要的油量 ≈ 反比于热值（温升/热值是线性的）
+                double ratio = asHyd.FuelFlow / Math.Max(asKero.FuelFlow, 1e-9);
+                Check("液氢的油量约为煤油的 43/120", ratio, Gas.LhvJetBaseline / hyd.Lhv, 6.0, "×");
+            }
+            finally { Gas.Lhv = keep; }
+
+            // ---------- 过载损伤：开关与加强 ----------
+            EngineDesignData g = Presets.Build("J79");
+            g.GDamage = true; g.GReinforce = 0.0;
+            FailureLimits baseLim = Defects.For(g, null);
+            ExpectTrue("缺省是开着的", baseLim.GDamageEnabled);
+            Check("加强 0 时门槛就是基准值", baseLim.GBreak, 6.5 + 5.5 * Q(g, null), 1.0, "g");
+
+            g.GReinforce = 1.0;
+            FailureLimits strong = Defects.For(g, null);
+            Check("满加强：门槛翻倍", strong.GBreak / baseLim.GBreak, 2.0, 1.0, "×");
+            Check("满加强：应变额度也跟着翻", strong.GBreakStrain / baseLim.GBreakStrain, 2.0, 1.0, "×");
+
+            g.GDamage = false;
+            FailureLimits off = Defects.For(g, null);
+            Expect("关掉之后标记为不计", off.GDamageEnabled, false);
+
+            // 关掉之后飞十个 g 也不该攒应变（造例：直接用 Step 顶过去）
+            DefectRuntime rt = new DefectRuntime();
+            Defects.Configure(rt, off);
+            for (int i = 0; i < 40; i++) Defects.Step(new Defects.Risk(), rt, 0.1, 1.0, 900.0, 1800.0, 0.02, 1000.0, 12.0, false);
+            Check("过载损伤关掉：12 g 飞 4 秒不攒应变", rt.GStrain, 0.0, 1.0, "g·s");
+            Expect("关掉之后也炸不了", rt.Failed, false);
+
+            rt = new DefectRuntime();
+            Defects.Configure(rt, baseLim);
+            for (int i = 0; i < 40; i++) Defects.Step(new Defects.Risk(), rt, 0.1, 1.0, 900.0, 1800.0, 0.02, 1000.0, 12.0, false);
+            ExpectTrue("开着的时候 12 g 飞 4 秒必须攒出应变", rt.GStrain > 0.0);
+
+            // ---------- 加强系统的重量代价 ----------
+            EngineDesignData m0 = Presets.Build("J79"); m0.GReinforce = 0.0;
+            EngineDesignData m1 = Presets.Build("J79"); m1.GReinforce = 1.0;
+            MassBreakdown b0 = MassCost.Estimate(m0);
+            MassBreakdown b1 = MassCost.Estimate(m1);
+            ExpectTrue("满加强会变重", b1.TotalDry > b0.TotalDry);
+            double gain = (b1.TotalDry - b0.TotalDry) / Math.Max(b0.TotalDry, 1.0);
+            ExpectTrue("变重的幅度在 5%~15%（不是白送的强度）", gain > 0.05 && gain < 0.15);
+        }
+
+        /// <summary>第 77 段用的小工具：把 <see cref="Defects.For"/> 里那个 q 重算一遍，好对门槛。</summary>
+        private static double Q(EngineDesignData d, CheckReport rep)
+        {
+            double robust = 1.0;
+            if (rep != null)
+            {
+                Defects.Risk rk = Defects.Read(rep.Findings);
+                robust = 1.0 - Math.Max(rk.Surge, Math.Max(rk.OverTemp, rk.Overspeed));
+            }
+            robust = Math.Min(Math.Max(robust, 0.0), 1.0);
+            double years = d != null && d.Tech != null ? (d.Tech.Year - 1950.0) / 50.0 : 0.5;
+            years = Math.Min(Math.Max(years, 0.0), 1.0);
+            return Math.Min(Math.Max(0.70 * robust + 0.30 * years, 0.0), 1.0);
         }
 
         /// <summary>
@@ -761,7 +866,13 @@ namespace JetForge.Test
                    Math.Abs(at16.Tpr - at0.Tpr) > 1e-3, true);
             Check("ToSolution 的捕获面积与合计一致", at16.CaptureArea, ins2.CaptureArea, 0.5, "m²");
             Expect("ToSolution 的 LegacyMassFlow 为正", at0.LegacyMassFlow > 0.0, true);
-            Check("LegacyMassFlow 与可用流量同量级", at0.LegacyMassFlow, at0.AvailableMassFlow, 25.0, "kg/s");
+            // 以前这条比"可用流量"（两件的喉道能力之和），那等于把"两件各喂饱一次"当成了正确行为。
+            // 正确口径：多件共喂一台发动机，设计点流量就是**一件**的量，多出来的溢流。
+            Check("多件的设计点流量不重复计入（等同单件）", at0.LegacyMassFlow,
+                  ins1.ToSolution(0.0, 0.0).LegacyMassFlow, 2.0, "kg/s");
+            Check("多件的摄取量与单件同量级（不是两件相加）", at0.CapturedMassFlow,
+                  ins1.ToSolution(0.0, 0.0).CapturedMassFlow, 5.0, "kg/s");
+            Expect("多件时确实溢流了（多出来的气进不了发动机）", at0.SpillageMassFlow > 0.0, true);
 
             // ---- ⑥ 存档往返（零件与整机共用一份键名）----
             IntakeSpec src = new IntakeSpec();

@@ -85,6 +85,7 @@
     <Compile Include="..\KSP\Source\Core\Intake\IntakeInstall.cs" Link="Core\Intake\IntakeInstall.cs" />
     <Compile Include="..\KSP\Source\Core\Intake\StockIntakeBridge.cs" Link="Core\Intake\StockIntakeBridge.cs" />
     <Compile Include="..\KSP\Source\Core\Intake\Shock.cs" Link="Core\Intake\Shock.cs" />
+    <Compile Include="..\KSP\Source\Core\Compatibility\FuelCatalog.cs" Link="Core\Compatibility\FuelCatalog.cs" />
     <!-- 运行时状态审计：核对"结果自己跟自己对得上吗"，不重算物理。 -->
     <Compile Include="..\KSP\Source\Core\Diagnostics\StateAudit.cs" Link="Core\Diagnostics\StateAudit.cs" />
     <Compile Include="..\KSP\Source\Core\Diagnostics\FaultBook.cs" Link="Core\Diagnostics\FaultBook.cs" />

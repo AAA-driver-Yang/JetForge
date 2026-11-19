@@ -1284,6 +1284,31 @@ namespace JetForge.Diagnostics
                     Math.Abs(i0.FuelFlow - ci.IdleFuelFlow) <= Math.Max(ci.IdleFuelFlow * 0.05, 1e-5) ? "True" : "False",
                     (frac > 0.01 && frac < 0.30) ? "True" : "False"));
 
+                // 燃料口径：没有 RealFuels 时必须是原版煤油数，装了则按它的燃料热值。
+                Log(string.Format("  燃料：{0}", JetForge.KSP.RealFuelsSupport.Describe()));
+                Log(string.Format("  断言：热值口径一致 {0}",
+                    Math.Abs(JetForge.Core.Gas.LhvJet - JetForge.KSP.RealFuelsSupport.Current.Lhv) < 1.0e4 * Math.Max(1.0, JetForge.Core.Gas.LhvJet / 4.3e7) ? "True" : "False"));
+
+                // 结构：过载开关与加强系统的门槛/重量成对变化（增重换抗 g）。
+                {
+                    JetForge.Core.EngineDesignData sd = JetForge.Core.Presets.Build("J79");
+                    sd.GDamage = true; sd.GReinforce = 0.0;
+                    JetForge.Core.FailureLimits lo = JetForge.Core.Defects.For(sd, null);
+                    JetForge.Core.MassBreakdown ml = JetForge.Core.MassCost.Estimate(sd);
+                    sd.GReinforce = 1.0;
+                    JetForge.Core.FailureLimits hi = JetForge.Core.Defects.For(sd, null);
+                    JetForge.Core.MassBreakdown mh = JetForge.Core.MassCost.Estimate(sd);
+                    sd.GDamage = false;
+                    JetForge.Core.FailureLimits off = JetForge.Core.Defects.For(sd, null);
+                    Log(string.Format("  结构：过载损伤 {0}｜门槛 {1:F1} g → 加强满配 {2:F1} g｜干重 {3:F0} → {4:F0} kg（+{5:P1}）",
+                        off.GDamageEnabled ? "开" : "关", lo.GBreak, hi.GBreak, ml.TotalDry, mh.TotalDry,
+                        (mh.TotalDry - ml.TotalDry) / System.Math.Max(ml.TotalDry, 1.0)));
+                    Log(string.Format("  断言：加强抬门槛 {0}｜加强增重 {1}｜关掉后标记为不计 {2}",
+                        hi.GBreak > lo.GBreak * 1.5 ? "True" : "False",
+                        mh.TotalDry > ml.TotalDry ? "True" : "False",
+                        off.GDamageEnabled ? "False" : "True"));
+                }
+
                 // 可燃窗口：贫油 0.005、富油按设计点拉开 1.9 倍（地板 0.040）。
                 Log(string.Format("  可燃窗口：贫油 {0:F4}｜富油 {1:F4}｜慢车油气比 {2:F4}",
                     ci.LeanFar, ci.RichFar, ci.IdleFar));

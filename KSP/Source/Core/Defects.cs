@@ -100,6 +100,11 @@ namespace JetForge.Core
         public double BurnSeconds;
         /// <summary>持续超速多少秒算叶盘爆裂。</summary>
         public double SpeedSeconds;
+        /// <summary>过载损伤开不开。关掉之后 <see cref="GBreak"/> 完全不计（不是调到无穷大——
+        /// 无穷大会让"最差门槛"那行读数永远正常，看着像其实在计）。</summary>
+        public bool GDamageEnabled;
+        /// <summary>加强系统的比例（0~1），用于读数里说明这门槛为什么变高了。</summary>
+        public double GReinforce;
         /// <summary>这套门槛是怎么来的，一行字。</summary>
         public string Basis;
 
@@ -113,6 +118,8 @@ namespace JetForge.Core
                 f.GBreakStrain = 1.2;
                 f.BurnSeconds = 20.0;
                 f.SpeedSeconds = 25.0;
+                f.GDamageEnabled = true;
+                f.GReinforce = 0.0;
                 f.Basis = "缺省门槛";
                 return f;
             }
@@ -271,13 +278,18 @@ namespace JetForge.Core
 
             FailureLimits f = new FailureLimits();
             f.SurgeEvents = (int)Math.Round(3.0 + 10.0 * q);
-            f.GBreak = 6.5 + 5.5 * q;
+            f.GDamageEnabled = d == null || d.GDamage;
+            double reinforce = d != null ? Math.Min(Math.Max(d.GReinforce, 0.0), 1.0) : 0.0;
+            f.GReinforce = reinforce;
+            f.GBreak = (6.5 + 5.5 * q) * (1.0 + 1.0 * reinforce);
             f.GBreakStrain = f.GBreak * 0.15;
             f.BurnSeconds = 8.0 + 32.0 * q;
             f.SpeedSeconds = 10.0 + 40.0 * q;
-            f.Basis = string.Format("裕度 {0:P0}｜年代 {1:F0} → 喘振 {2} 次、过载 {3:F1} g、烧穿 {4:F0} s、超速 {5:F0} s",
+            f.Basis = string.Format("裕度 {0:P0}｜年代 {1:F0} → 喘振 {2} 次、过载 {3:F1} g{4}、烧穿 {5:F0} s、超速 {6:F0} s",
                                     robust, d != null && d.Tech != null ? d.Tech.Year : 1960.0,
-                                    f.SurgeEvents, f.GBreak, f.BurnSeconds, f.SpeedSeconds);
+                                    f.SurgeEvents, f.GBreak,
+                                    f.GDamageEnabled ? (reinforce > 0.001 ? string.Format("（已加强 {0:P0}）", reinforce) : "") : "（过载损伤已关）",
+                                    f.BurnSeconds, f.SpeedSeconds);
             return f;
         }
 
@@ -448,7 +460,9 @@ namespace JetForge.Core
             FailureLimits lim = rt.Limits;
 
             if (gLoad > rt.GPeak) rt.GPeak = gLoad;
-            if (gLoad > lim.GBreak) rt.GStrain += (gLoad - lim.GBreak) * sdt;
+            // 过载损伤关掉时连应变都不攒：不然关掉开关只是"现在不炸"，
+            // 累积量还挂在存档里，重新打开就立刻炸——那叫请假不叫做完。
+            if (lim.GDamageEnabled && gLoad > lim.GBreak) rt.GStrain += (gLoad - lim.GBreak) * sdt;
 
             if (rt.Damage >= 1.0 && t4Limit > 0.0 && t4 > t4Limit) rt.BurnSeconds += sdt;
             if (risk.Overspeed > 0.50) rt.SpeedSeconds += sdt;

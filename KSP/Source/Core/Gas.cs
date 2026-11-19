@@ -12,7 +12,21 @@ namespace JetForge.Core
         public const double G0 = 9.80665;
         public const double CpAir = 1004.5;
         public const double GammaAir = 1.4;
-        public const double LhvJet = 43.0e6; // J/kg
+        public const double LhvJetBaseline = 43.0e6; // J/kg —— 煤油，全项目的缺省热值
+
+        /// <summary>
+        /// 当前燃料的低热值（J/kg）。
+        ///
+        /// 这是一个**可变量**而不是常量：装 RealFuels 时燃料可能换成液氢（120 MJ/kg）
+        /// 或甲烷（50 MJ/kg），同一个油气比烧出来的温升差两三倍。热量一变，
+        /// "要多少公斤油才能把 T4 顶到设计值"就得跟着变——那不是调参，是能量守恒。
+        /// 没装 RealFuels 时它永远等于 <see cref="LhvJetBaseline"/>，所以老口径逐位不变。
+        ///
+        /// 保留 `LhvJet` 这个属性名是为了不动那十几个调用点（它们本来就只做乘除）。
+        /// </summary>
+        public static double Lhv = LhvJetBaseline;
+
+        public static double LhvJet { get { return Lhv; } }
         public const double NprCrit = 1.893; // 收敛喷管临界压比 (γ=1.4)
         public const double T0 = 288.15;
         public const double P0 = 101325.0;
