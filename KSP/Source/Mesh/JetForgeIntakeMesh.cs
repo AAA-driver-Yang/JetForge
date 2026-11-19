@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using JetForge.Core;
 using UnityEngine;
@@ -195,8 +195,11 @@ namespace JetForge
                 MeshFilter mf = go.GetComponent<MeshFilter>();
                 if (mf == null) mf = go.AddComponent<MeshFilter>();
                 if (mf.sharedMesh != null && mf.sharedMesh.name.StartsWith("JetForgeIntake"))
-                    UnityEngine.Object.Destroy(mf.sharedMesh);
+                    MeshRetire.Retire(mf.sharedMesh);
                 mf.sharedMesh = mesh;
+                // 与机身网格同一套归属章：ALT 复制/对称克隆出来的件会共用原件那份
+                // Mesh 实例，名字里带上自己的 instanceID，自愈那边才判得出"这是借来的"。
+                try { mesh.name = IntakeVisualName + "#" + part.GetInstanceID(); } catch (Exception) { }
 
                 MeshRenderer mr2 = go.GetComponent<MeshRenderer>();
                 if (mr2 == null) mr2 = go.AddComponent<MeshRenderer>();

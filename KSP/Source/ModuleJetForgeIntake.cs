@@ -151,7 +151,12 @@ namespace JetForge.KSP
             Spec.BetaDeg = Math.Min(Math.Max(beta, -20.0), 20.0);
         }
 
-        public void FixedUpdate()
+        /// <summary>
+        /// KSP 的 PartModule 不是 MonoBehaviour：Unity 的 FixedUpdate 根本不会被调到，
+        /// 要按 KSP 反射的那套名字写 OnFixedUpdate，否则迎角侧滑永远停在 0（那正是本文件
+        /// 之前那个方法名的问题）。
+        /// </summary>
+        public override void OnFixedUpdate()
         {
             UpdateFlightAngles();
             // 每 15 帧比一次指纹：迎角侧滑每帧都在改 Spec，但它们不在指纹里，
@@ -159,6 +164,20 @@ namespace JetForge.KSP
             if (++_stampAge < 15) return;
             _stampAge = 0;
             RefreshIfNeeded();
+        }
+
+        /// <summary>
+        /// 编辑器兜底：ALT 复制 / 对称放置出来的新件会**共用原件那一份网格**（克隆零件时
+        /// MeshFilter 直接抄了同一个 Mesh 实例），或者干脆没有我们的节点。
+        /// 每 0.5 s 看一眼——节点不在、或者手里那份是借来的，就补建一份自己的。
+        /// 只在编辑器里做（飞行中零件不会凭空复制，没必要每架飞机每秒查一遍）。
+        /// </summary>
+        public override void OnUpdate()
+        {
+            if (part == null || !HighLogic.LoadedSceneIsEditor) return;
+            Transform vis = part.FindModelTransform(JetForgeMeshBuilder.IntakeVisualName);
+            if (vis != null && JetForgeMeshBuilder.OwnsVisual(part, vis, JetForgeMeshBuilder.IntakeVisualName)) return;
+            RefreshMesh();
         }
 
         /// <summary>

@@ -50,6 +50,38 @@ namespace JetForge.KSP
         /// <summary>现在这具外形是按哪套设计建的（指纹）。对不上就重建，见 RefreshPartMeshIfNeeded。</summary>
         private string _meshSig;
 
+        /// <summary>外形自愈的节流计时（见 OnUpdate）。</summary>
+        private double _healTimer;
+
+        /// <summary>
+        /// 编辑器里的兜底自愈（KSP 会按名字反射调用 OnUpdate 的 PartModule 方法）。
+        ///
+        /// 为什么需要它：ALT 复制零件、对称放置零件，KSP 是**克隆整个零件**——新件既不会
+        /// 再走一次我们的 OnStart（有些路径会，有些不会），而且它跟原来那件**共用同一份网格**。
+        /// 靠"设计变了才重建"这套判断兜不住"我的网格节点没了"这种状态，玩家看到的就是
+        /// 一个透明零件，只有重读载具才恢复。
+        ///
+        /// 这里的成本压到最低：先看一眼自己的节点在不在，在就直接返回；只有当它不在、
+        /// 或者指纹对不上时才算指纹、才重建。
+        /// </summary>
+        public override void OnUpdate()
+        {
+            if (part == null) return;
+            if (!HighLogic.LoadedSceneIsEditor && !HighLogic.LoadedSceneIsFlight) return;
+            _healTimer -= TimeWarp.deltaTime;
+            if (_healTimer > 0.0) return;
+            _healTimer = 0.5;
+
+            Transform vis = part.FindModelTransform(JetForgeMeshBuilder.VisualObjectName);
+            if (vis != null && _meshSig != null && JetForgeMeshBuilder.OwnsVisual(part, vis, JetForgeMeshBuilder.VisualObjectName)) return;
+
+            // 走到这里有两种情况：外形节点没了，或者手里那份网格是**从别人那儿继承来的**
+            // （ALT 复制/对称克隆共用同一个 Mesh 实例，名字里盖的不是我的 instanceID）。
+            // 后者必须强制重建一份自己的，否则原件一重建，这件的网格就跟着变透明。
+            _meshSig = null;
+            RefreshPartMeshIfNeeded();
+        }
+
         /// <summary>
         /// 设计指纹的短打印形式。指纹本身是整个设计对象的逐字段文本（几千字符），
         /// 直接写进日志会把 KSP.log 灌满，而调试要看的是"两台是不是同一套"，一个 8 位哈希就够。

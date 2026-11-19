@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using JetForge.Core;
@@ -410,7 +410,8 @@ namespace JetForge
                 ps.Sig = sig;
                 MeshFilter mf = t.GetComponent<MeshFilter>();
                 if (mf == null) mf = t.gameObject.AddComponent<MeshFilter>();
-                if (mf.sharedMesh != null) UnityEngine.Object.Destroy(mf.sharedMesh);
+                // 旧网格可能正被 ALT 复制/对称件共用，不能立刻销毁（见 MeshRetire 的注释）
+                if (mf.sharedMesh != null) MeshRetire.Retire(mf.sharedMesh);
                 mf.sharedMesh = BuildPetals(d, false, openFrac, pitchDeg, yawDeg);
             }
             catch (Exception ex)
@@ -1619,8 +1620,16 @@ namespace JetForge
                 MeshFilter mf = go.GetComponent<MeshFilter>();
                 if (mf == null) mf = go.AddComponent<MeshFilter>();
                 if (mf.sharedMesh != null && mf.sharedMesh.name.StartsWith("JetForgeBody"))
-                    UnityEngine.Object.Destroy(mf.sharedMesh);
+                        MeshRetire.Retire(mf.sharedMesh);
                 mf.sharedMesh = mesh;
+                // 给这份网格盖个章："这是哪一件的"。
+                //
+                // ALT 复制 / 对称放置出来的是**克隆零件**，克隆的那一份 MeshFilter 直接
+                // 引用了原来那件的 Mesh 实例（同一个对象）。于是"我这份外形其实是别人的"
+                // 这件事在场景里没有任何痕迹可查——以前只能靠重建一遍碰运气。
+                // 名字里带上自己的 instanceID 之后，谁在借谁的网格一眼就能判出来，
+                // OnUpdate 里那个自愈就能准确地在"借来的"时候重建一份自己的。
+                try { mesh.name = VisualName + "#" + part.GetInstanceID(); } catch (System.Exception) { }
                 MeshRenderer mr2 = go.GetComponent<MeshRenderer>();
                 if (mr2 == null) mr2 = go.AddComponent<MeshRenderer>();
                 if (mr2.sharedMaterial == null) mr2.sharedMaterials = PickMaterials(part);
@@ -1734,6 +1743,11 @@ namespace JetForge
         {
             Transform host = HostFor(part);
             if (host == null) return;
+            // 先把话说死：**自家外形不在、或者三角面是 0，就不许关原版。**
+            // 否则任何一次建网格失败（最典型的是 ALT 复制/对称放置出来的新件，
+            // 它的网格是共享的、可能已经被另一边重建时退役掉）都会把零件变成
+            // "原版关了、自家的还没有"——玩家看到的就是一整个透明零件。
+            if (!HasOurVisual(host)) return;
             foreach (MeshRenderer r in host.GetComponentsInChildren<MeshRenderer>(true))
             {
                 if (r == null) continue;
@@ -1741,6 +1755,44 @@ namespace JetForge
                 if (r.gameObject.name != null && r.gameObject.name.StartsWith("JetForge")) continue;
                 r.enabled = false;
             }
+        }
+
+        /// <summary>把原版渲染器放回来（自家外形建失败时的退路：宁可看见占位模型，也别看见空气）。</summary>
+        public static void ShowOriginals(Part part)
+        {
+            Transform host = HostFor(part);
+            if (host == null) return;
+            foreach (MeshRenderer r in host.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (r == null) continue;
+                if (r.gameObject.name != null && r.gameObject.name.StartsWith("JetForge")) continue;
+                r.enabled = true;
+            }
+        }
+
+        /// <summary>host 底下有没有"我们建出来的、真有三角面的"外形。</summary>
+        public static bool HasOurVisual(Transform host)
+        {
+            if (host == null) return false;
+            foreach (MeshFilter mf in host.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.sharedMesh == null) continue;
+                string n = mf.gameObject.name;
+                if (n != null && n.StartsWith("JetForge") && mf.sharedMesh.vertexCount > 0) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 这一件手里的外形是不是**它自己的**（不是从 ALT 复制/对称克隆那边继承来的共享网格）。
+        /// 判据是网格名字里盖的那个 instanceID 章，见 RefreshPartMesh。
+        /// </summary>
+        public static bool OwnsVisual(Part part, Transform t, string baseName)
+        {
+            if (part == null || t == null || baseName == null) return false;
+            MeshFilter mf = t.GetComponent<MeshFilter>();
+            if (mf == null || mf.sharedMesh == null || mf.sharedMesh.vertexCount == 0) return false;
+            return mf.sharedMesh.name == (baseName + "#" + part.GetInstanceID());
         }
 
         // ---------- 材质 ----------
