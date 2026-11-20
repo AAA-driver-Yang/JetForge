@@ -653,6 +653,21 @@ namespace JetForge.UI
                 GUILayout.Label("    没有静子：低转速会诚实地报「已越过喘振线」，这是模型在说真话。");
             else if (!vigvOn)
                 GUILayout.Label("    这台机器用不上它：离心级或级数 < 4，真机也没有这套作动机构。");
+
+            bool bleedOn = c.Bleed && c.Stages >= 4 && c.Kind == CompressorKind.Axial;
+            c.Bleed = GUILayout.Toggle(c.Bleed, "  中间级放气（低转速从流道中段抽走一截）", GUILayout.Width(300f));
+            if (!c.Bleed)
+                GUILayout.Label("    不放气：核心流量多一点、推力大一点。");
+            else if (!bleedOn)
+                GUILayout.Label("    这台机器用不上它：离心级或级数 < 4，没有中间级可抽。");
+            else if (c.BleedFrac > 1e-6)
+                Slider("  放气比例", ref c.BleedFrac, 0.01f, 0.25f, "F3", "", false);
+            else
+            {
+                GUILayout.Label("    自动：低于 92% 转速开阀，最多抽 12%；设计点一分不放。");
+                GUILayout.Label("    注意：本模型把压气机当一个整体，抽走的气只减核心流量（推力变小），");
+                GUILayout.Label("    还看不到逐级放气对喘振裕度的好处——那要等逐级求解。");
+            }
             DrawCompStages(c);
         }
 

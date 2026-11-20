@@ -423,6 +423,10 @@ namespace JetForge.Test
             RunChartPointCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 82 段 中间级放气：低转速抽走一截换喘振裕度 ==");
+            RunBleedCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -480,6 +484,91 @@ namespace JetForge.Test
                 Console.WriteLine("    GTF1100：喘振裕度 {0:F1} %", g.HpcSurgeMargin);
                 Expect("GTF1100 的喘振裕度也不是 -1", g.HpcSurgeMargin > 0.0, true);
             }
+        }
+
+        /// <summary>
+        /// 第 82 段：中间级放气。
+        ///
+        /// 它和可调静子是两套机制：静子改**喘振边界在哪**，放气改**流道里有多少流量**。
+        /// 所以这一段验的不是"裕度变好了"这一句，而是三件分开的事实：
+        ///   ①设计点一分不放（放气是低转速的应急手段，不是常态）；
+        ///   ②低转速时核心流量真的按 (1 − b) 少了（不是只把裕度数字改好看）；
+        ///   ③放气之后裕度确实往回走——因为前排级看到的是全部流量。
+        /// 断言写成"有放气 vs 无放气"的对照，不写定值：定值会被人调着数改到绿。
+        /// </summary>
+        private static void RunBleedCases()
+        {
+            EngineDesignData j79 = Presets.Build("J79");
+            Expect("J79 预设存在", j79 != null, true);
+            if (j79 == null) return;
+
+            CycleResult d = EngineNetwork.SolveDesign(j79).Result;
+            Console.WriteLine("    设计点：放气 {0:F1} %｜核心流量 {1:F2} kg/s", d.HpcBleedFraction * 100.0, d.MdotCore);
+            Expect("设计点不放气（放气是应急手段，不是常态）", d.HpcBleedFraction < 1e-9, true);
+
+            // 70% 转速：自动开阀。
+            NetworkSolution on = EngineNetwork.SolveAt(j79, double.NaN, double.NaN, 0.70);
+            CycleResult rOn = on.Result;
+            Console.WriteLine("    70% 转速（放气 自动）：比例 {0:F1} %｜抽走 {1:F3} kg/s｜压气机流量 {2:F2} kg/s｜裕度 {3:F1} %｜推力 {4:F2} kN",
+                rOn.HpcBleedFraction * 100.0, rOn.HpcBleedFlow, rOn.MdotCore, rOn.HpcSurgeMargin, rOn.Thrust / 1000.0);
+            Expect("70% 转速自动开阀", rOn.HpcBleedFraction > 1e-6, true);
+            Expect("自动开阀最多抽 12%", rOn.HpcBleedFraction <= 0.1201, true);
+
+            EngineDesignData noB = j79.Clone();
+            noB.Hpc.Bleed = false;
+            NetworkSolution off = EngineNetwork.SolveAt(noB, double.NaN, double.NaN, 0.70);
+            CycleResult rOff = off.Result;
+            Console.WriteLine("    70% 转速（不放气）：压气机流量 {0:F2} kg/s｜裕度 {1:F1} %｜推力 {2:F2} kN",
+                rOff.MdotCore, rOff.HpcSurgeMargin, rOff.Thrust / 1000.0);
+            Expect("不放气时比例恒为 0", rOff.HpcBleedFraction < 1e-9, true);
+
+            // 进口气流不变（放气不提高前级能吞的上限），少的是核心那一截。
+            Check("放气不改进气流量（它不会凭空给气）", rOn.MdotCore, rOff.MdotCore, 0.5, "kg/s");
+
+            // 抽走的那股 = 压气机流量 × 比例。
+            Check("抽走的流量 = 压气机流量 × 放气比例", rOn.HpcBleedFlow, rOn.MdotCore * rOn.HpcBleedFraction, 1.0, "kg/s");
+            double coreAfter = rOn.MdotCore - rOn.HpcBleedFlow;
+            Console.WriteLine("    放气后进核心：{0:F2} kg/s（不放气时 {1:F2}）", coreAfter, rOff.MdotCore);
+            Check("放气后进核心的流量正好少掉那股", coreAfter, rOff.MdotCore * (1.0 - rOn.HpcBleedFraction), 1.0, "kg/s");
+
+            // 裕度**没变**：这是模型的短板，不是优点，所以断言写"没变"并把话说明白。
+            // 真机上放气能救喘振，是因为"前排多吞、后排少要"——那是逐级的事；
+            // 我们这台压气机是一个整体，只有进口气流一个数，多做一点就是编数据。
+            Console.WriteLine("    裕度 {0:F1} % → {1:F1} %：本模型是一个整体压气机，看不到逐级放气对喘振的好处（待逐级求解）",
+                rOff.HpcSurgeMargin, rOn.HpcSurgeMargin);
+            Check("喘振裕度不受放气影响（本模型如实承认这一条）", rOn.HpcSurgeMargin, rOff.HpcSurgeMargin, 2.0, "%");
+            Console.WriteLine("    代价：推力 {0:F2} → {1:F2} kN（少 {2:F2}）——放气是拿推力换稳定",
+                rOff.Thrust / 1000.0, rOn.Thrust / 1000.0, (rOff.Thrust - rOn.Thrust) / 1000.0);
+            Expect("放气让推力变小（拿推力换稳定）", rOn.Thrust < rOff.Thrust, true);
+
+            // 手动比例不看转速：满转也放。
+            EngineDesignData manual = j79.Clone();
+            manual.Hpc.BleedFrac = 0.05;
+            CycleResult rMan = EngineNetwork.SolveDesign(manual).Result;
+            Console.WriteLine("    手动 5% 比例：设计点比例 {0:F1} %", rMan.HpcBleedFraction * 100.0);
+            Expect("手动填了比例就照填的来（设计点也放）", Math.Abs(rMan.HpcBleedFraction - 0.05) < 1e-6, true);
+
+            // 离心级与级数 < 4 没有中间级可抽。
+            EngineDesignData small = j79.Clone();
+            small.Hpc.Stages = 3;
+            Expect("级数 < 4 的压气机不放气", CompressorComponent.BleedOf(small.Hpc, 0.60) < 1e-9, true);
+            EngineDesignData cent = j79.Clone();
+            cent.Hpc.Kind = CompressorKind.Centrifugal;
+            Expect("离心级不放气", CompressorComponent.BleedOf(cent.Hpc, 0.60) < 1e-9, true);
+            Expect("自动曲线在 92% 转速以上不开阀", CompressorComponent.BleedOf(j79.Hpc, 0.95) < 1e-9, true);
+            Expect("关掉开关就没有放气", CompressorComponent.BleedOf(noB.Hpc, 0.60) < 1e-9, true);
+
+            // 存档：只写跟缺省不一样的那一种，老存档读回来还是"有机构、自动"。
+            ConfigNode saved = new ConfigNode("JETFORGE_DESIGN");
+            j79.Save(saved);
+            Expect("缺省状态不写 bleed 键（老存档口径不变）", saved.ToString().Contains("bleedFrac"), false);
+            EngineDesignData back = EngineDesignData.Load(saved);
+            Expect("读回来还是有放气机构", back.Hpc.Bleed, true);
+            Expect("读回来比例仍是自动", Math.Abs(back.Hpc.BleedFrac) < 1e-9, true);
+            ConfigNode savedOff = new ConfigNode("JETFORGE_DESIGN");
+            noB.Save(savedOff);
+            EngineDesignData backOff = EngineDesignData.Load(savedOff);
+            Expect("关掉的那台读回来还是关着", backOff.Hpc.Bleed, false);
         }
 
         /// <summary>

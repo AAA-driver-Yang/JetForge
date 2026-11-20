@@ -157,6 +157,24 @@ namespace JetForge.Core
             Port(new ComponentPort("out", PortRole.Outlet, FlowRole.Core, outStation));
         }
 
+        /// <summary>
+        /// 这一刻该从中间级放掉多少比例。
+        ///
+        /// 真机这么做是因为低转速时前面几级的流量已经快掉到失速边界，
+        /// 而后面几级还在按原来的角度咬气——把那一段抽走一截，前面几级就能继续喘气。
+        /// 所以这条曲线是"低转速才开、开到底也才一成左右"，设计点一分不放。
+        /// </summary>
+        public static double BleedOf(CompressorSpec spec, double nc)
+        {
+            if (spec == null || !spec.Bleed) return 0.0;
+            if (spec.Stages < 4 || spec.Kind != CompressorKind.Axial) return 0.0;
+            if (spec.BleedFrac > 1e-6) return spec.BleedFrac > 0.25 ? 0.25 : spec.BleedFrac;
+            if (nc >= 0.92) return 0.0;
+            double b = 0.10 * (0.92 - nc) / 0.30;
+            if (b > 0.12) b = 0.12;
+            return b < 0.0 ? 0.0 : b;
+        }
+
         public override ComponentResult Solve(GasState inlet, SolverContext ctx)
         {
             EngineDesignData d = ctx.Design;
@@ -182,6 +200,11 @@ namespace JetForge.Core
                 double frac = ctx.SpeedFrac > 1e-6 ? ctx.SpeedFrac : 1.0;
                 if (frac < 0.999 && _spec.Vigv && _spec.Stages >= 4 && _spec.Kind == CompressorKind.Axial)
                     etaPol *= 1.0 - 0.02 * (1.0 - frac);
+
+                // 中间级放气带来的那点代价（级间腔抽气扰流）。
+                // 大头不在压气机自己身上，而在下游：核心只剩 (1 − b) 的流量。
+                double bleed = BleedOf(_spec, frac);
+                if (bleed > 0.0) etaPol *= 1.0 - 0.01 * bleed;
             }
 
             for (int i = 0; i < _spec.Stages; i++)

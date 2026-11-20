@@ -63,6 +63,14 @@ namespace JetForge.Core
         public double HpcSurgeMargin = -1.0;
         /// <summary>喘振裕度低于 15% 时置真（与告警文案同一个阈值，改一处即可）。</summary>
         public bool HpcSurgeRisk;
+
+        /// <summary>
+        /// 中间级放气抽走了核心流量的多少（0~0.12）。抽走的那股从旁路排掉、不做功，
+        /// 所以它是"拿推力换喘振裕度"的那笔账：设计点恒为 0，低转速才开。
+        /// </summary>
+        public double HpcBleedFraction;
+        /// <summary>放气抽走的流量（kg/s）。与 <see cref="HpcBleedFraction"/> 一个意思，换个量纲方便对账。</summary>
+        public double HpcBleedFlow;
         /// <summary>
         /// 压气机吞不下这么多气（前排级壅塞）。与 <see cref="InletFlowLimited"/> 是两回事：
         /// 那个是"进气道供不上"，这个是"进气道供上了，压气机吃不下"——转速越低越明显。

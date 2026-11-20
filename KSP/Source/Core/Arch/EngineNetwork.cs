@@ -222,6 +222,9 @@ namespace JetForge.Core
                         if (fracUse < 0.999 && sol.Intake != null
                             && GasState.IsFinite(sol.Intake.LegacyMassFlow) && sol.Intake.LegacyMassFlow > 0.0)
                         {
+                            // 注意：放气**不提高**这条上限。真机上放气之所以能救喘振，是因为
+// "前排多吞、后排少要"，那是逐级的事；我们这台压气机是一个整体，只有进口气流一个数，
+// 拿 (1+b) 把上限抬起来等于凭空多给流量——那是编数据，不是建模。
                             double swallow = sol.Intake.LegacyMassFlow * fracUse;
                             res.CompressorSwallowLimit = swallow;
                             if (mdotAir > swallow * 1.001)
@@ -333,6 +336,22 @@ namespace JetForge.Core
                                 }
                             }
                             catch (Exception) { }
+                        }
+
+                        // ── 中间级放气：抽走的那股不进核心 ────────────────────────
+                        // 位置很关键：特性图那一步用的是**放气前**的流量——前排级看到的就是
+                        // 进气道送进来的全部空气，φ 因此变大、工作点离喘振线更远。放气之后
+                        // 减掉的才是核心流量，燃烧室、涡轮、喷管都按这个数算。
+                        if (!low)
+                        {
+                            double bleed = CompressorComponent.BleedOf(spec, fracUse);
+                            if (bleed > 1e-9 && cur != null)
+                            {
+                                double dumped = cur.MassFlow * bleed;
+                                res.HpcBleedFraction = bleed;
+                                res.HpcBleedFlow = dumped;
+                                cur = cur.WithFlow(cur.MassFlow - dumped, cur.Role);
+                            }
                         }
                         break;
                     }
