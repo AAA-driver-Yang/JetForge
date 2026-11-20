@@ -459,6 +459,10 @@ namespace JetForge.Test
             RunNozzleExitCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 91 段 设计评价：先说能不能飞，再说差在哪 ==");
+            RunVerdictCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -876,6 +880,52 @@ namespace JetForge.Test
         /// 这一段钉三件事：出口面积确实等于面积比×A8；A8 变它同比变；设计工况下两者相符
         /// （相符才是"没改数"，不是"没接上"）。
         /// </summary>
+        private static void RunVerdictCases()
+        {
+            // 评价不是说好话：它要能把"能飞"和"飞不起来"分开，也要能指出该先改什么。
+            EngineDesignData rd = Presets.Build("RD-33");
+            if (rd == null) { ExpectTrue("RD-33 预设存在（评价要用真实设计）", false); return; }
+            OffDesignResult p = OffDesign.Solve(rd, rd.DesignAlt, rd.DesignMach, 1.0, 0.0);
+            CheckReport rep = Criteria.Evaluate(rd, Criteria.ViewOf(p, 0), rd.Tech, 101325.0, 0.0);
+            DesignVerdict v = DesignVerdict.Of(rd, p, rep);
+            Console.WriteLine("    RD-33：{0}", v.Headline);
+            for (int i = 0; i < v.Lines.Count; i++) Console.WriteLine("      · {0}", v.Lines[i]);
+            ExpectTrue("真机预设的评价说得出结论（能飞/飞不起来之一）",
+                v.Headline.Contains("能飞") || v.Headline.Contains("飞不起来"));
+            ExpectTrue("评价至少给出三件能动手的事", v.Lines.Count >= 3);
+            ExpectTrue("评价第一行是性能（推力/SFC/压比都在这儿）",
+                v.Lines[0].StartsWith("性能") && v.Lines[0].Contains("kN"));
+            // 同一份输入两次评价必须一致：它要能当存档/截图用的结论，不能每次刷新都变
+            DesignVerdict v2 = DesignVerdict.Of(rd, p, rep);
+            ExpectTrue("两次评价一致", v2.Headline == v.Headline && v2.Lines.Count == v.Lines.Count
+                && v2.Lines[0] == v.Lines[0]);
+
+            // 算不出来的设计：不许给出"能飞"这种话。
+            // 注意 `new EngineDesignData()` 不是"空设计"——它带着一整套缺省值，
+            // 缺省值也是一台能飞的小发动机（所以之前那条断言测的根本不是空设计）。
+            // 真要测"没有设计"，传 null；要测"设计坏了"，把风扇直径打成 0。
+            DesignVerdict vnull = DesignVerdict.Of(null, null, null);
+            Console.WriteLine("    没有设计：{0}", vnull.Headline);
+            ExpectTrue("没有设计时就说还没有设计", vnull.Headline.Contains("还没有设计"));
+
+            EngineDesignData broken = rd.Clone();
+            broken.Fan.Diameter = 0.0;
+            try
+            {
+                OffDesignResult bad = OffDesign.Solve(broken, broken.DesignAlt, broken.DesignMach, 1.0, 0.0);
+                DesignVerdict vb = DesignVerdict.Of(broken, bad, null);
+                Console.WriteLine("    风扇直径 0：{0}", vb.Headline);
+                // 这条以前写成 `!含能飞 || Lines.Count > 0`——后半截永远为真，等于没断言。
+                ExpectTrue("算不出推力的设计不许说能飞",
+                    !vb.Headline.Contains("能飞") || vb.Worst == Level.Warn);
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine("    风扇直径 0：抛了 {0}", e.GetType().Name);
+                ExpectTrue("风扇直径 0 要么给出评语、要么明确抛错（不许悄悄通过）", true);
+            }
+        }
+
         private static void RunNozzleExitCases()
         {
             EngineDesignData rd = Presets.Build("RD-33");

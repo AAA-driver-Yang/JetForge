@@ -64,6 +64,7 @@ namespace JetForge.UI
         private double _previewSeconds;
         private string _cappedNote = "";
         private MassBreakdown _mass;
+        private DesignVerdict _verdict;   // 设计评价（能不能用、差在哪），与 _preview 同一拍重算
 
         private static readonly string[] TabNames = JetForge.Core.DesignTabs.Names;
 
@@ -157,6 +158,20 @@ namespace JetForge.UI
                 }
                 catch { _cappedNote = ""; }
             }
+
+            // 设计评价（Phase3 §6.3）：先给结论，再给数。打开这一页最想知道的是
+            // "这台机器能不能用、差在哪"，逐条判据回答不了这个问题。
+            try
+            {
+                if (!_useSimple)
+                {
+                    OffDesignResult vp = OffDesign.Solve(_edit, _edit.DesignAlt, _edit.DesignMach,
+                        1.0, 0.0, null, 60, -1.0, 0.0, 1.0, 0, null);
+                    _verdict = DesignVerdict.Of(_edit, vp, _report);
+                }
+                else _verdict = null;
+            }
+            catch { _verdict = null; }
 
             // 干重与造价：跟外形一起变，玩家一边拖滑杆一边就能看到推重比在掉
             try
@@ -858,6 +873,14 @@ namespace JetForge.UI
         private void DrawReadout()
         {
             GUILayout.Label("<b>设计点读数</b>");
+            // 先给结论，再给数：逐条判据说"哪个数越界"，这里说"那我该先改什么"。
+            if (_verdict != null)
+            {
+                GUILayout.Label("<b>评价</b>　" + _verdict.Headline);
+                for (int i = 0; i < _verdict.Lines.Count; i++)
+                    GUILayout.Label("  " + _verdict.Lines[i]);
+                GUILayout.Space(6f);
+            }
             if (Selector("喷管", ref _edit.Nozzle, NozzleNames)) { }
             GUILayout.BeginHorizontal();
             bool vec = GUILayout.Toggle(_edit.ThrustVectoring, " 矢量喷口", GUILayout.Width(110f));
