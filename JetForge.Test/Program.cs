@@ -1458,6 +1458,12 @@ namespace JetForge.Test
             // 读不到的键必须返回 null，不许凭空造一条"看着挺对"的档案。
             Expect("没登记的键就是 null", ModelLedger.Get("no.such.model") == null, true);
 
+            // 第 82 轮补登的四条：分级是有意识的判断，不许顺手升级成看着更漂亮的档。
+            ExpectEq("逐级余量的斜面是假设，只能是 C", ModelLedger.Get("compressor.stage.margin").Grade, ModelGrade.C);
+            ExpectEq("涡轮容量有明确机理，可以到 B", ModelLedger.Get("turbine.capacity").Grade, ModelGrade.B);
+            ExpectEq("再点火窗口按量级取值，只能是 C", ModelLedger.Get("relight.window").Grade, ModelGrade.C);
+            ExpectEq("面马赫是等熵反解，可以到 B", ModelLedger.Get("intake.facemach").Grade, ModelGrade.B);
+
             string full = all[0].DescribeFull();
             Expect("详述里有来源与误差两栏",
                 full.Contains("来源") && full.Contains("误差"), true);

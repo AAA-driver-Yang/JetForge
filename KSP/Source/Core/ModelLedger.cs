@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -120,6 +120,8 @@ namespace JetForge.Core
             "compressor.work", "compressor.bleed", "burner.heat", "turbine.work",
             "nozzle.flow", "nozzle.area", "thrust.split", "mass.cost", "length.estimate",
             "control.spool", "fuel.schedule", "gearbox", "variable.geometry", "jet.mixing",
+            // 第 82 轮补登的四条：它们在算数，但档案里一直没有位置
+            "compressor.stage.margin", "turbine.capacity", "relight.window", "intake.facemach",
         };
 
         private static void Build()
@@ -258,6 +260,35 @@ namespace JetForge.Core
                 Loc.T("任何工况；低速时影响小，高速时真实射流会有一点冲压恢复", "Any condition; small at low speed, and a real jet picks up a little ram recovery at high speed"),
                 Loc.T("无来源，是明确的简化", "No source; this is a deliberate simplification"),
                 Loc.T("未验证；属已知缺口，写在 §9 的未完成清单里", "Unverified and a known gap, listed under section 9 of the unfinished list"));
+
+            // ---- 第 82 轮补登的四条：都是"已经在算数，但档案里没有"的模型 ----
+            Add("compressor.stage.margin", Loc.T("逐级喘振余量（级间负荷摊分）", "Per-stage surge margin (stage loading split)"), ModelGrade.C,
+                Loc.T("φ_i = φ + spread·(2i/(n−1)−1)，spread = 0.30·max(0,1−nc)，可调静子再乘 0.35；单级边界低转速放宽 0.10·(1−nc)；余量 = (φ_i/stall−1)·100", "phi_i = phi + spread (2i/(n-1) - 1) with spread = 0.30 max(0, 1-nc), times 0.35 with a variable stator; the per-stage stall line relaxes by 0.10 (1-nc) at part speed; margin = (phi_i/stall - 1) times 100"),
+                Loc.T("前级重、后级轻的斜面是假设（真实负荷分配要看设计），静子按统一系数掰平", "The front-heavy slope is an assumption (real loading follows the blading) and the stator flattens it by a single factor"),
+                Loc.T("只在有特性图的机器上有数；单级机器等于整机口径；涡喷类这一路径不建图，报 −1 表示不知道", "Only engines with a chart get numbers; single-stage machines reduce to the whole-machine figure; turbojets do not build a chart on this path, so -1 means unknown"),
+                Loc.T("斜面方向取自轴流压气机级间负荷的常识；低转速放宽是让「常数喘振线」这个简化不自相矛盾", "The slope direction follows standard axial-compressor stage loading; the part-speed relaxation keeps the constant stall line from contradicting itself"),
+                Loc.T("未与任何真机的逐级数据核对过；它回答的是「哪一级先出事」，不是「这一级的余量是百分之几」", "Not checked against per-stage data from any real engine; it answers which stage goes first, not what the margin of that stage really is"));
+
+            Add("turbine.capacity", Loc.T("涡轮容量的两头上限", "Turbine capacity limited on both ends"), ModelGrade.B,
+                Loc.T("逐级取 min(叶尖速度给的温降, 单级落压比上限给的温降)，后者 Δt = T·(1−PR^(−(γ−1)η/γ))", "Per stage take the smaller of the tip-speed temperature drop and the stage pressure-ratio limit, the latter being delta-T = T (1 - PR^(-(gamma-1) eta/gamma))"),
+                Loc.T("单级落压比上限按技术年代给常数，不随级数/叶片冷却细节变化", "The stage pressure-ratio limit is a per-era constant and does not vary with cooling details"),
+                Loc.T("落压比触顶时 prBound 置位，判据报「涡轮膨胀到单级极限」；只在设计点与非设计点的高转速端触发", "prBound is set when the limit binds and the checks report the turbine hitting the single-stage limit; it only triggers at the high-speed end"),
+                Loc.T("叶尖速度限来自材料强度，落压比限来自单级焓降的工程惯例（本模型取 TechLevel.TurbStagePrMax）", "The tip-speed limit comes from material strength and the pressure-ratio limit from engineering practice for single-stage enthalpy drop (TechLevel.TurbStagePrMax)"),
+                Loc.T("落压比上限是常数，真机随冷却与负荷分布浮动；触发时给的是「做不到」，不给替代工况的推力", "The limit is a constant while real engines vary with cooling and loading; when it binds the model says it cannot do it rather than inventing a thrust"));
+
+            Add("relight.window", Loc.T("空中再点火窗口", "In-flight relight window"), ModelGrade.C,
+                Loc.T("转速窗口 12%~70%；点火器进气总压门槛按控制档次 45/35/28/20 kPa；高度上限由门槛与 ISA 二分反解", "Spool window 12% to 70%; igniter inlet total-pressure thresholds by control class (45/35/28/20 kPa); the altitude ceiling comes from bisecting ISA against that threshold"),
+                Loc.T("点燃成功只看窗口与门槛，不看点火能量、油气比与燃烧稳定性", "Lighting depends only on the window and the threshold, not on ignition energy, fuel-air ratio or flame stability"),
+                Loc.T("窗口外点火一律判失败并给理由；只有数字控制档自动重试", "Outside the window ignition always fails with a reason; only the FADEC tier retries automatically"),
+                Loc.T("转速窗口与点火器压力门槛按真机量级取值（离心/轴流起动机、点火器类别），未逐台标定", "The spool window and igniter thresholds are order-of-magnitude values from real practice, not calibrated per engine"),
+                Loc.T("未验证；实际拦人的往往不是转速而是高空进气压力，这一点与真机一致", "Unverified; in practice the inlet pressure at altitude is what blocks a relight, which matches real engines"));
+
+            Add("intake.facemach", Loc.T("发动机迎面马赫（按面积比反解）", "Engine-face Mach from the area ratio"), ModelGrade.B,
+                Loc.T("等熵面积比 A/A* = (1/M)·[(2/(γ+1))·(1+0.5(γ−1)M²)]^((γ+1)/(2(γ−1)))，在 M∈[0.05,0.999] 上二分；面积比≤1 取 0.95", "Isentropic area ratio A/A* solved by bisection on M in [0.05, 0.999]; an area ratio of 1 or less falls back to 0.95"),
+                Loc.T("扩压段内等熵、无摩擦；γ 固定 1.4", "Isentropic diffuser with no friction and a fixed gamma of 1.4"),
+                Loc.T("只在有型线时用；整机兜底口径与原版件仍走设计迎面马赫，保持老读数", "Only used when a profile exists; the fallback path and stock intakes keep the design face Mach so old readings stay put"),
+                Loc.T("一维等熵关系，标准气动教材", "One-dimensional isentropic relations from standard texts"),
+                Loc.T("把摩擦与附面层忽略掉了，实际面马赫会略高；面积比≤1 时给 0.95 是「别在这里算出一个 1.3 马赫骗人」", "Friction and boundary layers are ignored so the real face Mach runs a little higher; the 0.95 fallback exists so a bad area ratio cannot invent a fake Mach"));
         }
 
         private static void Add(string key, string name, ModelGrade grade,
