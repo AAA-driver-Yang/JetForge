@@ -175,6 +175,13 @@ namespace JetForge.Core
                 etaPol = Cycle.ScaleEta(_spec.MaxTip(), _spec.HubTipRatio, u, tt, pt,
                                         etaPol, tech, 0.55, out si);
                 if (si != null) r.Scale[_name] = si;
+
+                // 可调静子把冲角掰回设计值，代价是静子作动与叶片端隙：
+                // 每偏离设计转速 10%，等熵效率再掉约 0.2 个百分点。设计点一分不扣
+                // （`frac = 1` 时整项为 0），所以五台真机预设的读数不会被这条改动碰到。
+                double frac = ctx.SpeedFrac > 1e-6 ? ctx.SpeedFrac : 1.0;
+                if (frac < 0.999 && _spec.Vigv && _spec.Stages >= 4 && _spec.Kind == CompressorKind.Axial)
+                    etaPol *= 1.0 - 0.02 * (1.0 - frac);
             }
 
             for (int i = 0; i < _spec.Stages; i++)

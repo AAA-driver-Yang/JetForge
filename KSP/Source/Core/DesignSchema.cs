@@ -134,6 +134,8 @@ namespace JetForge.Core
             o.Add(N("Hpc.TipDiameter", "压气机", "高压叶尖直径", 0.1, 1.5, 0.01, "m", ""));
             o.Add(C("Hpc.Kind", "压气机", "高压型式", new[] { "Axial", "Centrifugal" }, ""));
             o.Add(N("Hpc.PsiScale", "压气机", "载荷系数系数", 0.4, 1.6, 0.01, "×", "1.0 = 按技术代缺省。它决定每级能干多少活"));
+            o.Add(T("Hpc.Vigv", "压气机", "可调静子（VIGV/VSV）",
+                "低转速时把前几级叶片转个角度，喘振线往左退。真机几乎都有；关掉它，低转速会诚实地报「已越过喘振线」。只在轴流、级数 ≥ 4 时生效"));
 
             // ---- 燃烧室 ----
             o.Add(C("Burner.Kind", "燃烧室", "型式", new[] { "Can", "Cannular", "Annular", "ShortAnnular" },

@@ -106,6 +106,13 @@ namespace JetForge.Core
         /// <summary>ψ 对 f 的斜率，由 <see cref="SurgePrRatio"/> 反解得到。</summary>
         public double Slope = 0.60;
 
+        /// <summary>
+        /// 这台机器有没有可调静子。有的话，低换算转速下喘振边界往左退、堵塞边界往右挪：
+        /// 叶片一转，前几级就能在低得多的流量下仍然贴着设计冲角工作。
+        /// 桩效应给到 `0.25·(1−Nc)`（Nc 0.7 时 0.78，Nc 0.5 时 0.70——真机上可调静子把低转速喘振流量压掉一到两成）。
+        /// </summary>
+        public bool Vigv;
+
         /// <summary>各换算转速线（0.50~1.05，步长 0.05，共 12 条）。</summary>
         public List<SpeedLine> Lines = new List<SpeedLine>();
 
@@ -237,12 +244,15 @@ namespace JetForge.Core
                 double nc = 0.50 + 0.05 * i;
                 SpeedLine ln = new SpeedLine();
                 ln.Nc = nc;
-                ln.Surge = PointAt(nc, PhiStall);
-                ln.Choke = PointAt(nc, PhiChoke);
+                // 可调静子只在偏离设计转速时起作用：设计点叶片本来就在设计角度上。
+                double stall = Vigv ? Math.Max(PhiStall - (1.0 - nc) * 0.40, 0.55) : PhiStall;
+                double choke = Vigv ? PhiChoke + (1.0 - nc) * 0.12 : PhiChoke;
+                ln.Surge = PointAt(nc, stall);
+                ln.Choke = PointAt(nc, choke);
                 const int steps = 12;
                 for (int k = 0; k <= steps; k++)
                 {
-                    double phi = PhiStall + (PhiChoke - PhiStall) * k / steps;
+                    double phi = stall + (choke - stall) * k / steps;
                     ln.Points.Add(PointAt(nc, phi));
                 }
                 Lines.Add(ln);
@@ -413,6 +423,9 @@ namespace JetForge.Core
             m.PhiStall = 0.90;
             m.PhiChoke = 1.18;
             m.Slope = m.SlopeForSurgePrRatio();
+            // 可调静子：只有轴流、级数 ≥ 4 的机器才算数。离心级与两级小压气机没有这套作动机构，
+            // 给它们开这个口子等于凭空多出喘振裕度，比不给更糟。
+            m.Vigv = d.Hpc.Vigv && d.Hpc.Stages >= 4 && d.Hpc.Kind == CompressorKind.Axial;
 
             m.BuildLines();
             return m;

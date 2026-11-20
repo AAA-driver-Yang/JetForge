@@ -77,6 +77,19 @@ namespace JetForge.Core
         public CompressorKind Kind = CompressorKind.Axial;
 
         /// <summary>
+        /// 有没有可调静子（VIGV / VSV）。
+        ///
+        /// 这不是装饰件：低换算转速下，第一级叶片的进气冲角会大到接近失速，
+        /// 可调静子把前几级叶片转一个角度，把气流重新掰到设计冲角上，
+        /// 于是**流量能压得更低而喘振线往左退**——正因如此真机才能在慢车附近稳定工作。
+        /// 关掉它，模型会诚实地告诉你低转速已经越过喘振线（见 §141 那个 −12.4%）。
+        ///
+        /// 缺省 true，但只在"轴流、级数 ≥ 4"的机器上生效（`CompressorChart` 里判）：
+        /// 离心级与两级小压气机一般没有这套作动机构，给它们装上等于凭空多出裕度。
+        /// </summary>
+        public bool Vigv = true;
+
+        /// <summary>
         /// 逐级叶尖直径（m），下标 0 起。空表 = 全用 <see cref="TipDiameter"/>，
         /// 某一项 &lt;= 0 = 这一级也用缺省值。
         ///

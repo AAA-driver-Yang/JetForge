@@ -647,6 +647,12 @@ namespace JetForge.UI
             Slider("  轮毂/叶尖比", ref c.HubTipRatio, 0.3f, 0.92f, "F2", "", true);
             Slider("  载荷系数 ×", ref c.PsiScale, 0.3f, 1.6f, "F2", "", true);
             c.Shaft = (int)SliderI("  挂在第几轴", c.Shaft, 1, _edit.ShaftCount);
+            bool vigvOn = c.Vigv && c.Stages >= 4 && c.Kind == CompressorKind.Axial;
+            c.Vigv = GUILayout.Toggle(c.Vigv, "  可调静子（低转速把喘振线往左拽）", GUILayout.Width(300f));
+            if (!c.Vigv)
+                GUILayout.Label("    没有静子：低转速会诚实地报「已越过喘振线」，这是模型在说真话。");
+            else if (!vigvOn)
+                GUILayout.Label("    这台机器用不上它：离心级或级数 < 4，真机也没有这套作动机构。");
             DrawCompStages(c);
         }
 

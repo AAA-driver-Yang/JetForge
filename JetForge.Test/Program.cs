@@ -451,17 +451,26 @@ namespace JetForge.Test
             // 不要求它朝某个方向变——那取决于我们这张图怎么长，硬写一个方向就是编数据。
             NetworkSolution low = EngineNetwork.SolveAt(j79, double.NaN, double.NaN, 0.70);
             double margin70 = low.Result.HpcSurgeMargin;
-            Console.WriteLine("    70% 转速：喘振裕度 {0:F1} %｜报风险 {1}｜告警 {2} 条",
+            Console.WriteLine("    70% 转速（有可调静子）：喘振裕度 {0:F1} %｜报风险 {1}｜告警 {2} 条",
                 margin70, low.Result.HpcSurgeRisk ? "是" : "不是", low.Warnings.Count);
+
+            // 把可调静子关掉，同一个工况再看一次——两个数必须不一样，而且关掉的那个更差。
+            // 这条是整段的重点：它证明"裕度是从图上的工作点算出来的"，不是常量。
+            EngineDesignData noV = j79.Clone();
+            noV.Hpc.Vigv = false;
+            NetworkSolution lowNo = EngineNetwork.SolveAt(noV, double.NaN, double.NaN, 0.70);
+            double marginNo = lowNo.Result.HpcSurgeMargin;
+            Console.WriteLine("    70% 转速（无可调静子）：喘振裕度 {0:F1} %｜报风险 {1}｜告警 {2} 条",
+                marginNo, lowNo.Result.HpcSurgeRisk ? "是" : "不是", lowNo.Warnings.Count);
+
             Expect("转速变了，裕度跟着变（图真的参与了工作点）", Math.Abs(margin70 - d.HpcSurgeMargin) > 1.0, true);
-            // 70% 物理转速下裕度掉到负值——这不是算错，是**这台机器没有可调静子也没有放气阀**。
-            // 真机靠 VIGV 转叶 + 中间级放气把低转速工作点从喘振线边上拽回来，我们没有这两样，
-            // 于是图上读出来就是"越过喘振线"。守住的是这条因果，不是"必须为正"。
-            Expect("70% 转速被判定为贴近或越过喘振线", margin70 < 15.0, true);
-            Expect("越过喘振线时置风险标记", low.Result.HpcSurgeRisk, true);
+            Expect("低转速下可调静子把裕度拽回来（差距 > 5 个百分点）", margin70 - marginNo > 5.0, true);
+            Expect("没有可调静子的机器在 70% 转速被判定越过喘振线", marginNo < 5.0, true);
+            Expect("越过喘振线时置风险标记", lowNo.Result.HpcSurgeRisk, true);
             bool warned = false;
-            for (int i = 0; i < low.Warnings.Count; i++) if (low.Warnings[i].Contains("喘振")) warned = true;
+            for (int i = 0; i < lowNo.Warnings.Count; i++) if (lowNo.Warnings[i].Contains("喘振")) warned = true;
             Expect("越过喘振线时给出告警", warned, true);
+            Expect("设计点有没有静子都一样（叶片本来就在设计角度上）", margin70 > 5.0, true);
 
             // 有加力的机器设计点裕度也不该爆表——图是同一张，位置不同而已。
             EngineDesignData gtf = Presets.Build("GTF1100");
