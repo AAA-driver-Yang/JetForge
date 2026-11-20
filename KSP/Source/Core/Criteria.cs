@@ -215,6 +215,12 @@ namespace JetForge.Core
             v.Set("hpc_stage_idx", r.HpcStageSurgeStage);
             v.Set("lpc_stage_sm", r.LpcStageSurgeMargin);
             v.Set("lpc_stage_idx", r.LpcStageSurgeStage);
+            // 齿轮箱柔度：判据与读数都从视图取，所以统一在这里搬一次。
+            v.Set("gearbox_present", r.GearboxTorsionPresent ? 1.0 : 0.0);
+            v.Set("gearbox_torque", r.GearboxTorque);
+            v.Set("gearbox_twist", r.GearboxTwistDeg);
+            v.Set("gearbox_freq", r.GearboxFreqHz);
+            v.Set("fan_rpm", r.FanRpm);
             return v;
         }
 
@@ -345,6 +351,7 @@ namespace JetForge.Core
             rep.AddRange(CheckStageLoad(v));
             rep.AddRange(CheckChoke(v));
             rep.AddRange(CheckStageMargin(v));
+            rep.AddRange(CheckTorsion(design, v));
 
             double thrust = v.Get("thrust");
             if (thrust <= 0.0)

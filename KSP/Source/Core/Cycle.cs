@@ -123,6 +123,15 @@ namespace JetForge.Core
         /// <summary>风扇物理转速（rpm）。同上，齿轮比 >1 时是轴的 1/齿轮比。</summary>
         public double FanRpm;
 
+        /// <summary>齿轮箱在设计点有没有柔度读数（直驱/涡喷为 false，下面的三个量保持 0）。</summary>
+        public bool GearboxTorsionPresent;
+        /// <summary>风扇轴上的设计扭矩（N·m）。</summary>
+        public double GearboxTorque;
+        /// <summary>该扭矩下齿轮箱输出轴的扭转角（度）。</summary>
+        public double GearboxTwistDeg;
+        /// <summary>齿轮箱本体扭振频率（Hz）。</summary>
+        public double GearboxFreqHz;
+
         /// <summary>
         /// 中间级放气抽走了核心流量的多少（0~0.12）。抽走的那股从旁路排掉、不做功，
         /// 所以它是"拿推力换喘振裕度"的那笔账：设计点恒为 0，低转速才开。

@@ -287,6 +287,16 @@ namespace JetForge.Core
                         // 所以这里如实报出来（§204）。
                         res.FanTipSpeed = r.Get("fan_tip");
                         res.FanRpm = r.Get("fan_rpm");
+                        // 齿轮箱柔度（§209.7 遗留项）：风扇功率与风扇转速此刻都在手上，顺手算掉。
+                        // 特意不走 MassCost——那条路会回头调 Cycle.SolveDesignPoint，在设计点求解内部就是死循环。
+                        TorsionResult torque = Torsion.Evaluate(d, wFan, res.FanRpm);
+                        if (torque.Present)
+                        {
+                            res.GearboxTorsionPresent = true;
+                            res.GearboxTorque = torque.Torque;
+                            res.GearboxTwistDeg = torque.TwistDeg;
+                            res.GearboxFreqHz = torque.FreqHz;
+                        }
                         break;
                     }
 

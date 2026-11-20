@@ -556,6 +556,10 @@ namespace JetForge.Test
             RunLanguageCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 114 段 齿轮箱的柔度：扭角、本体扭振、与质量闭式不许分叉 ==");
+            RunTorsionCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -10703,6 +10707,71 @@ namespace JetForge.Test
             Expect("FAIL 条数不随语言变", failsEn, failsZh);
 
             Loc.Probe = () => saved;
+        }
+
+        /// <summary>
+        /// 第 114 段：齿轮箱的柔度。
+        ///
+        /// 这一段的重点不是"数对不对"（它是一阶估计，没有对照数据），
+        /// 而是三件事不许变坏：①直驱机型不许凭空长出齿轮箱；
+        /// ②质量闭式只有一份（`Torsion.GearboxMass` 与 `MassCost` 分叉了就会
+        /// 一边说 370 kg、另一边按 350 kg 算轴惯量，而两边都"看着对"）；
+        /// ③箱体做大应当更硬，不做大反而"更硬"说明半径或壁厚反解写反了。
+        /// </summary>
+        private static void RunTorsionCases()
+        {
+            EngineDesignData jet = Presets.Build("J79");
+            TorsionResult t0 = Torsion.Evaluate(jet, 1.0e6, 8000.0);
+            Expect("涡喷没有齿轮箱", t0.Present, false);
+
+            EngineDesignData direct = Presets.Build("RD-33");
+            TorsionResult t1 = Torsion.Evaluate(direct, 8.0e6, 9000.0);
+            Expect("直驱风扇没有齿轮箱", t1.Present, false);
+
+            EngineDesignData gtf = Presets.Build("GTF1100");
+            CycleResult r = Cycle.SolveDesignPoint(gtf);
+            TorsionResult t2 = Torsion.Evaluate(gtf, r.WFan, r.FanRpm);
+            Expect("齿轮传动风扇给出了柔度", t2.Present, true);
+            // 数一阶估计，只有量级是对的；这里钉的是"还在量级里"，不是"等于我抄的那个数"。
+            Expect("GTF1100 齿轮箱扭角在量级内（0~0.10°）", t2.TwistDeg > 0.0 && t2.TwistDeg < 0.10, true);
+            Expect("GTF1100 本体扭振在千赫兹量级（300~5000 Hz）", t2.FreqHz > 300.0 && t2.FreqHz < 5000.0, true);
+            Expect("GTF1100 齿轮箱筒半径小于风扇半径", t2.Radius > 0.05 && t2.Radius < gtf.Fan.Diameter * 0.5, true);
+            Expect("GTF1100 齿轮箱壁厚在钢板量级（3~80 mm）", t2.Wall > 0.003 && t2.Wall < 0.080, true);
+            Expect("齿轮箱质量落在真机量级（50~400 kg）", t2.Mass > 50.0 && t2.Mass < 400.0, true);
+            Expect("扭角与本体扭振都写进了设计点结果", r.GearboxTorsionPresent, true);
+
+            // 质量闭式只许有一份：两处各自演化就是"轴惯量按 350 kg 算、读数说 370 kg"。
+            MassBreakdown m = MassCost.Estimate(gtf);
+            Check("齿轮箱质量闭式两处一致", Torsion.GearboxMass(r.WFan / 1000.0, gtf.Fan.GearRatio), m.Gearbox, 1e-6, " kg");
+
+            // 把齿轮箱做大（风扇直径 ×1.5，比不变）应当更硬，扭角更小。
+            // 幂次用**同一份功率与转速**喂进去：整机重解会把功率、转速一起改，
+            // 那样比的是"两台发动机"，不是"同一个扭矩下两个箱体"。
+            EngineDesignData big = gtf.Clone();
+            big.Fan.Diameter *= 1.5;
+            TorsionResult t3 = Torsion.Evaluate(big, r.WFan, r.FanRpm);
+            Expect("更大的齿轮箱更硬", t3.Stiffness > t2.Stiffness, true);
+            Expect("同一扭矩下更大的齿轮箱扭角更小", t3.TwistDeg < t2.TwistDeg, true);
+
+            // 直驱机型的判据里不许出现齿轮箱条目（否则玩家会去找不存在的部件）。
+            CheckReport rd = Criteria.Evaluate(direct, Criteria.ViewOf(Cycle.SolveDesignPoint(direct)), direct.Tech, Gas.P0, 0.0);
+            int gb = 0;
+            foreach (Finding f in rd.Findings) if (f.Key != null && f.Key.StartsWith("gearbox.")) gb++;
+            Expect("直驱机型的判据里没有齿轮箱条目", gb, 0);
+
+            // 齿轮传动机型必须有且只有一条扭角结论（Ok 或 Warn），并且不可能是 Fail。
+            CheckReport g = Criteria.Evaluate(gtf, Criteria.ViewOf(r), gtf.Tech, Gas.P0, 0.0);
+            int gw = 0;
+            string worstTwist = Level.Ok;
+            foreach (Finding f in g.Findings)
+            {
+                if (f.Key == "gearbox.twist" || f.Key == "gearbox.soft") gw++;
+                if (f.Key != null && f.Key.StartsWith("gearbox.") && Level.Rank(f.LevelValue) > Level.Rank(worstTwist)) worstTwist = f.LevelValue;
+            }
+            Expect("齿轮传动机型有一条扭角结论", gw, 1);
+            Expect("齿轮箱结论最高只到 Warn", Level.Rank(worstTwist) <= Level.Rank(Level.Warn), true);
+            Console.WriteLine("  齿轮箱：筒 Ø{0:F2}×{1:F2} m｜壁厚 {2:F1} mm｜{3:F0} kN·m 下扭 {4:F3}°｜本体扭振 {5:F0} Hz",
+                2.0 * t2.Radius, t2.Length, t2.Wall * 1000.0, t2.Torque / 1000.0, t2.TwistDeg, t2.FreqHz);
         }
     }
 }

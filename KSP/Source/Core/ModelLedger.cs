@@ -122,6 +122,8 @@ namespace JetForge.Core
             "control.spool", "fuel.schedule", "gearbox", "variable.geometry", "jet.mixing",
             // 第 82 轮补登的四条：它们在算数，但档案里一直没有位置
             "compressor.stage.margin", "turbine.capacity", "relight.window", "intake.facemach",
+            // 第 111 轮补登：齿轮箱从「只算重量」变成「还算柔度」，档位 C
+            "gearbox.torsion",
         };
 
         private static void Build()
@@ -247,10 +249,17 @@ namespace JetForge.Core
             // ---- 结构与机构 ----
             Add("gearbox", Loc.T("齿轮传动风扇（GTF）", "Geared turbofan"), ModelGrade.B,
                 Loc.T("风扇转速 = 低压轴转速/比；重量 40+0.0055·风扇功率·比；功率多扣 1/η；轴向长一节", "Fan speed is shaft speed over the ratio; mass is 40 plus 0.0055 times fan power times ratio; power is charged 1/eta; one more axial section"),
-                Loc.T("单级行星齿轮、效率按 0.99/级，不建模扭振与滑油系统", "A single planetary stage at 0.99 efficiency; torsional vibration and the oil system are not modelled"),
+                Loc.T("单级行星齿轮、效率按 0.99/级，不建模滑油系统", "A single planetary stage at 0.99 efficiency; the oil system is not modelled"),
                 Loc.T("比 2.0~3.5（真机 3.0 左右）", "Ratio 2.0 to 3.5 (real engines sit near 3.0)"),
                 Loc.T("PW1100G 的公开数据标定（推力 102.6/110 kN、BPR 6.8）", "Calibrated to published PW1100G data (thrust 102.6 over 110 kN, BPR 6.8)"),
                 Loc.T("风扇直径 ±8%；BPR 6.8 对真机 12.5 的差异来自核心通流面积口径，已注明", "Fan diameter good to 8%; the BPR 6.8 against a real 12.5 comes from the core flow area convention and is documented"));
+
+            Add("gearbox.torsion", Loc.T("齿轮箱柔度（扭角与本体扭振）", "Gearbox flexibility (twist and body torsion)"), ModelGrade.C,
+                Loc.T("箱体当薄壁筒：质量装进筒里反解壁厚，Jp = π/2(ro⁴−ri⁴)，k = G·Jp/L，扭角 = τ/k，本体扭振 f = √(k/J)/2π", "Housing as a thin-walled tube: wall thickness solved from its mass, Jp and torsional stiffness from the section, twist from torque over stiffness, body torsion frequency from stiffness over inertia"),
+                Loc.T("只给静扭矩下的扭角与一阶本体扭振；齿面接触柔度、轴承游隙、多级行星均载、齿频激励全不建模", "Only the static twist and the first body torsion mode; tooth contact, bearing clearance, planetary load sharing and mesh excitation are not modelled"),
+                Loc.T("凡用齿轮传动风扇的机型；直驱与涡喷不给数", "Any geared-fan engine; direct-drive and turbojet designs get no number"),
+                Loc.T("弹性力学里薄壁圆筒的闭式扭转解，材料取钢（G = 79.3 GPa、ρ = 7850）", "Closed-form torsion of a thin-walled tube with steel properties (G 79.3 GPa, rho 7850)"),
+                Loc.T("量级判断，不给误差带：扭角 0.005° 量级说明「纸面上不软」，真机模态要有限元", "Order-of-magnitude only, no error band: a twist near 0.005 deg says the paper design is not soft; real modes need finite elements"));
 
             Add("variable.geometry", Loc.T("可调压缩面与可调中心锥", "Variable ramp and variable centre cone"), ModelGrade.C,
                 Loc.T("Ma 1.20 起按行程收窄喉道，到 2.60 收 18%；可调锥另给喉道系数", "The throat narrows from Ma 1.20 along the travel, 18% by Ma 2.60; the variable cone adds its own throat factor"),

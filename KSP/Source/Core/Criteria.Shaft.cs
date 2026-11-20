@@ -50,5 +50,39 @@ namespace JetForge.Core
             }
             return o;
         }
+
+        /// <summary>
+        /// 齿轮箱柔度（`Arch/Torsion.cs` 一阶模型）。直驱机型没有这个部件，不给任何结论。
+        ///
+        /// 门槛怎么定的：扭转角 0.10° 是"叶片跟着指令慢半拍能被感觉出来"的量级，
+        /// 本体扭振低于 300 Hz 说明箱体又大又薄——这两条都不是失效判据，
+        /// 是"这台机器在纸面上有个软处"的提醒，所以最高只到 Warn。
+        /// </summary>
+        public static List<Finding> CheckTorsion(EngineDesignData design, ResultView v)
+        {
+            List<Finding> o = new List<Finding>();
+            if (design == null || design.Fan == null) return o;
+            if (!(design.Fan.GearRatio > 1.0001)) return o;
+            if (v.Get("gearbox_present") < 0.5) return o;
+
+            double twist = v.Get("gearbox_twist");
+            double freq = v.Get("gearbox_freq");
+            double torque = v.Get("gearbox_torque");
+            if (twist > 0.10)
+                o.Add(new Finding("gearbox.soft", Level.Warn,
+                    string.Format(Loc.T("齿轮箱在 {0:F0} kN·m 下扭 {1:F2}°：风扇响应会滞后于油门",
+                        "Gearbox twists {1:F2} deg at {0:F0} kN m: the fan lags the throttle"), torque / 1000.0, twist),
+                    twist, 0.10, "°"));
+            else
+                o.Add(new Finding("gearbox.twist", Level.Ok,
+                    string.Format(Loc.T("齿轮箱扭 {0:F3}°（{1:F0} kN·m 下）", "Gearbox twists {0:F3} deg ({1:F0} kN m)"), twist, torque / 1000.0),
+                    twist, 0.10, "°"));
+
+            if (freq > 1.0 && freq < 300.0)
+                o.Add(new Finding("gearbox.mode", Level.Warn,
+                    string.Format(Loc.T("齿轮箱本体扭振只有 {0:F0} Hz：箱体偏薄，齿频容易撞上它", "Gearbox body torsion is only {0:F0} Hz: thin housing, gear mesh can drive it"), freq),
+                    freq, 300.0, "Hz"));
+            return o;
+        }
     }
 }
