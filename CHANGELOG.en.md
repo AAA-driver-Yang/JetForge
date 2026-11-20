@@ -88,9 +88,12 @@ This file records only what a player can notice. Item-by-item technical detail l
   section 107: change only the gear ratio and the fan tip speed is exactly 1/3 of direct drive both at the
   design point and at 70% speed). **Gearbox inertia is modelled** (thin ring, radius of gyration 0.3×fan
   radius, folded onto the low-pressure shaft; on GTF1100 110 kg → 4.2 kg·m², 0.5% of the LP shaft,
-  verified in section 109: acceleration slows in proportion to J). **Not modelled: gearbox compliance
-  (torsional vibration)** — today the gearbox only shows up as mass, 1/η mechanical loss, a longer engine
-  and this one inertia term.
+  verified in section 109: acceleration slows in proportion to J). **Gearbox compliance is a first-order
+  model**: a thin-walled drum with its wall thickness solved back from the mass, `k = G·Jp/L`, static twist
+  `τ/k`, body torsion `√(k/J_gb)/2π` (on GTF1100: 0.003° at 26 kN·m, body torsion 1864 Hz, magnitudes pinned
+  in section 114). Not modelled: tooth-contact compliance, bearing clearance, multi-stage planet load
+  sharing, gear-mesh excitation — enough to say "this box is not soft on paper", not enough to design a
+  driveline against.
 - Cone shock is approximated by an equal-deflection oblique shock plus 1.25× loss (no closed form);
   published charts show 20–30% higher loss at the same deflection.
 - The compressor map is **synthetic**: a design point plus three constants (surge flow coefficient 0.90,
