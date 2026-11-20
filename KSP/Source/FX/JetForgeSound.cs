@@ -451,7 +451,7 @@ namespace JetForge.FX
                     sb.AppendFormat("engineID={0} → {1}", id.Length > 0 ? id : "(空)", hit ? "命中" : "缺组");
                 }
                 if (engines == 0) return "本零件没有 ModuleEngines";
-                return sb.ToString() + "｜OnStart 不会抛 = " + (allHit ? "True" : "False");
+                return sb.ToString() + "｜OnStart 不会抛 = " + (allHit ? "对" : "不对");
             }
             catch (Exception e) { return "查组失败：" + e.Message; }
         }

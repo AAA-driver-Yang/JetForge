@@ -2163,7 +2163,7 @@ namespace JetForge
                                       "JetForge_Intake_Outer", "JetForge_Intake_Inner");
                 return string.Format(
                     "贴图：冷端 {0}｜热端 {1}｜内壁 {2}｜机匣 {3}｜唇口 {4}｜进气道外罩 {5}｜进气道内壁 {6}｜七套齐 {7}｜世界平铺 {8:F2} m",
-                    cold, hot, inner, casing, lip, iOut, iIn, ok == 7 ? "True" : "False", UvWorldSize);
+                    cold, hot, inner, casing, lip, iOut, iIn, ok == 7 ? "对" : "不对", UvWorldSize);
             }
             catch (Exception ex)
             {

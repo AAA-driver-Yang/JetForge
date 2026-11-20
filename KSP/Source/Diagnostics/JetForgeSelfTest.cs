@@ -144,7 +144,7 @@ namespace JetForge.Diagnostics
                     Log(string.Format("  {0}：网格 {1:F2} kN / {2:F1} kg/s｜实时 {3:F2} kN / {4:F1} kg/s（差 {5:P2}）",
                         labels[i], a.Thrust / 1000.0, a.MassFlow, b.Thrust / 1000.0, b.MassFlow, err));
                 }
-                Log(string.Format("  两条路最大偏差 {0:P2}｜一致 = {1}", worst, worst < 0.03));
+                Log(string.Format("  两条路最大偏差 {0:P2}｜两条路一致：{1}", worst, worst < 0.03 ? "是" : "不是"));
                 Log("    节点上应当分毫不差；差出来的部分是粗网格在两点之间插出来的误差。");
 
                 // 一次解算几毫秒，决定刷新率能开到多少。这个数不能凭感觉。
@@ -309,7 +309,7 @@ namespace JetForge.Diagnostics
                         if (ikPieces != null)
                             foreach (var p in ikPieces)
                                 if (p.Name != null && p.Name.Contains("中心")) hasConePart = true;
-                        Log(string.Format("  进气道 {0}：捕获 R{1:F3}｜喉道 R{2:F3}｜面 R{3:F3}｜弯 {4:F0}°｜中心锥 {5}（剖视 {6} 块／网格部件 {7}）",
+                        Log(string.Format("  进气道 {0}：捕获半径 {1:F3} m｜喉道半径 {2:F3} m｜发动机面半径 {3:F3} m｜弯 {4:F0}°｜中心锥 {5}（剖视 {6} 块／网格部件 {7}）",
                             tags[i], ish.RCapture, ish.RThroat, ish.RFace, ik.Intake.DuctBendDeg,
                             ish.HasCenterBody ? "有" : "无", coneShapes, hasConePart ? "有" : "无"));
                         Log("  " + JetForge.UI.JetForgeCutaway.DumpPng(ik,
@@ -1027,7 +1027,7 @@ namespace JetForge.Diagnostics
 
                 Log(string.Format("  分层刷新：只改迎角侧滑 → {0}｜改喉道截面 → {1}", angleOnly, afterShape));
                 Log(string.Format("  断言：迎角侧滑不触发重建 {0}｜型线收窄触发几何重建 {1}",
-                    angleOnly.Anything ? "False" : "True",
+                    angleOnly.Anything ? "不对" : "对",
                     afterShape.Geometry ? "对" : "不对"));
             }
             catch (Exception e) { Log("分层刷新异常: " + e); }
@@ -1330,7 +1330,7 @@ namespace JetForge.Diagnostics
                     Log(string.Format("  断言：加强抬门槛 {0}｜加强增重 {1}｜关掉后标记为不计 {2}",
                         hi.GBreak > lo.GBreak * 1.5 ? "对" : "不对",
                         mh.TotalDry > ml.TotalDry ? "对" : "不对",
-                        off.GDamageEnabled ? "False" : "True"));
+                        off.GDamageEnabled ? "不对" : "对"));
                 }
 
                 // 可燃窗口：贫油 0.005、富油按设计点拉开 1.9 倍（地板 0.040）。
@@ -1347,8 +1347,8 @@ namespace JetForge.Diagnostics
                     JetForge.Core.EngineGuard.Describe(design, ci),
                     gPushed ? "仍判熄火" : "不熄火"));
                 Log(string.Format("  断言：健康的机不该灭 {0}｜推杆就活 {1}",
-                    gFine ? "False" : "True",
-                    gPushed ? "False" : "True"));
+                    gFine ? "不对" : "对",
+                    gPushed ? "不对" : "对"));
             }
             catch (Exception e) { Log("慢车口径异常: " + e.Message); }
 
@@ -2695,7 +2695,7 @@ namespace JetForge.Diagnostics
                 Log(string.Format("  缺陷台账（造例）：{0}", fb.Describe(3).Replace("\n", " / ")));
                 Log(string.Format("  实战台账：{0}", live.Book.Count > 0 ? live.Book.Describe(2).Replace("\n", " / ") : "空（这一趟没犯病）"));
                 Log(string.Format("  断言：同码跨级不算新缺陷 {0}｜认得出设计判据与运行风险重叠 {1}｜重叠的是那条判据 {2}",
-                    fbNewRisk ? "False" : "True",
+                    fbNewRisk ? "不对" : "对",
                     fbOverlapHit ? "对" : "不对",
                     fbOverlap == "高压压气机级负荷过高（自检例）" ? "对" : "不对"));
             }

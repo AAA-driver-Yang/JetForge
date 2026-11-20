@@ -119,7 +119,7 @@ namespace JetForge
                 for (int i = 0; i < ish.Duct.Count; i++)
                     ip.Add((float)ish.Duct[i].Y, Mathf.Max((float)ish.Duct[i].R, 0.004f));
                 list.Add(Shape("进气道（兜底外形）", DesignTabs.General, new Color32(122, 128, 136, 255),
-                    string.Format("{0}｜捕获 R{1:F3}｜喉道 R{2:F3}｜面 R{3:F3}｜装了进气道零件时以零件为准",
+                    string.Format("{0}｜捕获半径 {1:F3} m｜喉道半径 {2:F3} m｜发动机面半径 {3:F3} m｜装了进气道零件时以零件为准",
                         IntakeSpec.KindName(sp.Kind), ish.RCapture, ish.RThroat, ish.RFace),
                     Band(ip, t)));
                 if (ish.HasCenterBody)
@@ -138,7 +138,7 @@ namespace JetForge
 
             // ③ 核心机匣（压气机 → 涡轮那一整段的外壳）
             list.Add(Shape("核心机匣", DesignTabs.Compressor, new Color32(132, 136, 142, 255),
-                string.Format("核心 R{0:F3}｜燃烧室处 ×{1:F2}", m.RCore, BurnerShellFactor(d)),
+                string.Format("核心半径 {0:F3} m｜燃烧室处 ×{1:F2}", m.RCore, BurnerShellFactor(d)),
                 Band(CoreProfile(m, d), t * 0.9f)));
 
             // ④ 风扇：叶根到叶尖的一排叶片

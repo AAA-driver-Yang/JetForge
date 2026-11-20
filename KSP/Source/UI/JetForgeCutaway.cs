@@ -65,7 +65,7 @@ namespace JetForge.UI
                     body[i * 3 + 2] = px[i].b;
                 }
                 File.WriteAllBytes(path, Concat(head, body));
-                return string.Format("剖视图存成 PPM：{0}（{1}×{2}，{3} 字节）｜{4}",
+                return string.Format("剖视图存成 PPM（无压缩位图，给人眼核对用）：{0}｜{1}×{2} 像素、{3} 字节｜{4}",
                     path, w, h, head.Length + body.Length, _stats);
             }
             catch (Exception e) { return "剖视图存档失败：" + e.Message; }
@@ -152,7 +152,7 @@ namespace JetForge.UI
 
             int clickable = 0;
             for (int i = 0; i < _hits.Count; i++) if (_hits[i].Tab >= 0) clickable++;
-            _stats = string.Format("剖视 {0} 个部件（{1} 个可点）｜轴向 {2:F2} m｜最大 R{3:F3}",
+            _stats = string.Format("画了 {0} 个部件（{1} 个可点）｜轴向 {2:F2} m｜最粗处半径 {3:F3} m",
                 _hits.Count, clickable, yFront - yBack, st.MaxRadius);
         }
 

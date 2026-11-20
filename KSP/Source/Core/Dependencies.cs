@@ -54,7 +54,7 @@ namespace JetForge.Core
             sb.AppendFormat("Waterfall {0}｜RSE {1}｜硬依赖满足 {2}",
                 w ? "有" : "缺（没有尾焰）",
                 r ? "有" : "缺（干态声音只剩我们那几层）",
-                (w && r) ? "True" : "False");
+                (w && r) ? "对" : "不对");
             return sb.ToString();
         }
 
