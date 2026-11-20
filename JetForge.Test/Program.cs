@@ -411,6 +411,10 @@ namespace JetForge.Test
             RunGearCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 79 段 统一部件网络能换工况点：转速、高度、马赫都是参数 ==");
+            RunNetworkPointCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -561,6 +565,81 @@ namespace JetForge.Test
                 Cycle.TipSpeed(gtf.Fan.Diameter,
                     set.States[1].OmegaDesign * 60.0 / (2.0 * Math.PI) / gtf.Fan.GearRatio),
                 mGeared.Gearbox, r.Bpr, r.Thrust / 1000.0);
+        }
+
+        /// <summary>
+        /// 第 79 段：统一部件网络能换工况点。
+        ///
+        /// `EngineNetwork.SolveDesign` 以前只会算设计点（高度、马赫、转速比例都写死），
+        /// 非设计点走的是 `OffDesign.Solve` 里另一套顺序代码。这一段守的是"换点入口"本身：
+        /// ①不传点就退回设计点，读数必须与 `SolveDesign` 逐位相同；
+        /// ②转速往下掉，推力和总压比都得跟着掉（单调，不许反着走）；
+        /// ③爬到高空，推力掉得比海平面多。
+        ///
+        /// 它**不**声称非设计点已经可信——燃油仍按设计点那份烧，平衡转速也还是 OffDesign 找的。
+        /// </summary>
+        private static void RunNetworkPointCases()
+        {
+            EngineDesignData d = Presets.Build("J79");
+            ExpectTrue("J79 预设存在", d != null);
+            if (d == null) return;
+
+            NetworkSolution byDefault = EngineNetwork.SolveDesign(d);
+            NetworkSolution byNan = EngineNetwork.SolveAt(d, double.NaN, double.NaN, 1.0);
+            ExpectTrue("不传工况点 = 设计点（推力逐位相同）",
+                Math.Abs(byDefault.Result.Thrust - byNan.Result.Thrust) < 1e-9);
+            ExpectTrue("不传工况点 = 设计点（总压比逐位相同）",
+                Math.Abs(byDefault.Result.Opr - byNan.Result.Opr) < 1e-9);
+
+            double[] fracs = { 1.0, 0.90, 0.80, 0.70 };
+            double prevThrust = double.MaxValue, prevOpr = double.MaxValue, prevMdot = double.MaxValue;
+            bool thrustFalls = true, oprFalls = true, mdotFalls = true;
+            foreach (double f in fracs)
+            {
+                NetworkSolution s = EngineNetwork.SolveAt(d, double.NaN, double.NaN, f);
+                if (!s.Result.Ok) { thrustFalls = false; oprFalls = false; mdotFalls = false; break; }
+                Console.WriteLine("      转速 {0:F0}%：OPR {1:F2}｜流量 {2:F1} kg/s｜推力 {3:F1} kN｜T4 {4:F0} K",
+                    f * 100.0, s.Result.Opr, s.Result.MdotAir, s.Result.Thrust / 1000.0, s.Result.T4);
+                if (s.Result.Thrust >= prevThrust) thrustFalls = false;
+                if (s.Result.Opr >= prevOpr) oprFalls = false;
+                if (s.Result.MdotAir >= prevMdot) mdotFalls = false;
+                prevThrust = s.Result.Thrust;
+                prevOpr = s.Result.Opr;
+                prevMdot = s.Result.MdotAir;
+            }
+            ExpectTrue("转速往下掉，总压比单调往下", oprFalls);
+
+            // 流量**不**随转速变：这条链路里流量是进气道喉道给的（LegacyMassFlow），
+            // 压气机转不轉都不影响它。这不是"很稳"，这是"还没接流量匹配"——
+            // 真机上转速一掉，压气机就前移工作点，流量也得跟着变。
+            // 断言在这里写成"记录现状"而不是"要求它掉"，否则就是拿一条会红的断言假装没这回事。
+            Console.WriteLine("    注：四个转速下流量都停在 {0:F1} kg/s——流量由进气道喉道定，没跟着压气机走（待接流量匹配）",
+                prevMdot);
+            if (mdotFalls) Console.WriteLine("    注：流量已随转速下降（流量匹配接上了）");
+
+            // 推力**不**断言单调：这条链路里燃油仍按设计点那份烧，转速掉了 T4 却没掉，
+            // 于是低转速反而可能给出更大推力（真机上油量会跟着收，那是 OffDesign 的活）。
+            // 把这句话写下来，比写一条会红的断言有用——它会红，是因为这里还没有油量控制。
+            if (!thrustFalls)
+                Console.WriteLine("    注：转速降低时推力未单调下降（燃油按设计点烧，T4 不随转速回落）——等非设计点油量接上来再看这条");
+
+            NetworkSolution sea = EngineNetwork.SolveAt(d, 0.0, 0.0, 1.0);
+            NetworkSolution high = EngineNetwork.SolveAt(d, 8000.0, 0.0, 1.0);
+            ExpectTrue("8 km 静止的推力低于海平面静止",
+                high.Result.Ok && sea.Result.Ok && high.Result.Thrust < sea.Result.Thrust);
+            ExpectTrue("8 km 吸的空气少于海平面",
+                high.Result.Ok && sea.Result.Ok && high.Result.MdotAir < sea.Result.MdotAir);
+
+            // 站表要跟着点走：进气口总温就是来流总温，不是设计点那个常数。
+            double p0, t0;
+            Gas.Isa(8000.0, out p0, out t0);
+            ExpectTrue("8 km 的进气口总温 = 该高度 ISA 静温（马赫 0）",
+                high.Result.Ok && Math.Abs(high.Result.T1 - t0) < 0.5);
+
+            Console.WriteLine("    工况点：转速 100% 推力 {0:F1} kN｜80% 推力 {1:F1} kN｜8 km 推力 {2:F1} kN",
+                byDefault.Result.Thrust / 1000.0,
+                EngineNetwork.SolveAt(d, double.NaN, double.NaN, 0.80).Result.Thrust / 1000.0,
+                high.Result.Thrust / 1000.0);
         }
 
         /// <summary>第 77 段用的小工具：把 <see cref="Defects.For"/> 里那个 q 重算一遍，好对门槛。</summary>

@@ -87,6 +87,24 @@ namespace JetForge.Core
         /// </summary>
         public static NetworkSolution SolveDesign(EngineDesignData d, IntakeInstall install = null)
         {
+            return SolveAt(d, double.NaN, double.NaN, 1.0, install);
+        }
+
+        /// <summary>
+        /// 同一条部件链路，换一个工况点跑。
+        ///
+        /// 以前这条链只会算设计点（`d.DesignAlt` / `d.DesignMach` / 转速比例 1.0），
+        /// 非设计点走的是 `OffDesign.Solve` 里另一套顺序代码——同一个物理量在两处各写一遍，
+        /// 迟早有一处先改、另一处没跟上。这个入口把"点"变成参数，链路本身不动：
+        /// 传 NaN 就退回设计点，所以 `SolveDesign` 的行为与以前逐位相同。
+        ///
+        /// 注意它**只解决"这个转速、这个高度、这个马赫下这条链路给出什么"**，
+        /// 不负责找平衡转速（那是 `OffDesign` 的活）：燃油仍按设计点那份烧，
+        /// 所以拿它做非设计点的正式读数之前，进气道/燃烧室还得接上真正的油量控制。
+        /// </summary>
+        public static NetworkSolution SolveAt(EngineDesignData d, double alt, double mach, double speedFrac,
+                                              IntakeInstall install = null)
+        {
             NetworkSolution sol = new NetworkSolution();
             CycleResult res = sol.Result;
             if (d == null)
@@ -96,28 +114,32 @@ namespace JetForge.Core
                 return sol;
             }
 
+            double altUse = GasState.IsFinite(alt) ? alt : d.DesignAlt;
+            double machUse = GasState.IsFinite(mach) ? mach : d.DesignMach;
+            double fracUse = speedFrac > 0.0 && GasState.IsFinite(speedFrac) ? speedFrac : 1.0;
+
             TechLevel tech = d.Tech;
             double p0, t0;
-            Gas.Isa(d.DesignAlt, out p0, out t0);
+            Gas.Isa(altUse, out p0, out t0);
 
             double pt0, tt0;
-            if (d.DesignMach > 0.0) Gas.Total(p0, t0, d.DesignMach, out pt0, out tt0);
+            if (machUse > 0.0) Gas.Total(p0, t0, machUse, out pt0, out tt0);
             else { pt0 = p0; tt0 = t0; }
-            double v0 = d.DesignMach * Gas.SoundSpeed(t0);
+            double v0 = machUse * Gas.SoundSpeed(t0);
             res.T1 = tt0;
 
             SolverContext ctx = new SolverContext
             {
                 Design = d, Tech = tech,
-                Altitude = d.DesignAlt, Mach = d.DesignMach,
+                Altitude = altUse, Mach = machUse,
                 AmbientPressure = p0, AmbientTemperature = t0,
-                FlightVelocity = v0, SpeedFrac = 1.0,
+                FlightVelocity = v0, SpeedFrac = fracUse,
                 RpmDesign = Cycle.DesignShaftSpeeds(d, tt0),
             };
 
             // 独立进气道：有就整段换掉，没有就 null（IntakeComponent 自己走老路）
             IntakeSolution intakePreset = (install != null && install.Present && install.Valid)
-                ? install.ToSolution(d.DesignAlt, d.DesignMach)
+                ? install.ToSolution(altUse, machUse)
                 : null;
             res.Rpm = ctx.RpmDesign;
 
@@ -371,7 +393,7 @@ namespace JetForge.Core
                 // 更"物理"的做法是直接用风扇出口总压 pt2（含冲压压升），但那会抬高全包线巡航推力，
                 // 属于改物理而不是搬架构，留到进气道子系统那一轮统一改、统一标定。
                 GasState bypIn = GasState.FromTotal(Stations.BypassExit,
-                                                    p0 * res.Fpr * Intake.Recovery(d.Intake, tech, d.DesignMach),
+                                                    p0 * res.Fpr * Intake.Recovery(d.Intake, tech, machUse),
                                                     res.T2, bypass.MassFlow, FlowRole.Bypass);
                 // 外涵道是整台机器里最长的一条管道（风扇出口一路绕到喷口）。
                 double bl, bd;
