@@ -18,6 +18,10 @@ namespace JetForge.Core
         public double Far;          // 加力段油气比（相对主流空气质量）
         public double DuctKPa;      // 加力段压力估计（kPa）
         public string Note;         // 给人看的一句话
+        /// <summary>这一档控制系统有没有点火监控（读边界、能自己放弃点火）。模拟式 FADEC 起才有。</summary>
+        public bool Monitored;
+        /// <summary>监控发现点不着、于是主动把油断了（数字机才会做；关断发生在边界不满足的那一帧）。</summary>
+        public bool AutoCut;
 
         public bool Lit { get { return Status == AbLightStatus.Lit; } }
     }
@@ -57,9 +61,42 @@ namespace JetForge.Core
             return ab.FuelRatio > 0.0 ? ab.FuelRatio : DefaultFar(ab);
         }
 
+        /// <summary>
+        /// 点火器能量决定的"最低可点压力"。老点火器（机械/液压年代）能量低，
+        /// 高空稀薄到一定程度就点不着，而数字机带高压点火与补燃监控，能撑到更低。
+        ///
+        /// 25 kPa 是老口径（原来写死的常数），现在给液压与模拟档保留它——
+        /// 老存档、老断言都不能因为这一轮而改数。
+        /// </summary>
+        public static double MinDuctKPaOf(ControlKind control)
+        {
+            switch (control)
+            {
+                case ControlKind.None:
+                case ControlKind.Mechanical: return 40.0;
+                case ControlKind.Hydro: return MinDuctKPa;
+                case ControlKind.Analog: return MinDuctKPa;
+                case ControlKind.Fadec: return 22.0;
+                default: return MinDuctKPa;
+            }
+        }
+
+        /// <summary>老口径：按机械液压的点火边界算。既有调用点一个数都不用改。</summary>
         public static AbResult Check(EngineDesignData d, double alt, double mach, bool commanded)
         {
+            return Check(d, alt, mach, commanded, ControlKind.Hydro);
+        }
+
+        /// <summary>
+        /// 按控制系统档次算点火边界。档次只改两件事：
+        /// ①老点火器的最低可点压力更高（高空点不着，这是真机的年代差异）；
+        /// ②数字机有**点火监控**：边界不满足时它不会一直往里喷油等"说不定能着"，
+        ///   而是当帧断油（<see cref="AbResult.AutoCut"/>）——这就是"点不着就灭"。
+        /// </summary>
+        public static AbResult Check(EngineDesignData d, double alt, double mach, bool commanded, ControlKind control)
+        {
             AbResult r = new AbResult();
+            r.Monitored = ControlSystem.Rank(control) >= ControlSystem.Rank(ControlKind.Analog);
             if (d == null || d.Afterburner == null || !d.Afterburner.Enabled)
             {
                 r.Status = AbLightStatus.Off;
@@ -80,25 +117,26 @@ namespace JetForge.Core
             // 加力段压力：环境压力 × 2（核心机喷管落压比的量级），再按马赫抬高冲压。
             double ram = 1.0 + 0.2 * mach * mach;
             r.DuctKPa = pAmb * DuctOverAmbient * Math.Pow(ram, 3.5) / 1000.0;
+            double minDuct = MinDuctKPaOf(control);
 
             if (r.Far < FarLean)
             {
                 r.Status = AbLightStatus.TooLean;
                 r.Note = string.Format("油气比 {0:F4} 低于贫油熄火极限 {1:F3}，火焰留不住", r.Far, FarLean);
-                return r;
+                return MarkCut(r, control);
             }
             if (r.Far > FarRich)
             {
                 r.Status = AbLightStatus.TooRich;
                 r.Note = string.Format("油气比 {0:F4} 高于富油吹熄极限 {1:F3}，会把火吹灭", r.Far, FarRich);
-                return r;
+                return MarkCut(r, control);
             }
-            if (r.DuctKPa < MinDuctKPa)
+            if (r.DuctKPa < minDuct)
             {
                 r.Status = AbLightStatus.LowPressure;
                 r.Note = string.Format("加力段只有 {0:F1} kPa（低于 {1:F0} kPa 点不着），高度 {2:F0} m 太高了",
-                    r.DuctKPa, MinDuctKPa, alt);
-                return r;
+                    r.DuctKPa, minDuct, alt);
+                return MarkCut(r, control);
             }
 
             r.Status = AbLightStatus.Lit;
@@ -106,14 +144,31 @@ namespace JetForge.Core
             return r;
         }
 
-        /// <summary>这台机器在当前形式下能点火的高度上限（静止大气，供界面提示用）。</summary>
+        /// <summary>数字机在边界外不会"喷着油等它着"：当帧就断（其余档次只是退油）。</summary>
+        private static AbResult MarkCut(AbResult r, ControlKind control)
+        {
+            if (ControlSystem.Rank(control) >= ControlSystem.Rank(ControlKind.Fadec))
+            {
+                r.AutoCut = true;
+                r.Note = r.Note + "｜数字控制断油（不试第二次）";
+            }
+            return r;
+        }
+
+        /// <summary>这台机器在当前形式下能点火的高度上限（静止大气，供界面提示用）。老口径 = 液压。</summary>
         public static double CeilingMeters(EngineDesignData d, double mach)
+        {
+            return CeilingMeters(d, mach, ControlKind.Hydro);
+        }
+
+        /// <summary>按控制系统档次算的点火高度上限。点火器越弱，这个数越低。</summary>
+        public static double CeilingMeters(EngineDesignData d, double mach, ControlKind control)
         {
             double lo = 0.0, hi = 30000.0;
             for (int i = 0; i < 40; i++)
             {
                 double mid = 0.5 * (lo + hi);
-                if (Check(d, mid, mach, true).Lit) lo = mid; else hi = mid;
+                if (Check(d, mid, mach, true, control).Lit) lo = mid; else hi = mid;
             }
             return lo;
         }

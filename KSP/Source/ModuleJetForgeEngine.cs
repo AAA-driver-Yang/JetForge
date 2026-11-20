@@ -1273,7 +1273,10 @@ namespace JetForge.KSP
             // 自动模式也必须过点火边界这一关：以前拿 afterburnerLit 当"命令"，
             // 自动模式下它是 false，于是 Check 直接判不点着，火永远不亮。
             bool abWanted = afterburnerLit || abTarget > 0.02;
-            AbResult abNow = AfterburnerLight.Check(abD, alt, mach, abWanted);
+            // 点火边界按这台机器的**控制系统档次**算：老点火器高空点不着（最低可点压力更高），
+            // 数字机则会在边界外当帧断油而不是喷着油等它着。
+            AbResult abNow = AfterburnerLight.Check(abD, alt, mach, abWanted,
+                JetForge.Core.ControlSystem.Effective(abD));
             bool abBurning = abNow.Lit && HasAfterburner();
             // 加力比例由 FlightStep 里的瞬态推进，这里只告诉它"能不能点着"。
             // 以前是"两张表插值"，现在是"带着比例问一次"——实时解算下这就是真解。

@@ -975,7 +975,9 @@ namespace JetForge.Core
             double far = AfterburnerLight.EffectiveFar(d.Afterburner);
             double designAlt = d.DesignAlt;
             double designMach = d.DesignMach;
-            AbResult at = AfterburnerLight.Check(d, designAlt, designMach, true);
+            // 判据要按这台机器**实际会装的**控制系统算点火边界：1950s 的老点火器与数字机
+// 能点着的高度不是一回事，拿老口径判数字机会把"点不着"报成 OK（或反过来）。
+            AbResult at = AfterburnerLight.Check(d, designAlt, designMach, true, ControlSystem.Effective(d));
 
             if (at.Lit)
                 o.Add(new Finding("ab.light", Level.Ok, string.Format(

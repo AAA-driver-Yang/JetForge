@@ -497,6 +497,10 @@ namespace JetForge.Test
             RunControlTierCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 101 段 加力点火窗口：老点火器高空点不着，数字机断油不硬撑 ==");
+            RunAfterburnerTierCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -9497,6 +9501,86 @@ namespace JetForge.Test
                 for (int j = i + 1; j < names.Length; j++)
                     if (names[i] == names[j]) distinct = false;
             Expect("五档的名字互不相同（面板上分得出来）", distinct, true);
+        }
+
+        /// <summary>
+        /// 第 101 段：加力点火窗口随控制系统档次变化（Phase3 文档 3.4 的"加力点火逻辑"）。
+        ///
+        /// 钉四件事：
+        ///   ①老点火器的最低可点压力更高（机械 40 kPa > 液压/模拟 25 kPa > 数字 22 kPa）；
+        ///   ②**老口径不许动**——不传档位的 `Check` 必须与液压档逐位相同，老存档读数不能因为加档位而变；
+        ///   ③点火高度上限随档次单调升高（这条是递给界面看的"能点多高"）；
+        ///   ④只有数字机在边界外**当帧断油**（AutoCut），其余档次只是退油——
+        ///     真机上这叫"有点火监控" vs "没有"，玩家能感觉到的差别就是"喷着油等它着"和"立刻灭"。
+        /// </summary>
+        private static void RunAfterburnerTierCases()
+        {
+            double dMech = AfterburnerLight.MinDuctKPaOf(ControlKind.Mechanical);
+            double dHyd = AfterburnerLight.MinDuctKPaOf(ControlKind.Hydro);
+            double dAna = AfterburnerLight.MinDuctKPaOf(ControlKind.Analog);
+            double dFad = AfterburnerLight.MinDuctKPaOf(ControlKind.Fadec);
+            Console.WriteLine("    最低可点压力：机械 {0:F0}｜液压 {1:F0}｜模拟 {2:F0}｜数字 {3:F0} kPa",
+                dMech, dHyd, dAna, dFad);
+            Expect("老点火器要求更高压力（机械 > 液压 = 模拟 > 数字）",
+                dMech > dHyd && Math.Abs(dHyd - dAna) < 1e-9 && dHyd > dFad, true);
+
+            EngineDesignData d = Presets.Build("RD-33");
+            // 预设是按"干态额定"标定的（开加力设计点会按加力温度重算），所以这里手动打开加力，
+            // 只为测点火边界——不碰它的推力标定。
+            if (d != null && d.Afterburner != null) d.Afterburner.Enabled = true;
+            Expect("RD-33 打开加力之后具备加力", d != null && d.Afterburner != null && d.Afterburner.Enabled, true);
+            if (d == null || d.Afterburner == null || !d.Afterburner.Enabled) return;
+
+            // ② 老口径逐位不变
+            AbResult oldWay = AfterburnerLight.Check(d, d.DesignAlt, d.DesignMach, true);
+            AbResult hydWay = AfterburnerLight.Check(d, d.DesignAlt, d.DesignMach, true, ControlKind.Hydro);
+            Expect("不传档位的老调用与液压档完全一致",
+                oldWay.Status == hydWay.Status && Math.Abs(oldWay.DuctKPa - hydWay.DuctKPa) < 1e-12,
+                true);
+
+            // ③ 点火高度上限随档次升高
+            double cMech = AfterburnerLight.CeilingMeters(d, 0.90, ControlKind.Mechanical);
+            double cHyd = AfterburnerLight.CeilingMeters(d, 0.90, ControlKind.Hydro);
+            double cFad = AfterburnerLight.CeilingMeters(d, 0.90, ControlKind.Fadec);
+            Console.WriteLine("    点火高度上限（Ma0.9）：机械 {0:F0} m｜液压 {1:F0} m｜数字 {2:F0} m",
+                cMech, cHyd, cFad);
+            Expect("数字机能点得比机械高、液压居中", cFad > cHyd && cHyd >= cMech - 1.0, true);
+
+            // ④ 在"机械点不着、液压点得着"的高度上比三件事
+            double alt = cMech + 500.0;
+            AbResult m = AfterburnerLight.Check(d, alt, 0.90, true, ControlKind.Mechanical);
+            AbResult h = AfterburnerLight.Check(d, alt, 0.90, true, ControlKind.Hydro);
+            AbResult f = AfterburnerLight.Check(d, alt, 0.90, true, ControlKind.Fadec);
+            Console.WriteLine("    {0:F0} m：机械 {1}（{2:F1} kPa）｜液压 {3}｜数字 {4}",
+                alt, m.Status, m.DuctKPa, h.Status, f.Status);
+            Expect("同一高度：机械点不着", m.Lit == false, true);
+            Expect("同一高度：液压点得着", h.Lit == true, true);
+
+            Expect("液压没有点火监控", h.Monitored == false, true);
+            Expect("模拟式有点火监控",
+                AfterburnerLight.Check(d, alt, 0.90, true, ControlKind.Analog).Monitored == true, true);
+            Expect("点着的时候不报断油", h.AutoCut == false && f.AutoCut == false, true);
+
+            // 再往上一点：连数字机也点不着了。这时才该看到"数字机断油、液压只是退油"。
+            double altCut = cFad + 500.0;
+            AbResult hydCut = AfterburnerLight.Check(d, altCut, 0.90, true, ControlKind.Hydro);
+            AbResult fadCut = AfterburnerLight.Check(d, altCut, 0.90, true, ControlKind.Fadec);
+            Console.WriteLine("    {0:F0} m：液压 {1}（{2:F1} kPa）｜数字 {3}（断油 {4}）",
+                altCut, hydCut.Status, hydCut.DuctKPa, fadCut.Status, fadCut.AutoCut);
+            Expect("两边都判断点不着", hydCut.Lit == false && fadCut.Lit == false, true);
+            Expect("数字机在边界外当帧断油，其余档次只退油",
+                fadCut.AutoCut == true && hydCut.AutoCut == false, true);
+
+            // 富油也一样：数字机判完就断，老机器只是喷着油等"说不定能着"
+            EngineDesignData rich = Presets.Build("RD-33");
+            rich.Afterburner.Enabled = true;
+            rich.Afterburner.FuelRatio = 0.09;   // 高于富油吹熄极限 0.065
+            AbResult richHyd = AfterburnerLight.Check(rich, 0.0, 0.0, true, ControlKind.Hydro);
+            AbResult richFad = AfterburnerLight.Check(rich, 0.0, 0.0, true, ControlKind.Fadec);
+            Expect("富油点不着时状态是 TooRich",
+                richHyd.Status == AbLightStatus.TooRich && richFad.Status == AbLightStatus.TooRich, true);
+            Expect("富油点不着：只有数字机断油", richHyd.AutoCut == false && richFad.AutoCut == true, true);
+            Expect("断油的理由写在告警里", richFad.Note != null && richFad.Note.Contains("断油"), true);
         }
 
         /// <summary>从 0.20 推到 1.00 的一帧里，指令实际前进了多少——用来比各档的加速度限幅。</summary>
