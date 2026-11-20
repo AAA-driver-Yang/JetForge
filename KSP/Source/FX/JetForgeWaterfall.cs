@@ -277,6 +277,9 @@ namespace JetForge.FX
         /// <summary>花瓣开度：收起来时实际出口比唇口小，羽流必须跟着变细。</summary>
         private float _openFrac = 1f;
         private float _scaleOpen = -1f;
+
+        /// <summary>同一件零件上的引擎模块（缓存）：花瓣开度要吃它的换算转速。</summary>
+        private KSP.ModuleJetForgeEngine _engine;
         private EngineDesignData _design;
         private bool _scaleApplied;
         /// <summary>上一次真正写缩放的时刻。Waterfall 自己每帧也会重新套模板偏移，
@@ -306,6 +309,7 @@ namespace JetForge.FX
         private readonly bool[] _darkPushed = new bool[ClassCount];
         private float _darkTick;
         private bool _enableLogged;
+        /// <summary>羽流挂在哪个零件上（由 `Sync` 记下）：`SyncScale` 要顺着它问引擎模块的换算转速。</summary>
         private Part _part;
 
         /// <summary>这台机器有没有加力燃烧室。没有的机器不许有喷流层，只留热浪。</summary>
@@ -343,6 +347,9 @@ namespace JetForge.FX
         public void Sync(Part part, EngineDesignData d, bool wantWet)
         {
             if (part == null || d == null) return;
+            // 记下零件：`SyncScale` 要顺着它去问发动机模块的换算转速。这里每帧都会走，
+            // 赋值一次 string 级的开销，比在 SetLevel 里加一个可能为空的参数干净。
+            _part = part;
             if (!Available()) { Note = "未装 Waterfall，用自绘尾焰"; return; }
 
             if (!_routed)
@@ -453,6 +460,11 @@ namespace JetForge.FX
         }
 
         /// <summary>花瓣开度变了就重新算一次缩放（收起来时羽流要跟着变细）。</summary>
+        /// <remarks>
+        /// 换算转速是模块内的状态，羽流自己算不出来，得顺着零件去问发动机模块。
+        /// 零件引用在 `Sync` 里记下来（`_part`），不从这里传参：`SetLevel` 是外部
+        /// 调用方每帧都敲的公开口子，为这一个数改它的签名不值。
+        /// </remarks>
         private void SyncScale(EngineDesignData d, double throttle, double abFrac)
         {
             if (d == null) return;
@@ -460,8 +472,20 @@ namespace JetForge.FX
             // 开度必须与花瓣网格同一个来源。以前这里用的是 NozzleOpenFrac（0.30+0.45·油门+0.35·加力
             // 的退役近似），网格走的是 NozzleVisual.OpenFor —— 两套数不同步时，
             // 喷管张开了羽流还卡在旧直径，玩家报的"穿模"就是这个。
+            //
+            // 传的也必须是换算转速：干态开度吃的是 `DryFactor(N/√θ)`，拿油门喂进去
+            // 在高空会各说各话（求解器限换算转速、羽流按油门算）。这里去问同一件
+            // 零件上的引擎模块要那个数；要不到才退回油门——那是"只能这么办"，不是等价。
+            double nc = throttle;
+            KSP.ModuleJetForgeEngine eng = _engine;
+            if (eng == null && _part != null)
+            {
+                eng = _part.FindModuleImplementing<KSP.ModuleJetForgeEngine>();
+                _engine = eng;
+            }
+            if (eng != null) nc = eng.ConvertedSpeedNow;
             float open = (float)JetForge.Core.NozzleVisual.OpenFor(
-                JetForgeMeshBuilder.NozzleExitRadius(d), throttle, abFrac,
+                JetForgeMeshBuilder.NozzleExitRadius(d), nc, abFrac,
                 d.Nozzle == NozzleKind.ConvergingDiverging,
                 d.Nozzle != NozzleKind.Converging);
             // 开度没变也要周期性重写一次缩放：Waterfall 会在自己的 Update 里重新套模板
