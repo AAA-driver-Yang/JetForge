@@ -68,7 +68,7 @@ namespace JetForge.UI
             s.RealExtent(out rw, out rh);
             bool nominal = Math.Abs(rw - s.Width) > 5e-4 || Math.Abs(rh - s.Height) > 5e-4;
             string head = nominal
-                ? string.Format("{0} 实际 {1:F3} × {2:F3} m（框 {3:F3} × {4:F3}）｜中心 {5:F3}, {6:F3}",
+                ? string.Format("{0} 实际 {1:F3} × {2:F3} m（框 {3:F3} × {4:F3}）\n中心 {5:F3}, {6:F3}",
                     ShapeName(s), rw, rh, s.Width, s.Height, s.OffsetZ, s.OffsetY)
                 : string.Format("{0} 宽 {1:F3} × 高 {2:F3} m｜中心 {3:F3}, {4:F3}",
                     ShapeName(s), rw, rh, s.OffsetZ, s.OffsetY);

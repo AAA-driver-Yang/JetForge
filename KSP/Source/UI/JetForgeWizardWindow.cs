@@ -173,7 +173,7 @@ namespace JetForge.UI
                 }
                 else
                 {
-                    Row(string.Format("起手 {0}｜实算 {1:F1} kN / 目标 {2:F0} kN｜风扇 Ø{3:F2} m｜全长 {4:F2} m",
+                    Row(string.Format("起手 {0}｜实算 {1:F1} kN / 目标 {2:F0} kN｜风扇 Ø{3:F2} m\n全长 {4:F2} m",
                         _result.Basis, _result.ThrustKN, _result.TargetKN,
                         _result.Design.Fan.Diameter, _result.Design.EffectiveLength));
                     GUILayout.Space(2f);

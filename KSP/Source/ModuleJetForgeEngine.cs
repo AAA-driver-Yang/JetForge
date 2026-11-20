@@ -1909,8 +1909,9 @@ namespace JetForge.KSP
                     for (int i = 0; i < shafts.Count; i++)
                     {
                         ShaftTorque t = shafts[i];
-                        sb.AppendFormat("{0} 净转矩 {1:F0} N·m（涡轮 {2:F0} kW / 负载 {3:F0} kW / J {4:F1} kg·m²）\n",
-                            t.Name, t.NetTorque, t.TurbinePower / 1000.0, t.LoadPower / 1000.0, t.Inertia);
+                        // 一行只放三个数：零件信息栏很窄，塞进惯量只会把"轴上还剩多少转矩"挤没。
+                        sb.AppendFormat("{0} 净转矩 {1:F0} N·m（涡轮 {2:F0} / 负载 {3:F0} kW）\n",
+                            t.Name, t.NetTorque, t.TurbinePower / 1000.0, t.LoadPower / 1000.0);
                     }
                 }
                 catch { }
@@ -1924,8 +1925,8 @@ namespace JetForge.KSP
                 {
                     CompressorChart cht = DesignPoint.Chart;
                     MapPoint op = cht.WorkingPoint(1.0);
-                    sb.AppendFormat("压气机图：{0} 条转速线｜工作点 Wc {1:F1} kg/s／π {2:F2}／η {3:F2}｜喘振裕度 {4:F1}%\n",
-                        cht.Lines.Count, op.Wc, op.Pr, op.Eta, cht.SurgeMargin(op));
+                    sb.AppendFormat("压气机图 {0} 条转速线｜喘振裕度 {1:F1}%\n", cht.Lines.Count, cht.SurgeMargin(op));
+                    sb.AppendFormat("工作点 Wc {0:F1} kg/s｜π {1:F2}｜η {2:F2}\n", op.Wc, op.Pr, op.Eta);
                 }
                 catch { }
             }

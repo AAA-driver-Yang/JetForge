@@ -197,7 +197,7 @@ namespace JetForge.UI
                     prof.EquivalentCaptureDiameter,
                     2.0 * Math.Sqrt(Math.Max(prof.ThroatArea, 1e-9) / Math.PI), prof.ThroatRatio,
                     2.0 * Math.Sqrt(Math.Max(prof.ExitArea, 1e-9) / Math.PI), prof.Length));
-                Row(string.Format("  压缩角 {0:F1}°（{1} 级）｜弯曲 {2:F1}°｜湿面积 {3:F2} m²｜{4}",
+                Row(string.Format("  压缩角 {0:F1}°（{1} 级）｜弯曲 {2:F1}°｜湿面积 {3:F2} m²\n{4}",
                     prof.CompressionDeg, prof.CompressionStages, prof.BendDeg, prof.WettedArea,
                     prof.HasSpinner ? string.Format("中心体 L{0:F2} m、半锥 {1:F1}°", prof.SpinnerLength, prof.SpinnerHalfAngleDeg)
                                     : "无中心体"));
@@ -292,7 +292,7 @@ namespace JetForge.UI
                 IntakeSolution cur = IntakeSolver.SolvePart(_edit, FaceDiameterOf(0.0), tech,
                                                             (double)_target.vessel.altitude, mach,
                                                             0.0, double.NaN, _editLength);
-                Row(string.Format("  当前 {0:F0} m / M{1:F2}：恢复 {2:F3}｜可用 {3:F1} kg/s｜{4}",
+                Row(string.Format("  当前 {0:F0} m / M{1:F2}：恢复 {2:F3}｜可用 {3:F1} kg/s\n{4}",
                     _target.vessel.altitude, mach, cur.Tpr, cur.AvailableMassFlow, StateText(cur)));
             }
             Row(fed > 0
@@ -418,7 +418,7 @@ namespace JetForge.UI
         {
             if (!_liveShape || _target == null || !HighLogic.LoadedSceneIsEditor) return;
             IntakeSpec sp = _edit;
-            string stamp = string.Format("{0}|{1:R}|{2:R}|{3:R}|{4:R}|{5:R}|{6:R}|{7:R}|{8}",
+            string stamp = string.Format("{0}|{1:R}|{2:R}|{3:R}|{4:R}|{5:R}|{6:R}|{7:R}|{8}", // 可读性豁免：草稿指纹串，不显示给玩家，竖线是数据分隔符
                 (int)sp.Kind, sp.CaptureDiameter, sp.ThroatRatio, sp.FaceMachDesign,
                 sp.LipRadius, sp.DuctBendDeg, _editLength, _target.FaceDiameter,
                 IntakeSpecCodec.ProfileToString(sp.Shape));

@@ -1146,7 +1146,7 @@ namespace JetForge.UI
             GUILayout.Space(6);
             GUILayout.Label(string.Format("干重 {0:F0} kg   ·   推重比 {1:F2}   ·   造价 {2:N0} funds",
                 _mass.TotalDry, _mass.ThrustToWeight, _mass.Cost));
-            GUILayout.Label(string.Format("风扇 {0:F0} · 压气机 {1:F0} · 涡轮 {2:F0} · 机匣 {3:F0} · 燃烧室 {4:F0} · 附件 {5:F0} kg",
+            GUILayout.Label(string.Format("风扇 {0:F0} · 压气机 {1:F0}\n涡轮 {2:F0} · 机匣 {3:F0} · 燃烧室 {4:F0} · 附件 {5:F0} kg",
                 _mass.Fan, _mass.Compressor, _mass.Turbine, _mass.Casing, _mass.Burner, _mass.Accessory),
                 GUILayout.ExpandWidth(false));
         }

@@ -197,7 +197,7 @@ namespace JetForge.UI
             double[] alt = AltNodes();
             double[] mach = MachNodes();
             int bi = best / Nx, bj = best % Nx;
-            _stats = string.Format("最大 {0:F2} kN（{1:F1} km / Ma {2:F2}）｜有效格 {3}/{4}｜算完用了 {5:F0} ms",
+            _stats = string.Format("最大 {0:F2} kN（{1:F1} km / Ma {2:F2}）｜有效格 {3}/{4}\n算完用了 {5:F0} ms",
                 _thrust[best] / 1000.0, alt[bi] / 1000.0, mach[bj], valid, Nx * Ny, _buildMs);
             _buildMs = (DateTime.UtcNow - _buildStart).TotalMilliseconds;
             _builtThr = _throttle;

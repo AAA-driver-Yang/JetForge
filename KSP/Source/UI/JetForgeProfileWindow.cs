@@ -124,7 +124,7 @@ namespace JetForge.UI
 
             IntakeSection sec = _prof.Sections[Mathf.Clamp(_view.Selected, 0, n - 1)];
             GUILayout.BeginHorizontal();
-            GUILayout.Label(string.Format("这段：宽 {0:F3} × 高 {1:F3} m｜中心 {2:F3}, {3:F3}｜轴向 {4:F3} m",
+            GUILayout.Label(string.Format("这段：宽 {0:F3} × 高 {1:F3} m｜中心 {2:F3}, {3:F3}\n轴向 {4:F3} m",
                 sec.Width, sec.Height, sec.OffsetZ, sec.OffsetY, sec.X), GUILayout.ExpandWidth(true));
             if (GUILayout.Button("让这段等于上一段", GUILayout.Width(150f)) && sel > 0)
             {
@@ -137,7 +137,7 @@ namespace JetForge.UI
             }
             GUILayout.EndHorizontal();
 
-            GUILayout.Label(string.Format("全型线：捕获 Ø{0:F2} → 喉道 Ø{1:F2}（比 {2:F3}）→ 出口 Ø{3:F2}｜轴长 {4:F2} m｜{5}",
+            GUILayout.Label(string.Format("全型线：捕获 Ø{0:F2} → 喉道 Ø{1:F2}（比 {2:F3}）→ 出口 Ø{3:F2}｜轴长 {4:F2} m\n{5}",
                 _prof.EquivalentCaptureDiameter,
                 2.0 * Math.Sqrt(Math.Max(_prof.ThroatArea, 1e-9) / Math.PI), _prof.ThroatRatio,
                 2.0 * Math.Sqrt(Math.Max(_prof.ExitArea, 1e-9) / Math.PI), _prof.Length,

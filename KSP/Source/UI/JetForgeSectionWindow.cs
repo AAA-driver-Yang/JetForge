@@ -242,7 +242,7 @@ namespace JetForge.UI
             // ---- 这一段的读数 ----
             double eq = 2.0 * Math.Sqrt(Math.Max(sec.Area, 1e-9) / Math.PI);
             Row(string.Format("  面积 {0:F4} m²｜周长 {1:F3} m｜等面积圆 Ø{2:F3} m", sec.Area, sec.Perimeter, eq));
-            Row(string.Format("  全型线：捕获 Ø{0:F3} → 喉道 Ø{1:F3}（比 {2:F3}）→ 出口 Ø{3:F3}｜轴长 {4:F3} m",
+            Row(string.Format("  全型线：捕获 Ø{0:F3} → 喉道 Ø{1:F3}（比 {2:F3}）→ 出口 Ø{3:F3}\n轴长 {4:F3} m",
                 _prof.EquivalentCaptureDiameter,
                 2.0 * Math.Sqrt(Math.Max(_prof.ThroatArea, 1e-9) / Math.PI), _prof.ThroatRatio,
                 2.0 * Math.Sqrt(Math.Max(_prof.ExitArea, 1e-9) / Math.PI), _prof.Length));
