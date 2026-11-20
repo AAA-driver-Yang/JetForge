@@ -1693,7 +1693,7 @@ namespace JetForge.KSP
             double maxNowN = thrustN;
             if (s.Valid && Sampler != null)
             {
-                PerformanceGrid.Sample top = Sampler.Sample(1.0, alt, mach, r.AbFrac);
+                PerformanceGrid.Sample top = Sampler.Sample(1.0, alt, mach, r.AbFrac, r.AbAreaFrac);
                 if (top.Valid && top.Thrust > 1.0) maxNowN = top.Thrust;
             }
             maxNowN = _lagMax.Step(maxNowN, spoolDt, OutputTau);

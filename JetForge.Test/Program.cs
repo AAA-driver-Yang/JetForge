@@ -447,6 +447,10 @@ namespace JetForge.Test
             RunRefreshLayerCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 88 段 喷口作动筒：燃油先到、A8 后撑，两个速率不许合成一个 ==");
+            RunNozzleActuatorCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -843,6 +847,70 @@ namespace JetForge.Test
             jet.Fan.Diameter *= 1.10;
             ExpectTrue("涡喷改风扇直径，几何指纹不变（它没有风扇，外形不该动）",
                 RefreshStamps.EngineGeometry(jet) == before.Geometry);
+        }
+
+        /// <summary>
+        /// 第 88 段：喷口作动筒。
+        ///
+        /// 这一段守的是"两个速率没有被合成一个"：
+        /// 1. 燃油阶跃之后，A8 面积必须**落后**于燃油比例（否则加力点亮那一段的
+        ///    憋压就凭空消失了）；
+        /// 2. 等足够久，两者都要到 1（落后不等于永久错位）；
+        /// 3. 关加力时燃油先退、喷口后收；
+        /// 4. 求解器真的吃这个面积比例——同一个加力比例下，A8 没撑开必须更没劲。
+        /// </summary>
+        private static void RunNozzleActuatorCases()
+        {
+            AbState st = new AbState();
+            for (int i = 0; i < 6; i++) AfterburnerTransient.Step(st, 0.1, 1.0, true);
+            Console.WriteLine("    阶跃 0.6 s：燃油 {0:F3}｜A8 {1:F3}", st.Frac, st.AreaFrac);
+            ExpectTrue("燃油比喷口先到（0.6 s 时面积明显落后）", st.Frac > st.AreaFrac + 0.10);
+            ExpectTrue("阶跃 0.6 s 时面积还没到 0.5（不是同步动）", st.AreaFrac < 0.5);
+
+            for (int i = 0; i < 60; i++) AfterburnerTransient.Step(st, 0.1, 1.0, true);
+            ExpectTrue("稳态：燃油到满", Math.Abs(st.Frac - 1.0) < 1e-9);
+            ExpectTrue("稳态：喷口也到满（落后不是错位）", Math.Abs(st.AreaFrac - 1.0) < 1e-9);
+
+            // 关加力：燃油按 0.6 s 退，喷口按 2.2×0.6 s 退，所以 0.3 s 时面积还比燃油大。
+            AbState off = new AbState { Frac = 1.0, AreaFrac = 1.0 };
+            for (int i = 0; i < 3; i++) AfterburnerTransient.Step(off, 0.1, 0.0, true);
+            Console.WriteLine("    关车 0.3 s：燃油 {0:F3}｜A8 {1:F3}", off.Frac, off.AreaFrac);
+            ExpectTrue("关加力：燃油退得比喷口快", off.AreaFrac > off.Frac + 0.05);
+
+            // 求解器侧：面积档位真的进去了；而它能改变推力，只能通过"喷管过不过得去这股气"。
+            // 固定面积比之下，收扩喷管的推力由面积比与 T7 决定（Gas.NozzleFlow 里 Ae 是
+            // 从流量反解出来的），所以 A8 本身不是推力杠杆——这一点必须如实钉住，
+            // 否则以后有人看见"A8 缩小推力不变"会以为参数没接进去。
+            EngineDesignData rd = Presets.Build("RD-33");
+            ExpectTrue("RD-33 预设存在（收扩喷管才谈得上 A8 作动）", rd != null);
+            if (rd == null) return;
+            DesignConstants rc = OffDesign.DeriveDesignConstants(rd);
+            Console.WriteLine("    探针：可动 {0}｜A8(1.00) {1:F5}｜A8(0.30) {2:F5}",
+                NozzleSchedule.CanVary(rd.Nozzle),
+                NozzleSchedule.ThroatArea(rd, rc, 1.0), NozzleSchedule.ThroatArea(rd, rc, 0.30));
+
+            OffDesignResult narrow = OffDesign.Solve(rd, 0.0, 0.2, 1.0, 1.0, null, 60, -1.0, 0.0, 1.0, 0, null, 0.30);
+            OffDesignResult wide = OffDesign.Solve(rd, 0.0, 0.2, 1.0, 1.0, null, 60, -1.0, 0.0, 1.0, 0, null, 1.00);
+            ExpectTrue("面积档位真的进了求解器", narrow.Ok && wide.Ok && narrow.A8Used < wide.A8Used * 0.9);
+            Console.WriteLine("    A8 档位 0.30 → 实际 {0:F5} m²；档位 1.00 → {1:F5} m²",
+                narrow.A8Used, wide.A8Used);
+            ExpectTrue("固定面积比下，A8 不是推力杠杆（推力由面积比与 T7 定）",
+                Math.Abs(narrow.NetThrust - wide.NetThrust) < wide.NetThrust * 1e-4);
+
+            // 真正的后果在"过不过得去"：把 A8 掐小，喷管容量判据就该翻成"过不去"。
+            // 实测（M0.9 硬烧加力、90.2 kg/s）：档位 0.30/0.20/0.14 判得过去，
+            // 0.10/0.06 判过不去。所以这里钉的是"判据真的看 A8"，不是"推力一定掉"。
+            OffDesignResult abWide = OffDesign.Solve(rd, 0.0, 0.9, 1.0, 1.0, null, 60, -1.0, 0.030, 1.0, 0, null, 1.00);
+            OffDesignResult abNarrow = OffDesign.Solve(rd, 0.0, 0.9, 1.0, 1.0, null, 60, -1.0, 0.030, 1.0, 0, null, 0.10);
+            Console.WriteLine("    烧加力 M0.9：A8 撑开 {0:F2} kN（限流 {1}）｜A8 掐到 10% {2:F2} kN（限流 {3}）｜mdot {4:F1} / {5:F1}",
+                abWide.NetThrust / 1000.0, abWide.NozzleCapped, abNarrow.NetThrust / 1000.0, abNarrow.NozzleCapped,
+                abWide.MdotAir, abNarrow.MdotAir);
+            ExpectTrue("A8 撑开时喷管判得过去、掐到 10% 就判过不去（容量判据真的看 A8）",
+                abWide.Ok && abNarrow.Ok && !abWide.NozzleCapped && abNarrow.NozzleCapped);
+            Console.WriteLine("      掐小那次的限流说明：{0}",
+                abNarrow.Warnings.Count > 0 ? abNarrow.Warnings[0] : "（没有）");
+            Console.WriteLine("      掐小那次：mdot 核心 {0:F1}｜T7 {1:F0} K｜A8 {2:F5}",
+                abNarrow.MdotCore, abNarrow.T7, abNarrow.A8Used);
         }
 
         /// <summary>
@@ -7966,7 +8034,7 @@ namespace JetForge.Test
             private readonly bool _monotone;
             public FuelCurveSampler(bool monotone) { _monotone = monotone; }
 
-            public PerformanceGrid.Sample Sample(double throttle, double alt, double mach, double abFrac)
+            public PerformanceGrid.Sample Sample(double throttle, double alt, double mach, double abFrac, double a8Frac = -1.0)
             {
                 PerformanceGrid.Sample s = new PerformanceGrid.Sample();
                 double x = throttle < 0.05 ? 0.05 : throttle;

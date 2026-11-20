@@ -21,6 +21,14 @@ namespace JetForge.Core
         /// <summary>0 = 纯干态，1 = 完整加力。</summary>
         public double Frac;
 
+        /// <summary>
+        /// 喉道面积这一份走到了哪（0~1）。和 <see cref="Frac"/> 是两个量：
+        /// 燃油建立是泵的事（1.3 s 那条曲线），A8 撑开是作动筒的事，慢得多。
+        /// 中间那一段"油到了、喷口还没开"才是真机会经历的：涡轮后压力憋高，
+        /// 推力先冲一下再回落，EGT 也会短暂偏高。
+        /// </summary>
+        public double AreaFrac;
+
         public AbPhase Phase = AbPhase.Off;
     }
 
@@ -44,11 +52,46 @@ namespace JetForge.Core
         public const double FailSeconds = 0.4;
 
         /// <summary>
+        /// 喉道作动筒撑开/收回 A8 的时间常数。<see cref="LightSeconds"/> 说的是燃油，
+        /// 这个是喷口：真机液压作动筒全行程 1.5~2.5 s，取 2.2 s——比燃油明显慢。
+        ///
+        /// 这个不对称是有后果的，也是它存在的理由：加力刚点亮那一段，油已经烧起来了
+        /// 而喷口还没撑开，涡轮后压力憋高、EGT 偏高，推力爬升比燃油曲线慢一截，
+        /// 等 A8 追上才到稳态。两边取同一个时间常数就等于把这段抹掉了。
+        /// </summary>
+        public const double AreaSeconds = 2.2;
+
+        /// <summary>
         /// 推进一步。<paramref name="target"/> 是想要的加力比例（0~1，AJE 式油门过线就按比例给），
         /// <paramref name="canLight"/> 是点火边界（<see cref="AfterburnerLight"/>）说这一状态能不能烧。
         /// 开关亮着但点不着时，残余的加力推力要退掉——不能让"点不着"变成"半加力"。
+        ///
+        /// 燃油与喷口面积是两个速率，各自走各自的：燃油按 <see cref="LightSeconds"/>，
+        /// A8 按 <see cref="AreaSeconds"/> 追着燃油走。
         /// </summary>
         public static void Step(AbState st, double dt, double target, bool canLight)
+        {
+            StepFrac(st, dt, target, canLight);
+            if (st == null) return;
+            if (dt <= 0.0) { st.AreaFrac = st.Frac; return; }
+            if (dt > 1.0) dt = 1.0;
+            // 面积只追着"已经烧起来的比例"走，不直接看命令：燃油还没建立时喷口不该先张。
+            double target2 = st.Frac;
+            if (st.AreaFrac < target2)
+            {
+                st.AreaFrac += dt / AreaSeconds;
+                if (st.AreaFrac > target2) st.AreaFrac = target2;
+            }
+            else if (st.AreaFrac > target2)
+            {
+                // 收的时候也慢，但没往下慢那么多：关加力时燃油先断、喷口随后收，
+            // 这一段里喷口偏大，排气落压比掉下来，推力先掉一小截。
+            st.AreaFrac -= dt / (AreaSeconds * 0.6);
+                if (st.AreaFrac < target2) st.AreaFrac = target2;
+            }
+        }
+
+        private static void StepFrac(AbState st, double dt, double target, bool canLight)
         {
             if (st == null) return;
 

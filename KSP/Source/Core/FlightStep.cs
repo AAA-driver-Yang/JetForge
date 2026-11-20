@@ -50,6 +50,12 @@ namespace JetForge.Core
         /// <summary>当前加力比例 0~1（0 = 纯干态，1 = 完整加力）。</summary>
         public double AbFrac;
 
+        /// <summary>
+        /// 喉道面积那一份的加力比例 0~1。与 <see cref="AbFrac"/> 是两个速率：
+        /// 燃油先到、A8 后撑。推力按面积算，所以加力刚点着那一段推力是憋着的。
+        /// </summary>
+        public double AbAreaFrac;
+
         public PerformanceGrid.Sample Sample;
 
         /// <summary>熄火/未点火时的风车状态；运行中为默认（Valid=false）。</summary>
@@ -207,15 +213,18 @@ namespace JetForge.Core
             // 网格实现会自己把干湿两表混起来；实时实现直接按这个比例解一次——
             // 后者才是玩家要的"加力刚点着那半秒"。
             double abFrac = 0.0;
+            double a8Frac = 0.0;
             if (ab != null)
             {
                 AfterburnerTransient.Step(ab, dt, abTarget, abCanLight);
                 abFrac = ab.Frac;
+                a8Frac = ab.AreaFrac;
             }
             PerformanceGrid.Sample s = sampler != null
-                ? sampler.Sample(spool, alt, mach, abFrac)
+                ? sampler.Sample(spool, alt, mach, abFrac, a8Frac)
                 : new PerformanceGrid.Sample();
             r.AbFrac = abFrac;
+            r.AbAreaFrac = a8Frac;
             r.Sample = s;
             r.MassFlow = s.MassFlow;
             r.N1 = s.N1;

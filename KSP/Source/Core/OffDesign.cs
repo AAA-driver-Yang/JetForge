@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 
 namespace JetForge.Core
@@ -34,6 +34,9 @@ namespace JetForge.Core
         public bool ChokedTurbine, ChokedNozzle;
         public bool NozzleSeparated, NozzleBackPressure;
         public double NozzleAreaRatio = 1.0, NozzleExitArea, NozzleMachE;
+        /// <summary>这一遍真正用上的喉道面积与面积档位（排故障/台架读数用：面积比想象的小，
+        /// 先看这里是不是被限流或设计反解改过）。</summary>
+        public double A8Used, A8FracUsed;
         public bool SelfSustaining, Windmill, TurbineNozzleLimited, FanSpeedLimited, Governed;
 
         /// <summary>排气喷管面积撑不住这么多流量，进气量被压下来重解过。</summary>
@@ -573,7 +576,8 @@ namespace JetForge.Core
                                             double abFuelRatio = 0.0,
                                             double flowCapScale = 1.0,
                                             int capPasses = 0,
-                                            IntakeInstall install = null)
+                                            IntakeInstall install = null,
+                                            double a8Frac = -1.0)
         {
             OffDesignResult res = new OffDesignResult { Alt = alt, Mach = mach, Throttle = throttle };
             TechLevel tech = d.Tech;
@@ -1023,11 +1027,16 @@ namespace JetForge.Core
             // 真机靠液压把 A8 撑开 20~35%，固定收敛喷管没有这个能力，只能憋着烧。
             // 注意加力档位有两个来源：abFrac（按温度插值）和 abFuelRatio（按油气比定）。
             // 喷口调度只认前者会让"按油气比开的加力"看起来不需要撑开喷口，两边要统一。
-            double abFracArea = abFrac;
+            //
+            // 第三个来源是 a8Frac：喉道作动筒跟不上燃油。真机按下加力，燃油几百毫秒就建立，
+            // A8 要撑开要一到两秒——中间那一段是"富油+喷口还小"，涡轮后压力憋高、推力先冲一下
+            // 再回落到稳态。所以面积这一份允许由调用方单独给（`-1` = 跟燃油同档）。
+            double abFracArea = a8Frac >= 0.0 ? a8Frac : abFrac;
             if (abFracArea <= 0.0 && farAbUsed > 0.0)
                 abFracArea = Math.Min(1.0,
                     farAbUsed / Math.Max(AfterburnerLight.EffectiveFar(d.Afterburner), 1e-9));
             double a8 = NozzleSchedule.ThroatArea(d, consts, abFracArea, nc);
+            res.A8Used = a8; res.A8FracUsed = abFracArea;
             Gas.NozzleState nz = Gas.NozzleFlow(mCoreExh, p5, t7, p0, tech.NozzleEta,
                                                 d.Nozzle, a8, consts.NozzleAreaRatio);
             double vCore = nz.Ve, fCoreGross = nz.Thrust;
@@ -1055,7 +1064,7 @@ namespace JetForge.Core
                 if (step < 0.5) step = 0.5;
                 OffDesignResult capped = Solve(d, alt, mach, throttle, abFrac, consts, maxIter,
                                                t4Override, abFuelRatio,
-                                               flowCapScale * step, capPasses + 1);
+                                               flowCapScale * step, capPasses + 1, null, a8Frac);
                 capped.NozzleCapped = true;
                 capped.Warnings.Insert(0, string.Format(
                     "排气喷管限流：要过 {0:F1} kg/s，喉道 {1:F4} m² 在 p5={2:F0} kPa、T7={3:F0} K 下只能过 {4:F1} kg/s，进气量压到 {5:P0} 重解",

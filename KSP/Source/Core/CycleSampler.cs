@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Threading;
 
@@ -17,7 +17,11 @@ namespace JetForge.Core
     /// </summary>
     public interface ICycleSampler
     {
-        PerformanceGrid.Sample Sample(double throttle, double alt, double mach, double abFrac);
+        /// <param name="a8Frac">
+        /// 喉道面积那一份的加力比例（0~1）。燃油与喷口是两个速率，面积要单独给；
+        /// `-1`（缺省）表示"跟 abFrac 同档"——不关心作动筒延迟的调用方不用管这个参数。
+        /// </param>
+        PerformanceGrid.Sample Sample(double throttle, double alt, double mach, double abFrac, double a8Frac = -1.0);
 
         /// <summary>自检/状态栏用：这一路是怎么来的。</summary>
         string Describe();
@@ -38,7 +42,7 @@ namespace JetForge.Core
             Wet = wet;
         }
 
-        public PerformanceGrid.Sample Sample(double throttle, double alt, double mach, double abFrac)
+        public PerformanceGrid.Sample Sample(double throttle, double alt, double mach, double abFrac, double a8Frac = -1.0)
         {
             PerformanceGrid.Sample s = Dry != null ? Dry.Interp(throttle, alt, mach) : new PerformanceGrid.Sample();
             if (Wet == null || abFrac <= 0.0 || !s.Valid) return s;
@@ -84,7 +88,7 @@ namespace JetForge.Core
 
         private PerformanceGrid.Sample _last = new PerformanceGrid.Sample();
         private bool _hasLast;
-        private double _lastKeyT = double.NaN, _lastKeyA, _lastKeyM, _lastKeyAb;
+        private double _lastKeyT = double.NaN, _lastKeyA, _lastKeyM, _lastKeyAb, _lastKeyA8;
 
         /// <summary>刷新频率（Hz）。0 或负数 = 每帧都算（默认）。</summary>
         public double Hz = 0.0;
@@ -114,10 +118,10 @@ namespace JetForge.Core
             _maxIter = maxIter;
         }
 
-        public PerformanceGrid.Sample Sample(double throttle, double alt, double mach, double abFrac)
+        public PerformanceGrid.Sample Sample(double throttle, double alt, double mach, double abFrac, double a8Frac = -1.0)
         {
             PerformanceGrid.Sample hit;
-            if (TryGetCached(throttle, alt, mach, abFrac, out hit)) return hit;
+            if (TryGetCached(throttle, alt, mach, abFrac, a8Frac, out hit)) return hit;
 
             // 刷新率在这里生效：值变了但还没到下次该算的时候，就先给上一次的数。
             // 这一句是"能不能每帧算"的闸门——没有它，一条油门拉杆能把帧率拉下来。
@@ -127,7 +131,7 @@ namespace JetForge.Core
                 lock (_lock) { return _last; }
             }
 
-            PerformanceGrid.Sample fresh = SolveNow(throttle, alt, mach, abFrac);
+            PerformanceGrid.Sample fresh = SolveNow(throttle, alt, mach, abFrac, a8Frac);
             lock (_lock) { _last = fresh; _hasLast = true; }
             return fresh;
         }
@@ -135,7 +139,7 @@ namespace JetForge.Core
         private static readonly Stopwatch Clock = Stopwatch.StartNew();
         private double _lastSolveMs;
 
-        private bool TryGetCached(double throttle, double alt, double mach, double abFrac, out PerformanceGrid.Sample s)
+        private bool TryGetCached(double throttle, double alt, double mach, double abFrac, double a8Frac, out PerformanceGrid.Sample s)
         {
             s = null;
             if (!UseToleranceCache) return false;
@@ -146,19 +150,20 @@ namespace JetForge.Core
                 if (Math.Abs(alt - _lastKeyA) > TolAlt) return false;
                 if (Math.Abs(mach - _lastKeyM) > TolMach) return false;
                 if (Math.Abs(abFrac - _lastKeyAb) > TolAb) return false;
+                if (a8Frac >= 0.0 && Math.Abs(a8Frac - _lastKeyA8) > TolAb) return false;
                 s = _last;
                 return true;
             }
         }
 
-        private PerformanceGrid.Sample SolveNow(double throttle, double alt, double mach, double abFrac)
+        private PerformanceGrid.Sample SolveNow(double throttle, double alt, double mach, double abFrac, double a8Frac = -1.0)
         {
             var sw = Stopwatch.StartNew();
             PerformanceGrid.Sample s = new PerformanceGrid.Sample();
             try
             {
                 OffDesignResult o = OffDesign.Solve(_design, alt, mach, throttle, abFrac, _consts, _maxIter,
-                                                    -1.0, 0.0, 1.0, 0, Install);
+                                                    -1.0, 0.0, 1.0, 0, Install, a8Frac);
                 s.Thrust = o.Ok ? o.NetThrust : 0.0;
                 s.Sfc = o.Ok ? o.Sfc : 0.0;
                 s.MassFlow = o.MdotAir;
@@ -187,7 +192,7 @@ namespace JetForge.Core
             LastMs = sw.Elapsed.TotalMilliseconds;
             _lastSolveMs = Clock.Elapsed.TotalMilliseconds;
             SolveCount++;
-            lock (_lock) { _lastKeyT = throttle; _lastKeyA = alt; _lastKeyM = mach; _lastKeyAb = abFrac; }
+            lock (_lock) { _lastKeyT = throttle; _lastKeyA = alt; _lastKeyM = mach; _lastKeyAb = abFrac; _lastKeyA8 = a8Frac; }
             return s;
         }
 
