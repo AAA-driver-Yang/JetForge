@@ -43,6 +43,7 @@ namespace JetForge.Core
                 return ComponentResult.Failed(s.FailureCode, s.Describe());
 
             ComponentResult r = new ComponentResult();
+            if (!GuardInlet(inlet, r)) return r;
             foreach (string w in s.Warnings) r.Warn(w);
 
             // 设计点走老口径（喉道 + 来流总压），与改造前逐位相同。
@@ -97,6 +98,7 @@ namespace JetForge.Core
             EngineDesignData d = ctx.Design;
             TechLevel tech = ctx.Tech;
             ComponentResult r = new ComponentResult();
+            if (!GuardInlet(inlet, r)) return r;
 
             double tt1 = inlet.TotalTemperature, pt1 = inlet.TotalPressure;
             double fpr = 1.0, etaFan = tech.FanEtaPol;
@@ -181,6 +183,7 @@ namespace JetForge.Core
             EngineDesignData d = ctx.Design;
             TechLevel tech = ctx.Tech;
             ComponentResult r = new ComponentResult();
+            if (!GuardInlet(inlet, r)) return r;
             double pt = inlet.TotalPressure, tt = inlet.TotalTemperature;
             double tIn = tt;
             double mdot = inlet.MassFlow;
@@ -279,6 +282,7 @@ namespace JetForge.Core
         public override ComponentResult Solve(GasState inlet, SolverContext ctx)
         {
             ComponentResult r = new ComponentResult();
+            if (!GuardInlet(inlet, r)) return r;
             double bpr = Math.Max(ctx.Design.BypassRatio(), 0.0);
             double mdotCore = inlet.MassFlow / (1.0 + bpr);
             double mdotByp = inlet.MassFlow - mdotCore;
@@ -292,7 +296,10 @@ namespace JetForge.Core
             r.Put("bpr", bpr);
             r.Put("mdot_core", mdotCore);
             r.Put("mdot_bypass", mdotByp);
-            if (mdotCore <= 0.0)
+            // 只有"有气进来、核心却分不到"才是设计坏（涵道比算成无穷大之类）。
+            // 进口本来就是 0 流量（关车、风车）时核心流量当然是 0——那不是错，
+            // 以前这里一律判失败，于是停车状态的求解会被标成"设计有问题"。
+            if (inlet.MassFlow > 0.0 && mdotCore <= 0.0)
                 return ComponentResult.Failed("CORE_FLOW_ZERO", "核心机流量为零：检查风扇轮毂比 / 涵道比");
             return r;
         }
@@ -314,6 +321,7 @@ namespace JetForge.Core
             EngineDesignData d = ctx.Design;
             TechLevel tech = ctx.Tech;
             ComponentResult r = new ComponentResult();
+            if (!GuardInlet(inlet, r)) return r;
 
             Cycle.BurnerPerf bp = Cycle.BurnerPerformance(d.Burner);
             double pt4 = inlet.TotalPressure * bp.Sigma;
@@ -404,6 +412,7 @@ namespace JetForge.Core
         {
             TechLevel tech = ctx.Tech;
             ComponentResult r = new ComponentResult();
+            if (!GuardInlet(inlet, r)) return r;
 
             if (_spec.Stages <= 0)
             {
@@ -506,6 +515,7 @@ namespace JetForge.Core
             EngineDesignData d = ctx.Design;
             TechLevel tech = ctx.Tech;
             ComponentResult r = new ComponentResult();
+            if (!GuardInlet(inlet, r)) return r;
             AfterburnerSpec ab = d.Afterburner;
 
             if (!ab.Enabled)
@@ -581,6 +591,7 @@ namespace JetForge.Core
             EngineDesignData d = ctx.Design;
             TechLevel tech = ctx.Tech;
             ComponentResult r = new ComponentResult();
+            if (!GuardInlet(inlet, r)) return r;
 
             double pAmb = ctx.AmbientPressure;
             double pt = inlet.TotalPressure, tt = inlet.TotalTemperature;
@@ -647,6 +658,7 @@ namespace JetForge.Core
         public override ComponentResult Solve(GasState inlet, SolverContext ctx)
         {
             ComponentResult r = new ComponentResult();
+            if (!GuardInlet(inlet, r)) return r;
             r.Outlets.Add(GasState.FromTotal(_out, inlet.TotalPressure, inlet.TotalTemperature,
                                              inlet.MassFlow, _flow, inlet.FuelAirRatio));
             r.PressureRatio = 1.0;

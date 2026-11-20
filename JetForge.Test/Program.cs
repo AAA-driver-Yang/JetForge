@@ -525,6 +525,10 @@ namespace JetForge.Test
             RunGearOffDesignCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 108 段 坏输入不许变成假数：九个部件门口先验入口状态 ==");
+            RunBoundaryCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -10095,6 +10099,158 @@ namespace JetForge.Test
                 Console.WriteLine("    涡喷的风扇叶尖速度：{0:F2} m/s", j.Result.FanTipSpeed);
                 Expect("涡喷没有风扇，这一项是 0", Math.Abs(j.Result.FanTipSpeed) < 1e-9, true);
             }
+        }
+
+        // ---- 第 108 段：坏输入不许变成假数 ----
+
+        private static SolverContext BoundaryCtx(EngineDesignData d, double frac)
+        {
+            double p0, t0;
+            Gas.Isa(0.0, out p0, out t0);
+            return new SolverContext
+            {
+                Design = d,
+                Tech = d.Tech,
+                Altitude = 0.0,
+                Mach = 0.0,
+                AmbientPressure = p0,
+                AmbientTemperature = t0,
+                FlightVelocity = 0.0,
+                SpeedFrac = frac,
+                RpmDesign = Cycle.DesignShaftSpeeds(d, t0),
+            };
+        }
+
+        /// <summary>把九个部件排成一圈，喂同一口"气"。返回每个部件的产物。</summary>
+        private static ComponentResult[] SolveAllParts(EngineDesignData d, GasState inlet, SolverContext ctx)
+        {
+            return new ComponentResult[]
+            {
+                new IntakeComponent().Solve(inlet.Clone(), ctx),
+                new FanComponent().Solve(inlet.Clone(), ctx),
+                new CompressorComponent(d.Lpc, "LPC", Stations.LpcExit, true).Solve(inlet.Clone(), ctx),
+                new CompressorComponent(d.Hpc, "HPC", Stations.HpcExit, false).Solve(inlet.Clone(), ctx),
+                new SplitterComponent().Solve(inlet.Clone(), ctx),
+                new BurnerComponent().Solve(inlet.Clone(), ctx),
+                new TurbineComponent(d.Hpt, "HPT", Stations.HptExit).Solve(inlet.Clone(), ctx),
+                new AfterburnerComponent().Solve(inlet.Clone(), ctx),
+                new NozzleComponent(false).Solve(inlet.Clone(), ctx),
+            };
+        }
+
+        /// <summary>产物里有没有"会传染下去"的坏数。返回第一处，没问题返回 null。</summary>
+        private static string FirstBad(ComponentResult r)
+        {
+            if (r == null) return "结果是空对象";
+            for (int i = 0; i < r.Outlets.Count; i++)
+            {
+                GasState o = r.Outlets[i];
+                if (o == null) return string.Format("第 {0} 个出口是空对象", i);
+                string why;
+                if (o.Validate(out why) != GasValidity.Valid)
+                    return string.Format("第 {0} 个出口不合格：{1}", i, why);
+            }
+            if (!GasState.IsFinite(r.PowerRequired)) return "PowerRequired 不是有限数";
+            if (!GasState.IsFinite(r.PowerProduced)) return "PowerProduced 不是有限数";
+            if (!GasState.IsFinite(r.PressureRatio)) return "PressureRatio 不是有限数";
+            if (!GasState.IsFinite(r.FuelFlow)) return "FuelFlow 不是有限数";
+            for (int i = 0; i < r.Stages.Count; i++)
+            {
+                StageRow s = r.Stages[i];
+                if (!GasState.IsFinite(s.Pi) || !GasState.IsFinite(s.TOut) || !GasState.IsFinite(s.MassFlow))
+                    return string.Format("级表第 {0} 行有坏数（pi={1:G4} tout={2:G4} mdot={3:G4}）",
+                        i + 1, s.Pi, s.TOut, s.MassFlow);
+            }
+            return null;
+        }
+
+        private static void RunBoundaryCases()
+        {
+            EngineDesignData d = Presets.Build("GTF1100");
+            ExpectTrue("GTF1100 预设存在（边界测试要用一台带风扇与低压的机器）", d != null);
+            if (d == null) return;
+
+            SolverContext ctx = BoundaryCtx(d, 1.0);
+            string[] names = { "进气道", "风扇", "低压压气机", "高压压气机", "分流器", "燃烧室", "高压涡轮", "加力", "喷管" };
+
+            // ① 对照组：正常入口下九个部件都要能算，而且不许有坏数
+            GasState good = GasState.FromTotal(Stations.HpcExit, 300000.0, 700.0, 25.0, FlowRole.Core);
+            ComponentResult[] ok = SolveAllParts(d, good, ctx);
+            int okCount = 0;
+            for (int i = 0; i < ok.Length; i++)
+                if (ok[i].Success && FirstBad(ok[i]) == null) okCount++;
+            Console.WriteLine("    对照组：{0}/{1} 个部件吃了正常入口后算得出干净的数", okCount, ok.Length);
+            Expect("正常入口下九个部件全都算得出干净的数", okCount, ok.Length);
+
+            // ② 坏入口：每一种都要被拦在门口，且一个出口都不许产出
+            GasState[] bad =
+            {
+                GasState.FromTotal(Stations.HpcExit, double.NaN, 700.0, 25.0, FlowRole.Core),
+                GasState.FromTotal(Stations.HpcExit, 300000.0, double.NaN, 25.0, FlowRole.Core),
+                GasState.FromTotal(Stations.HpcExit, 0.0, 700.0, 25.0, FlowRole.Core),
+                GasState.FromTotal(Stations.HpcExit, 300000.0, 0.0, 25.0, FlowRole.Core),
+                GasState.FromTotal(Stations.HpcExit, 300000.0, 700.0, -5.0, FlowRole.Core),
+                GasState.FromTotal(Stations.BurnerExit, 300000.0, 1200.0, 25.0, FlowRole.Core, 0.40),
+            };
+            string[] badNames = { "总压 NaN", "总温 NaN", "总压 0", "总温 0", "流量 −5", "油气比 0.40" };
+            for (int b = 0; b < bad.Length; b++)
+            {
+                ComponentResult[] got = SolveAllParts(d, bad[b], ctx);
+                int refused = 0, leaked = 0;
+                for (int i = 0; i < got.Length; i++)
+                {
+                    if (!got[i].Success && got[i].FailureCode == "BAD_INLET" && got[i].Outlets.Count == 0) refused++;
+                    if (FirstBad(got[i]) != null && got[i].Outlets.Count > 0) leaked++;
+                }
+                Console.WriteLine("    坏入口「{0}」：拦住 {1}/9 个部件，漏出坏数 {2} 个", badNames[b], refused, leaked);
+                Expect(string.Format("坏入口「{0}」被所有部件拦在门口", badNames[b]), refused, got.Length);
+                Expect(string.Format("坏入口「{0}」没有漏出任何坏数", badNames[b]), leaked, 0);
+            }
+
+            // ③ 零流量是合法状态（关车、风车），不许当成坏输入，也不许除零
+            GasState idle = GasState.FromTotal(Stations.HpcExit, 300000.0, 700.0, 0.0, FlowRole.Core);
+            ComponentResult[] zero = SolveAllParts(d, idle, ctx);
+            int zeroOk = 0;
+            string firstZeroBad = null;
+            for (int i = 0; i < zero.Length; i++)
+            {
+                string why = FirstBad(zero[i]);
+                if (zero[i].Success && why == null) zeroOk++;
+                else if (firstZeroBad == null) firstZeroBad = names[i] + "：" + (why ?? zero[i].FailureCode);
+            }
+            Console.WriteLine("    零流量：{0}/9 个部件算得出干净的数{1}", zeroOk,
+                firstZeroBad == null ? "" : "（第一处问题：" + firstZeroBad + "）");
+            Expect("零流量（关车/风车）不是坏输入，九个部件都要算得出干净的数", zeroOk, zero.Length);
+
+            // ④ 网络层：NaN 的高度/马赫/转速要退回设计点，不许把 NaN 传下去
+            NetworkSolution junk = EngineNetwork.SolveAt(d, double.NaN, double.NaN, double.NaN);
+            bool netFinite = junk != null && GasState.IsFinite(junk.Result.Thrust)
+                             && GasState.IsFinite(junk.Result.MdotAir)
+                             && GasState.IsFinite(junk.Result.FuelFlow);
+            Console.WriteLine("    网络层喂 NaN 参数：推力 {0:F2} kN｜进气 {1:F3} kg/s｜Ok={2}",
+                junk == null ? 0.0 : junk.Result.Thrust / 1000.0,
+                junk == null ? 0.0 : junk.Result.MdotAir,
+                junk != null && junk.Result.Ok);
+            Expect("网络层喂 NaN 参数时不崩（拿得到解）", junk != null, true);
+            Expect("网络层喂 NaN 参数时退回设计点，读数仍是有限数", netFinite, true);
+
+            // ⑤ 设计层：燃烧室出口温度比压气机出口还低 → 设计不成立，
+            //    要么给错误码、要么判不成立，但不许崩、也不许给个漂亮的有限推力假装能飞。
+            EngineDesignData cold = Presets.Build("GTF1100");
+            cold.Burner.ExitTemp = 300.0;
+            bool threw = false;
+            NetworkSolution coldSol = null;
+            try { coldSol = EngineNetwork.SolveAt(cold, 0.0, 0.0, 1.0); }
+            catch (Exception) { threw = true; }
+            Console.WriteLine("    燃烧室出口 300 K：抛异常={0}｜Ok={1}｜推力 {2:F2} kN｜错误 {3} 条",
+                threw, coldSol != null && coldSol.Result.Ok,
+                coldSol == null ? 0.0 : coldSol.Result.Thrust / 1000.0,
+                coldSol == null ? 0 : coldSol.Result.Errors.Count);
+            Expect("燃烧室出口温度低于压气机出口时不抛异常", threw, false);
+            Expect("燃烧室出口温度低于压气机出口时判设计不成立",
+                coldSol != null && (!coldSol.Result.Ok || coldSol.Result.Errors.Count > 0), true);
+            Expect("这种情况下推力仍是有限数（不是 NaN）",
+                coldSol != null && GasState.IsFinite(coldSol.Result.Thrust), true);
         }
     }
 }

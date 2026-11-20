@@ -215,6 +215,39 @@ namespace JetForge.Core
 
         public abstract ComponentResult Solve(GasState inlet, SolverContext ctx);
 
+        /// <summary>
+        /// 入口状态能不能用。**每个部件求解的第一步都必须是这一句。**
+        ///
+        /// 为什么值得每个部件都做一遍：坏状态从上游漏下来时，各部件会各自把它算成
+        /// "看着正常"的假数——`pt = 0` 的入口会把压比算成 0（像"压气机不干活"）、
+        /// 把推力算成 0（像"设计不行"），而真正的原因在两三个部件之前。
+        /// 更糟的是 `NaN` 会一路传染：只要有一处进来，出口、级表、推力全是 `NaN`，
+        /// 最后只剩审计在喊"数据不自洽"，而没人知道是谁先坏的。
+        ///
+        /// 所以约定：入口不合格 → `Success=false` + `FailureCode="BAD_INLET"`，
+        /// 并且**不产出任何出口**（不产出垃圾，就不会有人拿它当数用）。
+        /// </summary>
+        protected bool GuardInlet(GasState inlet, ComponentResult r)
+        {
+            if (inlet == null)
+            {
+                r.Success = false;
+                r.FailureCode = "NO_INLET";
+                r.FailureMessage = string.Format(
+                    Loc.T("{0} 没拿到入口状态", "{0}: no inlet state"), ComponentId);
+                return false;
+            }
+            string why;
+            GasValidity v = inlet.Validate(out why);
+            if (v == GasValidity.Valid) return true;
+            r.Success = false;
+            r.FailureCode = "BAD_INLET";
+            r.FailureMessage = string.Format(
+                Loc.T("{0} 的入口状态不能用：{1}（{2}）", "{0}: inlet state unusable — {1} ({2})"),
+                ComponentId, why, v);
+            return false;
+        }
+
         public virtual void Validate(EngineDesignData d, List<string> errors) { }
     }
 }
