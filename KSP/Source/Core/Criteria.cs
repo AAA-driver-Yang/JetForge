@@ -86,6 +86,35 @@ namespace JetForge.Core
                 if (showOk || f.LevelValue != JetForge.Core.Level.Ok) o.Add(f.Line());
             return o;
         }
+
+        /// <summary>
+        /// 按严重度排好的副本：Fail 在前、Warn 次之、Ok 最后，同级保持原本的先后。
+        ///
+        /// 为什么要排：判据是按"温度→燃烧→喷管→轴→堵塞→级间…"的物理顺序逐条跑出来的，
+        /// 那个顺序对写代码的人有意义（从上游往下游查），对玩家没有——玩家只想知道
+        /// "最该修的是哪一条"。不排的话，一条 FAIL 会被八条 WARN 埋在第六屏。
+        ///
+        /// 用稳定排序（LINQ 的 OrderByDescending 就是稳定的），同级之间仍是物理顺序，
+        /// 所以同一个设计两次打开，看到的排列一样。
+        /// </summary>
+        public List<Finding> Ordered(bool problemsOnly = false)
+        {
+            IEnumerable<Finding> src = Findings;
+            if (problemsOnly) src = src.Where(f => f.LevelValue != JetForge.Core.Level.Ok);
+            return src.OrderByDescending(f => JetForge.Core.Level.Rank(f.LevelValue)).ToList();
+        }
+
+        /// <summary>通过的有几条。判据栏会把它们藏起来，但得说清藏了几条——
+        /// 藏起来不说话，看起来就像"只跑了两条判据"。</summary>
+        public int OkCount
+        {
+            get
+            {
+                int n = 0;
+                foreach (Finding f in Findings) if (f.LevelValue == JetForge.Core.Level.Ok) n++;
+                return n;
+            }
+        }
     }
 
     /// <summary>求解结果的扁平视图：判据模块只认这个，不关心结果是什么类型。</summary>

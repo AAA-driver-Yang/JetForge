@@ -541,6 +541,10 @@ namespace JetForge.Test
             RunWizardUndoCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 112 段 判据排列：FAIL 必须排在 WARN 前面，藏起来的要说清藏了几条 ==");
+            RunReportOrderCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -10493,6 +10497,58 @@ namespace JetForge.Test
                 Expect("把齿轮箱质量抹掉后探针为 0（对照）", Math.Abs(jNoGb) < 1e-12, true);
                 ExpectTrue("低压轴惯量里含着齿轮箱这一项（jLp > 0 且探针为正）", jLp > 0.0 && jGb > 0.0);
             }
+        }
+
+        /// <summary>
+        /// 第 112 段：判据排列。
+        ///
+        /// 判据是按物理顺序逐条跑的（温度→燃烧→喷管→轴→堵塞→级间），那个顺序对写代码的人
+        /// 有意义，对玩家没有：玩家只想知道最该修哪一条。所以界面按严重度排，同级保持物理顺序。
+        /// 这一段钉三件事：排序稳（同级不被打乱）、严重度高的在前、藏起来的通过项要能数出来。
+        /// </summary>
+        private static void RunReportOrderCases()
+        {
+            List<Finding> Probe()
+            {
+                CheckReport r = new CheckReport();
+                r.Add(new Finding("a", Level.Ok, "通过的一条"));
+                r.Add(new Finding("b", Level.Warn, "警告一"));
+                r.Add(new Finding("c", Level.Ok, "通过的另一条"));
+                r.Add(new Finding("d", Level.Fail, "不合格"));
+                r.Add(new Finding("e", Level.Warn, "警告二"));
+                return r.Findings;
+            }
+
+            // ① 原始顺序是写入顺序——排序发生在显示时，不是写入时。
+            CheckReport rep = new CheckReport();
+            rep.AddRange(Probe());
+            Expect("判据按写入顺序保存（排序是显示时的事）", rep.Findings[0].Key, "a");
+
+            List<Finding> ordered = rep.Ordered();
+            Expect("排完一共还是 5 条（不许丢）", ordered.Count, 5);
+            Expect("第一条是最严重的 FAIL", ordered[0].Key, "d");
+            Expect("FAIL 之后才是 WARN（第一条警告）", ordered[1].Key, "b");
+            Expect("同级 WARN 保持原顺序（第二条警告）", ordered[2].Key, "e");
+            Expect("WARN 之后才轮到 OK（第一条通过）", ordered[3].Key, "a");
+            Expect("同级 OK 也保持原顺序", ordered[4].Key, "c");
+
+            // ② 只列问题时，通过项一条都不许混进来。
+            List<Finding> problems = rep.Ordered(true);
+            Expect("只看问题时剩 3 条", problems.Count, 3);
+            Expect("只看问题时按严重度排", problems[0].LevelValue, Level.Fail);
+            Expect("只看问题时没有 OK 混进来", problems.Exists(f => f.LevelValue == Level.Ok), false);
+
+            // ③ 通过项要数得出来：界面藏了它们，但得能说"另有 N 条通过"。
+            Expect("通过项数得出来（藏起来也要说得清）", rep.OkCount, 2);
+
+            // ④ 全通过时不该藏任何东西：没有 FAIL 也没有 WARN，Ordered(true) 应为空，
+            //    界面据此决定不显示那行"另有 N 条通过"。
+            CheckReport clean = new CheckReport();
+            clean.Add(new Finding("x", Level.Ok, "通过"));
+            clean.Add(new Finding("y", Level.Ok, "也通过"));
+            Expect("全通过时没有可列的问题", clean.Ordered(true).Count, 0);
+            Expect("全通过时通过项是 2 条", clean.OkCount, 2);
+            Expect("全通过时 Worst 是 OK", clean.Worst, Level.Ok);
         }
     }
 }

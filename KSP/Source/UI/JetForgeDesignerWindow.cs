@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using JetForge.Core;
@@ -1266,11 +1266,14 @@ namespace JetForge.UI
                 ColorOf(worst), worst, _report.Warns.Count, _report.Fails.Count));
 
             _scroll2 = GUILayout.BeginScrollView(_scroll2, GUILayout.Height(400f));
-            foreach (Finding f in _report.Findings)
+            bool hideOk = _report.Fails.Count + _report.Warns.Count > 0;
+            foreach (Finding f in _report.Ordered(hideOk))
             {
-                if (f.LevelValue == Level.Ok && _report.Fails.Count + _report.Warns.Count > 0) continue;
                 GUILayout.Label(string.Format("<color={0}>[{1}]</color> {2}", ColorOf(f.LevelValue), f.LevelValue, f.Message));
             }
+            // 藏了就要说藏了几条：不然"只剩三条"看起来像"只跑了三条判据"。
+            if (hideOk && _report.OkCount > 0)
+                GUILayout.Label(string.Format(Loc.T("<color=#77dd77>另有 {0} 条通过（出问题时只列要看的）</color>", "<color=#77dd77>{0} other checks pass (only problems are listed)</color>"), _report.OkCount));
             GUILayout.EndScrollView();
         }
 
