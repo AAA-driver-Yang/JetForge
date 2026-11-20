@@ -8342,6 +8342,30 @@ namespace JetForge.Test
             Expect("进气道在元数据里一条都不剩",
                 DesignSchema.Find("Intake.Kind") == null && DesignSchema.Find("Intake.Model") == null
                 && DesignSchema.Find("Intake.AlphaDeg") == null, true);
+
+            // ---- 选项字段的范围必须从枚举数出来，不能另抄一份 ----
+            // 这一条是还给一个真 bug 补的门：`Nozzle` 曾经另有一份手写名单
+            // `{"Converging","ConvergingDiverging","Variable"}`，而 `NozzleKind` 的枚举顺序是
+            // `Converging, Variable, ConvergingDiverging`——名单下标 1 是"收扩"，枚举 1 是"可变"。
+            // 那份名单当时没人读，所以什么都没发生；一旦有人按它解释数值，"可变"就会被画成"收扩"。
+            // 现在只留类型：个数由枚举数出来，值是枚举的真实取值。
+            FieldSpec fNoz = DesignSchema.Find("Nozzle");
+            Expect("选项字段记得自己对应哪个枚举", fNoz != null && fNoz.ChoiceType == typeof(NozzleKind), true);
+            Expect("选项范围按枚举个数算（不是按名单长度）",
+                fNoz != null && Math.Abs(fNoz.Max - (Enum.GetValues(typeof(NozzleKind)).Length - 1)) < 1e-9, true);
+            // 下标 → 枚举 → 原名，两处必须对上：枚举 1 叫 Variable
+            Expect("选项下标 1 对应 NozzleKind.Variable",
+                fNoz != null && (NozzleKind)(int)Math.Round(fNoz.Min + 1) == NozzleKind.Variable, true);
+            ExpectEq("NozzleKind 的存档顺序不许动（下标就是存档）",
+                (int)NozzleKind.Converging + "," + (int)NozzleKind.Variable + "," + (int)NozzleKind.ConvergingDiverging,
+                "0,1,2");
+            // 每一张表里的选项字段都得说得出自己的类型；说不出的那种，说明又有人加了手写名单
+            int choiceNoType = 0;
+            foreach (FieldSpec f in DesignSchema.All())
+                if (f.Kind == FieldKind.Choice && f.ChoiceType == null) choiceNoType++;
+            if (choiceNoType > 0)
+                Console.WriteLine("    有 {0} 个选项字段没登记枚举类型", choiceNoType);
+            Expect("每个选项字段都登记了枚举类型", choiceNoType, 0);
         }
 
         /// <summary>

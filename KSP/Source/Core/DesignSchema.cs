@@ -32,7 +32,14 @@ namespace JetForge.Core
         public double Max;
         public double Step;
         public string Hint;
-        public string[] Choices;
+        /// <summary>
+        /// 这个选项字段对应的枚举类型。以前这里是 `string[] Choices`——一份和枚举平行的手写名单。
+        /// 那份名单是第二份真相：`NozzleKind` 的枚举顺序是 Converging/Variable/ConvergingDiverging，
+        /// 名单却写成了 Converging/ConvergingDiverging/Variable。谁要是按名单下标去解释数值，
+        /// 就会把"可变"读成"收扩"，而且编译、闸门、回归全都不会响。
+        /// 现在只留类型，个数由 `Enum.GetValues` 数出来，能翻的措辞留在界面那一侧。
+        /// </summary>
+        public Type ChoiceType;
 
         public FieldSpec(string path, string group, string label, FieldKind kind,
                          double min, double max, double step, string unit, string hint)
@@ -68,8 +75,8 @@ namespace JetForge.Core
             o.Add(N("DesignMach", Loc.T("整机", "Whole engine"), Loc.T("设计马赫", "Design Mach"), 0.0, 3.0, 0.01, "Ma", Loc.T("设计点飞行马赫。它只通过冲压总压/总温进循环，不当迎面马赫用", "Flight Mach at the design point. It only enters the cycle through ram total pressure/temperature; it is not the face Mach.")));
             o.Add(N("DesignAlt", Loc.T("整机", "Whole engine"), Loc.T("设计高度", "Design altitude"), 0.0, 25000.0, 100.0, "m", Loc.T("设计点高度，决定环境压力温度", "Design-point altitude. Sets ambient pressure and temperature.")));
             o.Add(N("OverrideBpr", Loc.T("整机", "Whole engine"), Loc.T("涵道比覆盖", "Bypass ratio override"), 0.0, 12.0, 0.05, "", Loc.T("0 = 由几何反推；大于 0 时按这个数算", "0 = derive from geometry; above 0 = use this number as-is.")));
-            o.Add(C("Kind", Loc.T("整机", "Whole engine"), Loc.T("发动机类型", "Engine type"), new[] { "Turbojet", "Turbofan" }, Loc.T("涡喷或涡扇。改这个会连带改涵道比的有效值", "Turbojet or turbofan. Changing this also changes the effective bypass ratio.")));
-            o.Add(C("Nozzle", Loc.T("整机", "Whole engine"), Loc.T("喷管型式", "Nozzle type"), new[] { "Converging", "ConvergingDiverging", "Variable" }, Loc.T("收敛 / 收扩 / 可变。收扩只在落压比够高时才划算", "Converging / converging-diverging / variable. A C-D nozzle only pays off when the pressure ratio is high enough.")));
+            o.Add(C("Kind", Loc.T("整机", "Whole engine"), Loc.T("发动机类型", "Engine type"), typeof(EngineKind), Loc.T("涡喷或涡扇。改这个会连带改涵道比的有效值", "Turbojet or turbofan. Changing this also changes the effective bypass ratio.")));
+            o.Add(C("Nozzle", Loc.T("整机", "Whole engine"), Loc.T("喷管型式", "Nozzle type"), typeof(NozzleKind), Loc.T("收敛 / 收扩 / 可变。收扩只在落压比够高时才划算", "Converging / converging-diverging / variable. A C-D nozzle only pays off when the pressure ratio is high enough.")));
             o.Add(N("SoundGain", Loc.T("整机", "Whole engine"), Loc.T("音量倍率", "Volume scale"), 0.0, 2.0, 0.05, "×", Loc.T("只影响声音，不碰物理量", "Affects sound only; no physics.")));
             o.Add(T("ThrustVectoring", Loc.T("整机", "Whole engine"), Loc.T("矢量喷口", "Thrust vectoring"), Loc.T("喷口能跟着飞控偏转。只把推力换个方向，不增加大小；收敛喷管没有可动段", "The nozzle can follow flight controls. It turns thrust, it does not add any; a converging nozzle has no moving section.")));
             o.Add(N("GimbalMaxDeg", Loc.T("整机", "Whole engine"), Loc.T("最大偏转角", "Max deflection"), 0.0, 25.0, 1.0, "°", Loc.T("真机 15~20°。偏 15° 时轴向推力少 3.4%、侧向多 26%", "Real engines use 15-20 deg. At 15 deg you get 3.4% less axial and 26% more lateral thrust.")));
@@ -80,9 +87,9 @@ namespace JetForge.Core
             o.Add(T("VectorPitch", Loc.T("整机", "Whole engine"), Loc.T("矢量·俯仰", "Vector · pitch"), Loc.T("俯仰跟着飞控偏。抖就把这一轴关掉，喷口只做偏航", "Pitch follows flight controls. Turn this axis off if it shakes; the nozzle then only yaws.")));
             o.Add(T("VectorYaw", Loc.T("整机", "Whole engine"), Loc.T("矢量·偏航", "Vector · yaw"), Loc.T("偏航跟着飞控偏。SAS 在这一轴上最吵，玩家报的抖动出在这里；有死区与限速率，实在不行就关掉", "Yaw follows flight controls. SAS is noisiest on this axis, which is where the reported shaking comes from; there is a deadband and a rate limit, and turning it off always works.")));
             o.Add(T("VectorRoll", Loc.T("整机", "Whole engine"), Loc.T("矢量·滚转", "Vector · roll"), Loc.T("绕推力轴滚。只有喷口不在质心中轴线上时才真滚得动（力臂不为零），装在轴线上的单发按了没反应", "Roll about the thrust axis. It only does something when the nozzle is off the mass-centre axis (non-zero moment arm); a single engine on the centreline will not respond.")));
-            o.Add(C("Control", Loc.T("整机", "Whole engine"), Loc.T("控制系统", "Control system"), new[] { "无控", "机械液压", "全权限数字" },
+            o.Add(C("Control", Loc.T("整机", "Whole engine"), Loc.T("控制系统", "Control system"), typeof(ControlKind),
                 Loc.T("按年代解锁：1940s 只有无控，1960~70s 是液压，1990s 之后才有数字。油门在有控的机器上是「要多少推力」，在无控的机器上是「烧多少油」", "Unlocked by era: 1940s uncontrolled only, 1960-70s hydro-mechanical, digital from the 1990s. On a controlled engine the throttle means 'how much thrust'; on an uncontrolled one it means 'how much fuel'.")));
-            o.Add(C("Detail", Loc.T("整机", "Whole engine"), Loc.T("细节等级", "Detail level"), new[] { "低", "中", "高" },
+            o.Add(C("Detail", Loc.T("整机", "Whole engine"), Loc.T("细节等级", "Detail level"), typeof(DetailLevel),
                 Loc.T("叶片排、静子、法兰、附件加多少。不参与气动，只影响三角数与观感；高档一台一万多三角，同一台机器摆二十个就要算这笔账", "How much blading, stators, flanges and accessories to add. Not part of the gas path; it only costs triangles and looks. A high-detail engine is over ten thousand triangles, so twenty of them is a real bill.")));
 
             // ---- 外形 ----
@@ -132,10 +139,10 @@ namespace JetForge.Core
             // ---- 压气机 ----
             o.Add(N("Lpc.Stages", Loc.T("压气机", "Compressor"), Loc.T("低压级数", "LP stages"), 0, 12, 1, "级", Loc.T("0 = 没有低压压气机", "0 = no low-pressure compressor.")));
             o.Add(N("Lpc.TipDiameter", Loc.T("压气机", "Compressor"), Loc.T("低压叶尖直径", "LP tip diameter"), 0.1, 1.5, 0.01, "m", Loc.T("与转速一起决定叶尖马赫", "Together with speed this sets tip Mach.")));
-            o.Add(C("Lpc.Kind", Loc.T("压气机", "Compressor"), Loc.T("低压型式", "LP type"), new[] { "Axial", "Centrifugal" }, Loc.T("轴流能吃级数，离心一级顶两三级但压比上限低", "Axial takes many stages; one centrifugal stage does the work of two or three but has a lower pressure-ratio ceiling.")));
+            o.Add(C("Lpc.Kind", Loc.T("压气机", "Compressor"), Loc.T("低压型式", "LP type"), typeof(CompressorKind), Loc.T("轴流能吃级数，离心一级顶两三级但压比上限低", "Axial takes many stages; one centrifugal stage does the work of two or three but has a lower pressure-ratio ceiling.")));
             o.Add(N("Hpc.Stages", Loc.T("压气机", "Compressor"), Loc.T("高压级数", "HP stages"), 0, 20, 1, "级", Loc.T("真机一般 6~16 级", "Real engines are usually 6-16 stages.")));
             o.Add(N("Hpc.TipDiameter", Loc.T("压气机", "Compressor"), Loc.T("高压叶尖直径", "HP tip diameter"), 0.1, 1.5, 0.01, "m", ""));
-            o.Add(C("Hpc.Kind", Loc.T("压气机", "Compressor"), Loc.T("高压型式", "HP type"), new[] { "Axial", "Centrifugal" }, ""));
+            o.Add(C("Hpc.Kind", Loc.T("压气机", "Compressor"), Loc.T("高压型式", "HP type"), typeof(CompressorKind), ""));
             o.Add(N("Hpc.PsiScale", Loc.T("压气机", "Compressor"), Loc.T("载荷系数系数", "Loading coefficient"), 0.4, 1.6, 0.01, "×", Loc.T("1.0 = 按技术代缺省。它决定每级能干多少活", "1.0 = technology-era default. It sets how much work each stage can do.")));
             o.Add(T("Hpc.Vigv", Loc.T("压气机", "Compressor"), Loc.T("可调静子（VIGV/VSV）", "Variable stators"),
                 Loc.T("低转速时把前几级叶片转个角度，喘振线往左退。真机几乎都有；关掉它，低转速会诚实地报「已越过喘振线」。只在轴流、级数 ≥ 4 时生效", "At low speed the front stages are rotated, moving the surge line left. Almost every real engine has it; turn it off and low speed will honestly report 'surge line crossed'. Only active on axial compressors with 4 or more stages.")));
@@ -145,7 +152,7 @@ namespace JetForge.Core
                 Loc.T("0 = 按转速自动（低于 92% 转速开阀，最多 12%）。填了就是固定比例，不管转速", "0 = automatic by speed (valve opens below 92% speed, up to 12%). A number here is a fixed fraction regardless of speed.")));
 
             // ---- 燃烧室 ----
-            o.Add(C("Burner.Kind", Loc.T("燃烧室", "Burner"), Loc.T("型式", "Type"), new[] { "Can", "Cannular", "Annular", "ShortAnnular" },
+            o.Add(C("Burner.Kind", Loc.T("燃烧室", "Burner"), Loc.T("型式", "Type"), typeof(BurnerKind),
                 Loc.T("罐式 / 罐环 / 环形 / 短环形。型式决定压损、效率、缺省长度与罐数", "Can / can-annular / annular / short annular. The type sets pressure loss, efficiency, default length and can count.")));
             o.Add(N("Burner.Length", Loc.T("燃烧室", "Burner"), Loc.T("长度", "Length"), 0.0, 1.5, 0.01, "m", Loc.T("0 = 按型式与长径比推", "0 = derived from type and liner L/D.")));
             o.Add(N("Burner.LinerLd", Loc.T("燃烧室", "Burner"), Loc.T("火焰筒长径比", "Liner L/D"), 0.0, 6.0, 0.05, "L/H", Loc.T("0 = 按型式。太短来不及烧完（效率掉），太长压不动", "0 = by type. Too short and it cannot burn out (efficiency drops); too long and it cannot push the gas through.")));
@@ -176,10 +183,15 @@ namespace JetForge.Core
             return new FieldSpec(path, group, label, FieldKind.Number, min, max, step, unit, hint);
         }
 
-        private static FieldSpec C(string path, string group, string label, string[] choices, string hint)
+        /// <summary>
+        /// 选项字段：取值范围由枚举数出来（0 … n−1），不再另抄一份标签名单。
+        /// 存档里存的是整数下标，所以**枚举成员的顺序就是存档格式**，改顺序等于改存档语义。
+        /// </summary>
+        private static FieldSpec C(string path, string group, string label, Type choiceType, string hint)
         {
-            FieldSpec f = new FieldSpec(path, group, label, FieldKind.Choice, 0, choices.Length - 1, 1, "", hint);
-            f.Choices = choices;
+            int n = choiceType != null ? Enum.GetValues(choiceType).Length : 1;
+            FieldSpec f = new FieldSpec(path, group, label, FieldKind.Choice, 0, n - 1, 1, "", hint);
+            f.ChoiceType = choiceType;
             return f;
         }
 
