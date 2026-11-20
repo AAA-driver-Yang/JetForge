@@ -54,6 +54,18 @@ namespace JetForge.Diagnostics
         /// <summary>把 bool 写成中文：日志是给人看的，True/False 是给编译器看的。</summary>
         static string YN(bool v) { return v ? "对" : "不对"; }
 
+        /// <summary>有没有汉字。英文界面的判据是"这句英文里不该有汉字"，而不是"它看起来像英文"。</summary>
+        static bool HasHan(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return false;
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c >= 0x4E00 && c <= 0x9FFF) return true;
+            }
+            return false;
+        }
+
         void Log(string s)
         {
             Debug.Log("[JetForge.SelfTest] " + s);
@@ -555,6 +567,50 @@ namespace JetForge.Diagnostics
                         Log(switched
                             ? string.Format("  英文词条：{0}｜{1}｜两边都在 {2}", en1, en2, enOk ? "对" : "不对")
                             : "  英文词条：没能切换语言（只验了当前语言）");
+                        // 英文界面除了词条，还有整块 UI：字段表的标签、悬停提示。
+                        // 这里把语言切成英文，从头建一次字段表（它按当前语言缓存），
+                        // 数三件事：标签里还有没有汉字、提示能不能挂上、抽样长得什么样。
+                        // 注意：字段表是首次访问时按当时语言建的，这一步必须早于任何打开设计器的代码。
+                        Lang prevLang = Loc.Current;
+                        try
+                        {
+                            Loc.Current = Lang.English;
+                            List<FieldSpec> all = DesignSchema.All();
+                            int enLabelCn = 0, enHintMiss = 0, enHintHit = 0;
+                            string enSample = "", enMiss = "";
+                            foreach (FieldSpec fs in all)
+                            {
+                                if (HasHan(fs.Label)) { enLabelCn++; if (enSample.Length == 0) enSample = fs.Label; }
+                                string hint = JetForge.UI.JetForgeDesignerWindow.HintOfPublic(fs.Label);
+                                if (hint == null) { enHintMiss++; if (enMiss.Length == 0) enMiss = fs.Label; }
+                                else enHintHit++;
+                            }
+                            Log(string.Format("  英文界面：字段表 {0} 项｜标签还带汉字 {1} 项{2}｜提示挂上 {3} 项 / 没有 {4} 项{5}",
+                                all.Count, enLabelCn,
+                                enSample.Length > 0 ? "（例如 " + enSample + "）" : "",
+                                enHintHit, enHintMiss,
+                                enMiss.Length > 0 ? "（例如 " + enMiss + "）" : ""));
+                            // 悬停提示表的键是中文、标签在英文界面是英文。按中文键找回英文标签，
+                            // 再看提示还挂不挂得上——这正是 §187.5 那个"英文界面提示静默消失"的缺陷。
+                            int hkTotal = 0, hkNoEn = 0, hkHit = 0, hkMiss = 0;
+                            string hkSample = "";
+                            foreach (string k in JetForge.UI.JetForgeDesignerWindow.HintKeys())
+                            {
+                                hkTotal++;
+                                string en = Loc.EnglishOf(k);
+                                if (string.IsNullOrEmpty(en)) { hkNoEn++; continue; }
+                                if (JetForge.UI.JetForgeDesignerWindow.HintOfPublic(en) == null)
+                                {
+                                    hkMiss++;
+                                    if (hkSample.Length == 0) hkSample = en.Trim();
+                                }
+                                else hkHit++;
+                            }
+                            Log(string.Format("  英文提示表：{0} 条｜找回英文标签 {1} 条｜挂上 {2} 条 / 挂不上 {3} 条{4}（对照表按渲染登记，没渲染过的标签这里量不到——机制本身钉在回归第 104 段）",
+                                hkTotal, hkTotal - hkNoEn, hkHit, hkMiss,
+                                hkSample.Length > 0 ? "（例如 " + hkSample + "）" : ""));
+                        }
+                        finally { Loc.Current = prevLang; }
                     }
                     // 探测豁免：只在自检里报告"没取到零件信息"，取不到零件名不是崩溃条件。
                     catch (Exception) { }

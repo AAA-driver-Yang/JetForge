@@ -27,6 +27,10 @@ namespace JetForge.Core
         private static bool _ready;
         private static int _fallbacks;
         private static Func<Lang?> _probe;
+        private static readonly Dictionary<string, string> _enToZh =
+            new Dictionary<string, string>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, string> _zhToEn =
+            new Dictionary<string, string>(StringComparer.Ordinal);
 
         /// <summary>
         /// 语言探测器：返回 null 表示"不知道"，那就保持当前值。
@@ -50,9 +54,53 @@ namespace JetForge.Core
 
         public static string T(string zh, string en)
         {
+            // 记一份「英文 → 中文」的对照。用途只有一个：界面按标签文字查东西（例如悬停提示表）
+            // 时，英文界面递过来的是英文，而表是按中文起的键。没有这份对照，英文界面的提示
+            // 会静默消失——不报错、不崩，只是鼠标悬上去什么都没有。
+            if (!string.IsNullOrEmpty(en) && !string.IsNullOrEmpty(zh) && en != zh)
+            {
+                _enToZh[en] = zh;
+                _zhToEn[zh] = en;
+                // 同时登记去掉缩进的写法：字段表的子项标签是靠缩进排版对齐的（"  级数"），
+                // 而查表的人会先 trim，两边对不上就等于没有这对词。
+                string et = en.Trim(), zt = zh.Trim();
+                if (et.Length > 0 && zt.Length > 0 && et != zt)
+                {
+                    if (!_enToZh.ContainsKey(et)) _enToZh[et] = zt;
+                    if (!_zhToEn.ContainsKey(zt)) _zhToEn[zt] = et;
+                }
+            }
             if (!IsEnglish) return zh;
             if (string.IsNullOrEmpty(en)) { _fallbacks++; return zh; }
             return en;
+        }
+
+        /// <summary>
+        /// 把界面上的文字换回中文规范形（"Thrust" → "推力"）。认不出来就原样返回。
+        /// 只认 <see cref="T"/> 见过的对子，所以前提是那句文案确实走了 T。
+        /// </summary>
+        public static string Canonical(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text;
+            string zh;
+            if (_enToZh.TryGetValue(text, out zh)) return zh;
+            string s = text.Trim();
+            if (s.Length != text.Length && _enToZh.TryGetValue(s, out zh)) return zh;
+            return text;
+        }
+
+        /// <summary>已登记的英中对照条数（自检里念出来，0 说明根本没走过 T）。</summary>
+        public static int PairCount { get { return _enToZh.Count; } }
+
+        /// <summary>中文 → 英文（没登记过就返回 null）。自检里用它按中文键找英文标签。</summary>
+        public static string EnglishOf(string zh)
+        {
+            if (string.IsNullOrEmpty(zh)) return null;
+            string en;
+            if (_zhToEn.TryGetValue(zh, out en)) return en;
+            string s = zh.Trim();
+            if (s.Length != zh.Length && _zhToEn.TryGetValue(s, out en)) return en;
+            return null;
         }
 
         public static string Name(Lang l) { return l == Lang.English ? "English" : "中文"; }

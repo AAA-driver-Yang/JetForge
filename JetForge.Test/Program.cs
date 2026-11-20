@@ -509,8 +509,72 @@ namespace JetForge.Test
             RunRelightCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 104 段 双语：成对原文、英文回中文规范形、漏翻要记数 ==");
+            RunLocaleCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
+        }
+
+        /// <summary>
+        /// 第 104 段：本地化的三条契约。
+        ///
+        /// 这三条都不是"翻译好不好"，而是"机制对不对"：
+        /// 1. 中文界面必须原样拿到中文（改文案不该动中文观感）；
+        /// 2. 英文界面的标签要能换回中文规范形——界面按标签文字查表（悬停提示）就靠它，
+        ///    否则英文界面会静默失去提示，不报错、不崩，只是鼠标悬上去什么都没有；
+        /// 3. 英文参数空着必须回落到中文并记数。漏翻是"看不见的错"，得有个数。
+        /// </summary>
+        private static void RunLocaleCases()
+        {
+            Lang prev = Loc.Current;
+            try
+            {
+                Loc.Current = Lang.Chinese;
+                Expect("中文界面：成对写法原样拿中文", Loc.T("推力", "Thrust"), "推力");
+
+                Loc.Current = Lang.English;
+                Expect("英文界面：成对写法拿英文", Loc.T("推力", "Thrust"), "Thrust");
+                Expect("英文标签能换回中文规范形（悬停提示按中文起键）",
+                    Loc.Canonical("Thrust"), "推力");
+                Expect("中文原样进来就原样出去", Loc.Canonical("推力"), "推力");
+                Expect("认不出来的串原样返回，不许瞎猜", Loc.Canonical("Zzz"), "Zzz");
+
+                int before = Loc.Fallbacks;
+                Expect("英文参数空着时回落到中文", Loc.T("没有英文", ""), "没有英文");
+                Expect("回落要记数（漏翻不能是无声的）", Loc.Fallbacks, before + 1);
+                Expect("对照表登记过对子（0 说明根本没走过 T）", Loc.PairCount > 0, true);
+
+                // 悬停提示的查表：这张表按中文起键，而英文界面递过来的是英文。
+                // 以前这段逻辑在 Unity 侧，只能进游戏点开设计器才算跑过——现在搬进 Core，这里钉住它。
+                Dictionary<string, string> table = new Dictionary<string, string>
+                {
+                    { "推力", "hint-thrust" },
+                    { "  级数", "hint-stages" },
+                    { "长度", "hint-length" },
+                    { "整机长度", "hint-total-length" },
+                };
+                Loc.Current = Lang.Chinese;
+                Expect("提示：精确命中", HintIndex.Find(table, "推力"), "hint-thrust");
+                Expect("提示：子项键带缩进也认", HintIndex.Find(table, "  级数"), "hint-stages");
+                Expect("提示：精确优先，长度不会串到整机长度", HintIndex.Find(table, "长度"), "hint-length");
+                Expect("提示：整机长度命中自己的那条", HintIndex.Find(table, "整机长度"), "hint-total-length");
+                Expect("提示：没登记就返回 null，不许硬凑", HintIndex.Find(table, "完全没登记的项"), null);
+
+                Loc.Current = Lang.English;
+                Loc.T("推力", "Thrust");
+                Loc.T("  级数", "  Stages");
+                Loc.T("长度", "Length");
+                Expect("英文界面：英文标签也能挂上提示", HintIndex.Find(table, "Thrust"), "hint-thrust");
+                Expect("英文界面：带缩进的英文标签同样认得", HintIndex.Find(table, "  Stages"), "hint-stages");
+                Expect("英文界面：精确优先依然成立", HintIndex.Find(table, "Length"), "hint-length");
+                Expect("英文界面：认不出来就返回 null", HintIndex.Find(table, "Nonsense"), null);
+            }
+            finally
+            {
+                Loc.Current = prev;
+            }
         }
 
 /// <summary>

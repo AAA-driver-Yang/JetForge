@@ -1351,25 +1351,28 @@ namespace JetForge.UI
 
         private static string HintOf(string label)
         {
-            if (string.IsNullOrEmpty(label)) return null;
-            string s = label.Trim();
-            if (s.Length == 0) return null;
-            // 先精确认：子项的键带缩进（"  级数"），标签也带缩进，两边都 trim 才比得上。
-            // 精确优先是必须的——"长度"（燃烧室）和"整机长度"都含"长度"，先包含匹配会串。
-            foreach (KeyValuePair<string, string> kv in Hints)
-                if (kv.Key.Trim() == s) return kv.Value;
-            foreach (KeyValuePair<string, string> kv in Hints)
-            {
-                string k = kv.Key.Trim();
-                if (k.Length > 0 && s.Contains(k)) return kv.Value;
-            }
-            return null;
+            // 逻辑在 Core/HintIndex.cs：那里能进回归，"英文界面提示消失"这种缺陷不用等进游戏才发现。
+            return JetForge.Core.HintIndex.Find(Hints, label);
         }
 
         private static GUIContent H(string label)
         {
             string t = HintOf(label);
             return t == null ? new GUIContent(label) : new GUIContent(label, t);
+        }
+
+        /// <summary>给自检用：这张表本身在 Unity 里，但"某个标签挂不挂得上提示"是纯查表逻辑。</summary>
+        public static string HintOfPublic(string label) { return HintOf(label); }
+
+        /// <summary>提示表条数（自检对数用）。</summary>
+        public static int HintCount { get { return Hints.Count; } }
+
+        /// <summary>提示表里所有中文键（自检用：按中文键找英文标签，再看提示还挂不挂得上）。</summary>
+        public static List<string> HintKeys()
+        {
+            List<string> keys = new List<string>();
+            foreach (KeyValuePair<string, string> kv in Hints) keys.Add(kv.Key);
+            return keys;
         }
 
         /// <summary>

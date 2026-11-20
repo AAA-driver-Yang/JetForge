@@ -26,6 +26,7 @@
     <Compile Include="..\KSP\Source\Core\DesignVerdict.cs" Link="Core\DesignVerdict.cs" />
     <Compile Include="..\KSP\Source\Core\ModelLedger.cs" Link="Core\ModelLedger.cs" />
     <Compile Include="..\KSP\Source\Core\Loc.cs" Link="Core\Loc.cs" />
+    <Compile Include="..\KSP\Source\Core\HintIndex.cs" Link="Core\HintIndex.cs" />
     <Compile Include="..\KSP\Source\Core\Cycle.cs" Link="Core\Cycle.cs" />
     <Compile Include="..\KSP\Source\Core\OffDesign.cs" Link="Core\OffDesign.cs" />
     <Compile Include="..\KSP\Source\Core\OffDesign.Shaft.cs" Link="Core\OffDesign.Shaft.cs" />
