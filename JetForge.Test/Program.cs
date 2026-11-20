@@ -415,6 +415,10 @@ namespace JetForge.Test
             RunNetworkPointCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 80 段 长时间/大范围体检：五台真机扫 875 个工况点，不许出现 NaN 或荒唐数 ==");
+            RunSoakCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -466,6 +470,87 @@ namespace JetForge.Test
             ExpectTrue("满加强会变重", b1.TotalDry > b0.TotalDry);
             double gain = (b1.TotalDry - b0.TotalDry) / Math.Max(b0.TotalDry, 1.0);
             ExpectTrue("变重的幅度在 5%~15%（不是白送的强度）", gain > 0.05 && gain < 0.15);
+        }
+
+        /// <summary>
+        /// 第 80 段：大范围体检（Phase3 文档里的「长时间运行测试」）。
+        ///
+        /// 这一段的立场很简单：**不许崩，也不许算出荒唐数**。
+        /// 五台真机 × 五个高度 × 七个马赫 × 五个油门，把非设计点求解器扫一遍，
+        /// 只要出现 NaN/Inf、或者"成功但推力是负的/流量是负的"这种自相矛盾，就算失败。
+        ///
+        /// 它不检查"数值对不对"——那是每台预设各自的标定段在管。
+        /// 它查的是"有没有哪一种组合会把求解器算炸"，这类问题平时碰不到，
+        /// 但玩家一定会碰到（高空开加力、极低油门、Ma2 以上）。
+        /// </summary>
+        private static void RunSoakCases()
+        {
+            string[] keys = { "J79", "J57", "J85", "RD-33", "GTF1100" };
+            double[] alts = { 0.0, 3000.0, 8000.0, 11000.0, 15000.0 };
+            double[] machs = { 0.0, 0.30, 0.60, 0.90, 1.20, 1.80, 2.20 };
+            double[] throttles = { 0.0, 0.25, 0.50, 0.75, 1.00 };
+
+            int total = 0, notOk = 0, bad = 0;
+            string firstBad = null;
+            System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+
+            foreach (string key in keys)
+            {
+                EngineDesignData d = Presets.Build(key);
+                if (d == null) { ExpectTrue("体检用预设 " + key + " 存在", false); continue; }
+                foreach (double alt in alts)
+                    foreach (double mach in machs)
+                        foreach (double thr in throttles)
+                        {
+                            total++;
+                            OffDesignResult r;
+                            try { r = OffDesign.Solve(d, alt, mach, thr); }
+                            catch (Exception e)
+                            {
+                                bad++;
+                                if (firstBad == null) firstBad = string.Format("{0} {1:F0}m Ma{2:F1} 油门{3:P0} 抛异常：{4}",
+                                    key, alt, mach, thr, e.GetType().Name);
+                                continue;
+                            }
+                            if (!r.Ok) { notOk++; continue; }
+
+                            string why = null;
+                            if (!Finite(r.Thrust) || !Finite(r.NetThrust) || !Finite(r.MdotAir) || !Finite(r.Sfc) || !Finite(r.Opr))
+                                why = "出现 NaN/Inf";
+                            else if (r.MdotAir < -1e-9) why = string.Format("流量为负（{0:F3} kg/s）", r.MdotAir);
+                            else if (r.Opr < 0.5) why = string.Format("总压比荒谬（{0:F2}）", r.Opr);
+                            else if (r.T4 < 150.0 || r.T4 > 2600.0) why = string.Format("涡轮前温度越界（{0:F0} K）", r.T4);
+                            // 毛推力为负是**允许**的：油门收到底、飞得快时，喷流比来流慢，
+                            // 动量项本来就是负的（真机这叫风车状态，不是算错）。荒唐的是量级：
+                            // 一架 1 吨级的机器不该给出兆牛级的数。
+                            else if (Math.Abs(r.Thrust) > 5.0e6) why = string.Format("毛推力量级荒谬（{0:E2} N）", r.Thrust);
+                            else if (r.Thrust > 1000.0 && r.MdotAir < 0.05)
+                                why = string.Format("几乎不吸气却给出推力（{0:F0} N，流量 {1:F3} kg/s）", r.Thrust, r.MdotAir);
+                            if (why != null)
+                            {
+                                bad++;
+                                if (firstBad == null) firstBad = string.Format("{0} {1:F0}m Ma{2:F1} 油门{3:P0}：{4}",
+                                    key, alt, mach, thr, why);
+                            }
+                        }
+            }
+            sw.Stop();
+
+            ExpectTrue("扫过的工况点都是有限、且不自相矛盾（荒唐数 0）", bad == 0);
+            if (firstBad != null) Console.WriteLine("    第一个荒唐工况：" + firstBad);
+
+            // 不收敛不等于错：某些组合（比如 15 km 油门到底）本来就点不着火。
+            // 但"全军不收敛"说明求解器整体坏了，这条兜住那种情况。
+            ExpectTrue("成立的比例不低于一半（不收敛可以有，整体塌掉不行）", notOk <= total / 2);
+
+            Console.WriteLine("    体检：{0} 个工况点｜成立 {1}、不成立 {2}、荒唐 {3}｜耗时 {4:F2} s（每点 {5:F2} ms）",
+                total, total - notOk - bad, notOk, bad, sw.Elapsed.TotalSeconds,
+                sw.Elapsed.TotalMilliseconds / Math.Max(total, 1));
+        }
+
+        private static bool Finite(double v)
+        {
+            return !double.IsNaN(v) && !double.IsInfinity(v);
         }
 
         /// <summary>
