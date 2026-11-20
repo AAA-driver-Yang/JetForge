@@ -41,7 +41,7 @@ namespace JetForge.UI
 
         // 1020×700：残酷模式一页里有五到七个滑杆加两三行读数，
         // 760×560 的时候中栏只有 336 px 宽，"核心机进口直径（0=自动）"这种标签
-        // 会和滑杆挤在一起。宽度按"标签 190 + 滑杆 150 + 读数 70"给的。
+        // 会和滑杆挤在一起。宽度按Loc.T("标签 190 + 滑杆 150 + 读数 70", "190 label + 150 slider + 70 readout")给的。
         private Rect _rect = new Rect(200f, 70f, 1020f, 700f);
         private Vector2 _scroll;
         private int _tab;
@@ -123,7 +123,7 @@ namespace JetForge.UI
             _useSimple = simple;
             _tab = 0;
             _scroll = Vector2.zero;
-            _status = simple ? "已切到简单模式（草稿，点应用才写回零件）" : "已切到残酷模式（草稿，点应用才写回零件）";
+            _status = simple ? Loc.T("已切到简单模式（草稿，点应用才写回零件）", "Switched to Simple (draft; press Apply to write it back)") : Loc.T("已切到残酷模式（草稿，点应用才写回零件）", "Switched to Full model (draft; press Apply to write it back)");
             Recompute();
         }
 
@@ -157,9 +157,9 @@ namespace JetForge.UI
                 ResultView v = Criteria.ViewOf(_preview);
                 _report = Criteria.Evaluate(_edit, v, _edit.Tech, Gas.P0, 0.0);
 
-                // 设计点那行是按热力学算的，但喉道是按"干态"定尺寸的。
+                // 设计点那行是按热力学算的，但喉道是按Loc.T("干态", "dry")定尺寸的。
                 // 固定收敛喷管一开大加力就被自己的喉道憋住，玩家在这里看到的推力
-                // 会比飞行中实际拿到的高——这里补一句"实际只有多少"。
+                // 会比飞行中实际拿到的高——这里补一句Loc.T("实际只有多少", "how much it really makes")。
                 _cappedNote = "";
                 try
                 {
@@ -168,7 +168,7 @@ namespace JetForge.UI
                         OffDesignResult abr = OffDesign.Solve(_edit, _edit.DesignAlt, _edit.DesignMach, 1.0, 1.0);
                         if (abr != null && abr.Ok && abr.NozzleCapped)
                             _cappedNote = string.Format(
-                                "喷口憋住了：实际 {0:F2} kN（进气 {1:F1} kg/s，喉道按干态定）",
+                                Loc.T("喷口憋住了：实际 {0:F2} kN（进气 {1:F1} kg/s，喉道按干态定）", "Nozzle is choking: actually {0:F2} kN (inlet {1:F1} kg/s, throat sized for dry)"),
                                 abr.NetThrust / 1000.0, abr.MdotAir);
                     }
                 }
@@ -176,7 +176,7 @@ namespace JetForge.UI
             }
 
             // 设计评价（Phase3 §6.3）：先给结论，再给数。打开这一页最想知道的是
-            // "这台机器能不能用、差在哪"，逐条判据回答不了这个问题。
+            // Loc.T("这台机器能不能用、差在哪", "whether this engine works, and where it falls short")，逐条判据回答不了这个问题。
             try
             {
                 if (!_useSimple)
@@ -226,7 +226,7 @@ namespace JetForge.UI
             _rect.height = Mathf.Clamp(_rect.height, 420f, maxH);
             _rect.x = Mathf.Clamp(_rect.x, 0f, Mathf.Max(0f, Screen.width - _rect.width));
             _rect.y = Mathf.Clamp(_rect.y, 0f, Mathf.Max(0f, Screen.height - _rect.height));
-            _rect = GUILayout.Window(WindowId, _rect, DrawWindow, "JetForge · 发动机设计器 " + JetForgeVersion.Display);
+            _rect = GUILayout.Window(WindowId, _rect, DrawWindow, Loc.T("JetForge · 发动机设计器 ", "JetForge · Engine designer") + JetForgeVersion.Display);
         }
 
         /// <summary>中栏滚动的可见高度：窗口高 700 时给 490，窗口被拖大也就跟着长。</summary>
@@ -260,14 +260,14 @@ namespace JetForge.UI
             // 模式切换放在最上面：它决定了下面所有标签页的含义，
             // 埋在某一页里会让人不知道自己在改什么。
             GUILayout.BeginHorizontal();
-            GUILayout.Label("模式", GUILayout.Width(40f));
-            if (OptionButton(!_useSimple, "残酷模式", GUILayout.Width(88f)) && _useSimple)
+            GUILayout.Label(Loc.T("模式", "Mode"), GUILayout.Width(40f));
+            if (OptionButton(!_useSimple, Loc.T("残酷模式", "Full model"), GUILayout.Width(88f)) && _useSimple)
                 SwitchMode(false);
-            if (OptionButton(_useSimple, "简单模式", GUILayout.Width(88f)) && !_useSimple)
+            if (OptionButton(_useSimple, Loc.T("简单模式", "Simple"), GUILayout.Width(88f)) && !_useSimple)
                 SwitchMode(true);
             GUILayout.Label(_useSimple
-                ? "只填目标：涵道比 / 增压比 / 燃烧室温度 / 排气温度 / 直径"
-                : "填几何：级数 / 叶尖直径 / 轴连接，性能由能量平衡涌现", GUILayout.Width(520f));
+                ? Loc.T("只填目标：涵道比 / 增压比 / 燃烧室温度 / 排气温度 / 直径", "Targets only: bypass ratio / overall pressure ratio / burner exit temperature / exhaust temperature / diameter")
+                : Loc.T("填几何：级数 / 叶尖直径 / 轴连接，性能由能量平衡涌现", "Geometry only: stages / tip diameters / shaft links; performance falls out of the energy balance"), GUILayout.Width(520f));
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
@@ -281,10 +281,10 @@ namespace JetForge.UI
                     if (_tab != i) { _tab = i; _scroll = Vector2.zero; }
                 }
             GUILayout.FlexibleSpace();
-            GUILayout.Label(_target != null ? "零件：" + _target.part.partInfo.title : "", GUILayout.Width(90f));
+            GUILayout.Label(_target != null ? Loc.T("零件：", "Part: ") + _target.part.partInfo.title : "", GUILayout.Width(90f));
             GUILayout.EndVertical();
 
-            // 剖视页占满"参数 + 判据"两栏：一张图看得清比多两行读数有用。
+            // 剖视页占满Loc.T("参数 + 判据", "Parameters + checks")两栏：一张图看得清比多两行读数有用。
             // 判据不显示是因为它一直显示在别的页上，而这里要的是面积。
             bool wideCutaway = !_useSimple && _tab == TabCutaway;
 
@@ -337,24 +337,24 @@ namespace JetForge.UI
         }
 
         /// <summary>底部按钮 + 状态 + 提示框 + 拖动区。剖视页与普通页共用这一份，
-        /// 否则"两套底部"迟早一套有按钮一套没有。</summary>
+        /// 否则Loc.T("两套底部", "two bottom bars")迟早一套有按钮一套没有。</summary>
         private void DrawBottomBar()
         {
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("应用并重建网格", GUILayout.Height(28f))) Apply(true);
-            if (GUILayout.Button("只应用（不重建）", GUILayout.Height(28f))) Apply(false);
-            if (GUILayout.Button("设计向导…", GUILayout.Height(28f)))
+            if (GUILayout.Button(Loc.T("应用并重建网格", "Apply and rebuild mesh"), GUILayout.Height(28f))) Apply(true);
+            if (GUILayout.Button(Loc.T("只应用（不重建）", "Apply only (no rebuild)"), GUILayout.Height(28f))) Apply(false);
+            if (GUILayout.Button(Loc.T("设计向导…", "Design wizard…"), GUILayout.Height(28f)))
             {
                 if (_target != null) JetForgeWizardWindow.Open(_target);
             }
-            if (GUILayout.Button("还原", GUILayout.Height(28f)))
+            if (GUILayout.Button(Loc.T("还原", "Revert"), GUILayout.Height(28f)))
             {
                 if (_target != null)
                 {
                     if (_useSimple) { _simpleEdit = _target.SimpleCfg != null ? _target.SimpleCfg.Clone() : new SimpleDesign(); }
                     else { _edit = _target.Design.Clone(); }
                     Recompute();
-                    _status = "已还原到零件上的设计";
+                    _status = Loc.T("已还原到零件上的设计", "Reverted to the design on the part");
                 }
             }
             if (GUILayout.Button("关闭", GUILayout.Height(28f))) _visible = false;
@@ -377,7 +377,7 @@ namespace JetForge.UI
         /// </summary>
         private void DrawCutaway(float width)
         {
-            GUILayout.Label("<b>剖视</b>　点部件跳到那一页去改；参数一动，这张图就重画。");
+            GUILayout.Label(Loc.T("<b>剖视</b>　点部件跳到那一页去改；参数一动，这张图就重画。", "<b>Cutaway</b> Click a part to jump to its page; the drawing redraws as soon as a number changes."));
 
             EngineStations st = EngineGeometry.Of(_edit);
             double aspect = 2.0 * st.MaxRadius / Math.Max(st.L, 0.1);
@@ -395,7 +395,7 @@ namespace JetForge.UI
                 _scroll = Vector2.zero;
             }
 
-            GUILayout.Label(JetForgeCutaway.Stats + "。悬停读尺寸，点一下跳页。");
+            GUILayout.Label(JetForgeCutaway.Stats + Loc.T("。悬停读尺寸，点一下跳页。", ". Hover to read dimensions, click to jump."));
             GUILayout.Space(4f);
 
             // 部件清单：图上太窄点不到的东西（单级涡轮、稳焰环）从这里进。
@@ -408,7 +408,7 @@ namespace JetForge.UI
                 names.Add(shapes[i].Name);
                 tabs.Add(shapes[i].Tab);
             }
-            GUILayout.Label("部件：" + names.Count + " 个（括号里是页号，点一下过去）");
+            GUILayout.Label(Loc.T("部件：", "Parts: ") + names.Count + Loc.T(" 个（括号里是页号，点一下过去）", " (page number in parentheses, click to jump)"));
             GUILayout.BeginHorizontal();
             for (int i = 0; i < names.Count; i++)
             {
@@ -422,19 +422,19 @@ namespace JetForge.UI
                 }
             }
             GUILayout.EndHorizontal();
-            GUILayout.Label("点这里的部件会跳到对应的页：风扇→风扇页，压气机→压气机页，燃烧室→燃烧室页，涡轮→涡轮页，加力→加力页。");
-            GUILayout.Label("机匣与外形在总体页改；喷管型式与排气锥在读数页。");
-            GUILayout.Label("进气道不在这里：它是独立零件，装在前面用零件自己的面板改。没装就按机匣口径算。");
+            GUILayout.Label(Loc.T("点这里的部件会跳到对应的页：风扇→风扇页，压气机→压气机页，燃烧室→燃烧室页，涡轮→涡轮页，加力→加力页。", "Clicking a part here jumps to its page: fan, compressor, burner, turbine, afterburner."));
+            GUILayout.Label(Loc.T("机匣与外形在总体页改；喷管型式与排气锥在读数页。", "Casing and overall shape are on the General page; nozzle kind and exhaust cone on the Readout page."));
+            GUILayout.Label(Loc.T("进气道不在这里：它是独立零件，装在前面用零件自己的面板改。没装就按机匣口径算。", "No intake here: it is a separate part with its own panel. Without one, the case diameter is used."));
         }
 
         private void Apply(bool rebuildGrid)
         {
-            if (_target == null) { _status = "没有绑定零件"; return; }
+            if (_target == null) { _status = Loc.T("没有绑定零件", "No part bound"); return; }
             DateTime t0 = DateTime.UtcNow;
             if (_useSimple) _target.ApplySimpleDesign(_simpleEdit.Clone(), rebuildGrid);
             else _target.ApplyDesign(_edit.Clone(), rebuildGrid);
             double ms = (DateTime.UtcNow - t0).TotalMilliseconds;
-            _status = string.Format("已应用（{0:F0} ms{1}）", ms, rebuildGrid ? "，网格已重建" : "");
+            _status = string.Format(Loc.T("已应用（{0:F0} ms{1}）", "Applied ({0:F0} ms{1})"), ms, rebuildGrid ? Loc.T("，网格已重建", ", grid rebuilt") : "");
             if (rebuildGrid && _target.Grid != null) _status += "：" + _target.Grid.Summary();
             Recompute();
         }
@@ -465,11 +465,11 @@ namespace JetForge.UI
             string path = UserLibrary.Save(UserDesignDir, _edit.DesignName, _edit.Clone());
             if (path == null)
             {
-                _userMessage = "保存失败：目录写不进去（只读或磁盘满）";
+                _userMessage = Loc.T("保存失败：目录写不进去（只读或磁盘满）", "Save failed: directory not writable (read-only or full)");
             }
             else
             {
-                _userMessage = "已存到 UserDesigns" + System.IO.Path.DirectorySeparatorChar
+                _userMessage = Loc.T("已存到 UserDesigns", "Saved to UserDesigns") + System.IO.Path.DirectorySeparatorChar
                     + System.IO.Path.GetFileName(path);
             }
             RefreshUserList();
@@ -481,12 +481,12 @@ namespace JetForge.UI
             EngineDesignData loaded = UserLibrary.Load(e.Path, out err);
             if (loaded == null)
             {
-                _userMessage = "读不了「" + e.Name + "」：" + err;
+                _userMessage = Loc.T("读不了「", "Cannot read '") + e.Name + Loc.T("」：", "': ") + err;
                 return;
             }
             _edit = loaded;
             _presetNote = "";
-            _userMessage = "已载入「" + e.Name + "」（还没应用到零件，点「应用」才生效）";
+            _userMessage = Loc.T("已载入「", "Loaded '") + e.Name + Loc.T("」（还没应用到零件，点「应用」才生效）", "' (not applied to the part yet; press Apply)");
             Recompute();
         }
 
@@ -1169,8 +1169,8 @@ namespace JetForge.UI
 
         private void DrawGrid()
         {
-            GUILayout.Label("<b>性能网格</b>");
-            GUILayout.Label("飞行中不跑求解器，只在这张表里三线性内插。");
+            GUILayout.Label(Loc.T("<b>性能网格</b>", "<b>Performance grid</b>"));
+            GUILayout.Label(Loc.T("飞行中不跑求解器，只在这张表里三线性内插。", "No solver in flight: it trilinearly interpolates this table."));
 
             GUILayout.BeginHorizontal();
             int mode = GUILayout.Toolbar(_gridTab, new[] { Loc.T("推力", "Thrust"), Loc.T("SFC", "SFC") });
@@ -1178,7 +1178,7 @@ namespace JetForge.UI
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("构建网格"))
+            if (GUILayout.Button(Loc.T("构建网格", "Build grid")))
             {
                 if (_target != null)
                 {
@@ -1199,68 +1199,70 @@ namespace JetForge.UI
                     _target.GridDirty = true;
                     _target.EnsureReady();
                     _target.RebuildGrid();
-                    _status = "网格：" + (_target.Grid != null ? _target.Grid.Summary() : "构建失败");
+                    _status = Loc.T("网格：", "Grid: ") + (_target.Grid != null ? _target.Grid.Summary() : Loc.T("构建失败", "build failed"));
                 }
             }
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("同型全部跟着改", GUILayout.Width(160f)))
+            if (GUILayout.Button(Loc.T("同型全部跟着改", "Sync all same type"), GUILayout.Width(160f)))
             {
                 // 自动同步只认"改动前和我一样"的，两台已经分叉（老存档里一台还是初始设计）就够不着。
                 // 这个按钮不看指纹，点了就是"全船同型都照这一台"。
                 if (_target != null)
                 {
                     int n = _target.SyncToSameType();
-                    _status = n > 0 ? "已经同步给 " + n + " 台同型发动机" : "船上没有别的同型发动机";
+                    _status = n > 0 ? Loc.T("已经同步给 ", "Synced to ") + n + Loc.T(" 台同型发动机", " same-type engines") : Loc.T("船上没有别的同型发动机", "No other same-type engine on this vessel");
                 }
             }
-            GUILayout.Label("已经改跑偏、或者老存档里两台不一样的，用这个点名覆盖。", GUILayout.ExpandWidth(false));
+            GUILayout.Label(Loc.T("已经改跑偏、或者老存档里两台不一样的，用这个点名覆盖。", "For engines that drifted, or old saves where the two differ: force this one onto them."), GUILayout.ExpandWidth(false));
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("热力图（独立窗口）", GUILayout.Width(160f)))
+            if (GUILayout.Button(Loc.T("热力图（独立窗口）", "Heat map (separate window)"), GUILayout.Width(160f)))
             {
-                // 用草稿而不是已提交的设计：滑杆一动就能重算，不必先"构建网格"。
+                // 用草稿而不是已提交的设计：滑杆一动就能重算，不必先Loc.T("构建网格", "Build grid")。
                 // 图里每一格都是一次真实解算，所以它和飞行中看到的数是同一套口径。
                 if (_target != null && _edit != null) JetForgeHeatmapWindow.Open(_target, _edit.Clone());
             }
-            GUILayout.Label("按当前油门算一张高度×速度的推力图，鼠标移上去读点。", GUILayout.ExpandWidth(false));
+            GUILayout.Label(Loc.T("按当前油门算一张高度×速度的推力图，鼠标移上去读点。", "Altitude × speed thrust map at the current throttle; hover to read a point."), GUILayout.ExpandWidth(false));
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("发动机测试台…", GUILayout.Width(160f)))
+            if (GUILayout.Button(Loc.T("发动机测试台…", "Engine test bench…"), GUILayout.Width(160f)))
             {
                 // 台架要的是"飞行里那台机器"，所以传 _target 而不是草稿：
                 // 它自己会在打开时拷一份设计，并且读这一台接上的进气道。
                 if (_target != null) JetForgeBenchWindow.Open(_target);
             }
-            GUILayout.Label("挑高度/马赫/油门开机，或扫一整条剖面看趋势。", GUILayout.ExpandWidth(false));
+            GUILayout.Label(Loc.T("挑高度/马赫/油门开机，或扫一整条剖面看趋势。", "Pick altitude/Mach/throttle, or sweep a whole profile."), GUILayout.ExpandWidth(false));
             GUILayout.EndHorizontal();
 
             if (_target != null && _target.Grid != null)
             {
                 GUILayout.Label(_target.Grid.Summary());
-                GUILayout.Label("旧网格只在本页保留作对照；飞行中已改走实时解算。");
+                GUILayout.Label(Loc.T("旧网格只在本页保留作对照；飞行中已改走实时解算。", "The old grid is kept on this page for comparison only; flight uses live solving."));
             }
         }
 
         /// <summary>干重/推重比/造价一栏。数字来自几何，所以拖滑杆时它会跟着动——这就是"每台发动机一个模型"的另一半。</summary>
         private void DrawMassBlock()
         {
-            if (_mass == null) { GUILayout.Label("质量：估算失败"); return; }
+            if (_mass == null) { GUILayout.Label(Loc.T("质量：估算失败", "Mass: estimate failed")); return; }
             GUILayout.Space(6);
-            GUILayout.Label(string.Format("干重 {0:F0} kg   ·   推重比 {1:F2}   ·   造价 {2:N0} funds",
+            GUILayout.Label(string.Format(Loc.T("干重 {0:F0} kg   ·   推重比 {1:F2}   ·   造价 {2:N0} funds", "Dry {0:F0} kg   ·   T/W {1:F2}   ·   Cost {2:N0} funds"),
                 _mass.TotalDry, _mass.ThrustToWeight, _mass.Cost));
-            GUILayout.Label(string.Format("风扇 {0:F0} · 压气机 {1:F0}\n涡轮 {2:F0} · 机匣 {3:F0} · 燃烧室 {4:F0} · 附件 {5:F0} kg",
-                _mass.Fan, _mass.Compressor, _mass.Turbine, _mass.Casing, _mass.Burner, _mass.Accessory),
-                GUILayout.ExpandWidth(false));
+            GUILayout.Label(string.Format(Loc.T("风扇 {0:F0} · 压气机 {1:F0}", "Fan {0:F0} · Compressor {1:F0}"),
+                _mass.Fan, _mass.Compressor), GUILayout.ExpandWidth(false));
+            GUILayout.Label(string.Format(Loc.T("涡轮 {0:F0} · 机匣 {1:F0} · 燃烧室 {2:F0} · 附件 {3:F0} kg",
+                "Turbine {0:F0} · Casing {1:F0} · Burner {2:F0} · Accessory {3:F0} kg"),
+                _mass.Turbine, _mass.Casing, _mass.Burner, _mass.Accessory), GUILayout.ExpandWidth(false));
         }
 
         private void DrawChecks()
         {
-            GUILayout.Label("<b>判据</b>");
+            GUILayout.Label(Loc.T("<b>判据</b>", "<b>Checks</b>"));
             if (_report == null) { GUILayout.Label("无"); return; }
 
             string worst = _report.Worst;
-            GUILayout.Label(string.Format("总体：<color={0}>{1}</color>（{2} 条警告 / {3} 条不合格）",
+            GUILayout.Label(string.Format(Loc.T("总体：<color={0}>{1}</color>（{2} 条警告 / {3} 条不合格）", "Overall: <color={0}>{1}</color> ({2} warnings / {3} failures)"),
                 ColorOf(worst), worst, _report.Warns.Count, _report.Fails.Count));
 
             _scroll2 = GUILayout.BeginScrollView(_scroll2, GUILayout.Height(400f));
