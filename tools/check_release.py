@@ -229,6 +229,52 @@ def check_sources():
                     fail("%s:%d 还有 Console.WriteLine（游戏里没地方看，发布前该删）" % (short, i))
 
 
+# 包里该有什么：GameData/JetForge 全量（剪掉开发垃圾）+ 根目录四份文档 + 插件 DLL。
+# DLL 是特例：它只在 make_release.sh 第 4 步被拷进包，磁盘上没有 Plugins 目录，
+# 所以不能拿"盘上有"当标准——否则每次都会报"包里多出一个 DLL"。
+DOCS = ["README.md", "INSTALL.md", "LICENSE", "CHANGELOG.md"]
+PLUGIN = "GameData/JetForge/Plugins/JetForge.dll"
+JUNK_EXT = (".log", ".ppm", ".pyc", ".cs", ".pdb", ".bak", ".meta")
+JUNK_DIRS = ("__pycache__", "UserDesigns", "obj", "bin")
+
+
+def manifest_on_disk():
+    want = set(DOCS)
+    for dp, dn, fn in os.walk(GAMEDATA):
+        dn[:] = [d for d in dn if d not in JUNK_DIRS]
+        for f in fn:
+            if f.lower().endswith(JUNK_EXT):
+                continue
+            want.add(os.path.relpath(os.path.join(dp, f), ROOT).replace(os.sep, "/"))
+    want.add(PLUGIN)
+    return want
+
+
+def cfg_refs():
+    """零件 cfg 里点名要的模型与贴图。
+
+    这几项少一个，游戏里就是白模或丢贴图，而日志只有一行 warning——
+    玩家看到的是"这 mod 的东西是白的"，不会去翻日志。
+    """
+    out = []
+    parts = os.path.join(GAMEDATA, "Parts")
+    if not os.path.isdir(parts):
+        return out
+    for name in sorted(os.listdir(parts)):
+        if not name.endswith(".cfg"):
+            continue
+        text = read(os.path.join(parts, name))
+        for m in re.finditer(r'model\s*=\s*(\S+)', text):
+            rel = m.group(1).replace("\\", "/")
+            if rel.startswith("Squad/") or not rel.startswith("JetForge/"):
+                continue
+            out.append((name, "模型", "GameData/JetForge/" + rel))
+        for m in re.finditer(r'texture\s*=\s*(\S+)', text):
+            rel = m.group(1).replace("\\", "/")
+            out.append((name, "贴图", "GameData/JetForge/" + rel))
+    return out
+
+
 def check_zip():
     if not os.path.isdir(RELEASE):
         note("还没有 _release 目录（没出过包）")
@@ -238,16 +284,39 @@ def check_zip():
         note("_release 里没有 zip")
         return
     latest = os.path.join(RELEASE, zips[-1])
-    need = ["README.md", "INSTALL.md", "LICENSE", "CHANGELOG.md", "GameData/JetForge/JetForge.version"]
     with zipfile.ZipFile(latest) as z:
-        names = set(n.replace("\\", "/") for n in z.namelist())
-        for n in need:
-            if n not in names:
-                fail("%s 里缺 %s" % (zips[-1], n))
-        pngs = [n for n in names if n.lower().endswith(".png")]
-        if len(pngs) < 14:
-            fail("%s 里贴图只有 %d 张（七套各带 _N 至少 14 张）" % (zips[-1], len(pngs)))
-        note("%s：%d 个文件，%d 张图" % (zips[-1], len(names), len(pngs)))
+        names = set(n.replace("\\", "/") for n in z.namelist() if not n.endswith("/"))
+
+    # ① 集合必须与磁盘一致。少一个 = 玩家那边少东西；多一个 = 来路不明。
+    #    旧版只抽查五个"该有的文件在不在"，于是删掉一整套贴图也能过。
+    want = manifest_on_disk()
+    missing = sorted(want - names)
+    extra = sorted(names - want)
+    for n in missing[:10]:
+        fail("%s 里缺 %s（磁盘上有）" % (zips[-1], n))
+    for n in extra[:10]:
+        fail("%s 里多出 %s（磁盘上没有）" % (zips[-1], n))
+    if len(missing) > 10 or len(extra) > 10:
+        note("%s 集合比对还有 %d 缺 / %d 多未逐条列出"
+             % (zips[-1], max(0, len(missing) - 10), max(0, len(extra) - 10)))
+
+    # ② 开发垃圾一个都不许进包
+    for n in sorted(names):
+        bad_dir = any(("/" + d + "/") in ("/" + n) for d in JUNK_DIRS)
+        if n.lower().endswith(JUNK_EXT) or bad_dir or "__pycache__" in n:
+            fail("%s 里不该有 %s" % (zips[-1], n))
+
+    # ③ 零件 cfg 点名的模型与贴图，必须在包里真的存在——磁盘上有不算数
+    for part, kind, stem in cfg_refs():
+        cands = [stem + e for e in (".mu", ".cfg", ".png", ".dds", ".tga")]
+        if not any(c in names for c in cands):
+            fail("%s 的%s %s 不在包里" % (part, kind, stem))
+
+    pngs = [n for n in names if n.lower().endswith(".png")]
+    if len(pngs) < 14:
+        fail("%s 里贴图只有 %d 张（七套各带 _N 至少 14 张）" % (zips[-1], len(pngs)))
+    note("%s：%d 个文件（盘上应有 %d 个），%d 张图"
+         % (zips[-1], len(names), len(want), len(pngs)))
 
 
 def main():
