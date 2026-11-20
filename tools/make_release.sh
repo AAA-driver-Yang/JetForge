@@ -96,6 +96,15 @@ meta = {
     "download": "https://example.invalid/JetForge-%s.zip" % ver,
     "download_size": os.path.getsize(zip_path),
     "download_hash": {"sha256": h.hexdigest()},
+    # 依赖必须写在这里，不能只写在 README 里：CKAN 装的时候只读这份元数据，
+    # 缺了它玩家会装到一个没有羽流、没有声音、cfg 补丁还没生效的 JetForge，
+    # 然后在论坛上说"这 mod 的发动机是白板"。
+    # ModuleManager 是硬依赖——Waterfall.cfg / RSE.cfg 都是 @PART 补丁，没它一句都不生效。
+    "depends": [
+        {"name": "ModuleManager"},
+        {"name": "Waterfall"},
+        {"name": "RocketSoundEnhancement"}
+    ],
     "install": [{"find": "GameData/JetForge", "install_to": "GameData"}],
 }
 with open(out, "w", encoding="utf-8") as f:

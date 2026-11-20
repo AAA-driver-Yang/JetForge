@@ -80,6 +80,40 @@ def check_version():
     return av
 
 
+def check_dependencies():
+    """netkan 的 depends 必须跟代码里的硬依赖清单一致。
+
+    代码里 `Core/Dependencies.cs` 声明了 Waterfall 与 RocketSoundEnhancement 是硬依赖
+    （没有就没有羽流、没有干态声音），而所有 cfg 补丁都是 `@PART` 形式，
+    没装 ModuleManager 一句都不生效。这三样只写在 README 里没用——CKAN 安装时只读 netkan。
+    """
+    src = os.path.join(SOURCE, "Core", "Dependencies.cs")
+    if not os.path.exists(src):
+        fail("找不到 KSP/Source/Core/Dependencies.cs")
+        return
+    names = set(re.findall(r'Dll\s*=\s*"([^"]+)"', read(src)))
+    if not names:
+        fail("Dependencies.cs 里没解析出任何硬依赖名字")
+        return
+    netkans = sorted(p for p in os.listdir(RELEASE) if p.endswith(".netkan")) if os.path.isdir(RELEASE) else []
+    if not netkans:
+        note("还没有 netkan（没出过包），依赖声明只查了代码侧")
+        return
+    want = names | set(["ModuleManager"])
+    for n in netkans:
+        try:
+            meta = json.loads(read(os.path.join(RELEASE, n)))
+        except Exception as e:
+            fail("%s 不是合法 JSON：%s" % (n, e))
+            continue
+        have = set(d["name"] for d in meta.get("depends", [])
+                   if isinstance(d, dict) and "name" in d)
+        missing = sorted(want - have)
+        if missing:
+            fail("%s 的 depends 少了 %s（玩家装完会没有羽流/声音、cfg 补丁也不生效）"
+                 % (n, "、".join(missing)))
+
+
 def check_parts():
     parts = os.path.join(GAMEDATA, "Parts")
     if not os.path.isdir(parts):
@@ -142,6 +176,7 @@ def check_zip():
 def main():
     ver = check_version()
     check_parts()
+    check_dependencies()
     check_sources()
     if "--zip" in sys.argv:
         check_zip()
