@@ -471,6 +471,10 @@ namespace JetForge.Test
             RunVariableIntakeCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 94 段 级间负荷：喘振裕度是一个数，失速总是某一级先转不动 ==");
+            RunStageLoadCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -944,6 +948,78 @@ namespace JetForge.Test
             Console.WriteLine("  皮托 + 可调开关：{0}", fp == null ? "（没有这一条）" : fp.Message);
             Expect("皮托/轴对称开了可调开关要说清楚它不起作用",
                 fp != null && fp.LevelValue == Level.Warn, true);
+        }
+
+        /// <summary>
+        /// 第 94 段：级间负荷。
+        ///
+        /// 这一段不承诺"知道每一级的喘振边界"——那要有逐级特性图，本模型没有。
+        /// 它只钉三件从现有逐级温升与流量就能算准的事：
+        /// 1. 均匀的级必须算出均匀（三条同级温升 → 最重 1.00 倍，不许出现 1.03）；
+        /// 2. 不均匀的级必须按倍数如实放大（300/100/100 → 1.80 倍，且话说成"偏重"）；
+        /// 3. 级间放气从**流量台阶**认出来，不是从内存里那个字段抄。
+        /// </summary>
+        private static void RunStageLoadCases()
+        {
+            // ① 真机：RD-33 设计点，级数要数得上，最重一级不许超过平均级 2.2 倍。
+            EngineDesignData rd = Presets.Build("RD-33");
+            CycleResult cr = Cycle.SolveDesignPoint(rd);
+            StageLoadReport rep = StageLoadReport.Of(cr.Stages);
+            Console.WriteLine("  RD-33：" + (rep.Ok ? rep.Describe() : rep.Failure));
+            Expect("RD-33 逐级数据能读出来", rep.Ok, true);
+            Expect("级数对得上（风扇+低压+高压）", rep.Rows.Count >= 8, true);
+            Expect("最重一级不超过平均级的 2.2 倍", rep.WorstVsMean < 2.2, true);
+            Expect("最重一级说得出来是哪一台第几级", rep.WorstStage.Length > 0, true);
+
+            // ② 合成的均匀级：ΔT 全 100，必须算出 1.00 倍，一毫不多。
+            List<StageRow> even = new List<StageRow>();
+            for (int i = 0; i < 3; i++)
+                even.Add(new StageRow { Part = "HPC", Index = i + 1, TIn = 300.0 + 100.0 * i, TOut = 400.0 + 100.0 * i, Pi = 1.3, MassFlow = 10.0 });
+            StageLoadReport ev = StageLoadReport.Of(even);
+            Expect("均匀的级算出 1.00 倍", Math.Abs(ev.WorstVsMean - 1.0) < 1e-6, true);
+            Expect("均匀时最重/最轻为 1.00", Math.Abs(ev.PeakToTrough - 1.0) < 1e-6, true);
+
+            // ③ 偏重：300/100/100 → 平均 166.7，最重 1.80 倍，话要说成"偏重"而不是"没配平"。
+            List<StageRow> skew = new List<StageRow>();
+            skew.Add(new StageRow { Part = "HPC", Index = 1, TIn = 300.0, TOut = 600.0, Pi = 1.5, MassFlow = 10.0 });
+            skew.Add(new StageRow { Part = "HPC", Index = 2, TIn = 600.0, TOut = 700.0, Pi = 1.2, MassFlow = 10.0 });
+            skew.Add(new StageRow { Part = "HPC", Index = 3, TIn = 700.0, TOut = 800.0, Pi = 1.2, MassFlow = 10.0 });
+            StageLoadReport sk = StageLoadReport.Of(skew);
+            Console.WriteLine("  偏重样机：" + sk.Describe());
+            Expect("300/100/100 的最重一级是 1.80 倍", Math.Abs(sk.WorstVsMean - 1.8) < 1e-3, true);
+            Expect("1.80 倍说成偏重，不说没配平", sk.Headline().Contains("偏重"), true);
+            Expect("最重/最轻是 3.00", Math.Abs(sk.PeakToTrough - 3.0) < 1e-3, true);
+
+            // ④ 极端：900/100/100 → 平均 366.7，最重 2.45 倍，这才叫没配平。
+            List<StageRow> bad = new List<StageRow>();
+            bad.Add(new StageRow { Part = "HPC", Index = 1, TIn = 300.0, TOut = 1200.0, Pi = 2.0, MassFlow = 10.0 });
+            bad.Add(new StageRow { Part = "HPC", Index = 2, TIn = 1200.0, TOut = 1300.0, Pi = 1.1, MassFlow = 10.0 });
+            bad.Add(new StageRow { Part = "HPC", Index = 3, TIn = 1300.0, TOut = 1400.0, Pi = 1.1, MassFlow = 10.0 });
+            StageLoadReport bd = StageLoadReport.Of(bad);
+            Console.WriteLine("  失配样机：" + bd.Headline());
+            Expect("2.45 倍要说成没配平", bd.Headline().Contains("没配平"), true);
+
+            // ⑤ 级间放气从流量台阶认：10 → 10 → 9，第三级就是抽气点。
+            List<StageRow> bleed = new List<StageRow>();
+            bleed.Add(new StageRow { Part = "HPC", Index = 1, TIn = 300.0, TOut = 350.0, Pi = 1.2, MassFlow = 10.0 });
+            bleed.Add(new StageRow { Part = "HPC", Index = 2, TIn = 350.0, TOut = 400.0, Pi = 1.2, MassFlow = 10.0 });
+            bleed.Add(new StageRow { Part = "HPC", Index = 3, TIn = 400.0, TOut = 450.0, Pi = 1.2, MassFlow = 9.0 });
+            StageLoadReport bl = StageLoadReport.Of(bleed);
+            Expect("从流量台阶认出放气在第 3 级", bl.BleedStage == 3, true);
+            Expect("放气量是 1.0 kg/s", Math.Abs(bl.BleedFlow - 1.0) < 1e-9, true);
+            Expect("那三级里只有第三级标记为放气点", bl.Rows[2].BleedHere && !bl.Rows[0].BleedHere, true);
+
+            // ⑥ 空表要说"没有逐级数据"，不许当成"负荷均匀"。
+            StageLoadReport empty = StageLoadReport.Of(new List<StageRow>());
+            Expect("没有逐级数据时 Ok 是假的", empty.Ok, false);
+            Expect("并且给一句原因", empty.Failure.Length > 0, true);
+
+            // ⑦ 判据里真的有这一条，级别跟着倍数走。
+            ResultView view = Criteria.ViewOf(cr);
+            Finding fs = FindKey(Criteria.CheckStageLoad(view), "comp.stageload");
+            Console.WriteLine("  判据：{0}", fs == null ? "（没有这一条）" : fs.Message);
+            Expect("判据里有级间负荷这一条", fs != null, true);
+            Expect("RD-33 这一条是 Ok", fs != null && fs.LevelValue == Level.Ok, true);
         }
 
         private static Finding FindKey(List<Finding> list, string key)

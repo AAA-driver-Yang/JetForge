@@ -633,6 +633,29 @@ namespace JetForge.Core
             return o;
         }
 
+        /// <summary>
+        /// 逐级负荷分配。
+        ///
+        /// 整机喘振裕度是一个数，而失速总是某一级先转不动。级间温升分得越不均，
+        /// 最重那一级离失速越近，整机裕度就越不能代表它。这里不用逐级特性图
+        /// （那要有每一级的图，本模型没有），只用已有的逐级温升与流量说三件事：
+        /// 谁吃得最重、重到平均级的几倍、级间放气落在第几级。
+        ///
+        /// 阈值取真机的配平惯例：最重一级在平均级 1.6 倍以内算正常，
+        /// 超过 2.2 倍说"没配平"——这个数不是为了好看，是为了别把
+        /// 均匀设计的正常机器报成警告（审计那次的 65 条假警报就是这么来的）。
+        /// </summary>
+        public static List<Finding> CheckStageLoad(ResultView v)
+        {
+            List<Finding> o = new List<Finding>();
+            StageLoadReport rep = StageLoadReport.Of(v.Stages);
+            if (!rep.Ok) return o;
+            string lvl = rep.WorstVsMean > 2.2 ? Level.Warn : Level.Ok;
+            o.Add(new Finding("comp.stageload", lvl, rep.Describe(),
+                rep.WorstVsMean, 2.2, "×", rep.WorstStage));
+            return o;
+        }
+
         /// <summary>风车：停车状态下只报整流阻力量级。</summary>
         public static List<Finding> CheckWindmill(ResultView v)
         {
@@ -922,6 +945,7 @@ namespace JetForge.Core
             rep.AddRange(CheckShafts(design, v));
             rep.AddRange(CheckSpoolBalance(design, v));
             rep.AddRange(CheckFlowPath(design, v, tech));
+            rep.AddRange(CheckStageLoad(v));
 
             double thrust = v.Get("thrust");
             if (thrust <= 0.0)

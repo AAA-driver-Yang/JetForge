@@ -943,6 +943,10 @@ namespace JetForge.UI
             Row("涵道比", _preview.Bpr, "", "F2");
             Row("总增压比", _preview.Opr, "", "F2");
             Row("风扇压比", _preview.Fpr, "", "F2");
+            // 级间负荷：整机喘振裕度是一个数，失速却总是某一级先转不动。
+            StageLoadReport sl = StageLoadReport.Of(_preview.Stages);
+            if (sl.Ok)
+                GUILayout.Label(string.Format("级间负荷　{0}", sl.Describe()));
             GUILayout.Space(3f);
             // 长度到底吃掉了多少：以前拉长发动机读数一分不动，现在这里能看见钱花在哪。
             GUILayout.Label(string.Format(
