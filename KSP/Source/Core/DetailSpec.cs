@@ -19,12 +19,31 @@ namespace JetForge.Core
 
     public static class DetailSpec
     {
-        public static readonly string[] Names = { "低", "中", "高" };
+        /// <summary>
+        /// 三档明细的名字。做成按语言缓存的属性，不是静态数组——静态初始化发生在语言探测之前，
+        /// 那样英文界面会永远显示中文（`DesignTabs.Names` 栽过同一个坑，见 §184）。
+        /// </summary>
+        private static string[] _names;
+        private static Lang _namesLang;
+
+        public static string[] Names
+        {
+            get
+            {
+                if (_names == null || _namesLang != Loc.Current)
+                {
+                    _names = new[] { Loc.T("低", "Low"), Loc.T("中", "Medium"), Loc.T("高", "High") };
+                    _namesLang = Loc.Current;
+                }
+                return _names;
+            }
+        }
 
         public static string Name(DetailLevel lv)
         {
             int i = (int)lv;
-            return i >= 0 && i < Names.Length ? Names[i] : Names[1];
+            string[] names = Names;
+            return i >= 0 && i < names.Length ? names[i] : names[1];
         }
 
         public static DetailLevel Parse(int i)
@@ -85,11 +104,11 @@ namespace JetForge.Core
             switch (lv)
             {
                 case DetailLevel.Low:
-                    return "低：只有外形与主要部件，最省三角";
+                    return Loc.T("低：只有外形与主要部件，最省三角", "Low: shell and main parts only, fewest triangles");
                 case DetailLevel.Medium:
-                    return "中：加压气机/涡轮叶片排、附件机匣、点火器";
+                    return Loc.T("中：加压气机/涡轮叶片排、附件机匣、点火器", "Medium: adds compressor and turbine blade rows, accessory gearbox, igniters");
                 default:
-                    return "高：再加静子叶排与机匣法兰，叶片数也加密";
+                    return Loc.T("高：再加静子叶排与机匣法兰，叶片数也加密", "High: adds stator rows and casing flanges, and denser blade counts");
             }
         }
     }

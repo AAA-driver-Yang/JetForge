@@ -193,10 +193,10 @@ namespace JetForge.Core
         {
             switch (k)
             {
-                case IntakeKind.Pitot: return "皮托";
-                case IntakeKind.Ramp: return "二维斜板";
-                case IntakeKind.Cone: return "锥体";
-                default: return "轴对称";
+                case IntakeKind.Pitot: return Loc.T("皮托", "Pitot");
+                case IntakeKind.Ramp: return Loc.T("二维斜板", "Two-dimensional ramp");
+                case IntakeKind.Cone: return Loc.T("锥体", "Cone");
+                default: return Loc.T("轴对称", "Axisymmetric");
             }
         }
     }
@@ -218,10 +218,10 @@ namespace JetForge.Core
 
         public string Describe()
         {
-            return string.Format("进气道 {0}｜恢复 {1:F3}｜迎面 Ma {2:F2}｜喉道 ⌀{3:F2} m｜捕获 ⌀{4:F2} m｜流量 ×{5:F2}{6}{7}",
+            return string.Format(Loc.T("进气道 {0}｜恢复 {1:F3}｜迎面 Ma {2:F2}｜喉道 ⌀{3:F2} m｜捕获 ⌀{4:F2} m｜流量 ×{5:F2}{6}{7}", "Intake {0} | recovery {1:F3} | face Ma {2:F2} | throat dia {3:F2} m | capture dia {4:F2} m | flow x{5:F2}{6}{7}"),
                 Intake.KindNameOf(Kind), Tpr, FaceMach,
                 Math.Sqrt(4.0 * ThroatArea / Math.PI), Math.Sqrt(4.0 * CaptureArea / Math.PI), FlowFactor,
-                Started ? "" : "｜未起动",
+                Started ? "" : Loc.T("｜未起动", " | not started"),
                 string.IsNullOrEmpty(Warning) ? "" : "｜" + Warning);
         }
     }
@@ -327,8 +327,8 @@ namespace JetForge.Core
             double limit = compress ? 12.0 : 18.0;
             if (x < limit) return null;
             if (mach > 1.2 && compress)
-                return string.Format("横向角 {0:F0}°：斜板/锥体的激波系已经对不上来流，唇口一侧会分离——这个姿态下别指望恢复系数", x);
-            return string.Format("横向角 {0:F0}°：喉道一侧的唇口内壁开始分离，进气道在吞自己的尾流", x);
+                return string.Format(Loc.T("横向角 {0:F0}°：斜板/锥体的激波系已经对不上来流，唇口一侧会分离——这个姿态下别指望恢复系数", "Crossflow {0:F0} deg: the ramp or cone shock system no longer matches the flow and one side of the lip separates - do not count on recovery in this attitude"), x);
+            return string.Format(Loc.T("横向角 {0:F0}°：喉道一侧的唇口内壁开始分离，进气道在吞自己的尾流", "Crossflow {0:F0} deg: the lip inner wall on one side of the throat starts to separate and the intake is swallowing its own wake"), x);
         }
 
         /// <summary>亚声速（含 M=1.0 那一点）的管道恢复。四型式共用一份，Shock 模式也拿它当管道项。</summary>
@@ -604,10 +604,10 @@ namespace JetForge.Core
             double bleed = sp.BleedFrac < 0.0 ? 0.0 : (sp.BleedFrac > 0.15 ? 0.15 : sp.BleedFrac);
             st.FlowFactor = 1.0 - bleed;
             st.Started = Started(sp, mach, md);
-            st.Note = string.Format("{0}｜喉道/捕获 {1:F2}{2}", IntakeSpec.KindName(sp.Kind), sp.ThroatRatio,
+            st.Note = string.Format(Loc.T("{0}｜喉道/捕获 {1:F2}{2}", "{0} | throat/capture {1:F2}{2}"), IntakeSpec.KindName(sp.Kind), sp.ThroatRatio,
                 sp.Model == RecoveryModel.Shock
-                    ? string.Format("｜激波 {0:F1}° / θmax {1:F1}°", RampHalfAngleDeg(sp.Kind, md), Shock.MaxDeflectionDeg(mach))
-                    : "｜经验曲线");
+                    ? string.Format(Loc.T("｜激波 {0:F1}° / θmax {1:F1}°", " | shock {0:F1} deg / theta max {1:F1} deg"), RampHalfAngleDeg(sp.Kind, md), Shock.MaxDeflectionDeg(mach))
+                    : Loc.T("｜经验曲线", " | empirical curve"));
 
             // 合法性：以前这里无条件 Ok=true，于是"面积算成 0"和"一切都好"长得一模一样，
             // 下游拿着 0 面积去算流量，算出 0 推力，报表上只说"飞不动"。现在把话说清楚。
@@ -617,29 +617,29 @@ namespace JetForge.Core
                 if (!GasState.IsFinite(st.ThroatArea) || st.ThroatArea <= 0.0)
                 {
                     st.Ok = false;
-                    st.Warning = string.Format("喉道面积 {0:F3} m²（不是正数），进气道吞不了任何流量", st.ThroatArea);
+                    st.Warning = string.Format(Loc.T("喉道面积 {0:F3} m²（不是正数），进气道吞不了任何流量", "Throat area {0:F3} m2 (not positive): the intake cannot swallow any flow"), st.ThroatArea);
                 }
                 else if (!GasState.IsFinite(st.CaptureArea) || st.CaptureArea <= 0.0)
                 {
                     st.Ok = false;
-                    st.Warning = string.Format("捕获面积 {0:F3} m²（不是正数），唇口没张开", st.CaptureArea);
+                    st.Warning = string.Format(Loc.T("捕获面积 {0:F3} m²（不是正数），唇口没张开", "Capture area {0:F3} m2 (not positive): the lip never opened"), st.CaptureArea);
                 }
                 else if (!GasState.IsFinite(st.Tpr) || st.Tpr <= 0.0 || st.Tpr > 1.0)
                 {
                     st.Ok = false;
-                    st.Warning = string.Format("总压恢复 {0:F3} 不在 (0,1] 里，这是个算错而不是性能差", st.Tpr);
+                    st.Warning = string.Format(Loc.T("总压恢复 {0:F3} 不在 (0,1] 里，这是个算错而不是性能差", "Total pressure recovery {0:F3} is outside (0,1] - that is a miscalculation, not poor performance"), st.Tpr);
                 }
                 else if (!GasState.IsFinite(st.FaceMach) || st.FaceMach <= 0.0)
                 {
                     st.Ok = false;
-                    st.Warning = string.Format("迎面马赫 {0:F3}（不是正数），流量公式没法用", st.FaceMach);
+                    st.Warning = string.Format(Loc.T("迎面马赫 {0:F3}（不是正数），流量公式没法用", "Face Mach {0:F3} (not positive): the flow equation cannot be used"), st.FaceMach);
                 }
             }
             if (st.Ok)
             {
                 st.Warning = Mismatch(d, sp);
                 if (!st.Started)
-                    st.Warning = string.Format("进气道未起动：几何压缩角 {0:F1}° 超过这个马赫的 θmax {1:F1}°，激波脱体，恢复按正激波算（{2:F3}）",
+                    st.Warning = string.Format(Loc.T("进气道未起动：几何压缩角 {0:F1}° 超过这个马赫的 θmax {1:F1}°，激波脱体，恢复按正激波算（{2:F3}）", "Intake not started: the geometric compression angle {0:F1} deg exceeds theta max {1:F1} deg at this Mach, the shock detaches and recovery falls back to a normal shock ({2:F3})"),
                         RampHalfAngleDeg(sp.Kind, md), Shock.MaxDeflectionDeg(mach), st.Tpr);
             }
             return st;
@@ -656,13 +656,13 @@ namespace JetForge.Core
             if (d == null || sp == null) return null;
             double md = d.DesignMach;
             if ((sp.Kind == IntakeKind.Ramp || sp.Kind == IntakeKind.Cone) && md < 1.2)
-                return string.Format("{0}进气道在 Ma {1:F2} 的设计点上吃得亏：斜板/锥体要到 Ma 1.5 以上才开始划算",
+                return string.Format(Loc.T("{0}进气道在 Ma {1:F2} 的设计点上吃得亏：斜板/锥体要到 Ma 1.5 以上才开始划算", "A {0} intake loses at a Ma {1:F2} design point: ramps and cones only pay off above about Ma 1.5"),
                     IntakeSpec.KindName(sp.Kind), md);
             if (sp.Kind == IntakeKind.Pitot && md > 1.6)
-                return string.Format("皮托进气道在 Ma {0:F2} 的设计点上只剩正激波可用：恢复系数会掉到 {1:F2} 以下",
+                return string.Format(Loc.T("皮托进气道在 Ma {0:F2} 的设计点上只剩正激波可用：恢复系数会掉到 {1:F2} 以下", "At a Ma {0:F2} design point a Pitot intake has only the normal shock left: recovery drops below {1:F2}"),
                     md, Recovery(sp, d.Tech, md));
             if (sp.ThroatRatio > 0.0 && (sp.ThroatRatio < 0.60 || sp.ThroatRatio > 1.05))
-                return string.Format("喉道/捕获 = {0:F2}：小于 0.60 会憋流量，大于 1.05 是喇叭口", sp.ThroatRatio);
+                return string.Format(Loc.T("喉道/捕获 = {0:F2}：小于 0.60 会憋流量，大于 1.05 是喇叭口", "Throat/capture = {0:F2}: below 0.60 it chokes the flow, above 1.05 it is a bell mouth"), sp.ThroatRatio);
             return null;
         }
     }

@@ -68,7 +68,7 @@ namespace JetForge.Core
         public static MassBreakdown Estimate(EngineDesignData d)
         {
             MassBreakdown m = new MassBreakdown();
-            if (d == null) { m.Note = "没有设计"; return m; }
+            if (d == null) { m.Note = Loc.T("没有设计", "No design"); return m; }
 
             double g = 9.80665;
 
@@ -186,20 +186,20 @@ namespace JetForge.Core
             double techFactor = TechCostFactor(d.Tech);
             m.Cost = Math.Round(m.TotalDry * CostPerKg * techFactor / 10.0) * 10.0;
             m.EntryCost = Math.Round(m.Cost * EntryCostFactor / 100.0) * 100.0;
-            if (!r.Ok) m.Note = "设计点没解出来，推重比按 0 计";
+            if (!r.Ok) m.Note = Loc.T("设计点没解出来，推重比按 0 计", "Design point did not solve; thrust/weight counted as zero");
 
-            m.Lines.Add(string.Format("风扇 {0:F0} kg · 压气机 {1:F0} kg · 涡轮 {2:F0} kg",
+            m.Lines.Add(string.Format(Loc.T("风扇 {0:F0} kg · 压气机 {1:F0} kg · 涡轮 {2:F0} kg", "Fan {0:F0} kg · compressor {1:F0} kg · turbine {2:F0} kg"),
                 m.Fan, m.Compressor, m.Turbine));
-            m.Lines.Add(string.Format("机匣 {0:F0} kg · 燃烧室 {1:F0} kg · 喷管 {2:F0} kg",
+            m.Lines.Add(string.Format(Loc.T("机匣 {0:F0} kg · 燃烧室 {1:F0} kg · 喷管 {2:F0} kg", "Casing {0:F0} kg · combustor {1:F0} kg · nozzle {2:F0} kg"),
                 m.Casing, m.Burner, m.Nozzle));
             if (m.Afterburner > 0.5 || m.NozzleActuator > 0.5)
-                m.Lines.Add(string.Format("加力段 {0:F0} kg · 喷管作动 {1:F0} kg",
+                m.Lines.Add(string.Format(Loc.T("加力段 {0:F0} kg · 喷管作动 {1:F0} kg", "Afterburner {0:F0} kg · nozzle actuators {1:F0} kg"),
                     m.Afterburner, m.NozzleActuator));
-            m.Lines.Add(string.Format("主轴 {0:F0} kg · 附件 {1:F0} kg · 干重 {2:F0} kg",
+            m.Lines.Add(string.Format(Loc.T("主轴 {0:F0} kg · 附件 {1:F0} kg · 干重 {2:F0} kg", "Shafts {0:F0} kg · accessories {1:F0} kg · dry mass {2:F0} kg"),
                 m.Shaft, m.Accessory, m.TotalDry));
             if (m.Gearbox > 0.5)
-                m.Lines.Add(string.Format("风扇减速齿轮箱 {0:F0} kg（比值 {1:F2}）", m.Gearbox, d.Fan.GearRatio));
-            m.Lines.Add(string.Format("推重比 {0:F2} · 造价 {1:N0} funds",
+                m.Lines.Add(string.Format(Loc.T("风扇减速齿轮箱 {0:F0} kg（比值 {1:F2}）", "Fan gearbox {0:F0} kg (ratio {1:F2})"), m.Gearbox, d.Fan.GearRatio));
+            m.Lines.Add(string.Format(Loc.T("推重比 {0:F2} · 造价 {1:N0} funds", "Thrust/weight {0:F2} · cost {1:N0} funds"),
                 m.ThrustToWeight, m.Cost));
             return m;
         }

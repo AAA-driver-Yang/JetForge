@@ -33,7 +33,7 @@ namespace JetForge.Core
         /// <summary>超转保护的保持时间（秒）。切油不是一帧的事：收油后转子还要几秒才降下来。</summary>
         public double OverspeedHold;
         public double Trim;
-        public string Note = "无控";
+        public string Note = Loc.T("无控", "No control");
 
         public void Reset()
         {
@@ -43,7 +43,7 @@ namespace JetForge.Core
             OverspeedTripped = false;
             OverspeedHold = 0.0;
             Trim = 0.0;
-            Note = "无控";
+            Note = Loc.T("无控", "No control");
         }
     }
 
@@ -142,11 +142,11 @@ namespace JetForge.Core
         {
             switch (k)
             {
-                case ControlKind.Mechanical: return "纯机械调速器";
-                case ControlKind.Hydro: return "机械液压";
-                case ControlKind.Analog: return "模拟式 FADEC";
-                case ControlKind.Fadec: return "全权限数字";
-                default: return "无控";
+                case ControlKind.Mechanical: return Loc.T("纯机械调速器", "Mechanical governor");
+                case ControlKind.Hydro: return Loc.T("机械液压", "Hydromechanical");
+                case ControlKind.Analog: return Loc.T("模拟式 FADEC", "Analog FADEC");
+                case ControlKind.Fadec: return Loc.T("全权限数字", "Full-authority digital");
+                default: return Loc.T("无控", "No control");
             }
         }
 
@@ -202,7 +202,7 @@ namespace JetForge.Core
                 // 这不是"简化"，这是 1940~50 年代真机的样子：飞行员推杆就是推油。
                 rt.Command = cmd;
                 rt.Primed = true;
-                rt.Note = "无控（油门直接给油）";
+                rt.Note = Loc.T("无控（油门直接给油）", "No control (throttle feeds fuel directly)");
                 return cmd;
             }
 
@@ -312,22 +312,22 @@ namespace JetForge.Core
             rt.Command = c;
             rt.Primed = true;
 
-            if (rt.OverspeedTripped) rt.Note = "超转保护：切油（转速过 " + OverspeedTripPct.ToString("F0") + "%）";
-            else if (rt.LimitingSurge) rt.Note = "喘振抑制：压住油门";
-            else if (rt.LimitingTemp) rt.Note = "限温：收到 T4 上限";
-            else if (rt.LimitingSpeed) rt.Note = "限转：收到 " + nLimit.ToString("F1") + "%";
-            else if (rt.RateLimited) rt.Note = string.Format("加速度限幅（{0:F2}/s 加／{1:F2}/s 减）",
+            if (rt.OverspeedTripped) rt.Note = Loc.T("超转保护：切油（转速过 ", "Overspeed: cutting fuel (speed past ") + OverspeedTripPct.ToString("F0") + "%）";
+            else if (rt.LimitingSurge) rt.Note = Loc.T("喘振抑制：压住油门", "Surge suppression: holding the throttle back");
+            else if (rt.LimitingTemp) rt.Note = Loc.T("限温：收到 T4 上限", "Over-temp: capped at the T4 limit");
+            else if (rt.LimitingSpeed) rt.Note = Loc.T("限转：收到 ", "Over-speed: capped at ") + nLimit.ToString("F1") + "%";
+            else if (rt.RateLimited) rt.Note = string.Format(Loc.T("加速度限幅（{0:F2}/s 加／{1:F2}/s 减）", "Acceleration limited ({0:F2}/s up, {1:F2}/s down)"),
                 rate, DecelOf(kind));
-            else rt.Note = KindName(kind) + "：跟随油门";
+            else rt.Note = KindName(kind) + Loc.T("：跟随油门", ": following the throttle");
 
             return c;
         }
 
         public static string Describe(ControlRuntime rt, ControlKind kind)
         {
-            if (rt == null) return "控制系统：没有状态";
-            if (kind == ControlKind.None) return "控制系统：无控（油门直给油，无限制）";
-            return string.Format("控制系统：{0}｜油门 {1:F3}（削 {2:+0.00;-0.00;0}）｜{3}",
+            if (rt == null) return Loc.T("控制系统：没有状态", "Control system: no state");
+            if (kind == ControlKind.None) return Loc.T("控制系统：无控（油门直给油，无限制）", "Control system: none (throttle feeds fuel directly, no limits)");
+            return string.Format(Loc.T("控制系统：{0}｜油门 {1:F3}（削 {2:+0.00;-0.00;0}）｜{3}", "Control system: {0} | throttle {1:F3} (trimmed {2:+0.00;-0.00;0}) | {3}"),
                 KindName(kind), rt.Command, rt.Trim, rt.Note);
         }
 

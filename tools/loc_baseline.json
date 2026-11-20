@@ -16,17 +16,14 @@
   "KSP/Source/Core/Arch/TorqueBalance.cs": 2,
   "KSP/Source/Core/CoastThrust.cs": 1,
   "KSP/Source/Core/CompressorMap.cs": 1,
-  "KSP/Source/Core/ControlSystem.cs": 17,
   "KSP/Source/Core/CycleSampler.cs": 6,
   "KSP/Source/Core/Dependencies.cs": 10,
   "KSP/Source/Core/DesignSchema.cs": 23,
-  "KSP/Source/Core/DetailSpec.cs": 6,
   "KSP/Source/Core/EngineGeometry.cs": 6,
   "KSP/Source/Core/EngineGuard.cs": 3,
   "KSP/Source/Core/FanMap.cs": 1,
   "KSP/Source/Core/FuelLoop.cs": 4,
   "KSP/Source/Core/FuelSchedule.cs": 2,
-  "KSP/Source/Core/Intake.cs": 19,
   "KSP/Source/Core/Intake/IntakeGeometry.cs": 18,
   "KSP/Source/Core/Intake/IntakeInstall.cs": 10,
   "KSP/Source/Core/Intake/IntakeProfile.cs": 14,
@@ -34,7 +31,6 @@
   "KSP/Source/Core/Intake/StockIntakeBridge.cs": 7,
   "KSP/Source/Core/Loc.cs": 2,
   "KSP/Source/Core/LocKsp.cs": 1,
-  "KSP/Source/Core/MassCost.cs": 8,
   "KSP/Source/Core/NozzleSchedule.cs": 2,
   "KSP/Source/Core/NozzleVisual.cs": 1,
   "KSP/Source/Core/OffDesign.Shaft.cs": 3,
@@ -70,5 +66,5 @@
   "KSP/Source/UI/JetForgeHeatmapWindow.cs": 4,
   "KSP/Source/UI/JetForgeWizardWindow.cs": 1
  },
- "total": 734
+ "total": 684
 }
