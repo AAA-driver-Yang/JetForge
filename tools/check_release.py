@@ -160,6 +160,61 @@ def check_engine_limits():
              "低于预设能飞的 Ma 2.2~2.5 就会先把火车判灭（要求 >= 3.0）" % v)
 
 
+def check_ksp_version():
+    """兼容区间必须是「真跑过的」，而且两份元数据得自洽。
+
+    这里拦的是一种特别贵的话：`.version` / netkan 里写一个没人验过的兼容下限
+    （曾经是 1.8.0，实际只在本机 1.12.4 上跑过自检）。许诺不存在的东西，
+    玩家装上撞 `MissingMethodException`，然后把"装完是坏的"算在模组头上。
+
+    自洽性（min <= 目标版本 <= max）是硬要求；与本机 KSP.log 对不上只提醒——
+    别人的机器装 1.12.5 是正常的。
+    """
+    p = os.path.join(GAMEDATA, "JetForge.version")
+    if not os.path.exists(p):
+        return
+    try:
+        vj = json.loads(read(p))
+    except Exception:
+        return          # check_version 已经报过
+
+    def trip(key):
+        d = vj.get(key) or {}
+        try:
+            return (int(d.get("MAJOR", 0)), int(d.get("MINOR", 0)), int(d.get("PATCH", 0)))
+        except Exception:
+            return None
+
+    ver, lo, hi = trip("KSP_VERSION"), trip("KSP_VERSION_MIN"), trip("KSP_VERSION_MAX")
+    if ver is None:
+        fail("JetForge.version 缺 KSP_VERSION（AVC 靠它判兼容）")
+        return
+    if lo is not None and lo > ver:
+        fail("JetForge.version 的 KSP_VERSION_MIN %s 高于 KSP_VERSION %s" % (lo, ver))
+    if hi is not None and hi < ver:
+        fail("JetForge.version 的 KSP_VERSION_MAX %s 低于 KSP_VERSION %s" % (hi, ver))
+
+    # netkan 里的区间也得盖住 .version 的目标版本，否则 CKAN 与 AVC 各说各话
+    if os.path.isdir(RELEASE):
+        for n in sorted(x for x in os.listdir(RELEASE) if x.endswith(".netkan")):
+            t = read(os.path.join(RELEASE, n))
+            mn = re.search(r'"ksp_version_min"\s*:\s*"([0-9.]+)"', t)
+            mx = re.search(r'"ksp_version_max"\s*:\s*"([0-9.]+)"', t)
+            vstr = "%d.%d.%d" % ver
+            if mn and tuple(int(x) for x in mn.group(1).split(".")) > ver:
+                fail("%s 的 ksp_version_min %s 高于 .version 的 %s" % (n, mn.group(1), vstr))
+            if mx and tuple(int(x) for x in mx.group(1).split(".")) < ver:
+                fail("%s 的 ksp_version_max %s 低于 .version 的 %s" % (n, mx.group(1), vstr))
+
+    # 本机实测版本（KSP.log 头一行带版本号）：只提醒，不拦
+    log = os.path.join(os.path.dirname(ROOT), "Kerbal Space Program", "KSP.log")
+    if os.path.exists(log):
+        m = re.search(r"Kerbal Space Program - (\d+\.\d+\.\d+)\.\d+", read(log))
+        if m and tuple(int(x) for x in m.group(1).split(".")) != ver:
+            note("本机 KSP.log 是 %s，.version 写的目标是 %d.%d.%d（换机器跑过就同步一下）"
+                 % (m.group(1), ver[0], ver[1], ver[2]))
+
+
 def check_sources():
     for dp, dn, fn in os.walk(SOURCE):
         for f in fn:
@@ -199,6 +254,7 @@ def main():
     ver = check_version()
     check_parts()
     check_engine_limits()
+    check_ksp_version()
     check_dependencies()
     check_sources()
     if "--zip" in sys.argv:

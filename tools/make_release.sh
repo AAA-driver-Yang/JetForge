@@ -91,8 +91,12 @@ meta = {
     "author": "JetForge contributors",
     "license": "MIT",
     "version": ver,
-    "ksp_version_min": "1.8.0",
+    # 兼容区间只写真跑过的：本模组在 1.12.4 上每次发布都真机自检一遍，
+    # 更早的版本（1.8~1.11）从没装过——写 1.8.0 等于许诺一个没人验过的区间，
+    # 玩家装上会撞 MissingMethodException，然后来问"为什么 KCAN 装完是坏的"。
+    "ksp_version_min": "1.12.0",
     "ksp_version_max": "1.12.99",
+    "release_status": "stable",
     "download": "https://example.invalid/JetForge-%s.zip" % ver,
     "download_size": os.path.getsize(zip_path),
     "download_hash": {"sha256": h.hexdigest()},
