@@ -312,6 +312,10 @@ namespace JetForge.UI
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("应用并重建网格", GUILayout.Height(28f))) Apply(true);
             if (GUILayout.Button("只应用（不重建）", GUILayout.Height(28f))) Apply(false);
+            if (GUILayout.Button("设计向导…", GUILayout.Height(28f)))
+            {
+                if (_target != null) JetForgeWizardWindow.Open(_target);
+            }
             if (GUILayout.Button("还原", GUILayout.Height(28f)))
             {
                 if (_target != null)
