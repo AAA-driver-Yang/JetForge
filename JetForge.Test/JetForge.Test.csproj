@@ -32,6 +32,12 @@
     <Compile Include="..\KSP\Source\Core\OffDesign.cs" Link="Core\OffDesign.cs" />
     <Compile Include="..\KSP\Source\Core\OffDesign.Shaft.cs" Link="Core\OffDesign.Shaft.cs" />
     <Compile Include="..\KSP\Source\Core\Criteria.cs" Link="Core\Criteria.cs" />
+    <Compile Include="..\KSP\Source\Core\Criteria.Compressor.cs" Link="Core\Criteria.Compressor.cs" />
+    <Compile Include="..\KSP\Source\Core\Criteria.Controls.cs" Link="Core\Criteria.Controls.cs" />
+    <Compile Include="..\KSP\Source\Core\Criteria.Intake.cs" Link="Core\Criteria.Intake.cs" />
+    <Compile Include="..\KSP\Source\Core\Criteria.Nozzle.cs" Link="Core\Criteria.Nozzle.cs" />
+    <Compile Include="..\KSP\Source\Core\Criteria.Shaft.cs" Link="Core\Criteria.Shaft.cs" />
+    <Compile Include="..\KSP\Source\Core\Criteria.Thermal.cs" Link="Core\Criteria.Thermal.cs" />
     <Compile Include="..\KSP\Source\Core\StageLoad.cs" Link="Core\StageLoad.cs" />
     <Compile Include="..\KSP\Source\Core\PerformanceGrid.cs" Link="Core\PerformanceGrid.cs" />
     <Compile Include="..\KSP\Source\Core\Simple.cs" Link="Core\Simple.cs" />
