@@ -1,0 +1,36 @@
+/// <summary>
+        /// 第 81 段：特性图参与工作点。
+        ///
+        /// 这一段守的不是"喘振裕度等于多少"，而是三件更基本的事：
+        /// 1. 图能建起来（不是 -1）；2. 设计点裕度落在真机量级（15%~60%）；
+        /// 3. 转速掉下去时裕度**变了**——如果它一动不动，说明图根本没参与工作点，
+        ///    只是把我们传进去的数原样吐回来。
+        /// </summary>
+        private static void RunChartPointCases()
+        {
+            EngineDesignData j79 = Presets.Build("J79");
+            Expect("J79 预设存在", j79 != null, true);
+            if (j79 == null) return;
+
+            CycleResult d = EngineNetwork.SolveDesign(j79).Result;
+            Console.WriteLine("    设计点：喘振裕度 {0:F1} %（-1 = 图没建起来）", d.HpcSurgeMargin);
+            Expect("设计点喘振裕度不是 -1", d.HpcSurgeMargin > 0.0, true);
+            Expect("设计点喘振裕度落在真机量级 15%~60%", d.HpcSurgeMargin >= 15.0 && d.HpcSurgeMargin <= 60.0, true);
+            Expect("设计点不报喘振风险", d.HpcSurgeRisk, false);
+
+            // 转速往下走：工作点沿图的等转速线往左上挪，裕度该变。
+            // 不要求它朝某个方向变——那取决于我们这张图怎么长，硬写一个方向就是编数据。
+            double margin70 = EngineNetwork.SolveAt(j79, double.NaN, double.NaN, 0.70).Result.HpcSurgeMargin;
+            Console.WriteLine("    70% 转速：喘振裕度 {0:F1} %", margin70);
+            Expect("70% 转速下裕度也有值", margin70 > 0.0, true);
+            Expect("转速变了，裕度跟着变（图真的参与了工作点）", Math.Abs(margin70 - d.HpcSurgeMargin) > 1.0, true);
+
+            // 有加力的机器设计点裕度也不该爆表——图是同一张，位置不同而已。
+            EngineDesignData gtf = Presets.Build("GTF1100");
+            if (gtf != null)
+            {
+                CycleResult g = EngineNetwork.SolveDesign(gtf).Result;
+                Console.WriteLine("    GTF1100：喘振裕度 {0:F1} %", g.HpcSurgeMargin);
+                Expect("GTF1100 的喘振裕度也不是 -1", g.HpcSurgeMargin > 0.0, true);
+            }
+        }

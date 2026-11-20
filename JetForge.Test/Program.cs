@@ -419,8 +419,58 @@ namespace JetForge.Test
             RunSoakCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 81 段 特性图参与工作点：喘振裕度从图上读，不靠经验阈值 ==");
+            RunChartPointCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
+        }
+
+/// <summary>
+        /// 第 81 段：特性图参与工作点。
+        ///
+        /// 这一段守的不是"喘振裕度等于多少"，而是三件更基本的事：
+        /// 1. 图能建起来（不是 -1）；2. 设计点裕度落在真机量级（15%~60%）；
+        /// 3. 转速掉下去时裕度**变了**——如果它一动不动，说明图根本没参与工作点，
+        ///    只是把我们传进去的数原样吐回来。
+        /// </summary>
+        private static void RunChartPointCases()
+        {
+            EngineDesignData j79 = Presets.Build("J79");
+            Expect("J79 预设存在", j79 != null, true);
+            if (j79 == null) return;
+
+            CycleResult d = EngineNetwork.SolveDesign(j79).Result;
+            Console.WriteLine("    设计点：喘振裕度 {0:F1} %（-1 = 图没建起来）", d.HpcSurgeMargin);
+            Expect("设计点喘振裕度不是 -1", d.HpcSurgeMargin > 0.0, true);
+            Expect("设计点喘振裕度落在真机量级 15%~60%", d.HpcSurgeMargin >= 15.0 && d.HpcSurgeMargin <= 60.0, true);
+            Expect("设计点不报喘振风险", d.HpcSurgeRisk, false);
+
+            // 转速往下走：工作点沿图的等转速线往左上挪，裕度该变。
+            // 不要求它朝某个方向变——那取决于我们这张图怎么长，硬写一个方向就是编数据。
+            NetworkSolution low = EngineNetwork.SolveAt(j79, double.NaN, double.NaN, 0.70);
+            double margin70 = low.Result.HpcSurgeMargin;
+            Console.WriteLine("    70% 转速：喘振裕度 {0:F1} %｜报风险 {1}｜告警 {2} 条",
+                margin70, low.Result.HpcSurgeRisk ? "是" : "不是", low.Warnings.Count);
+            Expect("转速变了，裕度跟着变（图真的参与了工作点）", Math.Abs(margin70 - d.HpcSurgeMargin) > 1.0, true);
+            // 70% 物理转速下裕度掉到负值——这不是算错，是**这台机器没有可调静子也没有放气阀**。
+            // 真机靠 VIGV 转叶 + 中间级放气把低转速工作点从喘振线边上拽回来，我们没有这两样，
+            // 于是图上读出来就是"越过喘振线"。守住的是这条因果，不是"必须为正"。
+            Expect("70% 转速被判定为贴近或越过喘振线", margin70 < 15.0, true);
+            Expect("越过喘振线时置风险标记", low.Result.HpcSurgeRisk, true);
+            bool warned = false;
+            for (int i = 0; i < low.Warnings.Count; i++) if (low.Warnings[i].Contains("喘振")) warned = true;
+            Expect("越过喘振线时给出告警", warned, true);
+
+            // 有加力的机器设计点裕度也不该爆表——图是同一张，位置不同而已。
+            EngineDesignData gtf = Presets.Build("GTF1100");
+            if (gtf != null)
+            {
+                CycleResult g = EngineNetwork.SolveDesign(gtf).Result;
+                Console.WriteLine("    GTF1100：喘振裕度 {0:F1} %", g.HpcSurgeMargin);
+                Expect("GTF1100 的喘振裕度也不是 -1", g.HpcSurgeMargin > 0.0, true);
+            }
         }
 
         /// <summary>

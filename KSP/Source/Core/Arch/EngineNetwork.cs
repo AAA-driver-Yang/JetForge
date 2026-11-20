@@ -286,12 +286,54 @@ namespace JetForge.Core
                     {
                         bool low = n.Part == "LPC";
                         CompressorSpec spec = low ? d.Lpc : d.Hpc;
+                        GasState before = cur;
                         CompressorComponent c = new CompressorComponent(spec, n.Part, n.OutletStation, low);
                         ComponentResult r = c.Solve(cur, ctx);
                         if (!Absorb(sol, n, r, ref res)) return sol;
                         cur = r.Outlet;
                         if (low) wLpc = r.PowerRequired; else wHpc = r.PowerRequired;
                         ctx.AddDemand(spec.Shaft, r.PowerRequired);
+
+                        // ── 特性图参与工作点 ──────────────────────────────────────
+                        // 前面那道"流量 ∝ 转速"是堵在进气道那头的上限，它只知道
+                        // "转速低的时候前排级只能吞这么多"，不知道这个工作点**在图上落在哪**。
+                        // 这里把算出来的流量与压比放回这张压气机自己的图上，读出喘振裕度——
+                        // 图上的工作点与喘振线的距离才是判据该看的数，不是某个经验阈值。
+                        //
+                        // 只对高压压气机做（`ForHighPressureCompressor` 的口径就是它）：
+                        // 低压压气机与风扇各有一张图，现在还没有，不假装有。
+                        if (!low && before != null && cur != null && before.TotalPressure > 0.0)
+                        {
+                            try
+                            {
+                                CompressorChart chart = CompressorChart.ForHighPressureCompressor(d, before, cur, ctx.Tech);
+                                if (chart != null && chart.DesignWc > 0.0 && cur.MassFlow > 0.0)
+                                {
+                                    double th = before.TotalTemperature / CompressorChart.T0Ref;
+                                    double de = before.TotalPressure / CompressorChart.P0Ref;
+                                    double wc = cur.MassFlow * Math.Sqrt(th) / Math.Max(de, 1e-6);
+                                    double nc = fracUse > 1e-3 ? fracUse : 1e-3;
+                                    double phi = wc / Math.Max(chart.DesignWc * nc, 1e-9);
+                                    double prAct = cur.TotalPressure / before.TotalPressure;
+                                    // 用实测压比定位，而不是用图上按 ψ 算回来的压比：
+                                    // 图是我们自己造的，实测点才是这台机器这一刻的真身。
+                                    MapPoint op = new MapPoint(nc, wc, prAct, ctx.Tech != null ? ctx.Tech.HpcEtaPol : 0.90);
+                                    double sm = chart.SurgeMargin(op);
+                                    res.HpcSurgeMargin = sm;
+                                    // 判据只管"离喘振线够不够远"，负裕度是**已经越过**，
+                                    // 那比"快到了"更该报。`-1` 是"读数不可用"的记号（图没建起来），
+                                    // 用它当"越过喘振线"会把没读数说成有读数，所以先把它排掉。
+                                    if (Math.Abs(sm + 1.0) > 1e-6 && sm < 15.0)
+                                    {
+                                        res.HpcSurgeRisk = true;
+                                        sol.Warn(string.Format(
+                                            "压气机贴近喘振：换算转速 {0:F2} 的工作点离喘振线只剩 {1:F0}% 裕度（换算流量 {2:F2} kg/s）",
+                                            nc, sm, wc));
+                                    }
+                                }
+                            }
+                            catch (Exception) { }
+                        }
                         break;
                     }
 

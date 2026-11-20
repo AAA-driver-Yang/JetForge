@@ -110,6 +110,13 @@ namespace JetForge.Diagnostics
                     Log(string.Format("【设计点】算得出来：总压比 {0:F2}，风扇压比 {1:F2}，涵道比 {2:F2}；空气流量 {3:F1} kg/s，推力 {4:F2} kN，耗油率 {5:F4} kg/(N·h)；{6}",
                         dp.Opr, dp.Fpr, dp.Bpr, dp.MdotAir, dp.Thrust / 1000.0, dp.Sfc,
                         dp.SelfSustaining ? "转速能自持" : "撑不住，转速会往下掉"));
+            // 高压压气机的工作点在它自己的特性图上离喘振线多远。这是"图参与工作点"的收据：
+            // -1 表示图没建起来（这时不要假装裕度是 0）。
+            if (dp != null)
+                Log(dp.HpcSurgeMargin > 0.0
+                    ? string.Format("【喘振裕度】高压压气机的工作点离喘振线还有 {0:F0}% 余量{1}",
+                        dp.HpcSurgeMargin, dp.HpcSurgeRisk ? "（已经在警戒线以内，再收油门就要喘）" : "")
+                    : "【喘振裕度】这张特性图没建起来，裕度读不到");
             }
             catch (Exception e) { Log("设计点异常: " + e); }
 

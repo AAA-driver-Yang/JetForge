@@ -55,6 +55,15 @@ namespace JetForge.Core
         /// <summary>被限流掉的那部分（kg/s）：需求 − 可用。</summary>
         public double InletMassFlowShortfall;
         /// <summary>
+        /// 高压压气机工作点在**它自己的特性图**上的喘振裕度（工业口径，%）。
+        /// -1 = 这张图没建起来（没有高压压气机、或进出口不可用），不是"裕度为负"。
+        /// 与 `Criteria` 里那个 φ/φ_失速 不是一把尺：那个问"这条流道对这么多流量是不是太窄"，
+        /// 这个问"工作点离图上的喘振线还有多远"。两个都报，不互相折算。
+        /// </summary>
+        public double HpcSurgeMargin = -1.0;
+        /// <summary>喘振裕度低于 15% 时置真（与告警文案同一个阈值，改一处即可）。</summary>
+        public bool HpcSurgeRisk;
+        /// <summary>
         /// 压气机吞不下这么多气（前排级壅塞）。与 <see cref="InletFlowLimited"/> 是两回事：
         /// 那个是"进气道供不上"，这个是"进气道供上了，压气机吃不下"——转速越低越明显。
         /// </summary>
