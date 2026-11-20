@@ -44,8 +44,7 @@ namespace JetForge.Core
 
             if (kind == "turb") return o;
 
-            double phi = FlowCoefficient(mdot, t, p, tipDiameter, hubTipRatio, u);
-            double phiStall = kind == "fan" ? tech.StallPhiFan : tech.StallPhi;
+            double phi = FlowCoefficient(mdot, t, p, tipDiameter, hubTipRatio, u);            double phiStall = kind == "fan" ? tech.StallPhiFan : tech.StallPhi;
             double sm = phi / phiStall - 1.0;
             double need = tech.SurgeMarginReq;
             string lvl3, note;

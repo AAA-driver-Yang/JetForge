@@ -30,6 +30,13 @@ namespace JetForge.Test
             Console.OutputEncoding = System.Text.Encoding.UTF8;
             if (Environment.GetEnvironmentVariable("JF_PROBE") == "idle") { IdleProbe.Run(); return; }
             if (Environment.GetEnvironmentVariable("JF_PROBE") == "audit") { AuditProbe.Run(); return; }
+            // 诊断用：JF_LANG=en 时整套回归跑在英文下。一部分断言钉的是中文文案，
+            // 在英文下会红——那些是已知的（§238 记了清单），不是逻辑错。
+            if (Environment.GetEnvironmentVariable("JF_LANG") == "en")
+            {
+                Loc.Probe = () => Lang.English;
+                Console.WriteLine("（本次回归跑在英文下：Loc 认 English）");
+            }
             EngineDesignData d = new EngineDesignData();   // 默认就是 JF-1（Python 的 Demo 2-spool）
 
             Console.WriteLine("=== 1. 设计点（对比 Python jetforge.py） ===");
@@ -543,6 +550,10 @@ namespace JetForge.Test
             Console.WriteLine();
             Console.WriteLine("== 第 112 段 判据排列：FAIL 必须排在 WARN 前面，藏起来的要说清藏了几条 ==");
             RunReportOrderCases();
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 113 段 预设的几何不许随界面语言变（同一台发动机只有一份尺寸） ==");
+            RunLanguageCases();
 
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
@@ -3333,8 +3344,10 @@ namespace JetForge.Test
             string era60 = ControlSystem.KindName(ControlSystem.Allowed(TechLevel.Get("1960s")));
             string era90 = ControlSystem.KindName(ControlSystem.Allowed(TechLevel.Get("1990s")));
             Console.WriteLine(string.Format("  年代上限：1940s {0}｜1960s {1}｜1990s {2}", era40, era60, era90));
-            Expect("1940s 只有无控", era40 == "无控", true);
-            Expect("1990s 才有数字", era90 == "全权限数字", true);
+            // 比的是「哪一个档」，不是「那句话怎么写」：文案会随界面语言变，
+            // 档位不会。以前这两条钉的是中文字面量，切成英文就假红。
+            Expect("1940s 只有无控", era40 == ControlSystem.KindName(ControlKind.None), true);
+            Expect("1990s 才有数字", era90 == ControlSystem.KindName(ControlKind.Fadec), true);
 
             // ---- ⑤ 判据：超年代要点出来，无控也要说清楚它意味着什么 ----
             EngineDesignData over = d.Clone();
@@ -3343,7 +3356,7 @@ namespace JetForge.Test
             List<Finding> fs = Criteria.CheckControl(over);
             string first = fs.Count > 0 ? fs[0].Line() : "（没有判据）";
             Console.WriteLine("  判据（1940s 却选数字控制）：" + first);
-            Expect("超年代会被判据点出来", first.Contains("造不出"), true);
+            Expect("超年代会被判据点出来", fs.Count > 0 && fs[0].Key == "control.era", true);
         }
 
         private static void RunGeometryCases()
@@ -10641,6 +10654,55 @@ namespace JetForge.Test
             Expect("全通过时没有可列的问题", clean.Ordered(true).Count, 0);
             Expect("全通过时通过项是 2 条", clean.OkCount, 2);
             Expect("全通过时 Worst 是 OK", clean.Worst, Level.Ok);
+        }
+
+        /// <summary>
+        /// 第 113 段：同一台预设发动机，换界面语言必须还是同一台。
+        ///
+        /// 这条是拿一个真 bug 换来的：`Presets.FitSurge` 原先靠
+        /// `f.Message.Contains("已进失速区")` 认出"喘振裕度为负"，
+        /// 换成英文界面就一条也匹配不上，于是预设的叶尖直径永远不缩——
+        /// **J57 的高压压气机在中文下被缩到 0.670 m、英文下留 0.720 m**，
+        /// 同一台飞机的推力、判据、存档全都跟着界面语言走。
+        ///
+        /// 这里钉的就是"语言不进数字"：两种语言各建一次，尺寸必须逐位相同。
+        /// </summary>
+        private static void RunLanguageCases()
+        {
+            string[] keys = { "J57", "RD-33", "GTF1100" };
+            Lang saved = Loc.Current;
+
+            EngineDesignData[] zh = new EngineDesignData[keys.Length];
+            EngineDesignData[] en = new EngineDesignData[keys.Length];
+            Loc.Probe = () => Lang.Chinese;
+            for (int i = 0; i < keys.Length; i++) zh[i] = Presets.Build(keys[i]);
+            Loc.Probe = () => Lang.English;
+            for (int i = 0; i < keys.Length; i++) en[i] = Presets.Build(keys[i]);
+
+            for (int i = 0; i < keys.Length; i++)
+            {
+                // 0.1 mm 的容差只为挡住浮点抖动：真出现"两种语言两组尺寸"，差的是几厘米。
+                Check(keys[i] + " 风扇直径与语言无关", en[i].Fan.Diameter, zh[i].Fan.Diameter, 0.05, " m");
+                Check(keys[i] + " 高压压气机叶尖与语言无关", en[i].Hpc.TipDiameter, zh[i].Hpc.TipDiameter, 0.05, " m");
+                Check(keys[i] + " 低压压气机叶尖与语言无关", en[i].Lpc.TipDiameter, zh[i].Lpc.TipDiameter, 0.05, " m");
+                Check(keys[i] + " 涡轮叶尖与语言无关", en[i].Hpt.TipDiameter, zh[i].Hpt.TipDiameter, 0.05, " m");
+                Console.WriteLine("  {0}：风扇 Ø{1:F3}｜HPC Ø{2:F3}｜LPC Ø{3:F3}（中英同值）",
+                    keys[i], zh[i].Fan.Diameter, zh[i].Hpc.TipDiameter, zh[i].Lpc.TipDiameter);
+            }
+
+            // 顺带钉住"语言只改文字"这件事本身：判据条数相同、最差等级相同。
+            CycleResult rz = Cycle.SolveDesignPoint(zh[0]);
+            CycleResult re = Cycle.SolveDesignPoint(en[0]);
+            CheckReport cz = Criteria.Evaluate(zh[0], Criteria.ViewOf(rz), zh[0].Tech, Gas.P0, 0.0);
+            CheckReport ce = Criteria.Evaluate(en[0], Criteria.ViewOf(re), en[0].Tech, Gas.P0, 0.0);
+            Expect("判据条数不随语言变", ce.Findings.Count, cz.Findings.Count);
+            Expect("最差等级不随语言变", ce.Worst, cz.Worst);
+            int failsZh = 0, failsEn = 0;
+            foreach (Finding f in cz.Findings) if (f.LevelValue == Level.Fail) failsZh++;
+            foreach (Finding f in ce.Findings) if (f.LevelValue == Level.Fail) failsEn++;
+            Expect("FAIL 条数不随语言变", failsEn, failsZh);
+
+            Loc.Probe = () => saved;
         }
     }
 }

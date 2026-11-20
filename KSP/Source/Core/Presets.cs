@@ -110,7 +110,13 @@ namespace JetForge.Core
                 {
                     Finding f = rep.Findings[k];
                     if (f == null || f.LevelValue != Level.Fail) continue;
-                    if (f.Message != null && f.Message.Contains("已进失速区")) { bad = f.Key; break; }
+                    // 认"喘振裕度为负"这件事本身，不去认它那句话。
+                    // 这里以前写的是 `f.Message.Contains("已进失速区")`——中文界面下能过，
+                    // 切成英文就一条也匹配不上，于是预设的叶尖直径永远不缩：
+                    // **同一台预设发动机，换个界面语言会有两组几何**。
+                    // 键与数值是稳定量，文案不是。
+                    if (f.Key != null && f.Key.EndsWith(".surge", StringComparison.Ordinal) && f.Value < 0.0)
+                    { bad = f.Key; break; }
                 }
                 if (bad == null) return;
                 if (bad.StartsWith("HPC")) d.Hpc.TipDiameter *= 0.93;

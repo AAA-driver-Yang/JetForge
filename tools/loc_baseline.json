@@ -28,7 +28,7 @@
   "KSP/Source/Core/NozzleVisual.cs": 1,
   "KSP/Source/Core/PerformanceGrid.cs": 1,
   "KSP/Source/Core/PlumeMath.cs": 4,
-  "KSP/Source/Core/Presets.cs": 13,
+  "KSP/Source/Core/Presets.cs": 12,
   "KSP/Source/Core/Relight.cs": 6,
   "KSP/Source/Core/Simple.cs": 11,
   "KSP/Source/Core/SpoolDynamics.cs": 1,
@@ -59,5 +59,5 @@
   "KSP/Source/UI/JetForgeDesignerWindow.cs": 6,
   "KSP/Source/UI/JetForgeHeatmapWindow.cs": 4
  },
- "total": 559
+ "total": 558
 }
