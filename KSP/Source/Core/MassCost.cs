@@ -134,9 +134,18 @@ namespace JetForge.Core
             if (d.Afterburner != null && d.Afterburner.Enabled)
                 m.Afterburner = Math.PI * (2.0 * rCore * 1.08) * Math.Max(d.EffectiveLength, 0.4) * 0.16 * CasingT * CasingDensity;
 
-            // 可调喷管的作动系统：作动筒、液压管路、同步环。
-            // 固定收敛喷管没有这套东西——所以"选可调"要付重量，不能白调 A8。
-            m.NozzleActuator = NozzleSchedule.CanVary(d.Nozzle) ? 10.0 + 0.30 * (m.Nozzle + m.Afterburner) : 0.0;
+            // 花瓣：片数与长度都是看得见的几何，就得付材料与机构。
+            // 基准是 16 片 × 0.48·R（老口径），所以缺省值下这两个因子正好都是 1.0，
+            // 老存档的质量一分不变。
+            int petals = NozzleVisual.CountOf(d);
+            double lenFrac = NozzleSchedule.CanVary(d.Nozzle)
+                ? Math.Max(0.6, Math.Min(1.8, d.PetalLengthFrac > 0.0 ? d.PetalLengthFrac : 1.0))
+                : 1.0;
+            // 每片都要一套铰链与连杆，多一片多一组；板材随长度线性涨。
+            m.NozzleActuator = NozzleSchedule.CanVary(d.Nozzle)
+                ? (10.0 + 0.30 * (m.Nozzle + m.Afterburner)) * (1.0 + 0.02 * (petals - 16))
+                : 0.0;
+            m.Nozzle *= 1.0 + 0.18 * (lenFrac - 1.0);
 
             // ---------- 轴与附件 ----------
             double rotor = m.Fan + m.Compressor + m.Turbine;

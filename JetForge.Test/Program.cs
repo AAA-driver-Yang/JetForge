@@ -479,6 +479,10 @@ namespace JetForge.Test
             RunChokeCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 96 段 喷管花瓣：片数与长度是机构，不动喉道面积 ==");
+            RunPetalCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -1024,6 +1028,85 @@ namespace JetForge.Test
             Console.WriteLine("  判据：{0}", fs == null ? "（没有这一条）" : fs.Message);
             Expect("判据里有级间负荷这一条", fs != null, true);
             Expect("RD-33 这一条是 Ok", fs != null && fs.LevelValue == Level.Ok, true);
+        }
+
+/// <summary>
+        /// 第 96 段：喷管花瓣数与长度。
+        ///
+        /// 这件事的边界很清楚：花瓣是**机构**，不是气动。喉道面积由 A8 那条反解给，
+        /// 花瓣数改了不该让推力动一个字；但它既然改了板材与铰链，就得付重量。
+        /// 这一段钉四件事：
+        /// 1. 缺省（0 片 / 1.0 倍）必须与老口径逐位相同——老存档的质量一分不变；
+        /// 2. 片数取偶、夹在 8~32，填 100 片不许真的做 100 片；
+        /// 3. 叶片拉长要变重，但不许动推力；
+        /// 4. 片太少要说出来，存档往返要回来。
+        /// </summary>
+        private static void RunPetalCases()
+        {
+            EngineDesignData base0 = Presets.Build("RD-33");
+
+            // ---- 缺省口径 ----
+            Expect("不给片数时按 16 片做", NozzleVisual.CountOf(base0), 16);
+            Expect("不给长度系数时是 1.0", Math.Abs(base0.PetalLengthFrac - 1.0) < 1e-12, true);
+
+            EngineDesignData sixteen = base0.Clone();
+            sixteen.PetalCount = 16;
+            MassBreakdown mb = MassCost.Estimate(base0);
+            MassBreakdown m16 = MassCost.Estimate(sixteen);
+            // 16 片正好是基准，所以两条路必须逐位相同：口径没漂，缺省没被偷偷改动。
+            Expect("显式 16 片与自动 16 片的总重逐位相同",
+                Math.Abs(mb.TotalDry - m16.TotalDry) < 1e-9, true);
+
+            // ---- 片数规则 ----
+            EngineDesignData odd = base0.Clone();
+            odd.PetalCount = 17;
+            Expect("17 片取偶成 16", NozzleVisual.CountOf(odd), 16);
+            EngineDesignData many = base0.Clone();
+            many.PetalCount = 100;
+            Expect("100 片夹到 32", NozzleVisual.CountOf(many), 32);
+            EngineDesignData few = base0.Clone();
+            few.PetalCount = 4;
+            Expect("4 片抬到 8（低于 8 就没有机构可言）", NozzleVisual.CountOf(few), 8);
+
+            // ---- 更长更重，但不动推力 ----
+            EngineDesignData longP = base0.Clone();
+            longP.PetalLengthFrac = 1.4;
+            MassBreakdown mLong = MassCost.Estimate(longP);
+            Console.WriteLine("  花瓣长度 1.0→1.4：干重 {0:F1} → {1:F1} kg", mb.TotalDry, mLong.TotalDry);
+            Expect("叶片拉长 40% 会更重", mLong.TotalDry > mb.TotalDry + 0.5, true);
+
+            OffDesignResult rShort = OffDesign.Solve(base0, base0.DesignAlt, base0.DesignMach, 1.0, 0.0, null, 60, -1.0, 0.0, 1.0, 0, null);
+            OffDesignResult rLong = OffDesign.Solve(longP, longP.DesignAlt, longP.DesignMach, 1.0, 0.0, null, 60, -1.0, 0.0, 1.0, 0, null);
+            Expect("叶片长度不改推力（喉道面积是气动的账）",
+                Math.Abs(rShort.NetThrust - rLong.NetThrust) < 1e-6, true);
+
+            // ---- 判据 ----
+            EngineDesignData scarce = base0.Clone();
+            scarce.Nozzle = NozzleKind.ConvergingDiverging;
+            scarce.PetalCount = 6;
+            CheckReport rep = Criteria.Evaluate(scarce, Criteria.ViewOf(rShort, 0), TechLevel.Get(scarce.TechName));
+            Finding f6 = FindKey(rep.Findings, "nozzle.petals");
+            Console.WriteLine("  6 片那条判据：{0}", f6 != null ? f6.Message : "(没有)");
+            Expect("6 片要报警告", f6 != null && f6.LevelValue == Level.Warn, true);
+
+            EngineDesignData fine = base0.Clone();
+            fine.Nozzle = NozzleKind.ConvergingDiverging;
+            fine.PetalCount = 20;
+            fine.PetalLengthFrac = 1.2;
+            CheckReport repFine = Criteria.Evaluate(fine, Criteria.ViewOf(rShort, 0), TechLevel.Get(fine.TechName));
+            Finding fFine = FindKey(repFine.Findings, "nozzle.petals");
+            Expect("20 片 × 1.2 倍是合格", fFine != null && fFine.LevelValue == Level.Ok, true);
+
+            // ---- 存档 ----
+            ConfigNode node = new ConfigNode("JETFORGE_DESIGN");
+            fine.Save(node);
+            EngineDesignData back = EngineDesignData.Load(node);
+            Expect("片数存得回来", back.PetalCount, 20);
+            Expect("长度系数存得回来", Math.Abs(back.PetalLengthFrac - 1.2) < 1e-9, true);
+            ConfigNode dflt = new ConfigNode("JETFORGE_DESIGN");
+            base0.Save(dflt);
+            Expect("缺省不写花瓣键（老存档不多出字段）",
+                dflt.ToString().Contains("petalCount") || dflt.ToString().Contains("petalLen"), false);
         }
 
         /// <summary>

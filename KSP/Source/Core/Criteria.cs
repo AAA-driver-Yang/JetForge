@@ -619,6 +619,44 @@ namespace JetForge.Core
             return o;
         }
 
+        /// <summary>
+        /// 花瓣几何本身合不合理。它不改喉道面积，所以不算气动，只算机构：
+        /// 片少了叶片之间的缝漏气（真机那圈缝是冷气膜，靠喷口压力差压住的），
+        /// 片多了每片太窄，薄板在压差下会颤振；叶片太长则根部弯矩与重量都撑不住。
+        /// </summary>
+        private static List<Finding> CheckPetals(EngineDesignData d)
+        {
+            List<Finding> o = new List<Finding>();
+            if (d == null) return o;
+            if (d.Nozzle == NozzleKind.Converging)
+            {
+                o.Add(new Finding("nozzle.petals", Level.Ok, "固定收敛喷管：没有花瓣"));
+                return o;
+            }
+            int n = NozzleVisual.CountOf(d);
+            // 先说机构上真正的毛病，再说"你填的数被我改了"——顺序决定玩家先看到什么，
+            // 而"只有 8 片"比"你填 6 我做 8"严重得多。
+            if (n < 12)
+                o.Add(new Finding("nozzle.petals", Level.Warn,
+                    d.PetalCount > 0 && n != d.PetalCount
+                        ? string.Format("填了 {0} 片，按 {1} 片做（8~32 之间取偶）：这么少每片缝大得能看穿，真机至少 12 片", d.PetalCount, n)
+                        : string.Format("只有 {0} 片：每片缝大得能看穿，真机至少 12 片", n)));
+            else if (d.PetalCount > 0 && n != d.PetalCount)
+                o.Add(new Finding("nozzle.petals", Level.Ok,
+                    string.Format("花瓣数填 {0}，实际按 {1} 片做（8~32 之间取偶：奇数片会让对面的缝错位）", d.PetalCount, n)));
+            double f = d.PetalLengthFrac > 0.0 ? d.PetalLengthFrac : 1.0;
+            if (f > 1.5)
+                o.Add(new Finding("nozzle.petals", Level.Warn,
+                    string.Format("叶片长到 {0:F2}×基准：根部弯矩与颤振风险都上来了，真机很少超过 1.5×", f)));
+            else if (f < 0.7)
+                o.Add(new Finding("nozzle.petals", Level.Warn,
+                    string.Format("叶片只有 {0:F2}×基准：撑不开足够的出口面积，加力全开时喉道与出口挤在一起", f)));
+            if (o.Count == 0)
+                o.Add(new Finding("nozzle.petals", Level.Ok,
+                    string.Format("{0} 片 × {1:F2}×基准长度：机构上没问题", n, f)));
+            return o;
+        }
+
         /// <summary>自持：把「涡轮能不能带动压气机」翻译成玩家能看懂的一句话。</summary>
         public static List<Finding> CheckSustain(ResultView v)
         {
@@ -985,6 +1023,7 @@ namespace JetForge.Core
             rep.AddRange(CheckCombustion(v, tech));
             rep.AddRange(CheckNozzle(v, design, tech));
             rep.AddRange(CheckNozzleGeometry(design, v));
+            rep.AddRange(CheckPetals(design));
             rep.AddRange(CheckControl(design));
             rep.AddRange(CheckSustain(v));
             rep.AddRange(CheckWindmill(v));

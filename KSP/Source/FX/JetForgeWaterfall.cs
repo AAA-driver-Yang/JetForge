@@ -487,7 +487,7 @@ namespace JetForge.FX
             float open = (float)JetForge.Core.NozzleVisual.OpenFor(
                 JetForgeMeshBuilder.NozzleExitRadius(d), nc, abFrac,
                 d.Nozzle == NozzleKind.ConvergingDiverging,
-                d.Nozzle != NozzleKind.Converging);
+                d.Nozzle != NozzleKind.Converging, d.PetalLengthFrac);
             // 开度没变也要周期性重写一次缩放：Waterfall 会在自己的 Update 里重新套模板
             // 偏移，我们写进去的值会被按原值刷回去——那正是"热浪直径还是风扇那么大"。
             bool stale = Time.time - _scaleTick > 1.0f;

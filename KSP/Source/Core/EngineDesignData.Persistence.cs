@@ -33,6 +33,9 @@ namespace JetForge.Core
             node.SetValue("nozzle", Nozzle.ToString(), true);
             node.SetValue("vectoring", ThrustVectoring.ToString(), true);
             node.SetValue("gimbalMax", F(GimbalMaxDeg), true);
+            // 只写跟缺省不一样的：老存档不该因为我们加了参数就多出一堆键。
+            if (PetalCount > 0) node.SetValue("petalCount", PetalCount.ToString(), true);
+            if (Math.Abs(PetalLengthFrac - 1.0) > 1e-9) node.SetValue("petalLen", F(PetalLengthFrac), true);
             node.SetValue("vecPitch", VectorPitch.ToString(), true);
             node.SetValue("vecYaw", VectorYaw.ToString(), true);
             node.SetValue("vecRoll", VectorRoll.ToString(), true);
@@ -181,6 +184,8 @@ namespace JetForge.Core
             d.Nozzle = ParseEnum(node.GetValue("nozzle"), NozzleKind.Converging);
             d.ThrustVectoring = GetB(node, "vectoring", false);
             d.GimbalMaxDeg = GetD(node, "gimbalMax", 15.0);
+            d.PetalCount = (int)GetD(node, "petalCount", 0.0);
+            d.PetalLengthFrac = GetD(node, "petalLen", 1.0);
             d.VectorPitch = GetB(node, "vecPitch", true);
             d.VectorYaw = GetB(node, "vecYaw", true);
             d.VectorRoll = GetB(node, "vecRoll", false);

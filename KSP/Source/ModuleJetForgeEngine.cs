@@ -1779,7 +1779,7 @@ namespace JetForge.KSP
             float rExitNow = JetForgeMeshBuilder.NozzleExitRadius(d);
             double openTarget = JetForge.Core.NozzleVisual.OpenFor(
                 rExitNow, ConvertedSpeedNow, abFrac, d.Nozzle == NozzleKind.ConvergingDiverging,
-                d.Nozzle != NozzleKind.Converging);
+                d.Nozzle != NozzleKind.Converging, d.PetalLengthFrac);
             float open = (float)_lagPetal.Step(openTarget, dt, PetalTau);
             if (_petalOpen < 0f) _petalOpen = open;
 

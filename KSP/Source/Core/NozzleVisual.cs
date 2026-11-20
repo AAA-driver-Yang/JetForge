@@ -35,6 +35,30 @@ namespace JetForge.Core
             return Math.Max(MinLength, LengthFactor * rExit);
         }
 
+        /// <summary>带长度系数的叶片长度（米）。长度系数夹在 0.6~1.8：再短撑不开，再长根部弯矩压不住。</summary>
+        public static double PetalLength(double rExit, double lenFrac)
+        {
+            double f = lenFrac > 0.0 ? lenFrac : 1.0;
+            if (f < 0.6) f = 0.6;
+            if (f > 1.8) f = 1.8;
+            if (rExit <= 0.0) return MinLength;
+            return Math.Max(MinLength, LengthFactor * rExit * f);
+        }
+
+        /// <summary>
+        /// 实际花瓣数：0 = 自动 16（老口径）。10~32 之间取偶——
+        /// 奇数片会让"对面的缝"错位，真机不做奇数；小于 8 时每片缝大得能看穿。
+        /// </summary>
+        public static int CountOf(EngineDesignData d)
+        {
+            int n = d != null ? d.PetalCount : 0;
+            if (n <= 0) return 16;
+            if (n < 8) n = 8;
+            if (n > 32) n = 32;
+            if ((n & 1) == 1) n -= 1;      // 取偶：向上取偶会多一片，宁可少
+            return n;
+        }
+
         /// <summary>开度 0~1 → 倾角（度）。</summary>
         public static double TiltOf(double openFrac)
         {
@@ -50,7 +74,13 @@ namespace JetForge.Core
         /// <summary>某个开度下的叶片末端半径相对出口半径的倍数。</summary>
         public static double ExitFactor(double openFrac, double rExit)
         {
-            double len = PetalLength(rExit);
+            return ExitFactor(openFrac, rExit, 1.0);
+        }
+
+        /// <summary>带叶片长度系数的出口倍数：网格把叶片拉长了，羽流也得跟着长，否则穿模。</summary>
+        public static double ExitFactor(double openFrac, double rExit, double lenFrac)
+        {
+            double len = PetalLength(rExit, lenFrac);
             double tilt = TiltOf(openFrac) * Math.PI / 180.0;
             if (rExit <= 1e-6) return HingeFactor;
             return HingeFactor + len * Math.Sin(tilt) / rExit;
@@ -59,8 +89,14 @@ namespace JetForge.Core
         /// <summary>想把末端半径做成 rTarget 时该用多大开度。夹在 [0,1]，不做外推。</summary>
         public static double OpenForRadius(double rExit, double rTarget)
         {
+            return OpenForRadius(rExit, rTarget, 1.0);
+        }
+
+        /// <summary>带叶片长度系数的反解：叶片长了，撑到同一个半径要的倾角就小。</summary>
+        public static double OpenForRadius(double rExit, double rTarget, double lenFrac)
+        {
             if (rExit <= 1e-6) return 0.0;
-            double len = PetalLength(rExit);
+            double len = PetalLength(rExit, lenFrac);
             double s = (rTarget / rExit - HingeFactor) * rExit / len;
             if (s < -1.0) s = -1.0;
             if (s > 1.0) s = 1.0;
@@ -122,8 +158,14 @@ namespace JetForge.Core
         /// 固定收敛喷管传 false：它既不会随油门收，也不会随加力放。</summary>
         public static double OpenFor(double rExit, double throttle, double abFrac, bool cd, bool canVary)
         {
+            return OpenFor(rExit, throttle, abFrac, cd, canVary, 1.0);
+        }
+
+        /// <summary>同上，外加叶片长度系数（花瓣被设计成更长时，羽流也得跟着走同一条几何）。</summary>
+        public static double OpenFor(double rExit, double throttle, double abFrac, bool cd, bool canVary, double lenFrac)
+        {
             double target = rExit * NominalFactor * RadiusScale(throttle, abFrac, canVary) * (cd ? 1.04 : 1.0);
-            return OpenForRadius(rExit, target);
+            return OpenForRadius(rExit, target, lenFrac);
         }
 
         /// <summary>给自检/状态栏用：一句话把"加力开与不开"的几何差别说清楚。</summary>

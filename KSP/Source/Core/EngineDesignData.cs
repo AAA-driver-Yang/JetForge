@@ -381,6 +381,17 @@ namespace JetForge.Core
         /// <summary>喷口最大偏转角（度）。真机 15~20°；超过 25° 的只有试验机。</summary>
         public double GimbalMaxDeg = 15.0;
         /// <summary>
+        /// 花瓣数（0 = 按出口尺度自动，见 `NozzleVisual.CountOf`）。
+        /// 真机 12~24 片：片太少每片太宽、叶片之间的缝漏气；片太多每片太窄，
+        /// 薄板刚不住压差。它只改外形与作动系统，不改喉道面积——面积是气动的账。
+        /// </summary>
+        public int PetalCount = 0;
+        /// <summary>
+        /// 花瓣长度相对出口半径的倍数（1.0 = 基准 0.48·R，见 `NozzleVisual.LengthFactor`）。
+        /// 长叶片能把同一喉道撑开更大的出口，但叶片更重、根部弯矩更大、也更容易颤振。
+        /// </summary>
+        public double PetalLengthFrac = 1.0;
+        /// <summary>
         /// 矢量的三个方向开关。偏航抖就关偏航——不是"修好了抖动"，而是把那一轴的选择权
         /// 交给装机的人：同一台发动机装在长机身、短机身、双发差动的机器上，
         /// 对哪一轴需要灵敏、哪一轴需要稳，答案不一样。

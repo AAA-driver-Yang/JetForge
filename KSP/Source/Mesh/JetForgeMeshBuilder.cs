@@ -208,7 +208,13 @@ namespace JetForge
         /// 可变喷管必须靠这圈叶片撑开喉道——几何上把设计差别摆出来，
         /// 比在设置页写一行"可变喷管"更直观。
         /// </summary>
-        private const int PetalCount = 16;
+        private const int PetalCount = 16;   // 缺省值；实际片数由 `NozzleVisual.CountOf(d)` 给（0 = 用它）
+
+        /// <summary>按设计取花瓣数（0 = 缺省的 16 片）。</summary>
+        public static int PetalsOf(EngineDesignData d)
+        {
+            return Core.NozzleVisual.CountOf(d);
+        }
 
         /// <summary>
         /// 花瓣喷口的开口程度 → 出口半径的那条映射。
@@ -234,11 +240,13 @@ namespace JetForge
             // 铰链环在出口唇前一点：真机叶片是挂在环形作动环上的，不是从唇口"长"出来的。
             float y0 = m.YOut + m.L * 0.030f;
             float r0 = rExit * 0.975f;
-            float len = (float)Core.NozzleVisual.PetalLength(rExit);
+            // 片数与长度都是设计参数（0/1.0 = 老口径 16 片、0.48·R）。
+            int petals = PetalsOf(d);
+            float len = (float)Core.NozzleVisual.PetalLength(rExit, d.PetalLengthFrac);
             float tilt = (float)(Core.NozzleVisual.TiltOf(openFrac) * Math.PI / 180.0);
             float y1 = y0 - len * Mathf.Cos(tilt);
             float r1 = r0 + len * Mathf.Sin(tilt);
-            float step = Mathf.PI * 2f / PetalCount;
+            float step = Mathf.PI * 2f / Mathf.Max(4, petals);
             float halfArc = step * 0.43f;          // 留缝，才看得出是一片一片的
             // 叶片要**有厚度**。上一版是一片零厚度的四边形，双面网格一开，从侧面看就是
             // 一张纸——玩家说的"像被撕开的铁皮"就是这个。真叶片是 2~4 mm 的耐热合金板，
@@ -246,7 +254,7 @@ namespace JetForge
             float thick = Mathf.Max(0.002f, rExit * 0.018f);
             // 三个轴向站：铰链、中段、梢部。中段微鼓，叶片才有弧度（直板看着像刀片）。
             const int Stations = 3;
-            for (int i = 0; i < PetalCount; i++)
+            for (int i = 0; i < petals; i++)
             {
                 float a = step * i;
                 float a0 = a - halfArc, a1 = a + halfArc;
