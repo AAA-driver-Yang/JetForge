@@ -1078,6 +1078,13 @@ namespace JetForge.Diagnostics
                         ch.SurgeAt(1.0).Wc, ch.SurgeAt(1.0).Pr, ch.SurgeAt(1.0).Eta,
                         ch.ChokeAt(1.0).Wc, ch.ChokeAt(1.0).Pr));
                     Log(string.Format("  工作点裕度 {0:F1}%（设计点 {1:F1}%）", sm, ch.SurgeMargin(op)));
+                    // 查图接口（§175）：同一个位置图说该给多少压比与效率，越界要标出来。
+                    // 这一步不参与气路计算，但它是"图到底认不认这个点"的唯一凭据。
+                    CompressorChart.ChartFlags qf;
+                    MapPoint said = ch.Query(op.Nc, op.Wc, out qf);
+                    Log(string.Format("  查图：Nc {0:F2}｜Wc {1:F2} → π {2:F3}｜η {3:F3}｜越界 {4}",
+                        op.Nc, op.Wc, said.Pr, said.Eta,
+                        qf == CompressorChart.ChartFlags.None ? "在图里" : qf.ToString()));
                     Log(string.Format("  断言：设计点压比取回 {0}｜喘振压比高于设计 {1}｜裕度为正 {2}｜等转速线 {3} 条",
                         Math.Abs(op.Pr - ch.DesignPr) < 1e-6 ? "对" : "不对",
                         ch.SurgeAt(1.0).Pr > ch.DesignPr ? "对" : "不对",

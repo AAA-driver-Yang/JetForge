@@ -335,6 +335,14 @@ namespace JetForge.Core
                                     double de = before.TotalPressure / CompressorChart.P0Ref;
                                     double wc = before.MassFlow * Math.Sqrt(th) / Math.Max(de, 1e-6);
                                     double nc = fracUse > 1e-3 ? fracUse : 1e-3;
+                                    // 转速跑到图外面：按最近的转速线限幅，并且说出来（§175）。
+                                    // 静默限幅等于编一条不存在的转速线，调用方会以为那是量出来的。
+                                    CompressorChart.ChartFlags offMap = chart.FlagsOf(nc, wc);
+                                    if ((offMap & (CompressorChart.ChartFlags.NcBelowMap | CompressorChart.ChartFlags.NcAboveMap)) != 0
+                                        && !sol.Warnings.Exists(delegate (string w) { return w.StartsWith("换算转速在特性图范围外"); }))
+                                        sol.Warn(string.Format(
+                                            "换算转速在特性图范围外：Nc {0:F2} 不在图上（{1:F2}~{2:F2}），按最近的转速线限幅——这一段压比与效率只有形状，没有精度",
+                                            nc, chart.NcMin, chart.NcMax));
                                     double phi = wc / Math.Max(chart.DesignWc * nc, 1e-9);
                                     double prAct = cur.TotalPressure / before.TotalPressure;
                                     // 流量律与图的口径必须对得上：本模型的流量按"设计流量 × 转速"给，
@@ -357,6 +365,16 @@ namespace JetForge.Core
                                     // 用实测压比定位，而不是用图上按 ψ 算回来的压比：
                                     // 图是我们自己造的，实测点才是这台机器这一刻的真身。
                                     MapPoint op = new MapPoint(nc, wc, prAct, chart.DesignEta);
+                                    // 图对同一个位置该说什么（压比与效率），与实测并列摆出来：
+                                    // 两个数差得远就是"这台机器不在这张图上"，比藏起来好（§175）。
+                                    CompressorChart.ChartFlags qf;
+                                    MapPoint said = chart.Query(nc, wc, out qf);
+                                    if (!low)
+                                    {
+                                        res.HpcChartPr = said.Pr;
+                                        res.HpcChartEta = said.Eta;
+                                        res.HpcChartFlags = (int)qf;
+                                    }
                                     double sm = chart.SurgeMargin(op);
                                     if (low) res.LpcSurgeMargin = sm; else res.HpcSurgeMargin = sm;
 

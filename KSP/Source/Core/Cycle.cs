@@ -90,6 +90,17 @@ namespace JetForge.Core
         public bool LpcChoked;
 
         /// <summary>
+        /// 图在这个工作点上说的压比（`CompressorChart.Query`）。与实测压比一起看才有意义：
+        /// 两个数差得远，说明这台机器此刻的状态不在这张图上，别把裕度当真（§175）。
+        /// 0 = 没有图。
+        /// </summary>
+        public double HpcChartPr;
+        /// <summary>图在这个工作点上说的效率（同上，0 = 没有图）。</summary>
+        public double HpcChartEta;
+        /// <summary>查图时的越界标志（`CompressorChart.ChartFlags` 的整数值，0 = 在图里面）。</summary>
+        public int HpcChartFlags;
+
+        /// <summary>
         /// 中间级放气抽走了核心流量的多少（0~0.12）。抽走的那股从旁路排掉、不做功，
         /// 所以它是"拿推力换喘振裕度"的那笔账：设计点恒为 0，低转速才开。
         /// </summary>

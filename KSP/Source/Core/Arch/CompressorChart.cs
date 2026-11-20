@@ -332,6 +332,78 @@ namespace JetForge.Core
         }
 
         /// <summary>
+        /// 查图时越界的方向。图就是这几条线，出了范围必须**说出来**：
+        /// 静默外推等于编一条不存在的转速线，而调用方会以为那是量出来的。
+        /// </summary>
+        [Flags]
+        public enum ChartFlags
+        {
+            None = 0,
+            /// <summary>换算转速低于图的最下面一条线（按最下面那条限幅）。</summary>
+            NcBelowMap = 1,
+            /// <summary>换算转速高于图的最上面一条线（按最上面那条限幅）。</summary>
+            NcAboveMap = 2,
+            /// <summary>换算流量比这条转速线的喘振点还小（压比夹到喘振点）。</summary>
+            FlowLeftOfStall = 4,
+            /// <summary>换算流量比这条转速线的堵塞点还大（压比夹到堵塞点）。</summary>
+            FlowRightOfChoke = 8
+        }
+
+        /// <summary>图上最低一条转速线的 Nc（查图限幅的下界）。</summary>
+        public double NcMin { get { return Lines.Count > 0 ? Lines[0].Nc : 0.0; } }
+
+        /// <summary>图上最高一条转速线的 Nc（查图限幅的上界）。</summary>
+        public double NcMax { get { return Lines.Count > 0 ? Lines[Lines.Count - 1].Nc : 0.0; } }
+
+        /// <summary>
+        /// 这个工作点在图上的位置是否越界（只判断，不改数）。
+        /// 两条边界是两堵方向相反的墙，所以要分开报，不能合成一个 "超出范围"。
+        /// </summary>
+        public ChartFlags FlagsOf(double nc, double wc)
+        {
+            ChartFlags f = ChartFlags.None;
+            if (Lines.Count == 0) return ChartFlags.NcBelowMap | ChartFlags.NcAboveMap;
+            if (nc < Lines[0].Nc) f |= ChartFlags.NcBelowMap;
+            if (nc > Lines[Lines.Count - 1].Nc) f |= ChartFlags.NcAboveMap;
+            double n = nc < Lines[0].Nc ? Lines[0].Nc
+                     : (nc > Lines[Lines.Count - 1].Nc ? Lines[Lines.Count - 1].Nc : nc);
+            if (wc <= 0.0) return f | ChartFlags.FlowLeftOfStall;
+            if (wc < SurgeAt(n).Wc) f |= ChartFlags.FlowLeftOfStall;
+            else if (wc > ChokeAt(n).Wc) f |= ChartFlags.FlowRightOfChoke;
+            return f;
+        }
+
+        /// <summary>
+        /// 查图：给定换算转速与换算流量，取回压比与效率。
+        ///
+        /// 策略（§175，写死在代码里而不是靠调用方自觉）：
+        /// - 转速超界 → 夹到最上面/最下面那条转速线，并置 `NcBelowMap`/`NcAboveMap`；
+        /// - 流量超出这条线的喘振点/堵塞点 → 夹到边界点，并置 `FlowLeftOfStall`/`FlowRightOfChoke`；
+        /// - 返回值里的 `Nc`/`Wc` 是**调用方给的**，不是夹过的——调用方要能看出自己在哪儿查的。
+        ///
+        /// 这里不做"外推一条新转速线"：那需要真实试验数据，编出来的线比没有更坏。
+        /// </summary>
+        public MapPoint Query(double nc, double wc, out ChartFlags flags)
+        {
+            flags = FlagsOf(nc, wc);
+            if (Lines.Count == 0)
+                return new MapPoint(nc, Math.Max(wc, 0.0), 1.0, DesignEta);
+            double n = nc < Lines[0].Nc ? Lines[0].Nc
+                     : (nc > Lines[Lines.Count - 1].Nc ? Lines[Lines.Count - 1].Nc : nc);
+            if (n <= 1e-6 || wc <= 0.0 || DesignWc <= 0.0)
+                return new MapPoint(nc, Math.Max(wc, 0.0), 1.0, DesignEta);
+
+            // 夹到**这条转速线自己的**两条边界上：用 Wc 夹，不用固定的 φ 阈值——
+// 可调静子会把低转速的喘振点（φ 更小）与堵塞点（φ 更大）都挪开，
+// 拿常数 φ 去夹会在那些线上夹出图上不存在的位置（第 99 段就是这么抓到的）。
+            MapPoint s = SurgeAt(n), k = ChokeAt(n);
+            if (s.Wc > 0.0 && k.Wc > s.Wc) wc = wc < s.Wc ? s.Wc : (wc > k.Wc ? k.Wc : wc);
+            double phi = wc / Math.Max(DesignWc * n, 1e-9);
+            MapPoint p = PointAt(n, phi);
+            return new MapPoint(nc, wc, p.Pr, p.Eta);
+        }
+
+        /// <summary>
         /// 喘振裕度（工业口径，写在这里以免日后各说各话）：
         ///
         ///     SM = [ (π_喘振 / π_工作) · (Wc_工作 / Wc_喘振) − 1 ] × 100%

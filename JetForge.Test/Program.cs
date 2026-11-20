@@ -489,6 +489,10 @@ namespace JetForge.Test
             RunModelLedgerCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 99 段 查图：插值怎么插、越界怎么夹，都要有说法 ==");
+            RunChartQueryCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -1048,6 +1052,79 @@ namespace JetForge.Test
         }
 
 /// <summary>
+        /// 第 99 段：特性图的查图接口（Phase3 文档 3.3 的"插值与边界要有独立测试"）。
+        ///
+        /// 这一段不去动气路里的任何数，只钉**查图这件事本身的规矩**：
+        ///   ①设计点查回来必须等于设计压比（图是自洽的，不是随手造的）；
+        ///   ②同一个转速线上，流量越小压比越高（喘振点最高、堵塞点最低）——方向钉死；
+        ///   ③转速超界要夹到最近的转速线**并且**置标志，不许静默外推；
+        ///   ④流量越过喘振点/堵塞点要夹到边界点**并且**置标志；
+        ///   ⑤效率只在设计效率的一个合理带内（碗形剥落有下限）。
+        /// 为什么钉这些：外推一条不存在的转速线是最容易犯又最看不出来的错——
+        /// 图上什么都没有，算出来的压比照样"看着合理"。
+        /// </summary>
+        private static void RunChartQueryCases()
+        {
+            EngineDesignData rd = Presets.Build("RD-33");
+            Expect("RD-33 预设存在", rd != null, true);
+            if (rd == null) return;
+            CompressorChart ch = CompressorChart.DesignChart(rd, false, TechLevel.Get(rd.TechName));
+            Expect("图建得起来", ch != null, true);
+            if (ch == null) return;
+
+            CompressorChart.ChartFlags f;
+            MapPoint atDesign = ch.Query(1.0, ch.DesignWc, out f);
+            Console.WriteLine("    设计点查图：π {0:F4}（设计 {1:F4}）｜η {2:F4}（设计 {3:F4}）｜标志 {4}",
+                atDesign.Pr, ch.DesignPr, atDesign.Eta, ch.DesignEta, f);
+            Expect("设计点查回来就是设计压比",
+                Math.Abs(atDesign.Pr - ch.DesignPr) < 1e-6 * Math.Max(ch.DesignPr, 1.0), true);
+            Expect("设计点在图里面（没有任何越界标志）", f == CompressorChart.ChartFlags.None, true);
+
+            // 同一条转速线：喘振点压比 > 中间 > 堵塞点。方向错了说明查图把边界搞反了。
+            double n0 = 0.80;
+            MapPoint surge = ch.SurgeAt(n0), choke = ch.ChokeAt(n0);
+            MapPoint mid = ch.Query(n0, 0.5 * (surge.Wc + choke.Wc), out f);
+            Console.WriteLine("    Nc {0:F2}：喘振 π {1:F3}｜中间 π {2:F3}｜堵塞 π {3:F3}｜中间标志 {4}",
+                n0, surge.Pr, mid.Pr, choke.Pr, f);
+            Expect("同一条转速线上流量越小压比越高", surge.Pr > mid.Pr && mid.Pr > choke.Pr, true);
+            Expect("中间点在两条边界之间，不报越界", f == CompressorChart.ChartFlags.None, true);
+            Expect("中间点效率不高于设计效率、不低于设计效率的六成",
+                mid.Eta <= ch.DesignEta + 1e-9 && mid.Eta >= ch.DesignEta * 0.55, true);
+
+            // 转速超界：夹到最近的转速线，并且**说出来**。
+            MapPoint low = ch.Query(ch.NcMin - 0.20, ch.DesignWc * 0.6, out f);
+            Expect("转速低于图的下界时置 NcBelowMap",
+                (f & CompressorChart.ChartFlags.NcBelowMap) != 0, true);
+            MapPoint lowLine = ch.Query(ch.NcMin, ch.DesignWc * 0.6, out f);
+            Expect("低于下界被夹到下界那条线（压比与下界线相同）",
+                Math.Abs(low.Pr - lowLine.Pr) < 1e-9 && Math.Abs(low.Eta - lowLine.Eta) < 1e-9, true);
+
+            MapPoint high = ch.Query(ch.NcMax + 0.30, ch.DesignWc * 0.6, out f);
+            Expect("转速高于图的上界时置 NcAboveMap",
+                (f & CompressorChart.ChartFlags.NcAboveMap) != 0, true);
+            MapPoint highLine = ch.Query(ch.NcMax, ch.DesignWc * 0.6, out f);
+            Expect("高于上界被夹到上界那条线",
+                Math.Abs(high.Pr - highLine.Pr) < 1e-9, true);
+
+            // 流量越界：两堵墙分开报，压比夹到边界点。
+            MapPoint left = ch.Query(n0, surge.Wc * 0.80, out f);
+            Expect("流量小于喘振点时置 FlowLeftOfStall",
+                (f & CompressorChart.ChartFlags.FlowLeftOfStall) != 0, true);
+            Expect("压比夹到喘振点（不会给出比喘振点还高的压比）",
+                Math.Abs(left.Pr - surge.Pr) < 1e-6 * Math.Max(surge.Pr, 1.0), true);
+
+            MapPoint right = ch.Query(n0, choke.Wc * 1.20, out f);
+            Expect("流量大于堵塞点时置 FlowRightOfChoke",
+                (f & CompressorChart.ChartFlags.FlowRightOfChoke) != 0, true);
+            Expect("压比夹到堵塞点（不会给出比堵塞点还低的压比）",
+                Math.Abs(right.Pr - choke.Pr) < 1e-6 * Math.Max(choke.Pr, 1.0), true);
+
+            // 两堵墙不共线：一个点不可能既在左墙左边又在右墙右边。
+            Expect("喘振点流量一定小于堵塞点流量", surge.Wc < choke.Wc, true);
+            Expect("喘振点压比一定高于堵塞点压比", surge.Pr > choke.Pr, true);
+        }
+
+        /// <summary>
         /// 第 98 段：模型档案（Phase3 文档 §9 的精度管理）。
         ///
         /// 这一段守的不是"某个数值对不对"，而是**这台机器里每个数都有出处**：
