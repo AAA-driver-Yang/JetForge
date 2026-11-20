@@ -1884,7 +1884,8 @@ namespace JetForge.KSP
             // 油门那一份是机械随动（求解器干态 A8 是定值，所以那部分只是外观）。
             float rExitNow = JetForgeMeshBuilder.NozzleExitRadius(d);
             double openTarget = JetForge.Core.NozzleVisual.OpenFor(
-                rExitNow, throttle, abFrac, d.Nozzle == NozzleKind.ConvergingDiverging);
+                rExitNow, throttle, abFrac, d.Nozzle == NozzleKind.ConvergingDiverging,
+                d.Nozzle != NozzleKind.Converging);
             float open = (float)_lagPetal.Step(openTarget, dt, PetalTau);
             if (_petalOpen < 0f) _petalOpen = open;
 

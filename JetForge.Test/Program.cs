@@ -439,6 +439,10 @@ namespace JetForge.Test
             RunLongRunCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 86 段 喷管状态链：慢车收喉道，网格与求解器吃同一个数 ==");
+            RunNozzleChainCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -735,6 +739,59 @@ namespace JetForge.Test
             // ③读回来的设计能算（读成一堆 0 会在这里露馅）
             bool computes = bare != null && EngineNetwork.SolveDesign(bare).Result != null;
             Expect("读回来的设计能算出一个设计点", computes, true);
+        }
+
+        /// <summary>
+        /// 第 86 段：喷管状态链（Phase3 3.3）。
+        ///
+        /// 这一段守的是**两套数不能各写各的**：求解器里的喉道 A8 与花瓣网格的张开半径，
+        /// 以前是两条互不相干的曲线（求解器 A8 只随加力变，网格按油门 0.90~1.00 画）。
+        /// 现在两边都走 `NozzleSchedule.DryFactor`，所以断言里既有"数对不对"，
+        /// 也有"两边是不是同一个数"——后者才是这条链真正要保证的事。
+        /// </summary>
+        private static void RunNozzleChainCases()
+        {
+            // ① 干态调度本身：设计转速不收缩，慢车收 6%，中间线性
+            Check("设计转速不收缩", NozzleSchedule.DryFactor(1.0, true), 1.0, 0.001);
+            Check("慢车收到 94%", NozzleSchedule.DryFactor(0.0, true), 0.94, 0.001);
+            Check("半速在中间", NozzleSchedule.DryFactor(0.5, true), 0.97, 0.001);
+            Check("转速超转也不会撑过设计值", NozzleSchedule.DryFactor(1.2, true), 1.0, 0.001);
+
+            // ② 固定收敛喷管没有作动筒：任何转速都是 1.0，不能凭空给它收缩
+            Check("固定收敛喷管慢车也不收", NozzleSchedule.DryFactor(0.2, false), 1.0, 0.001);
+
+            // ③ 面积：同一台可变喷管，设计转速下与"不带转速"的老口径逐位相同
+            EngineDesignData d = Presets.Build("J79");
+            // J79 是固定收敛喷管，想测"能动的喷管"就得换成可变——这一段测的正是这个差别
+            d.Nozzle = NozzleKind.Variable;
+            DesignConstants c = OffDesign.DeriveDesignConstants(d);
+            double a8Design = NozzleSchedule.ThroatArea(d, c, 0.0, 1.0);
+            double a8Legacy = NozzleSchedule.ThroatArea(d, c, 0.0);
+            Check("设计转速下与老口径一致", a8Design, a8Legacy, 0.001);
+            double a8Idle = NozzleSchedule.ThroatArea(d, c, 0.0, 0.0);
+            Check("慢车喉道就是设计值的 94%", a8Idle, a8Design * 0.94, 0.5);
+            Expect("慢车喉道确实变小了", a8Idle < a8Design, true);
+
+            // ④ 加力那一份仍在：满加力比干态大 36%（与转速那一份相乘，不是相加）
+            double a8Ab = NozzleSchedule.ThroatArea(d, c, 1.0, 1.0);
+            Check("满加力时喉道放大约 36%", a8Ab, a8Design * (1.0 + NozzleSchedule.AbAreaGain), 0.5);
+
+            // ⑤ 网格与求解器同源：半径比例 = √(干态因子)，设计点恰好 1
+            double openDesign = NozzleVisual.RadiusScale(1.0, 0.0, true);
+            Check("设计点网格半径就是基准", openDesign, 1.0, 0.001);
+            double openIdle = NozzleVisual.RadiusScale(0.0, 0.0, true);
+            Check("慢车网格半径按 √面积收", openIdle, Math.Sqrt(0.94), 0.5);
+            double openFixed = NozzleVisual.RadiusScale(0.0, 0.0, false);
+            Check("固定收敛喷管网格不动", openFixed, 1.0, 0.001);
+
+            // ⑥ 同一个转速下，网格半径比例与求解器面积比例的平方根必须对得上
+            foreach (double nc in new[] { 0.3, 0.6, 0.95 })
+            {
+                double areaRatio = NozzleSchedule.ThroatArea(d, c, 0.0, nc) / a8Design;
+                double radiusRatio = NozzleVisual.RadiusScale(nc, 0.0, true);
+                Check(string.Format("转速 {0:F0}%：网格半径与喉道面积同源", nc * 100),
+                    radiusRatio, Math.Sqrt(areaRatio), 0.2);
+            }
         }
 
         /// <summary>

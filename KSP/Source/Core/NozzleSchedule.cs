@@ -28,16 +28,40 @@ namespace JetForge.Core
             return kind == NozzleKind.Variable || kind == NozzleKind.ConvergingDiverging;
         }
 
-        /// <summary>当前加力档位下的喉道面积。</summary>
+        /// <summary>当前加力档位下的喉道面积（按设计转速算）。</summary>
         public static double ThroatArea(EngineDesignData d, DesignConstants c, double abFrac)
+        {
+            return ThroatArea(d, c, abFrac, 1.0);
+        }
+
+        /// <summary>干态（或当前）喉道面积：加力那一份 + 转速那一份。
+        /// 加力那一份是"要把 1800 K 的燃气排出去"，转速那一份是"低转速时少一点气，
+        /// 把它收回来才能维持压比"——两件事，别合成一个系数。</summary>
+        public static double ThroatArea(EngineDesignData d, DesignConstants c, double abFrac, double nc)
         {
             if (d == null || c == null) return 0.0;
             double f = abFrac;
             if (f < 0.0) f = 0.0;
             if (f > 1.0) f = 1.0;
-            if (!CanVary(d.Nozzle)) f = 0.0;
-            return c.A8 * (1.0 + AbAreaGain * f);
+            bool vary = CanVary(d.Nozzle);
+            if (!vary) f = 0.0;
+            return c.A8 * DryFactor(nc, vary) * (1.0 + AbAreaGain * f);
         }
+
+        /// <summary>低转速时把喷口收一点（只对能动的喷管）。1.0 = 设计转速，0.94 = 慢车。
+        /// 固定收敛喷管恒 1.0：它没有作动筒，收不了也放不了，这一点必须如实写出来，
+        /// 否则视觉上"慢车时喷口变小"会被当成真的。</summary>
+        public static double DryFactor(double nc, bool canVary)
+        {
+            if (!canVary) return 1.0;
+            double n = nc;
+            if (double.IsNaN(n) || n < 0.0) return 1.0;
+            if (n > 1.0) n = 1.0;
+            return DryIdleFactor + (1.0 - DryIdleFactor) * n;
+        }
+
+        /// <summary>慢车转速下的喉道收缩比。真机慢车 A8 比设计点小 5~8%。</summary>
+        public const double DryIdleFactor = 0.94;
 
         // 这里曾有一个 `AreaRatio(d, c, abFrac)`：签名带 `abFrac` 却完全不看它，
 // 永远返回 `max(NozzleAreaRatio, 1)`。名字像"随加力变的面积比"，实际是个常量 getter，

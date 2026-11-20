@@ -75,21 +75,31 @@ namespace JetForge.Core
         ///  · <b>加力那一份是真的</b>：`NozzleSchedule.ThroatArea` 给出的 A8 放大多少，
         ///    半径就按 √ 放大多少——面积 ∝ 半径²，所以 36% 的面积 = 16.6% 的半径。
         ///    这一份与求解器用的是同一个数，不是另拍一条曲线。
-        ///  · <b>油门那一份是机械随动</b>：我们的求解器干态 A8 是定值（§中 A8 由设计点反解，
-        ///    只随加力档位变），所以干态收放严格说没有物理依据；但真机可变喷管在慢车确实收小，
-        ///    不收看着就像死的一样。这里给 0.90~1.00 的幅度，并在文档里写明它是外观项。
+        ///  · <b>转速那一份现在也是真的</b>：`NozzleSchedule.DryFactor` 与求解器共用同一个
+        ///    函数（求解器用它收 A8，这里用它收半径 = √面积）。以前这里写的是
+        ///    `0.90 + 0.10*油门`，那是照着油门画的曲线——求解器根本不随油门改 A8，
+        ///    于是"网格张开多少"和"物理上喉道多大"各说各话。现在两边吃同一个数。
+        ///  · 唯一还欠着的是：这里拿到的是**物理转速百分比**，求解器用的是换算转速 `nc`，
+        ///    高空高速时两者差几成。要完全对齐得把 `nc` 也传下来，这一节先不做（写在这里备查）。
         /// </summary>
         public static double RadiusScale(double throttle, double abFrac)
+        {
+            return RadiusScale(throttle, abFrac, true);
+        }
+
+        /// <summary>带"这个喷管能不能动"的版本：固定收敛喷管没有作动筒，半径恒等于基准。</summary>
+        public static double RadiusScale(double throttle, double abFrac, bool canVary)
         {
             double f = abFrac;
             if (f < 0.0) f = 0.0;
             if (f > 1.0) f = 1.0;
+            if (!canVary) f = 0.0;
             double t = throttle;
             if (t < 0.0) t = 0.0;
             if (t > 1.0) t = 1.0;
-            // 干态设计点 = 基准半径（叶片接近水平）
+            // DryFactor 是**面积**因子（求解器拿它乘 A8），网格要的是半径，所以取 √。
             double abArea = 1.0 + NozzleSchedule.AbAreaGain * f;
-            double dry = 0.90 + 0.10 * t;
+            double dry = Math.Sqrt(NozzleSchedule.DryFactor(t, canVary));
             return Math.Sqrt(abArea) * dry;
         }
 
@@ -104,7 +114,14 @@ namespace JetForge.Core
         /// <summary>名义出口半径下的开度。收扩喷管会略大一些（它的出口本来就更粗）。</summary>
         public static double OpenFor(double rExit, double throttle, double abFrac, bool cd)
         {
-            double target = rExit * NominalFactor * RadiusScale(throttle, abFrac) * (cd ? 1.04 : 1.0);
+            return OpenFor(rExit, throttle, abFrac, cd, true);
+        }
+
+        /// <summary>名义出口半径下的开度，附带"这个喷管能不能动"。
+        /// 固定收敛喷管传 false：它既不会随油门收，也不会随加力放。</summary>
+        public static double OpenFor(double rExit, double throttle, double abFrac, bool cd, bool canVary)
+        {
+            double target = rExit * NominalFactor * RadiusScale(throttle, abFrac, canVary) * (cd ? 1.04 : 1.0);
             return OpenForRadius(rExit, target);
         }
 

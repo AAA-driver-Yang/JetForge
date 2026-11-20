@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Reflection;
 using System.Text;
@@ -462,7 +462,8 @@ namespace JetForge.FX
             // 喷管张开了羽流还卡在旧直径，玩家报的"穿模"就是这个。
             float open = (float)JetForge.Core.NozzleVisual.OpenFor(
                 JetForgeMeshBuilder.NozzleExitRadius(d), throttle, abFrac,
-                d.Nozzle == NozzleKind.ConvergingDiverging);
+                d.Nozzle == NozzleKind.ConvergingDiverging,
+                d.Nozzle != NozzleKind.Converging);
             // 开度没变也要周期性重写一次缩放：Waterfall 会在自己的 Update 里重新套模板
             // 偏移，我们写进去的值会被按原值刷回去——那正是"热浪直径还是风扇那么大"。
             bool stale = Time.time - _scaleTick > 1.0f;

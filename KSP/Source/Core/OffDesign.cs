@@ -1027,7 +1027,7 @@ namespace JetForge.Core
             if (abFracArea <= 0.0 && farAbUsed > 0.0)
                 abFracArea = Math.Min(1.0,
                     farAbUsed / Math.Max(AfterburnerLight.EffectiveFar(d.Afterburner), 1e-9));
-            double a8 = NozzleSchedule.ThroatArea(d, consts, abFracArea);
+            double a8 = NozzleSchedule.ThroatArea(d, consts, abFracArea, nc);
             Gas.NozzleState nz = Gas.NozzleFlow(mCoreExh, p5, t7, p0, tech.NozzleEta,
                                                 d.Nozzle, a8, consts.NozzleAreaRatio);
             double vCore = nz.Ve, fCoreGross = nz.Thrust;
