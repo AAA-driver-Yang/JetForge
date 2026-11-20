@@ -495,6 +495,35 @@ namespace JetForge.Diagnostics
                     // 第五阶段起羽流只走 Waterfall，自绘那套已删；先确认硬依赖在不在。
                     try { Log("  依赖：" + Dependencies.Report()); }
                     catch (Exception e) { Log("  依赖检查异常: " + e.Message); }
+                    // 零件名与说明走 KSP 本地化：键解析不出来时游戏里显示的就是 #autoLOC_…，
+                    // 那是最刺眼的错，所以在这里先看一遍"是不是还留着键名"。
+                    try
+                    {
+                        var tp = PartLoader.getPartInfoByName("JetForgeEngine");
+                        var ip2 = PartLoader.getPartInfoByName("JetForgeIntake");
+                        string raw1 = tp != null ? tp.title : "";
+                        string raw2 = ip2 != null ? ip2.title : "";
+                        // PartInfo.title 存的是 cfg 里的**原始值**（就是那个 #autoLOC_… 键），
+                        // 上屏前 KSP 才做一次 Localizer.Format。所以要判的是"格式化之后还是不是键"，
+                        // 第一版直接看 title 就把键当成了错——那种"检查自己看错了"最坑，
+                        // 它会让人去改一个本来正确的 cfg。
+                        string f1 = global::KSP.Localization.Localizer.Format(raw1);
+                        string f2 = global::KSP.Localization.Localizer.Format(raw2);
+                        bool keyLeak = (f1 ?? "").Contains("#autoLOC") || (f2 ?? "").Contains("#autoLOC");
+                        bool empty = string.IsNullOrEmpty(f1) || string.IsNullOrEmpty(f2);
+                        Log(string.Format("  本地化：{0}｜发动机名 {1}（键 {2}）｜进气道名 {3}（键 {4}）｜上屏没有残留键 {5}",
+                            Loc.Report(), f1, raw1, f2, raw2, (keyLeak || empty) ? "不对" : "对"));
+                        // 不切一次语言，英文那半边就永远是"没验过的"——这台机器是中文系统，
+                        // 中文正常并不能说明英文词条存在。切过去格式化一遍再切回来。
+                        string en1 = null, en2 = null;
+                        bool switched = TryFormatEnglish(ref en1, ref en2);
+                        bool enOk = switched && !string.IsNullOrEmpty(en1) && !(en2 ?? "").Contains("#autoLOC");
+                        Log(switched
+                            ? string.Format("  英文词条：{0}｜{1}｜两边都在 {2}", en1, en2, enOk ? "对" : "不对")
+                            : "  英文词条：没能切换语言（只验了当前语言）");
+                    }
+                    // 探测豁免：只在自检里报告"没取到零件信息"，取不到零件名不是崩溃条件。
+                    catch (Exception) { }
                     try
                     {
                         // PlumeRadius 返回的是**半径**，这里以前标签写成"直径"，对账时容易差一倍。
@@ -3516,6 +3545,30 @@ namespace JetForge.Diagnostics
 
         /// <summary>给 JetForgeAutoLaunch 看的接力棒：自检已经把存档准备好了。</summary>
         internal static bool AutoFlightPending;
+
+        /// <summary>
+        /// 临时把游戏语言切到英文，格式化两个零件名，再切回来。
+        /// 为什么需要：这台机器是中文系统，"中文显示正常"完全不能说明英文词条存在——
+        /// 而英文词条缺了，英文玩家看到的是 #autoLOC_…，那是最刺眼的错。
+        /// 切不动（老版本没有可写的 CurrentLanguage）就返回 false，自检如实说"这一项没验"。
+        /// </summary>
+        static bool TryFormatEnglish(ref string engine, ref string intake)
+        {
+            try
+            {
+                Type t = Type.GetType("KSP.Localization.Localizer, Assembly-CSharp");
+                PropertyInfo p = t != null ? t.GetProperty("CurrentLanguage") : null;
+                if (p == null || !p.CanWrite) return false;
+                string prev = (p.GetValue(null, null) as string) ?? "English";
+                p.SetValue(null, "English", null);
+                engine = global::KSP.Localization.Localizer.Format("#autoLOC_JF_engine_title");
+                intake = global::KSP.Localization.Localizer.Format("#autoLOC_JF_intake_title");
+                p.SetValue(null, prev, null);
+                return true;
+            }
+            // 探测豁免：切不了语言只是"这一项没验"，不该让自检失败。
+            catch (Exception) { return false; }
+        }
 
         /// <summary>逐字段比对（含嵌套的部件 spec），给存档往返用。只比 Persistence 管得着的公共字段。</summary>
         static void CmpFields(object a, object b, string path, List<string> diffs)

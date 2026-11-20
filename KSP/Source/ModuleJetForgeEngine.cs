@@ -542,6 +542,8 @@ namespace JetForge.KSP
             catch (Exception e) { Debug.LogWarning("[JetForge] 启动信息没打全：" + e.GetType().Name + "：" + e.Message); }
             // 硬依赖：Waterfall（羽流）+ RSE（干态声音）。缺了不崩，但要说清楚缺什么。
             Dependencies.LogOnce();
+            // 语言：界面文字中英双语，语言从游戏设置读（Loc.cfg 可手动覆盖）。
+            JetForge.Core.LocKsp.Install();
             PruneStockPaw();
             // 存档里可能记着「加力开着」，但这台机器已经改成没加力的设计了——那就别亮着。
             SetAfterburner(afterburnerLit);

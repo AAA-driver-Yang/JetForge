@@ -68,6 +68,14 @@ else
   echo "$CATCH_OUT" | head -8
   bad "有静默吞错误的空 catch"
 fi
+# 本地化：中文字面量只许减不许增（双语迁移分十几轮做，边翻边加就永远做不完）
+LOC_OUT=$(python tools/check_loc.py 2>&1)
+if [ $? -eq 0 ]; then
+  ok "$(echo "$LOC_OUT" | head -1 | sed 's/^OK   //')"
+else
+  echo "$LOC_OUT" | head -10
+  bad "中文字面量比基线多了"
+fi
 REG_OUT=$(dotnet run --project JetForge.Test/JetForge.Test.csproj -c Release --no-build 2>&1)
 REG_TAIL=$(echo "$REG_OUT" | tail -1)
 SECTIONS=$(echo "$REG_OUT" | grep -c "^== 第" || true)
