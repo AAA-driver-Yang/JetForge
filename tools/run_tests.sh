@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# 一整套自动化测试：构建 → 回归 → 实机自检 → 出包检查。
+#
+# 为什么要有它：这四种东西以前是我一条一条手敲的，敲漏一条就会出现
+# "回归绿了但游戏里炸"或者"游戏里好了但打包里还是旧 dll"。
+# 现在一条命令跑完，最后只印一行结论——绿的还是红的。
+#
+# 用法：
+#   tools/run_tests.sh              # 全套（会启动游戏，约 1 分钟）
+#   tools/run_tests.sh --no-game    # 只跑构建与回归（不启动游戏，约 20 秒）
+#   KSP_DIR="D:/别的路径" tools/run_tests.sh
+set -uo pipefail
+
+cd "$(dirname "$0")/.."
+REPO="$(pwd)"
+GAME_ARG="${1:-}"
+
+KSP_DIR="${KSP_DIR:-D:/KSP FEAT/Kerbal Space Program}"
+SELFTEST="$KSP_DIR/GameData/JetForge/selftest.log"
+
+FAILS=0
+step() { echo; echo "== $* =="; }
+ok()   { echo "   OK   $*"; }
+bad()  { echo "   FAIL $*"; FAILS=$((FAILS + 1)); }
+
+# ---------- 1. 构建 ----------
+step "1/4 构建（mod + 测试）"
+BUILD_OUT=$(dotnet build KSP/JetForge.csproj -c Release -v q --nologo 2>&1)
+if echo "$BUILD_OUT" | grep -qE "error CS"; then
+  echo "$BUILD_OUT" | grep -E "error CS" | head -5
+  bad "mod 编译失败"
+else
+  WARN_N=$(echo "$BUILD_OUT" | grep -cE "warning CS" || true)
+  if [ "$WARN_N" != "0" ]; then
+    echo "$BUILD_OUT" | grep -E "warning CS" | head -5
+    bad "mod 有 $WARN_N 条警告（基线是 0）"
+  else
+    ok "mod 0 错 0 警告"
+  fi
+fi
+
+TEST_OUT=$(dotnet build JetForge.Test/JetForge.Test.csproj -c Release -v q --nologo 2>&1)
+if echo "$TEST_OUT" | grep -qE "error CS"; then
+  echo "$TEST_OUT" | grep -E "error CS" | head -5
+  bad "测试工程编译失败"
+else
+  ok "测试工程 0 错"
+fi
+
+if [ "$FAILS" != "0" ]; then
+  echo; echo "!! 编译都没过，后面不用跑了"; exit 1
+fi
+
+# ---------- 2. 回归 ----------
+step "2/4 回归（每段都是断言，末行给结论）"
+REG_OUT=$(dotnet run --project JetForge.Test/JetForge.Test.csproj -c Release --no-build 2>&1)
+REG_TAIL=$(echo "$REG_OUT" | tail -1)
+SECTIONS=$(echo "$REG_OUT" | grep -c "^== 第" || true)
+ASSERTS=$(echo "$REG_OUT" | grep -c "OK$" || true)
+if [ "$REG_TAIL" = "全部回归通过。" ]; then
+  ok "回归通过（$SECTIONS 个段头、$ASSERTS 条断言）"
+else
+  echo "$REG_OUT" | grep -E "超差" | head -10
+  bad "回归没通过：$REG_TAIL"
+fi
+
+# ---------- 3. 实机自检 ----------
+if [ "$GAME_ARG" = "--no-game" ]; then
+  step "3/4 实机自检（--no-game，跳过）"
+else
+  step "3/4 实机自检（真启动一次游戏，跑一遍 JetForge.SelfTest）"
+  if [ ! -d "$KSP_DIR" ]; then
+    bad "找不到游戏目录：$KSP_DIR（用 KSP_DIR 环境变量指过去）"
+  elif tasklist 2>/dev/null | grep -q "KSP_x64"; then
+    # 单实例锁：上一个实例没退干净时，新进程会安静地直接退出，
+    # 表现是"进程在、日志二十分钟不出现"。所以这里不猜，直接拒绝跑。
+    bad "已经有一个 KSP_x64 在跑。先把它关掉（按精确 PID），再重跑这个脚本"
+  else
+    if [ -f "$SELFTEST" ]; then mv "$SELFTEST" "$SELFTEST.prev"; fi
+    ( cd "$KSP_DIR" && nohup ./KSP_x64.exe -single-instance > /dev/null 2>&1 & )
+    sleep 3
+    PID=$(tasklist 2>/dev/null | grep "KSP_x64" | awk '{print $2}' | head -1)
+    echo "   KSP PID=$PID，轮询日志…"
+    LINES=0; WAITED=0
+    while [ "$WAITED" -lt 240 ]; do
+      if [ -f "$SELFTEST" ]; then
+        LINES=$(wc -l < "$SELFTEST" | tr -d ' ')
+        if grep -q "==== 自检结束 ====" "$SELFTEST"; then break; fi
+      fi
+      sleep 5; WAITED=$((WAITED + 5))
+    done
+    if grep -q "==== 自检结束 ====" "$SELFTEST" 2>/dev/null; then
+      ok "自检跑完（$LINES 行，等了 $WAITED 秒）"
+      grep -E "算错共|判据跑了|Exception" "$SELFTEST" | sed 's/^/   /' | head -4
+      if grep -q "算错共 [1-9]" "$SELFTEST"; then bad "自检里状态审计有算错项"; else ok "状态审计 0 条算错"; fi
+      if grep -qE "Exception" "$SELFTEST"; then bad "自检日志里有异常"; else ok "自检日志里没有异常"; fi
+    else
+      bad "等了 $WAITED 秒自检还没结束（日志 $LINES 行）"
+    fi
+    if [ -n "${PID:-}" ]; then taskkill //PID "$PID" //F > /dev/null 2>&1 || true; fi
+    sleep 2
+    LEFT=$(tasklist 2>/dev/null | grep -cE "KSP_x64" || true)
+    if [ "$LEFT" = "0" ]; then ok "游戏进程已退出"; else bad "还有 $LEFT 个 KSP_x64 没退"; fi
+  fi
+fi
+
+# ---------- 4. 出包检查 ----------
+step "4/4 出包（三处版本一致 + 包里没有垃圾）"
+if bash tools/make_release.sh > /tmp/jf_release.log 2>&1; then
+  ok "$(grep -c "" /tmp/jf_release.log) 行日志，末行：$(tail -1 /tmp/jf_release.log)"
+else
+  tail -5 /tmp/jf_release.log | sed 's/^/   /'
+  bad "出包失败（看上面几行）"
+fi
+
+# ---------- 结论 ----------
+echo
+if [ "$FAILS" = "0" ]; then
+  echo "全部通过。"
+  exit 0
+else
+  echo "$FAILS 项没通过。"
+  exit 1
+fi

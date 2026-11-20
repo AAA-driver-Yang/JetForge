@@ -98,7 +98,7 @@ namespace JetForge.Core
             for (int i = 0; i < v.Count; i++)
             {
                 if (i > 0) sb.Append(',');
-                sb.Append(v[i].ToString("F6", CultureInfo.InvariantCulture));
+                sb.Append(v[i].ToString("G17", CultureInfo.InvariantCulture));
             }
             return sb.ToString();
         }
@@ -119,7 +119,13 @@ namespace JetForge.Core
 
         private static string F(double v)
         {
-            return v.ToString("F6", CultureInfo.InvariantCulture);
+            // G17 而不是 F6：存储要的是"读回来逐位相同"，不是"文件好看"。
+            //
+            // 教训来自 RD-33 的存档往返：F6 只保留 6 位小数，读回后设计与原来差 1e-6 量级，
+            // 而那台机器的收扩喷管正好站在"是否完全膨胀"的临界上——这点漂移把出口马赫
+            // 从 1.545 翻回 1.000，推力凭空多 1.7%。一台飞机的存档存一次就换了一台机器，
+            // 这种错比文件里多几位数字难查一百倍。
+            return v.ToString("G17", CultureInfo.InvariantCulture);
         }
 
         private static void SaveComp(ConfigNode node, string tag, CompressorSpec c)

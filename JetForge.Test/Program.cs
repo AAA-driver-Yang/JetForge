@@ -431,6 +431,14 @@ namespace JetForge.Test
             RunBenchCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 84 段 存档兼容：每台预设存下去读回来，还是同一台机器 ==");
+            RunSaveCompatCases();
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 85 段 长时间运行：连续剖面 2000 步，不许漂、不许跳 ==");
+            RunLongRunCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -629,6 +637,165 @@ namespace JetForge.Test
             BenchRow bad = EngineBench.Point(broken, 0.0, 0.0, 1.0);
             Console.WriteLine("    压气机级数 0 的坏设计：{0}｜{1}", bad.Ok ? "居然算出来了" : "算不出来", bad.Note);
             Expect("坏设计不抛异常，给的是说明", bad.Ok || bad.Note.Length > 0, true);
+        }
+
+        /// <summary>
+        /// 第 84 段：存档兼容（A 类自动化测试的第一条）。
+        ///
+        /// 存档兼容不是"字段都在"，而是"存下去再读回来，算出来的还是同一台机器"。
+        /// 所以这一段不逐字段比内存，而是把每台预设走一遍
+        ///   构建 → 存成 ConfigNode → 从 ConfigNode 读回 → 两边各算一次设计点 → 比推力/压比/流量
+        /// 差在 1e-9 以内才算过。字段漏抄（Clone 漏、Persistence 漏）在这一步一定会露出来。
+        ///
+        /// 另外三条边界：
+        ///   ①存档里多出未知键（新版本写、旧版本读）不许炸；
+        ///   ②缺键（旧存档读、新版本期望）必须退回缺省值，而不是 0；
+        ///   ③读回来的设计必须能重新算通（不是"读进来一堆 0"）。
+        /// </summary>
+        private static void RunSaveCompatCases()
+        {
+            IList<PresetInfo> all = Presets.All;
+            Expect("预设表不是空的", all != null && all.Count >= 5, true);
+
+            int roundTrip = 0, mismatched = 0;
+            for (int i = 0; i < all.Count; i++)
+            {
+                string key = all[i].Key;
+                EngineDesignData a = Presets.Build(key);
+                if (a == null) continue;
+
+                ConfigNode saved = new ConfigNode("JETFORGE_DESIGN");
+                a.Save(saved);
+                EngineDesignData b = EngineDesignData.Load(saved);
+                if (b == null) continue;
+
+                CycleResult ra = EngineNetwork.SolveDesign(a).Result;
+                CycleResult rb = EngineNetwork.SolveDesign(b).Result;
+                roundTrip++;
+                bool same = Math.Abs(ra.Thrust - rb.Thrust) < 1e-6 * Math.Max(1.0, Math.Abs(ra.Thrust))
+                         && Math.Abs(ra.Opr - rb.Opr) < 1e-9
+                         && Math.Abs(ra.MdotAir - rb.MdotAir) < 1e-9;
+                if (!same)
+                {
+                    mismatched++;
+                    // 露馅的时候把可能的分家处摆出来：只报"不一致"没法修。
+                    Console.WriteLine("      探测 {0}：设计马赫 {1:F4}/{2:F4}｜T4 {3:F1}/{4:F1}｜加力 {5}/{6}（{7:F4}/{8:F4}）｜喉道 A8 由求解器反解，见下",
+                        key, a.DesignMach, b.DesignMach, a.Burner.ExitTemp, b.Burner.ExitTemp,
+                        a.Afterburner.Enabled, b.Afterburner.Enabled, a.Afterburner.FuelRatio, b.Afterburner.FuelRatio);
+                    Console.WriteLine("      {0}：T5 {1:F2}/{2:F2} K｜T7 {3:F2}/{4:F2} K｜Vjet {5:F2}/{6:F2} m/s",
+                        key, ra.T5, rb.T5, ra.T7, rb.T7, ra.VJetCore, rb.VJetCore);
+                    Console.WriteLine("      {0}：喷管 型式 {1}/{2}｜面积比 {3:F4}/{4:F4}｜出口面积 {5:F5}/{6:F5} m²｜出口马赫 {7:F3}/{8:F3}",
+                        key, a.Nozzle, b.Nozzle, ra.NozzleAreaRatio, rb.NozzleAreaRatio,
+                        ra.NozzleExitArea, rb.NozzleExitArea, ra.NozzleMachE, rb.NozzleMachE);
+                }
+                Console.WriteLine("    {0,-9} 存读前后：推力 {1:F4} 对 {2:F4} kN｜压比 {3:F4} 对 {4:F4}｜{5}",
+                    key, ra.Thrust / 1000.0, rb.Thrust / 1000.0, ra.Opr, rb.Opr, same ? "一致" : "**不一致**");
+            }
+            Expect("全部预设存读一遍都算得出来", roundTrip >= 5, true);
+            Expect("存读前后是同一台机器（推力/压比/流量逐位相同）", mismatched == 0, true);
+
+            // ①未知键：老版本读新版本的存档
+            EngineDesignData j79 = Presets.Build("J79");
+            ConfigNode future = new ConfigNode("JETFORGE_DESIGN");
+            j79.Save(future);
+            future.SetValue("somethingFromTheFuture", "42", true);
+            future.AddNode("FUSION_CORE").SetValue("power", "1.21", true);
+            bool survived = true;
+            try { EngineDesignData again = EngineDesignData.Load(future); survived = again != null && again.Hpc.Stages == j79.Hpc.Stages; }
+            catch (Exception e) { Console.WriteLine("    未知键炸了：" + e.Message); survived = false; }
+            Expect("存档里多出未知键不会炸", survived, true);
+
+            // ②缺键：新版本读旧版存档，得退回缺省值而不是 0
+            ConfigNode minimal = new ConfigNode("JETFORGE_DESIGN");
+            minimal.SetValue("name", "只有名字的旧存档", true);
+            EngineDesignData bare = null;
+            try { bare = EngineDesignData.Load(minimal); } catch (Exception e) { Console.WriteLine("    缺键炸了：" + e.Message); }
+            Expect("缺键的旧存档能读出来", bare != null, true);
+            if (bare != null)
+            {
+                Console.WriteLine("    只有名字的存档读回：HPC {0} 级 Ø{1:F2}｜风扇 Ø{2:F2}｜设计马赫 {3:F2}",
+                    bare.Hpc.Stages, bare.Hpc.TipDiameter, bare.Fan.Diameter, bare.DesignMach);
+                Expect("缺键退回缺省值而不是 0（压气机级数 > 0）", bare.Hpc.Stages > 0, true);
+                Expect("缺键退回缺省值而不是 0（叶尖直径 > 0）", bare.Hpc.TipDiameter > 0.0, true);
+            }
+
+            // ③读回来的设计能算（读成一堆 0 会在这里露馅）
+            bool computes = bare != null && EngineNetwork.SolveDesign(bare).Result != null;
+            Expect("读回来的设计能算出一个设计点", computes, true);
+        }
+
+        /// <summary>
+        /// 第 85 段：长时间运行（B 类自动化测试）。
+        ///
+        /// 玩家一次飞行是几十分钟，一秒 50 帧，几万个工况点。体检那一段（第 80 段）验的是
+        /// "每一个独立工况点像不像话"，这一段验的是**一长串连续工况**里三件不同的事：
+        ///   ①不出现 NaN/Inf——单点体检也查，但连续跑才会暴露"上一步污染下一步"的累加错误；
+        ///   ②没有跨点的状态泄漏——把第 0 步的工况在最后再算一遍，必须逐位相同
+        ///      （差一点点就说明某处缓存没按设计走，飞久了会慢慢漂）；
+        ///   ③相邻两步之间不出现荒唐跳变——高度/马赫连续变化时，推力和流量不该突然翻倍。
+        /// 用一条爬升-加速-下降的剖面走 2000 步（约 3 秒），不是随机点，因为随机点测不到"连续"。
+        /// </summary>
+        private static void RunLongRunCases()
+        {
+            EngineDesignData d = Presets.Build("J79");
+            if (d == null) { Expect("J79 预设存在", false, true); return; }
+            DesignConstants consts = OffDesign.DeriveDesignConstants(d);
+            Expect("设计常数算得出来", consts != null && consts.Ok, true);
+            if (consts == null || !consts.Ok) return;
+
+            const int Steps = 2000;
+            int nan = 0, absurd = 0, jumps = 0;
+            double firstThrust = 0.0, firstMdot = 0.0;
+            double prevThrust = 0.0, prevMdot = 0.0;
+            double minThrust = double.MaxValue, maxThrust = double.MinValue;
+            DateTime t0 = DateTime.UtcNow;
+
+            for (int i = 0; i < Steps; i++)
+            {
+                // 0→1 爬升加速，1→0 下降减速：u 是这条剖面在 0~2 之间的位置。
+                double u = i / (double)(Steps - 1) * 2.0;
+                double k = u <= 1.0 ? u : 2.0 - u;               // 0→1→0
+                double alt = 12000.0 * k;
+                double mach = 1.4 * k;
+                double throttle = 0.55 + 0.45 * k;
+
+                OffDesignResult r = OffDesign.Solve(d, alt, mach, throttle, 0.0, consts, 40, -1.0, 0.0, 1.0, 0, null);
+                double thrust = r.Thrust / 1000.0;
+                double mdot = r.MdotAir;
+
+                if (double.IsNaN(thrust) || double.IsInfinity(thrust) || double.IsNaN(mdot) || double.IsInfinity(mdot)) { nan++; continue; }
+                if (Math.Abs(thrust) > 500.0 || mdot < 0.0 || mdot > 5000.0) absurd++;
+
+                if (i == 0) { firstThrust = thrust; firstMdot = mdot; }
+                else
+                {
+                    // 相邻两步：高度差 6 m、马赫差 0.0007，推力和流量都不该跳动超过 8%。
+                    if (Math.Abs(thrust - prevThrust) > Math.Max(2.0, Math.Abs(prevThrust) * 0.08)) jumps++;
+                    if (Math.Abs(mdot - prevMdot) > Math.Max(1.0, prevMdot * 0.08)) jumps++;
+                }
+                if (i > 0)
+                {
+                    minThrust = Math.Min(minThrust, thrust);
+                    maxThrust = Math.Max(maxThrust, thrust);
+                }
+                prevThrust = thrust;
+                prevMdot = mdot;
+            }
+
+            double seconds = (DateTime.UtcNow - t0).TotalSeconds;
+            Console.WriteLine("    {0} 步连续工况：耗时 {1:F2} s（每步 {2:F2} ms）｜推力区间 {3:F1}~{4:F1} kN",
+                Steps, seconds, seconds * 1000.0 / Steps, minThrust, maxThrust);
+
+            // ②同一工况在最后再算一遍：必须与第一次逐位相同。
+            OffDesignResult again = OffDesign.Solve(d, 0.0, 0.0, 0.55, 0.0, consts, 40, -1.0, 0.0, 1.0, 0, null);
+            double againThrust = again.Thrust / 1000.0;
+            Console.WriteLine("    同一点重算：{0:F6} kN 对 {1:F6} kN（第一次）", againThrust, firstThrust);
+            Expect("同一工况在 2000 步之后重算，结果逐位相同（没有跨点状态泄漏）",
+                Math.Abs(againThrust - firstThrust) < 1e-9 && Math.Abs(again.MdotAir - firstMdot) < 1e-9, true);
+
+            Expect("2000 步里没有 NaN/Inf", nan == 0, true);
+            Expect("2000 步里没有荒唐数", absurd == 0, true);
+            Expect("相邻两步之间没有荒唐跳变", jumps == 0, true);
         }
 
         /// <summary>
