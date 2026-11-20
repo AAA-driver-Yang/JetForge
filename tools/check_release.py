@@ -251,6 +251,56 @@ def check_ksp_version():
                  % (m.group(1), ver[0], ver[1], ver[2]))
 
 
+def check_doc_versions():
+    """玩家文档里写的兼容区间与主页，必须和两份元数据一致。
+
+    文档是手写的，元数据是脚本生成的 —— 手写的那份会漂。实测漂过一次：
+    `INSTALL.md` 写着「1.8.0 – 1.12.99（自检在 1.12.5 上）」，而 `.version` 与 netkan
+    早就统一到 1.12.0–1.12.99 / 本机 1.12.4。玩家照着文档去装 1.8.0，装不上会来问；
+    而这类错**编译不报、闸门不报、只有人读到才发现**。
+    """
+    p = os.path.join(GAMEDATA, "JetForge.version")
+    if not os.path.exists(p):
+        return
+    try:
+        vj = json.loads(read(p))
+    except Exception:
+        return
+
+    def trip(key):
+        d = vj.get(key) or {}
+        try:
+            return "%d.%d.%d" % (int(d.get("MAJOR", 0)), int(d.get("MINOR", 0)), int(d.get("PATCH", 0)))
+        except Exception:
+            return None
+
+    lo, hi = trip("KSP_VERSION_MIN"), trip("KSP_VERSION_MAX")
+    if not lo or not hi:
+        return
+    inst = os.path.join(ROOT, "INSTALL.md")
+    if os.path.exists(inst):
+        m = re.search(r"1\.[0-9]+\.[0-9]+\s*[–\-~]\s*1\.[0-9]+\.[0-9]+", read(inst))
+        if not m:
+            fail("INSTALL.md 里找不到 KSP 兼容区间（玩家第一个看的就是这张表）")
+        elif m.group(0).replace(" ", "").replace("~", "–").replace("-", "–") != (lo + "–" + hi):
+            fail("INSTALL.md 写的 KSP 区间是 %r，而 .version 是 %s – %s（两份对不上，玩家按哪份都可能错）"
+                 % (m.group(0), lo, hi))
+    else:
+        fail("缺 INSTALL.md")
+
+    url = (vj.get("URL") or "").rstrip("/")
+    if os.path.isdir(RELEASE):
+        for n in sorted(x for x in os.listdir(RELEASE) if x.endswith(".netkan")):
+            try:
+                meta = json.loads(read(os.path.join(RELEASE, n)))
+            except Exception:
+                continue
+            home = (meta.get("homepage") or "").rstrip("/")
+            if home and url and home.lower() != url.lower():
+                fail("%s 的 homepage（%s）与 .version 的 URL（%s）不是同一个仓库"
+                     % (n, home, url))
+
+
 def check_sources():
     for dp, dn, fn in os.walk(SOURCE):
         for f in fn:
@@ -268,7 +318,7 @@ def check_sources():
 # 包里该有什么：GameData/JetForge 全量（剪掉开发垃圾）+ 根目录四份文档 + 插件 DLL。
 # DLL 是特例：它只在 make_release.sh 第 4 步被拷进包，磁盘上没有 Plugins 目录，
 # 所以不能拿"盘上有"当标准——否则每次都会报"包里多出一个 DLL"。
-DOCS = ["README.md", "INSTALL.md", "LICENSE", "CHANGELOG.md"]
+DOCS = ["README.md", "INSTALL.md", "INSTALL.en.md", "LICENSE", "CHANGELOG.md"]
 PLUGIN = "GameData/JetForge/Plugins/JetForge.dll"
 JUNK_EXT = (".log", ".ppm", ".pyc", ".cs", ".pdb", ".bak", ".meta")
 JUNK_DIRS = ("__pycache__", "UserDesigns", "obj", "bin")
@@ -362,6 +412,7 @@ def main():
     check_ksp_version()
     check_dependencies()
     check_netkan_meta()
+    check_doc_versions()
     check_sources()
     if "--zip" in sys.argv:
         check_zip()

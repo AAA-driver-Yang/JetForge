@@ -50,7 +50,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT/GameData/JetForge/Plugins"
 cp -r GameData/JetForge/. "$OUT/GameData/JetForge/"
 cp KSP/bin/Release/JetForge.dll "$OUT/GameData/JetForge/Plugins/"
-cp README.md INSTALL.md LICENSE CHANGELOG.md "$OUT/"
+cp README.md INSTALL.md INSTALL.en.md LICENSE CHANGELOG.md "$OUT/"
 
 # 开发垃圾：日志、截图、玩家设计、Python 缓存，一律不许进包
 find "$OUT" -type f \( -name "*.log" -o -name "*.ppm" -o -name "*.pyc" \) -delete
