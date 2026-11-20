@@ -2618,6 +2618,27 @@ namespace JetForge.Diagnostics
             }
             catch (Exception e) { Log("加力点火异常: " + e); }
 
+            // ---- 空中再起动窗口：三条墙分开报，四档点火器的高度上限各不相同 ----
+            try
+            {
+                EngineDesignData re = LoadDesignFromGameDatabase();
+                ControlKind ctlNow = ControlSystem.Effective(re);
+                RelightResult w1 = Relight.Window(re, 3000.0, 0.90, 0.40);
+                RelightResult w2 = Relight.Window(re, 3000.0, 0.90, 0.06);
+                RelightResult w3 = Relight.Window(re, 22000.0, 0.90, 0.40);
+                Log(string.Format("再起动：3km 转速 40% {0}｜3km 转速 6% {1}｜22km 转速 40% {2}",
+                    w1.CanLight ? "能点" : "点不着", w2.CanLight ? "能点" : "点不着", w3.CanLight ? "能点" : "点不着"));
+                Log("  转速太低的理由：" + w2.Reason);
+                Log("  空气太稀的理由：" + w3.Reason);
+                Log(string.Format("  点火高度上限（Ma0.9）：机械 {0:F0} m｜液压 {1:F0} m｜模拟 {2:F0} m｜数字 {3:F0} m｜本机（{4}）自动再点火 {5}",
+                    Relight.CeilingMeters(re, 0.90, ControlKind.Mechanical),
+                    Relight.CeilingMeters(re, 0.90, ControlKind.Hydro),
+                    Relight.CeilingMeters(re, 0.90, ControlKind.Analog),
+                    Relight.CeilingMeters(re, 0.90, ControlKind.Fadec),
+                    ControlSystem.KindName(ctlNow), Relight.AutoRelight(ctlNow) ? "有" : "没有"));
+            }
+            catch (Exception e) { Log("再起动窗口异常: " + e); }
+
             // ---- 第四阶段①：设计缺陷在飞行中真的兑现了吗 ----
             try
             {

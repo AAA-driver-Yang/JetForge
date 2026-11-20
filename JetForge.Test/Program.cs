@@ -505,6 +505,10 @@ namespace JetForge.Test
             RunNozzleScheduleTierCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 103 段 高空再起动：转速太低带不动、太高会富油、空气太稀点不着 ==");
+            RunRelightCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -9713,6 +9717,77 @@ namespace JetForge.Test
             Expect("端到端：数字档的喷口不大于开环档", rf.A8Used <= rh.A8Used + 1e-9, true);
             Console.WriteLine("    两者相差 {0:P1}（满加力时本来就该接近：杆撑 1.36 倍，温度要 1.32 倍）",
                 rf.A8Used / Math.Max(rh.A8Used, 1e-9) - 1.0);
+        }
+
+        /// <summary>
+        /// 第 103 段：空中再起动的三条墙。
+        ///
+        /// 这一段守的是"熄火之后还有没有物理"，不是"某一台机能点多高"：
+        /// 1. 三条墙分开报，别把"转速不对"说成"空气太稀"；
+        /// 2. 点火器能力的阶梯（机械 45 → 数字 20 kPa）真的体现在能点的高度上；
+        /// 3. 风车转速随马赫上升——那是"空中点火的 N2 不是 0"的来源。
+        /// </summary>
+        private static void RunRelightCases()
+        {
+            Expect("门槛阶梯：无控与机械最高、液压次之、数字最低",
+                Math.Abs(Relight.MinPressureKPaOf(ControlKind.None) - 45.0) < 1e-9
+                && Math.Abs(Relight.MinPressureKPaOf(ControlKind.Mechanical) - 45.0) < 1e-9
+                && Relight.MinPressureKPaOf(ControlKind.Hydro) < Relight.MinPressureKPaOf(ControlKind.Mechanical) - 1.0
+                && Relight.MinPressureKPaOf(ControlKind.Analog) < Relight.MinPressureKPaOf(ControlKind.Hydro) - 1.0
+                && Relight.MinPressureKPaOf(ControlKind.Fadec) < Relight.MinPressureKPaOf(ControlKind.Analog) - 1.0, true);
+            Expect("只有数字机有自动再点火",
+                !Relight.AutoRelight(ControlKind.Mechanical) && !Relight.AutoRelight(ControlKind.Hydro)
+                && !Relight.AutoRelight(ControlKind.Analog) && Relight.AutoRelight(ControlKind.Fadec), true);
+
+            EngineDesignData rd = Presets.Build("RD-33");
+            ExpectTrue("RD-33 预设存在", rd != null);
+            if (rd == null) return;
+            // 预设的控制系统缺省是"无控"（那是油门直给油），拿来测再点火会读出"无控"；
+            // 真机上装进气道火系统的是液压/数字档，这里按液压档测。
+            rd.Control = ControlKind.Hydro;
+
+            // ① 转速太低：说"转速"，不许拿"空气稀"顶上。
+            RelightResult low = Relight.Window(rd, 3000.0, 0.9, 0.08);
+            Console.WriteLine("    3000 m/Ma0.9 转速 8%：{0}", low.Reason);
+            Expect("转速低于下限：不让点，且原因指向转速",
+                !low.CanLight && low.Reason.Contains("转速") && low.Reason.Contains("下限"), true);
+
+            // ② 转速太高：同样不让点，但理由完全不同（富油/超温）。
+            RelightResult high = Relight.Window(rd, 3000.0, 0.9, 0.85);
+            Console.WriteLine("    3000 m/Ma0.9 转速 85%：{0}", high.Reason);
+            Expect("转速高于上限：不让点，且原因指向上限",
+                !high.CanLight && high.Reason.Contains("上限") && !high.Reason.Contains("进气总压"), true);
+
+            // ③ 低空、窗口内：点得着。
+            RelightResult ok = Relight.Window(rd, 3000.0, 0.9, 0.40);
+            Console.WriteLine("    3000 m/Ma0.9 转速 40%：{0}", ok.Note);
+            Expect("低空窗口内：点得着，且没有理由", ok.CanLight && ok.InSpoolWindow && ok.Reason.Length == 0, true);
+
+            // ④ 高空同一转速：空气太稀，点不着，理由换成进气总压。
+            RelightResult thin = Relight.Window(rd, 22000.0, 0.9, 0.40);
+            Console.WriteLine("    22000 m/Ma0.9 转速 40%：{0}", thin.Reason);
+            Expect("高空：不让点，且原因指向进气总压",
+                !thin.CanLight && thin.Reason.Contains("进气总压"), true);
+
+            // ⑤ 点火器越好，能点的高度越高：机械 < 液压 < 模拟 < 数字。
+            double cMech = Relight.CeilingMeters(rd, 0.9, ControlKind.Mechanical);
+            double cHyd = Relight.CeilingMeters(rd, 0.9, ControlKind.Hydro);
+            double cAna = Relight.CeilingMeters(rd, 0.9, ControlKind.Analog);
+            double cFad = Relight.CeilingMeters(rd, 0.9, ControlKind.Fadec);
+            Console.WriteLine("    再点火高度上限（Ma0.9）：机械 {0:F0} m｜液压 {1:F0} m｜模拟 {2:F0} m｜数字 {3:F0} m",
+                cMech, cHyd, cAna, cFad);
+            Expect("点火器越好，能点的高度越高",
+                cMech < cHyd - 100.0 && cHyd < cAna - 100.0 && cAna < cFad - 100.0, true);
+
+            // ⑥ 风车转速随马赫上升：这就是"空中点火的 N2 不是 0"。
+            RelightResult slow = Relight.Window(rd, 6000.0, 0.3, -1.0);
+            RelightResult fast = Relight.Window(rd, 6000.0, 0.9, -1.0);
+            Console.WriteLine("    风车转速：Ma0.3 {0:F0}%｜Ma0.9 {1:F0}%（传 -1 就用风车转速当当前转速）",
+                slow.WindmillSpool * 100.0, fast.WindmillSpool * 100.0);
+            Expect("传 -1 时当前转速就是风车转速",
+                Math.Abs(slow.Spool - slow.WindmillSpool) < 1e-12, true);
+            Expect("风车转速随马赫上升", fast.WindmillSpool > slow.WindmillSpool + 1e-6, true);
+            ExpectTrue("读数里写了窗口范围", slow.Note.Contains("窗口"));
         }
     }
 }

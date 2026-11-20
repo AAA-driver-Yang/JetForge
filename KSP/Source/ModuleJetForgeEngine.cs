@@ -199,6 +199,12 @@ namespace JetForge.KSP
         /// </summary>
         private bool _idleStarved;
 
+        // 空中再起动的三根小账：现在是不是被窗口挡住了、挡的理由是什么（变了才喊一次），
+        // 以及数字机自动再点火攒到哪一帧。
+        private bool _relightBlocked;
+        private string _relightReason = "";
+        private int _relightFrame;
+
         // 惰转让残余推力跟着转子一起溜：火没了，能吹出来的就只剩转子储的那点动能，
         // 所以 F ∝ ω²（见 Core/CoastThrust.cs）。这里只记住"熄火那一刻"的起点，
         // 之后每一帧按当时的转速比例折——推力表与转速表从此说的是同一件事。
@@ -1342,6 +1348,53 @@ namespace JetForge.KSP
             // 于是"什么都不装也能飞"。物理上没有进气就没有质量流，烧不出推力——这条不是判据，是边界条件。
             bool noIntakeNow = IntakeMissingNow();
             bool flameoutNow = flameout || idleStarvedNow || noIntakeNow;
+
+            // ---- 空中再起动窗口（§179） ----
+            //
+            // 熄火之后"按一下就能着"是原版的行为，真机不是这样：
+            // 转速太低带不动、太高会富油超温、空气太稀点火器打不着。
+            // 这里只做两件事，都不替玩家做决定：
+            //   ① 点火窗口之外，把火重新判灭并说清楚为什么（不再"啪一下着了"）；
+            //   ② 数字机有自动再点火：熄火后自己重试，窗口内隔一小会儿恢复。
+            // 机械/液压/模拟档没有 ②——真机上它们也没有，得飞行员自己按。
+            if (vessel != null && !vessel.LandedOrSplashed && Design != null && EngineIgnited && flameoutNow)
+            {
+                ControlKind ctlNow = JetForge.Core.ControlSystem.Effective(Design);
+                JetForge.Core.RelightResult rel = JetForge.Core.Relight.Window(Design, alt, mach, -1.0);
+                if (!rel.CanLight)
+                {
+                    // 窗口外：火判灭，理由只在状态变了的时候说一次。
+                    if (!_relightBlocked || _relightReason != rel.Reason)
+                    {
+                        _relightBlocked = true;
+                        _relightReason = rel.Reason;
+                        SetState("点不着：" + rel.Reason);
+                    }
+                    flameout = true;
+                    flameoutNow = true;
+                }
+                else if (_relightBlocked)
+                {
+                    _relightBlocked = false;
+                    _relightReason = "";
+                    SetState("转速与进气回到再点火窗口里，可以重新点火");
+                }
+
+                if (JetForge.Core.Relight.AutoRelight(ctlNow) && rel.CanLight && flameout)
+                {
+                    if (_relightFrame <= 0) _relightFrame = Time.frameCount + 90;
+                    else if (Time.frameCount >= _relightFrame)
+                    {
+                        _relightFrame = 0;
+                        flameout = false;
+                        flameoutNow = false;
+                        SetState("数字控制自动再点火：转速 " + (rel.Spool * 100.0).ToString("F0")
+                                 + "%、进气 " + rel.FacePressureKPa.ToString("F1") + " kPa 都在窗口里");
+                    }
+                }
+                else _relightFrame = 0;
+            }
+            else _relightFrame = 0;
 
             // ---- 油量控制：杆位不是转速，是油量 ----
             //

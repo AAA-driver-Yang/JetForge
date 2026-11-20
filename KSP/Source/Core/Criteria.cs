@@ -672,6 +672,38 @@ namespace JetForge.Core
             return o;
         }
 
+        /// <summary>
+        /// 空中再起动：熄火之后"还点得着吗"。
+        ///
+        /// 这一条只报一个工况（11 km/Ma0.9，典型巡航高度），因为再点火窗口的本质是
+        /// "能点的高度上限"——报上限比报某个高度的状态更能说明问题。
+        /// 门槛来自 <see cref="Relight"/>，与飞行时的判定是同一个函数：
+        /// 判据说点不着，飞的时候按一下也确实点不着，不会两套话。
+        /// </summary>
+        public static List<Finding> CheckRelight(EngineDesignData d)
+        {
+            List<Finding> o = new List<Finding>();
+            if (d == null) return o;
+            ControlKind ctl = ControlSystem.Effective(d);
+            double ceiling = Relight.CeilingMeters(d, 0.9, ctl);
+            RelightResult atCruise = Relight.Window(d, 11000.0, 0.9, -1.0);
+            if (atCruise.CanLight)
+            {
+                o.Add(new Finding("start.relight", Level.Ok,
+                    string.Format("空中再起动：11 km/Ma0.9 熄火后点得着（风车转速 {0:F0}%，进气总压 {1:F1} kPa，门槛 {2:F0}）。"
+                        + "这一档的点火高度上限约 {3:F0} m",
+                        atCruise.WindmillSpool * 100.0, atCruise.FacePressureKPa, atCruise.MinPressureKPa, ceiling)));
+            }
+            else
+            {
+                o.Add(new Finding("start.relight", Level.Warn,
+                    string.Format("空中再起动：11 km/Ma0.9 熄火后点不着——{0}。这一档的点火高度上限约 {1:F0} m，"
+                        + "高过它熄火就只能滑翔到下面去再点",
+                        atCruise.Reason, ceiling)));
+            }
+            return o;
+        }
+
         /// <summary>自持：把「涡轮能不能带动压气机」翻译成玩家能看懂的一句话。</summary>
         public static List<Finding> CheckSustain(ResultView v)
         {
@@ -1032,6 +1064,7 @@ namespace JetForge.Core
             rep.AddRange(CheckCompressorKind(design));
             rep.AddRange(CheckIntake(design));
             rep.AddRange(CheckAfterburnerLight(design));
+            rep.AddRange(CheckRelight(design));
 
             if (!v.Ok) return rep;
 
