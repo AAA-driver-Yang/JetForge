@@ -248,7 +248,7 @@ namespace JetForge.UI
         private void DrawWindow(int id)
         {
             GUILayout.BeginHorizontal();
-            GUILayout.Label(Loc.T("油门", "Throttle"), GUILayout.Width(40f));
+            GUILayout.Label(Loc.T("油门", "Thr"), GUILayout.Width(40f));
             float t = GUILayout.HorizontalSlider(_throttle, 0f, 1f, GUILayout.Width(220f));
             GUILayout.Label(string.Format("{0:P0}", _throttle), GUILayout.Width(48f));
             if (Math.Abs(t - _throttle) > 0.005f)
@@ -259,21 +259,21 @@ namespace JetForge.UI
 
             if (_design.Afterburner != null && _design.Afterburner.Enabled)
             {
-                bool ab = GUILayout.Toggle(_ab, Loc.T("开加力", "Afterburner"), GUILayout.Width(72f));
+                bool ab = GUILayout.Toggle(_ab, Loc.T("开加力", "Afterburn"), GUILayout.Width(72f));
                 if (ab != _ab) { _ab = ab; Invalidate(); }
             }
 
-            GUILayout.Label(Loc.T("高度上限", "Altitude ceiling"), GUILayout.Width(60f));
+            GUILayout.Label(Loc.T("高度上限", "Alt cap"), GUILayout.Width(60f));
             double am = SliderRange("alt", _altMax / 1000.0, 5.0, 40.0);
             if (Math.Abs(am - _altMax / 1000.0) > 1e-6) { _altMax = am * 1000.0; Invalidate(); }
             GUILayout.Label(string.Format("{0:F0} km", _altMax / 1000.0), GUILayout.Width(52f));
 
-            GUILayout.Label(Loc.T("速度上限", "Speed ceiling"), GUILayout.Width(60f));
+            GUILayout.Label(Loc.T("速度上限", "Spd cap"), GUILayout.Width(60f));
             double mm = SliderRange("mach", _machMax, 0.8, 5.0);
             if (Math.Abs(mm - _machMax) > 1e-6) { _machMax = mm; Invalidate(); }
             GUILayout.Label(string.Format("Ma {0:F1}", _machMax), GUILayout.Width(54f));
 
-            if (GUILayout.Button(Loc.T("重算", "Recompute"), GUILayout.Width(56f))) Invalidate();
+            if (GUILayout.Button(Loc.T("重算", "Redo"), GUILayout.Width(56f))) Invalidate();
             GUILayout.FlexibleSpace();
             if (GUILayout.Button(Loc.T("关闭", "Close"), GUILayout.Width(56f))) _visible = false;
             GUILayout.EndHorizontal();
@@ -292,7 +292,7 @@ namespace JetForge.UI
             DrawMap();
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label(Loc.T("颜色：", "Colour:"), GUILayout.Width(42f));
+            GUILayout.Label(Loc.T("颜色：", "Colour"), GUILayout.Width(42f));
             GUILayout.Label(string.Format(Loc.T("0 kN（蓝）→ {0:F1} kN（红）", "0 kN (blue) -> {0:F1} kN (red)"), _hi / 1000.0));
             GUILayout.FlexibleSpace();
             GUILayout.Label(_builtAb ? Loc.T("加力档", "Afterburner") : Loc.T("干态", "Dry"));

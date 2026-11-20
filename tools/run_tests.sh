@@ -139,6 +139,16 @@ else
   echo "$BTN_OUT" | head -10
   bad "有按钮文案英文太长，会挤爆窗口"
 fi
+# 固定宽度控件里的英文：中文一个字 13 px、英文一个字母 6.6 px，
+# `Loc.T("高度剖面","Altitude profile")` 配 Width(80f) 时中文放得下、英文放不下——
+# 排版按中文算的，只有英文玩家被裁（§243）。
+FIT_OUT=$(python tools/check_label_fit.py 2>&1)
+if [ $? -eq 0 ]; then
+  ok "$(echo "$FIT_OUT" | head -1 | sed 's/^OK   //')"
+else
+  echo "$FIT_OUT" | head -10
+  bad "有英文文案在固定宽度控件里放不下（会显示不全）"
+fi
 # 随包文件里的开发笔记：`GameData/JetForge/**` 会被原样打包发出去，里面的 cfg 注释
 # 与随包 README 都是"货架上的东西"。开发期的"暂时用占位模型""下一步再生成外形"
 # 会跟着 zip 走，过几个月连自己都分不清哪句是现状（§242）。

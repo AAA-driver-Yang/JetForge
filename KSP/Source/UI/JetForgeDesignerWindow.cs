@@ -267,7 +267,7 @@ namespace JetForge.UI
                 SwitchMode(true);
             GUILayout.Label(_useSimple
                 ? Loc.T("只填目标：涵道比 / 增压比 / 燃烧室温度 / 排气温度 / 直径", "Targets only: bypass ratio / overall pressure ratio / burner exit temperature / exhaust temperature / diameter")
-                : Loc.T("填几何：级数 / 叶尖直径 / 轴连接，性能由能量平衡涌现", "Geometry only: stages / tip diameters / shaft links; performance falls out of the energy balance"), GUILayout.Width(520f));
+                : Loc.T("填几何：级数 / 叶尖直径 / 轴连接，性能由能量平衡涌现", "Geometry only: stages, tips, shaft links; performance is emergent"), GUILayout.Width(520f));
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
@@ -718,8 +718,8 @@ namespace JetForge.UI
             if (c.Stages <= 0) return;
             c.SyncStages();
             GUILayout.BeginHorizontal();
-            _showStages = GUILayout.Toggle(_showStages, Loc.T("  逐级编辑", "  Per-stage edit"), GUILayout.Width(90f));
-            if (GUILayout.Button(Loc.T("按收敛填满", "Fill with contraction"), GUILayout.Width(90f)))
+            _showStages = GUILayout.Toggle(_showStages, Loc.T("  逐级编辑", "  Stages"), GUILayout.Width(90f));
+            if (GUILayout.Button(Loc.T("按收敛填满", "Fill inward"), GUILayout.Width(90f)))
             {
                 // 轴流：叶尖从大到小（0.72 倍收口）；离心：一级一个叶轮，几乎不收。
                 double taper = c.Kind == CompressorKind.Centrifugal ? 0.94 : 0.72;
@@ -784,8 +784,8 @@ namespace JetForge.UI
             if (t.Stages <= 0) return;
             t.SyncStages();
             GUILayout.BeginHorizontal();
-            _showStages = GUILayout.Toggle(_showStages, Loc.T("  逐级编辑", "  Per-stage edit"), GUILayout.Width(90f));
-            if (GUILayout.Button(Loc.T("按外扩填满", "Fill with expansion"), GUILayout.Width(90f)))
+            _showStages = GUILayout.Toggle(_showStages, Loc.T("  逐级编辑", "  Stages"), GUILayout.Width(90f));
+            if (GUILayout.Button(Loc.T("按外扩填满", "Fill outward"), GUILayout.Width(90f)))
             {
                 for (int i = 0; i < t.Stages; i++)
                 {
@@ -959,7 +959,7 @@ namespace JetForge.UI
                             + Loc.T("（A 守恒解／B 经验式／C 真机标定／D 游戏近似）", "(A conservation-based / B empirical / C calibrated to real engines / D game approximation)"));
             if (Selector(Loc.T("喷管", "Nozzle"), ref _edit.Nozzle, NozzleNames)) { }
             GUILayout.BeginHorizontal();
-            bool vec = GUILayout.Toggle(_edit.ThrustVectoring, Loc.T(" 矢量喷口", " Vectoring nozzle"), GUILayout.Width(110f));
+            bool vec = GUILayout.Toggle(_edit.ThrustVectoring, Loc.T(" 矢量喷口", " Vector nozzle"), GUILayout.Width(110f));
             if (vec != _edit.ThrustVectoring) _edit.ThrustVectoring = vec;
             GUILayout.Label(_edit.Nozzle == NozzleKind.Converging
                 ? Loc.T("<color=#ffcc44>收敛喷管没有可动段，偏不了</color>", "<color=#ffcc44>A convergent nozzle has no moving section — it cannot vector</color>")
@@ -971,7 +971,7 @@ namespace JetForge.UI
                 // 三个方向的开关：偏航那一轴最容易被 SAS 噪声带得发抖，
                 // 关掉它喷口就只做俯仰。装在轴线上时滚转本来就没有力臂，开关留着但会写明。
                 GUILayout.BeginHorizontal();
-                GUILayout.Label(Loc.T("  跟着偏的轴", "  Axes to follow"), GUILayout.Width(96f));
+                GUILayout.Label(Loc.T("  跟着偏的轴", "  Axes"), GUILayout.Width(96f));
                 bool vp = GUILayout.Toggle(_edit.VectorPitch, Loc.T(" 俯仰", " Pitch"), GUILayout.Width(70f));
                 if (vp != _edit.VectorPitch) _edit.VectorPitch = vp;
                 bool vy = GUILayout.Toggle(_edit.VectorYaw, Loc.T(" 偏航", " Yaw"), GUILayout.Width(70f));
@@ -1217,7 +1217,7 @@ namespace JetForge.UI
             GUILayout.Label(Loc.T("已经改跑偏、或者老存档里两台不一样的，用这个点名覆盖。", "For engines that drifted, or old saves where the two differ: force this one onto them."), GUILayout.ExpandWidth(false));
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(Loc.T("热力图（独立窗口）", "Heat map (separate window)"), GUILayout.Width(160f)))
+            if (GUILayout.Button(Loc.T("热力图（独立窗口）", "Heat map (window)"), GUILayout.Width(160f)))
             {
                 // 用草稿而不是已提交的设计：滑杆一动就能重算，不必先"构建网格"。
                 // 图里每一格都是一次真实解算，所以它和飞行中看到的数是同一套口径。

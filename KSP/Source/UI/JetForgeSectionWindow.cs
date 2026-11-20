@@ -152,7 +152,7 @@ namespace JetForge.UI
             // ---- 镜像 ----
             GUILayout.Space(2f);
             GUILayout.BeginHorizontal();
-            GUILayout.Label(Loc.T("镜像：", "Mirror:"), GUILayout.Width(42f));
+            GUILayout.Label(Loc.T("镜像：", "Mirror"), GUILayout.Width(42f));
             if (!sec.HasPolygon)
             {
                 // 参数化形状（圆/椭圆/超椭圆）本来就上下左右对称，镜像它等于什么都没做。
@@ -164,13 +164,13 @@ namespace JetForge.UI
                 // 以前是按钮直接对顶点取反，按完第一个再按第二个，第一个的效果会被"翻转 + 旋转"
                 // 悄悄顶掉（玩家说"两个按钮叠在一起"）。现在两个开关都以同一份基准轮廓为起点，
                 // 四种组合（都不翻 / 只上下 / 只左右 / 都翻）各自确定，互不干扰。
-                bool mx = GUILayout.Toggle(sec.MirrorXOn, Loc.T(" X 轴（上下翻）", " X axis (flip up-down)"), GUILayout.Width(126f));
+                bool mx = GUILayout.Toggle(sec.MirrorXOn, Loc.T(" X 轴（上下翻）", " X axis (flip UD)"), GUILayout.Width(126f));
                 if (mx != sec.MirrorXOn)
                 {
                     sec.SetMirror(mx, sec.MirrorYOn);
                     Apply(mx ? Loc.T("已上下翻", "Flipped up-down") : Loc.T("已取消上下翻", "Up-down flip cancelled"));
                 }
-                bool my = GUILayout.Toggle(sec.MirrorYOn, Loc.T(" Y 轴（左右翻）", " Y axis (flip left-right)"), GUILayout.Width(126f));
+                bool my = GUILayout.Toggle(sec.MirrorYOn, Loc.T(" Y 轴（左右翻）", " Y axis (flip LR)"), GUILayout.Width(126f));
                 if (my != sec.MirrorYOn)
                 {
                     sec.SetMirror(sec.MirrorXOn, my);
@@ -199,7 +199,7 @@ namespace JetForge.UI
             GUILayout.BeginHorizontal();
             if (!sec.HasPolygon)
             {
-                if (GUILayout.Button(Loc.T("转为自由多边形", "Convert to free polygon"), GUILayout.Width(140f)))
+                if (GUILayout.Button(Loc.T("转为自由多边形", "Free polygon"), GUILayout.Width(140f)))
                 {
                     sec.Polygon = sec.ToPolygon(24);
                     _view.MarkDirty();
@@ -227,7 +227,7 @@ namespace JetForge.UI
                         Changed();
                     }
                 }
-                if (GUILayout.Button(Loc.T("退回参数化", "Back to parametric"), GUILayout.Width(96f)))
+                if (GUILayout.Button(Loc.T("退回参数化", "To parametric"), GUILayout.Width(96f)))
                 {
                     sec.Polygon = null;
                     _view.Vertex = -1;

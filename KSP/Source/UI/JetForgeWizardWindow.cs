@@ -150,7 +150,7 @@ namespace JetForge.UI
 
             GUILayout.Space(2f);
             GUILayout.BeginHorizontal();
-            GUILayout.Label(Loc.T("加力：", "Afterburner:"), GUILayout.Width(50f));
+            GUILayout.Label(Loc.T("加力：", "AB:"), GUILayout.Width(50f));
             if (Button(Loc.T("按用途", "By role"), _abOverride == null)) SetAb(null);
             if (Button(Loc.T("开", "On"), _abOverride == true)) SetAb(true);
             if (Button(Loc.T("关", "Off"), _abOverride == false)) SetAb(false);

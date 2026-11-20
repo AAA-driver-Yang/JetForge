@@ -110,10 +110,10 @@ namespace JetForge.UI
             GUILayout.Label(Loc.T("这里的每一格都是正式求解的结果，和飞行中用同一套公式，只是把高度、速度、油门换着参数跑一遍。", "Every cell here is a real solve - the same equations in flight, just swept over altitude, speed and throttle."));
 
             GUILayout.BeginHorizontal();
-            if (GUILayout.Toggle(_view == View.Point, Loc.T("单点", "Single point"), GUI.skin.button, GUILayout.Width(70f))) _view = View.Point;
-            if (GUILayout.Toggle(_view == View.Throttle, Loc.T("油门线", "Throttle sweep"), GUI.skin.button, GUILayout.Width(70f))) _view = View.Throttle;
-            if (GUILayout.Toggle(_view == View.Altitude, Loc.T("高度剖面", "Altitude profile"), GUI.skin.button, GUILayout.Width(80f))) _view = View.Altitude;
-            if (GUILayout.Toggle(_view == View.Mach, Loc.T("马赫剖面", "Mach profile"), GUI.skin.button, GUILayout.Width(80f))) _view = View.Mach;
+            if (GUILayout.Toggle(_view == View.Point, Loc.T("单点", "Single"), GUI.skin.button, GUILayout.Width(70f))) _view = View.Point;
+            if (GUILayout.Toggle(_view == View.Throttle, Loc.T("油门线", "Throttle"), GUI.skin.button, GUILayout.Width(70f))) _view = View.Throttle;
+            if (GUILayout.Toggle(_view == View.Altitude, Loc.T("高度剖面", "Altitude"), GUI.skin.button, GUILayout.Width(80f))) _view = View.Altitude;
+            if (GUILayout.Toggle(_view == View.Mach, Loc.T("马赫剖面", "Mach"), GUI.skin.button, GUILayout.Width(80f))) _view = View.Mach;
             GUILayout.EndHorizontal();
 
             if (_view == View.Point)

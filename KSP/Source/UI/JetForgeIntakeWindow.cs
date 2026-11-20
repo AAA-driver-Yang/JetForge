@@ -124,14 +124,14 @@ namespace JetForge.UI
                 GUILayout.BeginHorizontal();
                 if (GUILayout.Button(_view.TopView ? Loc.T("看侧视", "Side view") : Loc.T("看俯视", "Top view"), GUILayout.Width(78f)))
                     _view.TopView = !_view.TopView;
-                if (GUILayout.Button(Loc.T("加截面", "Add section"), GUILayout.Width(66f))) AddSection(prof);
+                if (GUILayout.Button(Loc.T("加截面", "Add"), GUILayout.Width(66f))) AddSection(prof);
                 bool canDelete = prof.Sections.Count > IntakeProfile.MinSections;
-                if (GUILayout.Button(Loc.T("删截面", "Delete section"), GUILayout.Width(66f)) && canDelete)
+                if (GUILayout.Button(Loc.T("删截面", "Delete"), GUILayout.Width(66f)) && canDelete)
                 {
                     DeleteSection(prof);
                     SyncProfile(prof);
                 }
-                if (GUILayout.Button(Loc.T("重置型线", "Reset profile"), GUILayout.Width(76f)))
+                if (GUILayout.Button(Loc.T("重置型线", "Reset"), GUILayout.Width(76f)))
                 {
                     _edit.Shape = IntakeProfile.Default(Math.Max(_editLength, 0.4), CaptureBase());
                     prof = _edit.Shape;
@@ -315,7 +315,7 @@ namespace JetForge.UI
                 _edit = _target.Spec != null ? _target.Spec.Clone() : new IntakeSpec();
                 _status = Loc.T("已还原", "Reverted");
             }
-            if (GUILayout.Button(Loc.T("同款一起改", "Change the whole model"), GUILayout.Width(110f)))
+            if (GUILayout.Button(Loc.T("同款一起改", "Sync same type"), GUILayout.Width(110f)))
             {
                 ApplyToSameModel();
                 _status = Loc.T("同款进气道已一起改", "Every intake of this model was changed too");

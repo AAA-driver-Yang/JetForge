@@ -99,13 +99,13 @@ namespace JetForge.UI
                 _view.Refit();   // 换视角就得重新算量程，否则还是上一个视角的框
             }
             if (GUILayout.Button("◀", GUILayout.Width(28f))) Select(sel - 1);
-            GUILayout.Label(string.Format(Loc.T("截面 {0}/{1}", "Section {0}/{1}"), sel + 1, n), GUILayout.Width(76f));
+            GUILayout.Label(string.Format(Loc.T("截面 {0}/{1}", "Sec {0}/{1}"), sel + 1, n), GUILayout.Width(76f));
             if (GUILayout.Button("▶", GUILayout.Width(28f))) Select(sel + 1);
             if (GUILayout.Button(Loc.T("+ 截面", "+ Section"), GUILayout.Width(64f))) AddSection();
             if (GUILayout.Button(Loc.T("− 截面", "- Section"), GUILayout.Width(64f))) DeleteSection();
-            if (GUILayout.Button(Loc.T("重置型线", "Reset profile"), GUILayout.Width(76f))) ResetProfile();
+            if (GUILayout.Button(Loc.T("重置型线", "Reset"), GUILayout.Width(76f))) ResetProfile();
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button(Loc.T("编辑这个截面的轮廓…", "Edit this section's outline..."), GUILayout.Width(160f)))
+            if (GUILayout.Button(Loc.T("编辑这个截面的轮廓…", "Edit this outline..."), GUILayout.Width(160f)))
             {
                 JetForgeProfileWindow self = this;
                 JetForgeSectionWindow.Open(_prof, sel,
@@ -126,7 +126,7 @@ namespace JetForge.UI
             GUILayout.BeginHorizontal();
             GUILayout.Label(string.Format(Loc.T("这段：宽 {0:F3} × 高 {1:F3} m｜中心 {2:F3}, {3:F3}\n轴向 {4:F3} m", "This section: {0:F3} wide x {1:F3} m high | centre {2:F3}, {3:F3}\naxial {4:F3} m"),
                 sec.Width, sec.Height, sec.OffsetZ, sec.OffsetY, sec.X), GUILayout.ExpandWidth(true));
-            if (GUILayout.Button(Loc.T("让这段等于上一段", "Match the previous section"), GUILayout.Width(150f)) && sel > 0)
+            if (GUILayout.Button(Loc.T("让这段等于上一段", "Copy previous"), GUILayout.Width(150f)) && sel > 0)
             {
                 IntakeSection prev = _prof.Sections[sel - 1];
                 sec.Width = prev.Width; sec.Height = prev.Height;
