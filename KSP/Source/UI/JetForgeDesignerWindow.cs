@@ -387,9 +387,9 @@ namespace JetForge.UI
                 }
             }
             GUILayout.EndHorizontal();
-            GUILayout.Label("机匣 / 外形 → 总体页｜风扇 → 风扇页｜压气机 → 压气机页｜"
-                + "燃烧室 → 燃烧室页｜涡轮 → 涡轮页｜加力 → 加力页｜喷管与排气锥 → 读数页（喷管型式在那儿）");
-            GUILayout.Label("  进气道是独立零件：装在发动机前面，用零件自己的面板改。没装就按机匣口径兜底。");
+            GUILayout.Label("点这里的部件会跳到对应的页：风扇→风扇页，压气机→压气机页，燃烧室→燃烧室页，涡轮→涡轮页，加力→加力页。");
+            GUILayout.Label("机匣与外形在总体页改；喷管型式与排气锥在读数页。");
+            GUILayout.Label("进气道不在这里：它是独立零件，装在前面用零件自己的面板改。没装就按机匣口径算。");
         }
 
         private void Apply(bool rebuildGrid)
@@ -538,8 +538,8 @@ namespace JetForge.UI
                 GUILayout.Label("  ⚠ " + _edit.TechName + " 造不出「" + JetForge.Core.ControlSystem.KindName(_edit.Control)
                     + "」，实际按「" + JetForge.Core.ControlSystem.KindName(eraMax) + "」跑。");
             }
-            GUILayout.Label("  无控：油门就是油量，超温、超转、喘振全靠飞行员自己躲。" +
-                            "有控：限温、限转、加速度限幅；数字的还会在喘振裕度见底时压住油门。");
+            GUILayout.Label("  无控：油门给多少油就烧多少，超温、超转、喘振要飞行员自己看着躲。");
+            GUILayout.Label("  有控：限温、限转、加减速限幅；数字式的还会在喘振裕度见底时替你压油门。");
 
             // 细节等级：只影响外形，不参与气动。低档一台叶片都不加（省三角），
             // 高档连静子、法兰、附件机匣都画出来——同一台机器摆二十个时，这笔三角数是要算的。
