@@ -50,6 +50,9 @@ namespace JetForge.Diagnostics
             Log("—— " + title + " ——");
         }
 
+        /// <summary>把 bool 写成中文：日志是给人看的，True/False 是给编译器看的。</summary>
+        static string YN(bool v) { return v ? "对" : "不对"; }
+
         void Log(string s)
         {
             Debug.Log("[JetForge.SelfTest] " + s);
@@ -342,7 +345,7 @@ namespace JetForge.Diagnostics
                         ax.Intake.CaptureDiameter = 0.80;
                         int strutAxial = JetForgeMeshBuilder.SubmeshTriangles(
                             JetForgeMeshBuilder.BuildIntake(ax.Intake, 0.60, 1.2), JetForgeMeshBuilder.SubCasing);
-                        Log(string.Format("  支撑支板：锥体支板 {0} 三角｜轴对称支板 {1} 三角｜只给中心体 True",
+                        Log(string.Format("  支撑支板：锥体支板 {0} 三角｜轴对称支板 {1} 三角｜只给中心体：对",
                             aStrut, strutAxial));
                     }
                     Log("  " + JetForgeMeshBuilder.DescribeMaterials(null));
@@ -463,7 +466,7 @@ namespace JetForge.Diagnostics
                     int tri40 = JetForgeMeshBuilder.Build(bc).triangles.Length / 3;
                     Log(string.Format("  叶片密度：自动 {0} 片（{1} 三角）｜手动 12 片（{2}）｜手动 40 片（{3}）｜{4}",
                         auto, triAuto, tri12, tri40,
-                        (bc.Fan.BladeCount == 40 && JetForgeMeshBuilder.BladesOf(bc) == 40) ? "手动可压过自动 = True" : "手动可压过自动 = False"));
+                        (bc.Fan.BladeCount == 40 && JetForgeMeshBuilder.BladesOf(bc) == 40) ? "手动能压过自动：对" : "手动能压过自动：不对"));
 
                     // ---- 羽流直径：干态跟外涵出口、加力跟核心机出口 ----
                     // 第五阶段起羽流只走 Waterfall，自绘那套已删；先确认硬依赖在不在。
@@ -519,7 +522,7 @@ namespace JetForge.Diagnostics
                         float hbWet = JetForgeMeshBuilder.PlumeRadius(hbD, true);
                         Log(string.Format("  高涵道对照（扇径 {0:F2} m）：干态 {1:F3} m｜加力 {2:F3} m｜{3}",
                             hbD.Fan.Diameter, hbDry, hbWet,
-                            hbDry > hbWet * 1.05f ? "干态确实比核心粗 = True" : "干态比核心粗 = False"));
+                            hbDry > hbWet * 1.05f ? "干态确实比核心粗：对" : "干态比核心粗：不对"));
 
                         // 火色跟排气温度：低温偏黄、高温偏蓝紫，亮度跟推力。
                         // 主菜单里 FX 还没建、写不进材质，但颜色是纯算术，可以先把它钉住。
@@ -1445,8 +1448,8 @@ namespace JetForge.Diagnostics
                 three.Ipt.Stages = 1; three.Ipt.TipDiameter = 0.70; three.Ipt.Shaft = 2;
                 three.Lpt.Stages = 3; three.Lpt.Shaft = 1;
                 CycleResult rt = Cycle.SolveDesignPoint(three);
-                Log(string.Format("三轴设计点 ok={0} OPR={1:F2} 推力={2:F1} kN 错误 {3} 条",
-                    rt.Ok, rt.Opr, rt.Thrust / 1000.0, rt.Errors.Count));
+                Log(string.Format("三轴设计点：成立 {0}，总压比 {1:F2}，推力 {2:F1} kN，错误 {3} 条",
+                    YN(rt.Ok), rt.Opr, rt.Thrust / 1000.0, rt.Errors.Count));
                 if (rt.Ok)
                 {
                     DesignConstants c3 = OffDesign.DeriveDesignConstants(three);
@@ -1467,7 +1470,7 @@ namespace JetForge.Diagnostics
                         DesignConstants cw = OffDesign.DeriveDesignConstants(weak);
                         foreach (double thr in new[] { 1.0, 0.5, 0.2 })
                             if (OffDesign.Solve(weak, 0.0, 0.0, thr, 0.0, cw).LimitSpool == 2) flagged = true;
-                        Log("  弱 IPT（psi=0.45）：标出轴 2 带不动 = " + flagged);
+                        Log("  弱中压涡轮（载荷系数 0.45）：判据标出轴 2 带不动：" + (flagged ? "是" : "不是"));
                     }
                     else Log("  弱 IPT：设计点就报错 → " + (rw.Errors.Count > 0 ? rw.Errors[0] : ""));
                 }
@@ -1505,8 +1508,8 @@ namespace JetForge.Diagnostics
                 double me = ve / Math.Max(Gas.SoundSpeed(te), 1.0);
                 PlumeMath.PlumeSpec ps = PlumeMath.Compute(exitR, ve, dp2.T5, me, 1.0, false);
                 Log(string.Format("尾焰干态：{0}", ps.Note));
-                Log(string.Format("  喷口半径 {0:F3} m  长 {1:F2} m  尾端 {2:F3} m  颜色 ({3:F2},{4:F2},{5:F2}) A={6:F2} 可见={7}",
-                    exitR, ps.Length, ps.RadiusEnd, ps.R, ps.G, ps.B, ps.A, ps.Visible));
+                Log(string.Format("  喷口半径 {0:F3} m  长 {1:F2} m  尾端 {2:F3} m  颜色 ({3:F2},{4:F2},{5:F2}) A={6:F2} 可见：{7}",
+                    exitR, ps.Length, ps.RadiusEnd, ps.R, ps.G, ps.B, ps.A, YN(ps.Visible)));
                 PlumeMath.PlumeSpec pa = PlumeMath.Compute(exitR, ve * 1.12, dp2.T5 + 350.0, me * 1.2, 1.0, true);
                 Log(string.Format("尾焰加力：长 {0:F2} m 颜色 ({1:F2},{2:F2},{3:F2}) A={4:F2}",
                     pa.Length, pa.R, pa.G, pa.B, pa.A));
@@ -1553,7 +1556,7 @@ namespace JetForge.Diagnostics
                 DesignConstants bd = OffDesign.DeriveDesignConstants(bad);
                 OffDesignResult bo = OffDesign.Solve(bad, 0.0, 0.0, 1.0, 0.0, bd);
                 string line = bo.Errors.Count > 0 ? bo.Errors[0] : "（空）";
-                Log(string.Format("坏设计（LPT 1 级 psi0.25）：ok={0} 状态句=\"{1}\"", bo.Ok, line));
+                Log(string.Format("坏设计（低压涡轮只给 1 级、载荷系数 0.25）：成立 {0}，状态句=\"{1}\"", YN(bo.Ok), line));
             }
             catch (Exception e) { Log("坏设计异常: " + e); }
             yield return null;
@@ -1665,8 +1668,8 @@ namespace JetForge.Diagnostics
                             }
                         }
 
-                    Log(string.Format("不变式 #{0}：ok={1} 设计点 {2:F1} kN｜油门反向 {3}｜满油门高度反向 {4}｜加力低于干态 {5}｜SFC 幅度超 2.5 倍 {6}（最大 {7:F2} 倍）",
-                        f, dp2.Ok, dp2.Ok ? dp2.NetThrust / 1000.0 : 0.0, upBad, altBad, abBad, sfcBad, worstSfc));
+                    Log(string.Format("不变式 #{0}：成立 {1}，设计点 {2:F1} kN｜油门反向 {3}｜满油门高度反向 {4}｜加力低于干态 {5}｜SFC 幅度超 2.5 倍 {6}（最大 {7:F2} 倍）",
+                        f, YN(dp2.Ok), dp2.Ok ? dp2.NetThrust / 1000.0 : 0.0, upBad, altBad, abBad, sfcBad, worstSfc));
                 }
 
                 // 存档往返也带一遍：这三台里有离心/罐式/三轴/无加力。
@@ -1681,8 +1684,8 @@ namespace JetForge.Diagnostics
                     OffDesignResult ob = OffDesign.Solve(back, 0.0, 0.0, 1.0, 0.0, cb);
                     double dk = oa.Ok ? oa.NetThrust : 0.0, dkb = ob.Ok ? ob.NetThrust : 0.0;
                     bool same = oa.Ok == ob.Ok && Math.Abs(dk - dkb) < 1e-3;
-                    Log(string.Format("不变式 #{0} 存档往返：ok {1}/{2} 推力 {3:F3}/{4:F3} kN 一致={5}",
-                        f, oa.Ok, ob.Ok, dk / 1000.0, dkb / 1000.0, same));
+                    Log(string.Format("不变式 #{0} 存档往返：两边都成立：{1}／{2}；推力 {3:F3}／{4:F3} kN；一致：{5}",
+                        f, YN(oa.Ok), YN(ob.Ok), dk / 1000.0, dkb / 1000.0, YN(same)));
                 }
             }
             catch (Exception e) { Log("不变式体检异常: " + e); }
@@ -1765,7 +1768,7 @@ namespace JetForge.Diagnostics
                 double fprD = r0.Ok ? r0.Fpr : 1.59;
                 string fmMsg;
                 bool fmOk = FanMap.DesignPointSelfCheck(fprD, out fmMsg);
-                Log(string.Format("风扇特性线：设计压比 {0:F4}｜{1}｜设计点自洽={2}", fprD, fmMsg, fmOk));
+                Log(string.Format("风扇特性线：设计压比 {0:F4}｜{1}｜设计点自洽：{2}", fprD, fmMsg, YN(fmOk)));
                 Log(string.Format("  0.50 {0:F4}/{1:F4}  0.70 {2:F4}/{3:F4}  0.85 {4:F4}/{5:F4}  1.00 {6:F4}/{7:F4}（压比/流量系数）",
                     FanMap.PressureRatio(fprD, 0.50), FanMap.FlowFrac(0.50),
                     FanMap.PressureRatio(fprD, 0.70), FanMap.FlowFrac(0.70),
@@ -2112,8 +2115,8 @@ namespace JetForge.Diagnostics
                 fd.Afterburner.FuelRatio = 0.02;
                 fd.Afterburner.ExitTemp = 2200.0;
                 CycleResult cr = Cycle.SolveDesignPoint(fd);
-                Log(string.Format("极端构型（进气 3.0 m、T4 2200 K、加力）：成立={0} 推力 {1:F2} kN 进气 {2:F1} kg/s 理由={3}",
-                    cr.Ok, cr.Thrust / 1000.0, cr.MdotAir, cr.Errors.Count > 0 ? cr.Errors[0] : "无"));
+                Log(string.Format("极端构型（进气 3.0 m、涡轮前 2200 K、开加力）：成立 {0} 推力 {1:F2} kN 进气 {2:F1} kg/s 理由={3}",
+                    YN(cr.Ok), cr.Thrust / 1000.0, cr.MdotAir, cr.Errors.Count > 0 ? cr.Errors[0] : "无"));
 
                 // 参数空间体检：和第 19 段同一条 LCG、同样的值域。
                 // 只数四件事：崩没崩、有没有荒唐数、不成立有没有理由、负推力判据拦下几个。
@@ -2178,8 +2181,8 @@ namespace JetForge.Diagnostics
                     nd.Burner.ExitTemp = 1486.0;
                     nd.DesignMach = 2.35; nd.DesignAlt = 14493.0;
                     CycleResult nc = Cycle.SolveDesignPoint(nd);
-                    Log(string.Format("负推力判据：成立={0} 推力 {1:F1} kN｜{2}",
-                        nc.Ok, nc.Thrust / 1000.0, nc.Errors.Count > 0 ? nc.Errors[0] : "无"));
+                    Log(string.Format("负推力判据：成立 {0} 推力 {1:F1} kN｜{2}",
+                        YN(nc.Ok), nc.Thrust / 1000.0, nc.Errors.Count > 0 ? nc.Errors[0] : "无"));
                 }
                 catch (Exception e) { Log("负推力判据异常: " + e); }
 
@@ -2225,8 +2228,8 @@ namespace JetForge.Diagnostics
                     idIdle.Thrust / Math.Max(1.0, idMax.Thrust) * 100.0, idIdle.N2));
 
                 FuelBridge idZero = StockBridge.Compute(idIdle.Thrust / 1000.0, idIdle.FuelFlow / 1000.0, 0.0);
-                Log(string.Format("  不抬底（原版油门 0）：Idle={0}，原版算回推力 {1:F3} kN —— 慢车在游戏里根本不存在",
-                    idZero.Idle, idZero.StockThrust(0.0)));
+                Log(string.Format("  不抬底（原版油门 0）：油门为 0 时慢车：{0}；原版算回推力 {1:F3} kN —— 慢车在游戏里根本不存在",
+                    YN(idZero.Idle), idZero.StockThrust(0.0)));
 
                 FuelBridge idB = StockBridge.Compute(idIdle.Thrust / 1000.0, idIdle.FuelFlow / 1000.0, idFloor);
                 Log(string.Format("  抬底后：maxFuelFlow {0:F6} t/s　Isp {1:F0} s　原版算回 {2:F2} kN（模型 {3:F2}）",
@@ -2319,8 +2322,8 @@ namespace JetForge.Diagnostics
                 EngineDesignData tweak = cd.Clone();
                 tweak.Fan.Diameter += 0.05;
                 PerformanceGrid rt = GridFactory.BuildCached(tweak, OffDesign.DeriveDesignConstants(tweak));
-                Log(string.Format("  改了风扇直径之后是另一张表 = {0}（推力 {1:F2} → {2:F2} kN）",
-                    !ReferenceEquals(rt, cold),
+                Log(string.Format("  改了风扇直径之后是另一张表：{0}（推力 {1:F2} → {2:F2} kN）",
+                    YN(!ReferenceEquals(rt, cold)),
                     cold.Interp(1.0, 0.0, 0.0).Thrust / 1000.0, rt.Interp(1.0, 0.0, 0.0).Thrust / 1000.0));
                 GridFactory.ClearCache();
             }
@@ -2537,14 +2540,14 @@ namespace JetForge.Diagnostics
                     List<string> diffs = new List<string>();
                     CmpFields(ul, back, "design", diffs);
                     Log(string.Format("  读回来字段不一致 {0} 处｜轴数 {1}｜燃烧室 L/H {2:F2}｜加力 {3}",
-                        diffs.Count, back.ShaftCount, back.Burner.LinerLd, back.Afterburner.Enabled));
+                        diffs.Count, back.ShaftCount, back.Burner.LinerLd, back.Afterburner.Enabled ? "有" : "没有"));
                     if (diffs.Count > 0) Log("    第一处：" + diffs[0]);
                 }
 
                 EngineDesignData broken = UserLibrary.Load(dir + "/不存在.cfg", out err);
                 Log("  坏文件：设计=" + (broken == null ? "null" : "有") + "｜理由=" + err);
 
-                Log("  删除：" + UserLibrary.Delete(path) + "｜删完还剩 " + UserLibrary.List(dir).Count + " 个");
+                Log("  删除这份设计：" + (UserLibrary.Delete(path) ? "删掉了" : "没删掉") + "｜删完还剩 " + UserLibrary.List(dir).Count + " 个");
                 if (System.IO.Directory.Exists(dir)) System.IO.Directory.Delete(dir, true);
             }
             catch (Exception e) { Log("我的设计异常: " + e); }
@@ -2580,7 +2583,7 @@ namespace JetForge.Diagnostics
                 bool warned = false;
                 foreach (Finding f in Criteria.Evaluate(highD, Criteria.ViewOf(Cycle.SolveDesignPoint(highD))).Findings)
                     if (f.Key == "ab.light" && f.LevelValue == Level.Warn) warned = true;
-                Log("  设计点定在 20km M0.9，判据标出「点不着」= " + warned);
+                Log("  设计点定在 20km M0.9，判据标出「点不着」：" + (warned ? "是" : "不是"));
             }
             catch (Exception e) { Log("加力点火异常: " + e); }
 
@@ -2755,8 +2758,8 @@ namespace JetForge.Diagnostics
                 bool okSlam = slam.Events > 0;
                 bool okBeat = lo < 0.45 && hi > 0.85 && egtMax > 100.0;
                 bool okDesign = weak.Events > 0 && good.Events == 0;
-                Log(string.Format("  断言：缓推不喘 {0}｜猛推必喘 {1}｜拍子与温升 {2}｜坏设计才喘 {3}",
-                    okSlow, okSlam, okBeat, okDesign));
+                Log(string.Format("  断言：缓推不喘：{0}｜猛推必喘：{1}｜拍子与温升都对：{2}｜只有坏设计才喘：{3}",
+                    YN(okSlow), YN(okSlam), YN(okBeat), YN(okDesign)));
             }
             catch (Exception e) { Log("喘振链路异常: " + e); }
 
@@ -2863,7 +2866,7 @@ namespace JetForge.Diagnostics
                 // 判据闸：循环能收敛 ≠ 这台机器说得通。把高压压气机砍到 1 级，
                 // 循环往往还能解出来（推力很小），但判据会判 FAIL —— 飞行里必须不许出力。
                 CheckReport okRep = Criteria.Evaluate(big, Criteria.ViewOf(Cycle.SolveDesignPoint(big)), big.Tech, Gas.P0, 0.0);
-                Log(string.Format("  判据闸：出厂机 最差={0} 放行={1}", okRep.Worst, okRep.Ok));
+                Log(string.Format("  判据闸：出厂机最差 {0}，放行 {1}", okRep.Worst, YN(okRep.Ok)));
                 EngineDesignData badD = big.Clone();
                 badD.Hpc.Stages = 1;
                 CycleResult badPoint = Cycle.SolveDesignPoint(badD);
@@ -2874,8 +2877,8 @@ namespace JetForge.Diagnostics
                     Finding f = badRep.Findings[i];
                     if (f != null && f.LevelValue == Level.Fail) { badMsg = f.Message; break; }
                 }
-                Log(string.Format("  判据闸：HPC 砍到 1 级 循环 Ok={0} 推力 {1:F1} kN｜最差={2} 放行={3}",
-                    badPoint.Ok, badPoint.Thrust / 1000.0, badRep.Worst, badRep.Ok));
+                Log(string.Format("  判据闸：高压压气机砍到 1 级时循环成立 {0} 推力 {1:F1} kN｜最差={2} 放行={3}",
+                    YN(badPoint.Ok), badPoint.Thrust / 1000.0, badRep.Worst, YN(badRep.Ok)));
                 if (badMsg.Length > 0) Log("    拦住它的判据：" + badMsg);
 
                 // cfg 补丁有没有真的挂上两个模块——挂不上的话飞行里就是"静默退回自绘"，
@@ -2909,7 +2912,7 @@ namespace JetForge.Diagnostics
                         while ((pos2 = ttext.IndexOf("name = plume-core", pos2, StringComparison.Ordinal)) >= 0)
                         { nCore++; pos2 += 8; }
                         Log(string.Format("  分层模板：plume-core {0} 片｜{1}", nCore,
-                            nCore == 0 ? "内芯层已撤（白环疑似它）= True"
+                            nCore == 0 ? "内芯层已撤（白环疑似它）"
                                        : "还留着内芯层 → 加力时留意白环 = 待查"));
                     }
                     catch (Exception te) { Log("  分层模板读取异常: " + te.Message); }
@@ -3028,7 +3031,7 @@ namespace JetForge.Diagnostics
                         host != null ? host.name : "null"));
                     Log(string.Format("  层级：刷新前 JetForgeBody {0} 个｜FindModelTransform 找得到={1}",
                         CountByName(pf, JetForgeMeshBuilder.VisualObjectName),
-                        pf.FindModelTransform(JetForgeMeshBuilder.VisualObjectName) != null));
+                        YN(pf.FindModelTransform(JetForgeMeshBuilder.VisualObjectName) != null)));
 
                     JetForgeMeshBuilder.RefreshPartMesh(pf, big);
                     int after1 = CountByName(pf, JetForgeMeshBuilder.VisualObjectName);
@@ -3038,8 +3041,8 @@ namespace JetForge.Diagnostics
                         after1, after2));
                     Log(string.Format("  层级：施力节点 FindModelTransform(\"{0}\")={1}｜FindModelTransform(\"thrustTransform\")={2}",
                         JetForgeMeshBuilder.ThrustTransformName,
-                        pf.FindModelTransform(JetForgeMeshBuilder.ThrustTransformName) != null,
-                        pf.FindModelTransform("thrustTransform") != null));
+                        YN(pf.FindModelTransform(JetForgeMeshBuilder.ThrustTransformName) != null),
+                        YN(pf.FindModelTransform("thrustTransform") != null)));
                     // 测完拆掉：prefab 是全局共享的，留一台 1.40 m 的壳会跟着每个零件进游戏
                     DestroyByName(pf, JetForgeMeshBuilder.VisualObjectName);
                     DestroyByName(pf, JetForgeMeshBuilder.ThrustTransformName);
@@ -3378,7 +3381,7 @@ namespace JetForge.Diagnostics
                 bool goneWrite = !DesignSchema.Write(rw, "Intake.Kind", (double)IntakeKind.Cone);
                 Log(string.Format("  按路径读写：Hpc.Stages → {0:F0}｜Fan.HubTipRatio → {1:F2}｜错路径返回 {2}｜进气道元数据已撤 {3}｜按路径仍能反射写到 {4}",
                     DesignSchema.Read(rw, "Hpc.Stages"), rw.Fan.HubTipRatio,
-                    DesignSchema.Write(rw, "Fan.Nonsense", 1.0), goneMeta, !goneWrite));
+                    YN(DesignSchema.Write(rw, "Fan.Nonsense", 1.0)), YN(goneMeta), YN(!goneWrite)));
                 // 判据只认 Find：Write 走的是对象反射，不查元数据表——
                 // "字段还能被写进去"根本不证明它还挂在编辑器上。这一条以前写反过。
                 Log(string.Format("  断言：按路径存取可用 {0}｜进气道选项确实不在发动机 schema 里 {1}",
