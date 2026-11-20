@@ -513,6 +513,40 @@ namespace JetForge.Diagnostics
                         bool empty = string.IsNullOrEmpty(f1) || string.IsNullOrEmpty(f2);
                         Log(string.Format("  本地化：{0}｜发动机名 {1}（键 {2}）｜进气道名 {3}（键 {4}）｜上屏没有残留键 {5}",
                             Loc.Report(), f1, raw1, f2, raw2, (keyLeak || empty) ? "不对" : "对"));
+                        // 右键菜单（PAW）的字段名走的也是 #autoLOC 键，而特性实参必须是编译期常量，
+                        // 所以那批标签写不成 Loc.T(...)。键名写错在编辑器里看不出来——游戏只会
+                        // 原样显示「#autoLOC_JF_f_thrust」。这里把每个键都格式化一遍，数一遍泄漏。
+                        int pawKeys = 0, pawLeak = 0, pawFields = 0, pawPlain = 0;
+                        string pawSample = "";
+                        if (tp != null && tp.partPrefab != null && tp.partPrefab.Modules != null)
+                        {
+                            foreach (PartModule pm in tp.partPrefab.Modules)
+                            {
+                                if (pm == null || pm.Fields == null) continue;
+                                foreach (BaseField bf in pm.Fields)
+                                {
+                                    if (bf == null) continue;
+                                    pawFields++;
+                                    string gn = bf.guiName;
+                                    if (string.IsNullOrEmpty(gn)) continue;
+                                    // 判据只有一条：格式化之后还留着 #autoLOC 就是没解析出来。
+                                    // 「以 # 开头」不能当判据——KSP 在编译零件时就把 guiName 格式化过一遍，
+                                    // 预制件上读到的往往已经是译文，第一版因此数不出一个键（假的 0）。
+                                    if (gn.Contains("#autoLOC")) pawLeak++;
+                                    else if (gn.StartsWith("#")) pawKeys++;
+                                    else
+                                    {
+                                        pawPlain++;
+                                        if (bf.name == "readThrust") pawSample = gn;
+                                        else if (pawSample.Length == 0) pawSample = gn;
+                                    }
+                                }
+                            }
+                        }
+                        Log(string.Format("  右键菜单词条：字段 {0} 个｜已解析 {1} 个｜直接还带键 {2} 个｜残留 #autoLOC {3} 个｜抽样 {4}｜{5}",
+                            pawFields, pawPlain, pawKeys, pawLeak, pawSample,
+                            pawFields == 0 ? "预制件上没解析出字段（这条没验到）"
+                                : (pawLeak == 0 ? "没有残留键" : "有键没解析出来")));
                         // 不切一次语言，英文那半边就永远是"没验过的"——这台机器是中文系统，
                         // 中文正常并不能说明英文词条存在。切过去格式化一遍再切回来。
                         string en1 = null, en2 = null;

@@ -58,7 +58,7 @@ namespace JetForge.KSP
         ///
         /// 为什么需要它：ALT 复制零件、对称放置零件，KSP 是**克隆整个零件**——新件既不会
         /// 再走一次我们的 OnStart（有些路径会，有些不会），而且它跟原来那件**共用同一份网格**。
-        /// 靠"设计变了才重建"这套判断兜不住"我的网格节点没了"这种状态，玩家看到的就是
+        /// 靠Loc.T("设计变了才重建", "rebuild only when the design changed")这套判断兜不住Loc.T("我的网格节点没了", "my mesh node is gone")这种状态，玩家看到的就是
         /// 一个透明零件，只有重读载具才恢复。
         ///
         /// 这里的成本压到最低：先看一眼自己的节点在不在，在就直接返回；只有当它不在、
@@ -87,7 +87,7 @@ namespace JetForge.KSP
 
         /// <summary>
         /// 设计指纹的短打印形式。指纹本身是整个设计对象的逐字段文本（几千字符），
-        /// 直接写进日志会把 KSP.log 灌满，而调试要看的是"两台是不是同一套"，一个 8 位哈希就够。
+        /// 直接写进日志会把 KSP.log 灌满，而调试要看的是Loc.T("两台是不是同一套", "are the two running the same design")，一个 8 位哈希就够。
         /// </summary>
         private static string ShortSig(string sig)
         {
@@ -98,7 +98,7 @@ namespace JetForge.KSP
         // ---- 独立进气道零件（气从哪来）----
         //
         // 进气道是**另一个零件**：它有自己的 cfg、存档、质量、造价和面板。这里只做一件事——
-        // 每隔一会儿看看"我附近那几件进气道是谁、参数是什么"，合成一份合计口径喂进解算器。
+        // 每隔一会儿看看Loc.T("我附近那几件进气道是谁、参数是什么", "which intakes are near me and what are their parameters")，合成一份合计口径喂进解算器。
         // 一件都没装时 Install 为 null，解算器退回发动机自己设计里那份 IntakeSpec，
         // 也就是老存档一个数都不动。
         private IntakeInstall _install;
@@ -110,19 +110,19 @@ namespace JetForge.KSP
         // 任何预算都拦不住它，留着就是一份假承诺。删掉了。
 
         // ---------- 读数（会出现在右键菜单里）----------
-        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "推力", guiUnits = "kN", guiFormat = "F2")]
+        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_thrust", guiUnits = "kN", guiFormat = "F2")]
         public float readThrust;
 
-        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "油耗", guiUnits = "kg/s", guiFormat = "F3")]
+        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_fuel_flow", guiUnits = "kg/s", guiFormat = "F3")]
         public float readFuelFlow;
 
         [KSPField(guiActive = true, guiActiveEditor = true, guiName = "SFC", guiUnits = "kg/(N·h)", guiFormat = "F4")]
         public float readSfc;
 
-        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "增压比 OPR", guiFormat = "F2")]
+        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_pressure_ratio_opr", guiFormat = "F2")]
         public float readOpr;
 
-        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "涵道比 BPR", guiFormat = "F2")]
+        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_bypass_ratio_bpr", guiFormat = "F2")]
         public float readBpr;
 
         [KSPField(guiActive = true, guiActiveEditor = true, guiName = "N1", guiUnits = "%", guiFormat = "F1")]
@@ -137,37 +137,37 @@ namespace JetForge.KSP
         [KSPField(guiActive = true, guiActiveEditor = true, guiName = "EGT", guiUnits = "K", guiFormat = "F0")]
         public float readEgt;
 
-        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "进气量", guiUnits = "kg/s", guiFormat = "F1")]
+        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_intake_flow", guiUnits = "kg/s", guiFormat = "F1")]
         public float readMassFlow;
 
-        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = true, guiName = "干重", guiUnits = "t", guiFormat = "F3")]
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_dry_mass", guiUnits = "t", guiFormat = "F3")]
         public float readMass;
 
-        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = true, guiName = "推重比", guiFormat = "F2")]
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_thrust_to_weight", guiFormat = "F2")]
         public float readTwr;
 
-        [KSPField(isPersistant = false, guiActiveEditor = true, guiName = "造价", guiUnits = "funds", guiFormat = "N0")]
+        [KSPField(isPersistant = false, guiActiveEditor = true, guiName = "#autoLOC_JF_f_cost", guiUnits = "funds", guiFormat = "N0")]
         public float readCost;
 
         /// <summary>
         /// 这台发动机此刻为什么出力/不出力，一句话。
         /// 没有它的时候，玩家推着油门却一点推力都没有，只能猜自己哪一页调错了。
         /// </summary>
-        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = true, guiName = "状态")]
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_status")]
         public string readState = "";
 
         /// <summary>
         /// 设计缺陷此刻的后果：喘振、涡轮超温、贫油熄火、叶尖超速、烧蚀降额。
-        /// 判据只告诉你"哪一项不合格"，这一行告诉你"所以这趟飞成什么样"。
+        /// 判据只告诉你Loc.T("哪一项不合格", "what is out of spec")，这一行告诉你Loc.T("所以这趟飞成什么样", "so how the flight goes")。
         /// </summary>
-        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "缺陷")]
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "#autoLOC_JF_f_defect")]
         public string readDefect = "";
 
         /// <summary>
         /// 三级台账的一句话摘要：设计警告 / 运行风险 / 故障事件各有多少条、最重的是什么。
-        /// 与"缺陷"那行的区别：那行说"此刻什么后果"，这行说"这台机器身上一共有几笔账"。
+        /// 与Loc.T("缺陷", "Defect")那行的区别：那行说Loc.T("此刻什么后果", "what it costs right now")，这行说"这台机器身上一共有几笔账"。
         /// </summary>
-        [KSPField(isPersistant = false, guiActive = false, guiActiveEditor = false, guiName = "缺陷台账")]
+        [KSPField(isPersistant = false, guiActive = false, guiActiveEditor = false, guiName = "#autoLOC_JF_f_defect_ledger")]
         public string readFaultBook = "";
 
         /// <summary>同一个缺陷被设计期与运行期都罚过时，这里写明放过了哪一次（自检与调试用）。</summary>
@@ -176,18 +176,18 @@ namespace JetForge.KSP
         /// <summary>
         /// 燃烧室油气比与它的可燃窗口。
         ///
-        /// 玩家问"喷油量到底怎么影响状态"，光给推力不够——油气比是把喷油量、
+        /// 玩家问Loc.T("喷油量到底怎么影响状态", "how fuel flow actually drives the state")，光给推力不够——油气比是把喷油量、
         /// 进气量、当前工况连成一条线的那一个数：低了吹熄、高了富油熄火、
         /// 中间才是火焰待得住的地方。这行就是那条线的刻度。
         /// </summary>
-        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "油气比")]
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "#autoLOC_JF_f_fuel_air_ratio")]
         public string readMix = "";
 
         /// <summary>
-        /// 慢车档：玩家设的推力占比、反解出来的慢车油气比、贫油下限，以及"这一档到底给不给得出"。
-        /// 玩家报"设低慢车不熄火"时，先看这一行——游戏里看到的数比我在命令行算的更可信。
+        /// 慢车档：玩家设的推力占比、反解出来的慢车油气比、贫油下限，以及Loc.T("这一档到底给不给得出", "whether this setting can deliver")。
+        /// 玩家报Loc.T("设低慢车不熄火", "set idle low without flaming out")时，先看这一行——游戏里看到的数比我在命令行算的更可信。
         /// </summary>
-        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "慢车档")]
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "#autoLOC_JF_f_idle_setting")]
         public string readIdle = "";
 
         /// <summary>
@@ -206,11 +206,11 @@ namespace JetForge.KSP
         private int _relightFrame;
 
         // 惰转让残余推力跟着转子一起溜：火没了，能吹出来的就只剩转子储的那点动能，
-        // 所以 F ∝ ω²（见 Core/CoastThrust.cs）。这里只记住"熄火那一刻"的起点，
+        // 所以 F ∝ ω²（见 Core/CoastThrust.cs）。这里只记住Loc.T("熄火那一刻", "the moment it flamed out")的起点，
         // 之后每一帧按当时的转速比例折——推力表与转速表从此说的是同一件事。
         //
         // 上一版给推力单独一个 0.22 s 的指数衰减：推力两百毫秒就没了，转速却还在 90%，
-        // 玩家报的"油门到底推力啪一下归零、转速表还在高位"就是它。
+        // 玩家报的Loc.T("油门到底推力啪一下归零、转速表还在高位", "throttle wide open, thrust drops to zero, and the tacho still reads high")就是它。
         private double _coastThrustKN;
         private double _coastFuelTps;
         private double _coastThrust0KN;
@@ -227,27 +227,27 @@ namespace JetForge.KSP
 
         /// <summary>
         /// 彻底停车的原因（转速掉到再点火下限以下时写一次）。
-        /// 与 `_idleNote` 分开：那个是"为什么会熄火"，这个是"为什么已经救不回来了"，
+        /// 与 `_idleNote` 分开：那个是Loc.T("为什么会熄火", "why it flamed out")，这个是Loc.T("为什么已经救不回来了", "why it cannot be recovered now")，
         /// 玩家要改的东西不一样（前者改慢车供油，后者重新点火并查为什么会掉到这么低）。
         /// </summary>
 
         /// <summary>热端累计损伤 0~1（1 = 涡轮烧蚀，永久降额 15%）。</summary>
-        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "热损伤", guiUnits = "%", guiFormat = "F0")]
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "#autoLOC_JF_f_heat_damage", guiUnits = "%", guiFormat = "F0")]
         public float readDamage;
 
-        /// <summary>喘振的实时状态。与"缺陷"分开：缺陷是设计里带着的，喘振是这一手油门逼出来的。</summary>
-        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "喘振")]
+        /// <summary>喘振的实时状态。与Loc.T("缺陷", "Defect")分开：缺陷是设计里带着的，喘振是这一手油门逼出来的。</summary>
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "#autoLOC_JF_f_surge")]
         public string readSurge = "";
 
-        /// <summary>控制系统这一帧干了什么（限温/限转/限幅/抑制喘振）。无控的机器这行永远是"无控"。</summary>
-        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "控制")]
-        public string readControl = "无控";
+        /// <summary>控制系统这一帧干了什么（限温/限转/限幅/抑制喘振）。无控的机器这行永远是Loc.T("无控", "no control")。</summary>
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "#autoLOC_JF_f_control")]
+        public string readControl = Loc.T("无控", "no control");
 
         private readonly DefectRuntime _defect = new DefectRuntime();
         private readonly SurgeRuntime _surge = new SurgeRuntime();
         private double _lastThrottleSurge = -1.0;
 
-        /// <summary>控制系统的运行状态：它是唯一记得"上一帧油门到过哪里"的东西，加速度限幅靠它。</summary>
+        /// <summary>控制系统的运行状态：它是唯一记得Loc.T("上一帧油门到过哪里", "where the throttle was last frame")的东西，加速度限幅靠它。</summary>
         private readonly JetForge.Core.ControlRuntime _control = new JetForge.Core.ControlRuntime();
         /// <summary>上一帧的涡轮前温度（K）与最高转速（%）。控制器的传感器读数永远慢一帧。</summary>
         private double _lastT4;
@@ -280,33 +280,33 @@ namespace JetForge.KSP
 
         /// <summary>
         /// 飞行链路真正的数据源：网格或实时。
-        /// 它替掉的是"飞行中只会 Interp"这件事——玩家想看的恰是格点之间的折线。
+        /// 它替掉的是Loc.T("飞行中只会 Interp", "in flight it only interpolates")这件事——玩家想看的恰是格点之间的折线。
         /// </summary>
         public ICycleSampler Sampler;
 
-        [KSPField(isPersistant = true, guiActive = true, guiActiveEditor = true, guiName = "实时解算")]
+        [KSPField(isPersistant = true, guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_live_solve")]
         public bool UseRealtime = true;
 
-        [KSPField(isPersistant = true, guiActive = true, guiActiveEditor = true, guiName = "刷新率", guiUnits = "Hz", guiFormat = "F0")]
+        [KSPField(isPersistant = true, guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_refresh_rate", guiUnits = "Hz", guiFormat = "F0")]
         public double RealtimeHz = 0.0;
 
-        [KSPField(guiActive = false, guiName = "解算状态")]
+        [KSPField(guiActive = false, guiName = "#autoLOC_JF_f_solver_state")]
         public string readSolver = "";
 
         /// <summary>
         /// 「强制开」：无视油门位置，点亮就烧满加力。
-        /// 以前这个字段兼任"加力开关"，于是"自动"和"强制"挤在同一个布尔里——
+        /// 以前这个字段兼任Loc.T("加力开关", "afterburner switch")，于是"自动"和"强制"挤在同一个布尔里——
         /// 玩家点了自动，实际只是把开关关上，火永远不亮。三态必须拆成两个布尔。
         /// </summary>
         [KSPField(isPersistant = true, guiActive = false, guiActiveEditor = false, guiName = "加力")]
         public bool afterburnerLit;
 
         /// <summary>「自动」：油门越过 <c>LightThrottle</c> 以后按比例注入，100% 油门才是满加力。</summary>
-        [KSPField(isPersistant = true, guiActive = false, guiActiveEditor = false, guiName = "加力自动")]
+        [KSPField(isPersistant = true, guiActive = false, guiActiveEditor = false, guiName = "#autoLOC_JF_f_afterburner_auto")]
         public bool abAuto = true;
 
         /// <summary>三态读数。面板上要能一眼看出现在到底是关、自动还是强制开。</summary>
-        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "加力模式")]
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "#autoLOC_JF_f_afterburner_mode")]
         public string readAbMode = "";
 
         /// <summary>
@@ -314,13 +314,13 @@ namespace JetForge.KSP
         /// 只有这台机器真的配了加力、而且加力表建出来了，才允许点亮——
         /// 否则按钮看着能按却什么也不发生，比没有按钮更糟。
         /// </summary>
-        [KSPAction("加力开关")]
+        [KSPAction("#autoLOC_JF_a_afterburner_switch")]
         public void ToggleAfterburnerAction(KSPActionParam p)
         {
             CycleAbMode();
         }
 
-        [KSPEvent(guiActive = true, guiName = "加力：自动", active = true)]
+        [KSPEvent(guiActive = true, guiName = "#autoLOC_JF_f_afterburner_auto", active = true)]
         public void ToggleAfterburnerEvent()
         {
             CycleAbMode();
@@ -358,16 +358,16 @@ namespace JetForge.KSP
             if (Events == null || !Events.Contains("ToggleAfterburnerEvent")) return;
             if (!HasAfterburner())
             {
-                Events["ToggleAfterburnerEvent"].guiName = "加力：未配置";
+                Events["ToggleAfterburnerEvent"].guiName = "#autoLOC_JF_f_afterburner_not_fitted";
                 Events["ToggleAfterburnerEvent"].active = false;
-                readAbMode = "未配置";
+                readAbMode = Loc.T("未配置", "not fitted");
                 return;
             }
             EngineDesignData sd = _plumeDesign ?? Design;
             double lt = sd != null ? sd.Afterburner.LightThrottle : 0.70;
             AbModeKind kind = AbModes.Of(afterburnerLit, abAuto);
             Events["ToggleAfterburnerEvent"].active = true;
-            Events["ToggleAfterburnerEvent"].guiName = "加力：" + AbModes.Label(kind, lt);
+            Events["ToggleAfterburnerEvent"].guiName = "#autoLOC_JF_f_afterburner" + AbModes.Label(kind, lt);
             readAbMode = AbModes.Label(kind, lt);
         }
 
@@ -378,30 +378,30 @@ namespace JetForge.KSP
         // Waterfall 句柄。装了 Waterfall 就由它出羽流，我们自绘的那套就关掉——
         // 两条尾焰叠在一起不是"更漂亮"，是 bug 的观感。
         private JetForgeWaterfall _waterfall;
-        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = true, guiName = "羽流")]
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_plume")]
         public string readPlume = "";
-        // 羽流缩放读回：证明"按喷口直径缩"这件事真的落到模型上了。
+        // 羽流缩放读回：证明Loc.T("按喷口直径缩", "scaled to nozzle diameter")这件事真的落到模型上了。
         // 只写 TemplateScaleOffset 不调 ApplyTemplateOffsets 时，这里会读出 0，
-        // 而屏幕上的火焰仍是模板原始大小——那正是"火焰比喷口粗、穿模"的来源。
-        [KSPField(isPersistant = false, guiActive = false, guiActiveEditor = false, guiName = "羽流缩放")]
+        // 而屏幕上的火焰仍是模板原始大小——那正是Loc.T("火焰比喷口粗、穿模", "the flame is fatter than the nozzle and clips through it")的来源。
+        [KSPField(isPersistant = false, guiActive = false, guiActiveEditor = false, guiName = "#autoLOC_JF_f_plume_scaling")]
         public string readPlumeScale = "";
 
-        // 矢量喷口的当前偏转角。没装矢量喷口时这里写"固定"，别写 0°——0 和"没有这个功能"是两件事。
-        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "矢量")]
+        // 矢量喷口的当前偏转角。没装矢量喷口时这里写"固定"，别写 0°——0 和Loc.T("没有这个功能", "no such feature")是两件事。
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "#autoLOC_JF_f_vectoring")]
         public string readVector = "固定";
 
         // 羽流火色读回：T7 落在哪一档、乘了几倍亮度、真写到几个渲染体。
-        // 写材质是静默的——"写了但没生效"和"没写"在屏幕上一样。
-        [KSPField(isPersistant = false, guiActive = false, guiActiveEditor = false, guiName = "羽流色温")]
+        // 写材质是静默的——Loc.T("写了但没生效", "written but not taking effect")和Loc.T("没写", "not written")在屏幕上一样。
+        [KSPField(isPersistant = false, guiActive = false, guiActiveEditor = false, guiName = "#autoLOC_JF_f_plume_colour_temperature")]
         public string readPlumeColor = "";
 
         // 音效句柄：三个 AudioSource（气流轰鸣 / 压气机啸叫 / 加力轰爆）。
         // 装了 RSE 就只补加力层——同一个声音叠两遍比没声音更难听。
         private FX.JetForgeSound _sound;
-        [KSPField(isPersistant = false, guiActive = false, guiActiveEditor = false, guiName = "音效")]
+        [KSPField(isPersistant = false, guiActive = false, guiActiveEditor = false, guiName = "#autoLOC_JF_f_sound")]
         public string readSound = "";
 
-        // 转子惯性：这是"已经转到多少"，不是"油门开到多少"。两者之间差着几秒。
+        // 转子惯性：这是Loc.T("已经转到多少", "how far it has spun up")，不是Loc.T("油门开到多少", "how far the throttle is open")。两者之间差着几秒。
         private double _spoolThr;
         private bool _spoolInit;
         private FloatCurve _ispCurve;
@@ -465,7 +465,7 @@ namespace JetForge.KSP
 
         /// <summary>
         /// 输出抹平的时间常数（秒）。
-        /// 0.20 太钝：抹平层自己就带出"读数慢慢爬"的迟滞，玩家看到的是另一种不自然。
+        /// 0.20 太钝：抹平层自己就带出Loc.T("读数慢慢爬", "the reading creeps up")的迟滞，玩家看到的是另一种不自然。
         /// 真正的抖来自解算器给的数在跳（容差缓存 + 刷新闸），那条已经改成默认每帧算，
         /// 这里只需要一层很薄的去毛刺。
         /// </summary>
@@ -483,7 +483,7 @@ namespace JetForge.KSP
             _petalOpen = -1f; _vecPitch = 0f; _vecYaw = 0f; _vecAngleDeg = 0.0;
             _vecCmd.Reset();
             // 控制系统也要清：否则换一台机器/重新点火时，限幅会从上一台留下的 Command 往下走，
-            // 表现是"刚点火就自己收了一下油"。
+            // 表现是Loc.T("刚点火就自己收了一下油", "it pulled fuel back right after lighting")。
             _control.Reset();
             _lastT4 = 0.0;
             _lastNPct = 0.0;
@@ -494,7 +494,7 @@ namespace JetForge.KSP
         /// 油门（气流声，抹平过的输入）、物理转速（啸叫与共振，转子积分出来的连续量）、
         /// 加力比例（轰鸣）。
         ///
-        /// 教训：上一版把三个横轴全换成同一批抹平后的读数，结果九层被"拉平"成一层——
+        /// 教训：上一版把三个横轴全换成同一批抹平后的读数，结果九层被Loc.T("拉平", "flattened out")成一层——
         /// 油门一动所有层一起动，层级感就没了。声音的层次来自"油门已经推满、
         /// 转速还在爬"这种差异，所以转速这一路必须是没被油门抹平层拖住的那个量。
         /// </summary>
@@ -507,7 +507,7 @@ namespace JetForge.KSP
         /// <summary>
         /// 这一帧油门要烧多满的加力（0~1）。AJE 的做法：油门过 <c>LightThrottle</c> 以后
         /// 按比例注入，100% 油门才是满加力；手动把开关按下去则无条件满加力，
-        /// 这样"我就想在低油门点亮加力"这件事仍然做得到。
+        /// 这样Loc.T("我就想在低油门点亮加力", "I want the afterburner lit at low throttle")这件事仍然做得到。
         /// </summary>
         public double AbTarget(double throttle, EngineDesignData d)
         {
@@ -515,7 +515,7 @@ namespace JetForge.KSP
             return AbModes.Target(AbModes.Of(afterburnerLit, abAuto), throttle,
                 d.Afterburner.LightThrottle);
         }
-        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "风车阻力")]
+        [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "#autoLOC_JF_f_windmill_drag")]
         public string readWindmill = "";
 
         // ---------- 生命周期 ----------
@@ -533,7 +533,7 @@ namespace JetForge.KSP
             {
                 string sig = Design != null ? DesignSignature.Of(Design) : "空";
                 Debug.Log("[JetForge] 起飞准备 " + (part != null && part.partInfo != null ? part.partInfo.name : "?") +
-                          "｜" + (HighLogic.LoadedSceneIsFlight ? "飞行" : "编辑器") +
+                          "｜" + (HighLogic.LoadedSceneIsFlight ? Loc.T("飞行", "Flight") : Loc.T("编辑器", "Editor")) +
                           "｜设计名 " + (Design != null ? Design.DesignName : "空") +
                           "｜指纹 " + ShortSig(sig));
             }
@@ -555,8 +555,8 @@ namespace JetForge.KSP
                 string why = FirstError();
                 double derate = Defects.DesignDerate(LastReport);
                 SetState(!string.IsNullOrEmpty(why)
-                        ? string.Format("设计不成立：{0}（推力 ×{1:F2}，仍可点火试飞）", why, derate)
-                        : (DesignOk() ? "正常" : "此状态烧不出推力（风车/停车）"));
+                        ? string.Format(Loc.T("设计不成立：{0}（推力 ×{1:F2}，仍可点火试飞）", "Design does not hold up: {0} (thrust x{1:F2}, you can still light it and fly)"), why, derate)
+                        : (DesignOk() ? "正常" : Loc.T("此状态烧不出推力（风车/停车）", "No thrust in this state (windmilling or shut down)")));
             }
         }
 
@@ -576,8 +576,8 @@ namespace JetForge.KSP
         {
             "fuelFlowGui", "realIsp", "status", "throttleSetting", "currentThrottle",
             "thrustPercentage", "upgradedThrustPercentage",
-            // 这三个是自检把 field 名打出来才认出来的（面板上分别叫"推力限制""节流阀""节流阀"）：
-            // finalThrust 是原版那个"最终推力"读数，和我们自己的"推力"是同一件事两种口径；
+            // 这三个是自检把 field 名打出来才认出来的（面板上分别叫Loc.T("推力限制", "thrust limit")Loc.T("节流阀", "throttle")Loc.T("节流阀", "throttle")）：
+            // finalThrust 是原版那个Loc.T("最终推力", "final thrust")读数，和我们自己的Loc.T("推力", "Thrust")是同一件事两种口径；
             // independentThrottle 与 independentThrottlePercentage 是原版的独立油门控制。
             "finalThrust", "independentThrottle", "independentThrottlePercentage"
         };
@@ -614,7 +614,7 @@ namespace JetForge.KSP
             string mode = node.GetValue("useSimple");
             if (!string.IsNullOrEmpty(mode)) UseSimple = mode == "True";
 
-            // 读档时把"这一台读到了什么"写一行日志。
+            // 读档时把Loc.T("这一台读到了什么", "what this part actually read")写一行日志。
             // 现场症状是"同款两台，进飞行后有一台回到初始设计"：那种情况下日志里会出现
             // 一台"设计节点 有"、另一台"设计节点 没有"，一眼就能分清是存档没写全还是被后来的代码盖掉。
             // 注意这段必须在最外层兜住：OnLoad 阶段 `part`/`partInfo` 可能还没挂好，
@@ -1599,7 +1599,7 @@ namespace JetForge.KSP
                 readWindmill = "";
                 string why = FirstError();
                 if (!string.IsNullOrEmpty(why)) SetState("设计不成立：" + why);
-                else SetState("此状态烧不出推力（风车/停车）");
+                else SetState(Loc.T("此状态烧不出推力（风车/停车）", "No thrust in this state (windmilling or shut down)"));
                 ApplyStockBridge(0.0, 0.0, r.Command);
                 UpdateSound(0.0, 0.0, 0.0, false, alt);
             }

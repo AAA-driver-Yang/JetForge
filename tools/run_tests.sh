@@ -76,6 +76,15 @@ else
   echo "$LOC_OUT" | head -10
   bad "中文字面量比基线多了"
 fi
+# 本地化键：源码里的 #autoLOC_ 键必须在两份词条里都存在（特性实参写不了 Loc.T，
+# 键打错编译照样过、游戏里原样显示 #autoLOC_…，只有这道门能拦）
+KEY_OUT=$(python tools/check_loc_keys.py 2>&1)
+if [ $? -eq 0 ]; then
+  ok "$(echo "$KEY_OUT" | head -1 | sed 's/^OK   //')"
+else
+  echo "$KEY_OUT" | head -10
+  bad "有 #autoLOC 键在两份词条里对不上"
+fi
 REG_OUT=$(dotnet run --project JetForge.Test/JetForge.Test.csproj -c Release --no-build 2>&1)
 REG_TAIL=$(echo "$REG_OUT" | tail -1)
 SECTIONS=$(echo "$REG_OUT" | grep -c "^== 第" || true)
