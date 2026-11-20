@@ -195,7 +195,7 @@ namespace JetForge.UI
             _rect.height = Mathf.Clamp(_rect.height, 420f, maxH);
             _rect.x = Mathf.Clamp(_rect.x, 0f, Mathf.Max(0f, Screen.width - _rect.width));
             _rect.y = Mathf.Clamp(_rect.y, 0f, Mathf.Max(0f, Screen.height - _rect.height));
-            _rect = GUILayout.Window(WindowId, _rect, DrawWindow, "JetForge · 发动机设计器");
+            _rect = GUILayout.Window(WindowId, _rect, DrawWindow, "JetForge · 发动机设计器 " + JetForgeVersion.Display);
         }
 
         /// <summary>中栏滚动的可见高度：窗口高 700 时给 490，窗口被拖大也就跟着长。</summary>

@@ -10,3 +10,5 @@ out/
 # Python 缓存
 __pycache__/
 *.pyc
+# 发布打包产物（由 tools/make_release.sh 生成）
+_release/
