@@ -160,8 +160,9 @@ namespace JetForge.Diagnostics
             try
             {
                 OffDesignResult od = OffDesign.Solve(design, 0.0, 0.0, 1.0, 0.0, c);
-                Log(string.Format("海平面静止满油门：N2={0:F1}% Nc={1:F1}% mdot={2:F1} OPR={3:F2} T4={4:F0} 推力={5:F2} kN SFC={6:F4} 调节器={7}",
-                    od.N2Pct, od.NCorrected * 100.0, od.MdotAir, od.Opr, od.T4, od.Thrust / 1000.0, od.Sfc, od.Governed));
+                Log(string.Format("海平面静止、油门到底：高压转子 {0:F1}% 转速（换算 {1:F1}%），吸 {2:F1} kg/s 空气，总压比 {3:F2}，涡轮前 {4:F0} K；推力 {5:F2} kN，耗油率 {6:F4} kg/(N·h)；{7}",
+                    od.N2Pct, od.NCorrected * 100.0, od.MdotAir, od.Opr, od.T4, od.Thrust / 1000.0, od.Sfc,
+                    od.Governed ? "被调节器限住了（没到物理极限）" : "油门全开、不受调节器限"));
             }
             catch (Exception e) { Log("非设计点异常: " + e); }
 
@@ -2035,14 +2036,14 @@ namespace JetForge.Diagnostics
                     SimpleResult s = Simple.Solve(ls, alts[i], 0.0, 1.0, -1.0, lsc);
                     double fh = r.NetThrust / Math.Max(slF, 1.0);
                     double fs = s.NetThrust / Math.Max(slS, 1.0);
-                    Log(string.Format("高空衰减 {0:F0} m：δ={1:F3} 残酷 {2:F2} kN（{3:F3}/海平面 = {4:F2}×δ，wcFrac {5:F3}）简单 {6:F2} kN（{7:F3} = {8:F2}×δ）两档差 {9:+0.0;-0.0}%",
+                    Log(string.Format("{0:F0} m 高空静止：气压只有海平面的 {1:P0}；残酷模式 {2:F2} kN，是海平面的 {3:P0}（即气压比的 {4:F2} 倍，流量系数 {5:F3}）；简单模式 {6:F2} kN，是海平面的 {7:P0}（气压比的 {8:F2} 倍）；两档差 {9:+0.0;-0.0}%",
                         alts[i], delta, r.NetThrust / 1000.0, fh, fh / Math.Max(delta, 1e-6), r.WcFrac,
                         s.NetThrust / 1000.0, fs, fs / Math.Max(delta, 1e-6), (fh - fs) / Math.Max(fs, 1e-9) * 100.0));
                 }
 
                 OffDesignResult idl = OffDesign.Solve(la, 0.0, 0.0, 0.0, 0.0, lc);
                 OffDesignResult ful = OffDesign.Solve(la, 0.0, 0.0, 1.0, 0.0, lc);
-                Log(string.Format("慢车：进气 {0:F1} / 满油门 {1:F1} = {2:P0}，推力 {3:P0}，nc={4:F3}（换算流量律取线性，改前取 nc²）",
+                Log(string.Format("慢车对满油门：进气 {0:F1} 对 {1:F1} kg/s（{2:P0}），推力只剩 {3:P0}，换算转速 {4:F3}（换算流量按转速线性走；改前是按转速平方走）",
                     idl.MdotAir, ful.MdotAir, idl.MdotAir / Math.Max(ful.MdotAir, 1e-9),
                     idl.NetThrust / Math.Max(ful.NetThrust, 1e-9), idl.NCorrected));
             }
