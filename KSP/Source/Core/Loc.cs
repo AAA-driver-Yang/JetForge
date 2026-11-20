@@ -105,6 +105,39 @@ namespace JetForge.Core
 
         public static string Name(Lang l) { return l == Lang.English ? "English" : "中文"; }
 
+        /// <summary>
+        /// 把"语言名"归一成 <see cref="Lang"/>。认不出来返回 null（不猜）。
+        ///
+        /// 为什么单独抽出来：KSP 那个字段里可能是**显示名**（`English`、`简体中文`），
+        /// 也可能是**代码**（`en-us`、`zh-cn`）。第一版只判"有没有汉字"，
+        /// 于是 `zh-cn` 因为不含汉字被判成英文 —— 这台机器的实际语言就是 zh-cn，
+        /// 而自检一路报"语言 English"，零件名却是中文。读错枚举值比读不到更糟：
+        /// 它会让人相信自己验过了一半。
+        /// </summary>
+        public static Lang? Classify(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return null;
+            s = s.Trim();
+            if (s.Length == 0) return null;
+            for (int i = 0; i < s.Length; i++)
+                if (s[i] >= '一' && s[i] <= '鿿') return Lang.Chinese;
+            string low = s.ToLowerInvariant();
+            if (low.IndexOf("chinese", StringComparison.Ordinal) >= 0) return Lang.Chinese;
+            if (low.IndexOf("english", StringComparison.Ordinal) >= 0) return Lang.English;
+            // 语言代码：zh / zh-cn / zh_cn / cn / en / en-us ……
+            string[] parts = low.Split(new char[] { '-', '_', ' ', '.' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (parts[i] == "zh" || parts[i] == "cn" || parts[i] == "cht" || parts[i] == "chs")
+                    return Lang.Chinese;
+            }
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (parts[i] == "en") return Lang.English;
+            }
+            return null;
+        }
+
         private static void EnsureReady()
         {
             if (_ready) return;

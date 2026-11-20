@@ -28,8 +28,10 @@ namespace JetForge.Core
 
             try
             {
-                // KSP 1.8+：Localizer.CurrentLanguage 是 "English" / "简体中文" 这类字面量。
-                // 用反射取，避免把 mod 编译绑定到某个具体版本的 Assembly-CSharp。
+                // KSP 1.8+：Localizer.CurrentLanguage 里装的可能是显示名（"English"、"简体中文"），
+                // 也可能是语言代码（"en-us"、"zh-cn"）—— 实测这台机器给的是 "zh-cn"。
+                // 所以判定交给 Loc.Classify（它会认代码）；认不出来就返回 null、保持原值，
+                // 不要"不是中文就算英文"：读错枚举值比读不到更糟。
                 Type t = Type.GetType("KSP.Localization.Localizer, Assembly-CSharp");
                 if (t != null)
                 {
@@ -37,7 +39,8 @@ namespace JetForge.Core
                     if (p != null)
                     {
                         string s = (p.GetValue(null, null) as string) ?? "";
-                        if (s.Length > 0) return HasHan(s) ? Lang.Chinese : Lang.English;
+                        Lang? got = Loc.Classify(s);
+                        if (got.HasValue) return got;
                     }
                 }
             }
@@ -69,11 +72,5 @@ namespace JetForge.Core
             return "";
         }
 
-        private static bool HasHan(string s)
-        {
-            for (int i = 0; i < s.Length; i++)
-                if (s[i] >= 0x4E00 && s[i] <= 0x9FFF) return true;
-            return false;
-        }
     }
 }

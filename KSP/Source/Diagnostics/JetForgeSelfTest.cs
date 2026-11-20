@@ -535,6 +535,15 @@ namespace JetForge.Diagnostics
                         JetForge.Core.LocKsp.Install();
                         Log(string.Format("  本地化：{0}｜发动机名 {1}（键 {2}）｜进气道名 {3}（键 {4}）｜上屏没有残留键 {5}",
                             Loc.Report(), f1, raw1, f2, raw2, (keyLeak || empty) ? "不对" : "对"));
+                        // 语言探源：这台机器上得到过三个互相打架的读数——settings.cfg 写 en-us、
+                        // Localizer 报 zh-cn、零件名却是中文。打架时不许挑一个信，三个来源都打出来。
+                        // "库存样例"取一条原版零件的说明：它在两种语言下完全不同，能证明**活的是哪张表**。
+                        // 键故意拼成 "#autoLOC_" + "500005"：本地化键闸门会把源码里的 #autoLOC_ 字面量
+                        // 当成我们自己的键去查两份 cfg，原版键查不到就会报"缺词条"——那是别人的键。
+                        Log(string.Format("  语言探源：Loc 认 {0}｜Localizer.CurrentLanguage {1}｜GameSettings {2}｜零件名样例 {3}｜库存样例 {4}",
+                            Loc.Current, KspLanguage(), GameLanguage(),
+                            global::KSP.Localization.Localizer.Format("#autoLOC_JF_engine_title"),
+                            global::KSP.Localization.Localizer.Format("#autoLOC_" + "500005")));
                         // 右键菜单（PAW）的字段名走的也是 #autoLOC 键，而特性实参必须是编译期常量，
                         // 所以那批标签写不成 Loc.T(...)。键名写错在编辑器里看不出来——游戏只会
                         // 原样显示「#autoLOC_JF_f_thrust」。这里把每个键都格式化一遍，数一遍泄漏。
@@ -3653,6 +3662,36 @@ namespace JetForge.Diagnostics
 
         /// <summary>给 JetForgeAutoLaunch 看的接力棒：自检已经把存档准备好了。</summary>
         internal static bool AutoFlightPending;
+
+        /// <summary>反射读 KSP 的 Localizer.CurrentLanguage（读不到就给空串，不抛）。</summary>
+        static string KspLanguage()
+        {
+            try
+            {
+                Type t = Type.GetType("KSP.Localization.Localizer, Assembly-CSharp");
+                PropertyInfo p = t != null ? t.GetProperty("CurrentLanguage") : null;
+                if (p == null) return "（没有这个属性）";
+                string s = (p.GetValue(null, null) as string) ?? "";
+                return s.Length == 0 ? "（空）" : s + (p.CanWrite ? "（可写）" : "（只读）");
+            }
+            // 探测豁免：读不到只是"这条没验"，不该让自检失败。
+            catch (Exception e) { return "（读失败：" + e.GetType().Name + "）"; }
+        }
+
+        /// <summary>反射读 GameSettings.LANGUAGE —— 这是设置文件里那一行，不等于实际加载的表。</summary>
+        static string GameLanguage()
+        {
+            try
+            {
+                Type t = Type.GetType("GameSettings, Assembly-CSharp");
+                FieldInfo f = t != null ? t.GetField("LANGUAGE") : null;
+                if (f == null) return "（没有这个字段）";
+                string s = (f.GetValue(null) as string) ?? "";
+                return s.Length == 0 ? "（空）" : s;
+            }
+            // 探测豁免：同上。
+            catch (Exception e) { return "（读失败：" + e.GetType().Name + "）"; }
+        }
 
         /// <summary>
         /// 临时把游戏语言切到英文，格式化两个零件名，再切回来。

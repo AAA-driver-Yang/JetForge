@@ -753,6 +753,20 @@ namespace JetForge.Test
                 Expect("回落要记数（漏翻不能是无声的）", Loc.Fallbacks, before + 1);
                 Expect("对照表登记过对子（0 说明根本没走过 T）", Loc.PairCount > 0, true);
 
+                // 语言名归一：KSP 那个字段里可能是显示名，也可能是语言代码。
+                // 第一版只判"有没有汉字"，于是 zh-cn（这台机器的实际值）被判成英文，
+                // 自检一路报"语言 English"而零件名是中文——读错枚举值比读不到更糟。
+                Expect("语言代码 zh-cn 认成中文（只判汉字会把它判成英文）",
+                    Loc.Classify("zh-cn") == Lang.Chinese, true);
+                Expect("语言代码 zh_CN 也认", Loc.Classify("zh_CN") == Lang.Chinese, true);
+                Expect("语言代码 en-us 认成英文", Loc.Classify("en-us") == Lang.English, true);
+                Expect("纯代码 en 认成英文", Loc.Classify("en") == Lang.English, true);
+                Expect("显示名 English 认成英文", Loc.Classify("English") == Lang.English, true);
+                Expect("显示名 简体中文 认成中文", Loc.Classify("简体中文") == Lang.Chinese, true);
+                Expect("德文认不出来就交回 null，不许默认中文或英文",
+                    Loc.Classify("de-de") == null, true);
+                Expect("空串交回 null", Loc.Classify("") == null, true);
+
                 // 悬停提示的查表：这张表按中文起键，而英文界面递过来的是英文。
                 // 以前这段逻辑在 Unity 侧，只能进游戏点开设计器才算跑过——现在搬进 Core，这里钉住它。
                 Dictionary<string, string> table = new Dictionary<string, string>
