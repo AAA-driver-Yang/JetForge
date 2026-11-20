@@ -112,7 +112,7 @@ namespace JetForge.Core
             if (d == null)
             {
                 res.Ok = false;
-                res.Errors.Add("没有设计");
+                res.Errors.Add(Loc.T("没有设计", "no design"));
                 return sol;
             }
 
@@ -204,7 +204,7 @@ namespace JetForge.Core
                                 mdotAir = avail;
                                 res.MdotAir = avail;
                                 sol.Warn(string.Format(
-                                    "进气道限流：需求 {0:F3} kg/s > 可用 {1:F3} kg/s（缺 {2:F3}），下游按可用流量重算",
+                                    Loc.T("进气道限流：需求 {0:F3} kg/s > 可用 {1:F3} kg/s（缺 {2:F3}），下游按可用流量重算", "Intake flow limited: demanded {0:F3} kg/s > available {1:F3} kg/s (short {2:F3}); downstream re-solved at the available flow"),
                                     avail + res.InletMassFlowShortfall, avail, res.InletMassFlowShortfall));
                             }
                         }
@@ -247,7 +247,7 @@ namespace JetForge.Core
                                 res.CompressorFlowLimited = true;
                                 double extra = mdotAir - swallow;
                                 sol.Warn(string.Format(
-                                    "压气机吞不下：转速 {0:F0}% 的前排级最多 {1:F3} kg/s，进气道给了 {2:F3}，多出来的 {3:F3} 只能憋在进气道里",
+                                    Loc.T("压气机吞不下：转速 {0:F0}% 的前排级最多 {1:F3} kg/s，进气道给了 {2:F3}，多出来的 {3:F3} 只能憋在进气道里", "Compressor cannot swallow it: at {0:F0}% speed the front stages take at most {1:F3} kg/s but the intake delivers {2:F3}, and the extra {3:F3} has nowhere to go but back into the intake"),
                                     fracUse * 100.0, swallow, mdotAir, extra));
                                 cur.MassFlow = swallow;
                                 mdotAir = swallow;
@@ -344,9 +344,9 @@ namespace JetForge.Core
                                     // 静默限幅等于编一条不存在的转速线，调用方会以为那是量出来的。
                                     CompressorChart.ChartFlags offMap = chart.FlagsOf(nc, wc);
                                     if ((offMap & (CompressorChart.ChartFlags.NcBelowMap | CompressorChart.ChartFlags.NcAboveMap)) != 0
-                                        && !sol.Warnings.Exists(delegate (string w) { return w.StartsWith("换算转速在特性图范围外"); }))
+                                        && !sol.Warnings.Exists(delegate (string w) { return w.StartsWith(Loc.T("换算转速在特性图范围外", "converted speed outside the map")); }))
                                         sol.Warn(string.Format(
-                                            "换算转速在特性图范围外：Nc {0:F2} 不在图上（{1:F2}~{2:F2}），按最近的转速线限幅——这一段压比与效率只有形状，没有精度",
+                                            Loc.T("换算转速在特性图范围外：Nc {0:F2} 不在图上（{1:F2}~{2:F2}），按最近的转速线限幅——这一段压比与效率只有形状，没有精度", "Converted speed outside the map: Nc {0:F2} is off the map ({1:F2} to {2:F2}), clamped to the nearest speed line — pressure ratio and efficiency here have shape but no accuracy"),
                                             nc, chart.NcMin, chart.NcMax));
                                     double phi = wc / Math.Max(chart.DesignWc * nc, 1e-9);
                                     double prAct = cur.TotalPressure / before.TotalPressure;
@@ -360,9 +360,9 @@ namespace JetForge.Core
                                     {
                                         if (low) { res.LpcSurgeMargin = -1.0; res.LpcChokeMargin = -1.0; }
                                         else { res.HpcSurgeMargin = -1.0; res.HpcChokeMargin = -1.0; }
-                                        if (!sol.Warnings.Exists(delegate (string w) { return w.StartsWith("压气机特性图不适用"); }))
+                                        if (!sol.Warnings.Exists(delegate (string w) { return w.StartsWith(Loc.T("压气机特性图不适用", "compressor map not applicable")); }))
                                             sol.Warn(string.Format(
-                                                "压气机特性图不适用：换算流量 {0:F1} kg/s 是设计转速线（Nc {1:F2}）的 {2:F0}%。流量按转速给、图按换算流量给，两者只在设计工况对齐，这一点的裕度不报数",
+                                                Loc.T("压气机特性图不适用：换算流量 {0:F1} kg/s 是设计转速线（Nc {1:F2}）的 {2:F0}%。流量按转速给、图按换算流量给，两者只在设计工况对齐，这一点的裕度不报数", "Compressor map not applicable: the converted flow {0:F1} kg/s is {2:F0}% of the design speed line (Nc {1:F2}). Flow follows speed while the map follows converted flow; they agree only at the design point, so no margin is reported here"),
                                                 wc, nc, phi * 100.0));
                                     }
                                     else
@@ -403,11 +403,11 @@ namespace JetForge.Core
 
                                         // 会进判据栏（Criteria 把 sol.Warnings 逐条转成 solver.warn 结论），
                                         // 所以这句话必须双语；纯日志才留中文。
-                                        if (stageSm[worst] < 3.0 && !sol.Warnings.Exists(delegate (string w) { return w.StartsWith(Loc.T("级间负荷不均", "Uneven stage loading")); }))
+                                        if (stageSm[worst] < 3.0 && !sol.Warnings.Exists(delegate (string w) { return w.StartsWith(Loc.T(Loc.T("级间负荷不均", "stage load uneven"), "Uneven stage loading")); }))
                                             sol.Warn(string.Format(
-                                                Loc.T("级间负荷不均：{0}第 {1} 级只剩 {2:F1}% 喘振余量（整机 {3:F0}%）。前级在前、后级偏堵塞，这是可调静子与级间放气要解决的问题",
+                                                Loc.T(Loc.T("级间负荷不均：{0}第 {1} 级只剩 {2:F1}% 喘振余量（整机 {3:F0}%）。前级在前、后级偏堵塞，这是可调静子与级间放气要解决的问题", "Uneven stage load: stage {1} of the {0} is down to {2:F1}% surge margin (engine {3:F0}%). Front stages run forward, rear stages sit near choke — that is what variable stators and interstage bleed are for"),
                                                     "Uneven stage loading: {0} stage {1} has only {2:F1}% surge margin of its own (whole compressor {3:F0}%). Front stages lead and rear stages run near choke, which is what variable stators and interstage bleed are for"),
-                                                low ? Loc.T("低压压气机", "low-pressure compressor") : Loc.T("高压压气机", "high-pressure compressor"),
+                                                low ? Loc.T(Loc.T("低压压气机", "LPC"), "low-pressure compressor") : Loc.T(Loc.T("高压压气机", "HPC"), "high-pressure compressor"),
                                                 worst + 1, stageSm[worst],
                                                 low ? res.LpcSurgeMargin : res.HpcSurgeMargin));
                                     }
@@ -415,8 +415,8 @@ namespace JetForge.Core
                                     {
                                         if (low) res.LpcChoked = true; else res.HpcChoked = true;
                                         sol.Warn(string.Format(
-                                            "{0}越过堵塞边界：换算流量 {1:F2} kg/s 超过 Nc {2:F2} 这条线能过的 {3:F2}（多 {4:F0}%），再挤只有流量没有压比",
-                                            low ? "低压压气机" : "压气机", wc, nc,
+                                            Loc.T("{0}越过堵塞边界：换算流量 {1:F2} kg/s 超过 Nc {2:F2} 这条线能过的 {3:F2}（多 {4:F0}%），再挤只有流量没有压比", "{0} past the choke boundary: converted flow {1:F2} kg/s exceeds the {3:F2} that the Nc {2:F2} line can pass (by {4:F0}%); squeezing further adds flow without pressure ratio"),
+                                            low ? Loc.T("低压压气机", "LPC") : Loc.T("压气机", "compressor"), wc, nc,
                                             chart.ChokeAt(nc).Wc, -cm));
 
                                         // 越界了却不能把流量压回去——原因见上面 INTAKE 分支那段注释与 §173：
@@ -435,8 +435,8 @@ namespace JetForge.Core
                                     {
                                         if (low) res.LpcSurgeRisk = true; else res.HpcSurgeRisk = true;
                                         sol.Warn(string.Format(
-                                            "{0}贴近喘振：换算转速 {1:F2} 的工作点离喘振线只剩 {2:F0}% 裕度（换算流量 {3:F2} kg/s）",
-                                            low ? "低压压气机" : "压气机", nc, sm, wc));
+                                            Loc.T("{0}贴近喘振：换算转速 {1:F2} 的工作点离喘振线只剩 {2:F0}% 裕度（换算流量 {3:F2} kg/s）", "{0} close to surge: at Nc {1:F2} the operating point has only {2:F0}% margin to the surge line (converted flow {3:F2} kg/s)"),
+                                            low ? Loc.T("低压压气机", "LPC") : Loc.T("压气机", "compressor"), nc, sm, wc));
 
                                     }
                                     }
@@ -448,8 +448,8 @@ namespace JetForge.Core
                                 // 会被它吞掉，紧跟其后的喘振风险标记也不执行，日志一个字没有
                                 // （§167 踩过，排查方向被带偏一整轮）。现在把异常本身说出来。
                                 sol.Warn(string.Format(
-                                    "{0}特性图那一步没算成（{1}：{2}），这个工况的喘振/堵塞裕度是空的",
-                                    low ? "低压" : "高压", ex.GetType().Name, ex.Message));
+                                    Loc.T("{0}特性图那一步没算成（{1}：{2}），这个工况的喘振/堵塞裕度是空的", "{0} map step failed ({1}: {2}); surge and choke margins are blank at this operating point"),
+                                    low ? Loc.T("低压", "low pressure") : Loc.T("高压", "high pressure"), ex.GetType().Name, ex.Message));
                             }
                         }
 
@@ -527,8 +527,9 @@ namespace JetForge.Core
                     case "AFTERBURNER":
                     {
                         if (d.Afterburner.Enabled && d.Nozzle == NozzleKind.Converging)
-                            res.Warnings.Add("配了加力却用固定收敛喷管：加力后落压比升到 5–6，欠膨胀损失会吃掉不少推力，"
-                                             + "真实加力机都用可变面积喷管");
+                            res.Warnings.Add(Loc.T("配了加力却用固定收敛喷管：加力后落压比升到 5–6，欠膨胀损失会吃掉不少推力，真实加力机都用可变面积喷管",
+                                "Afterburner with a fixed convergent nozzle: with the burner lit the pressure ratio climbs to 5-6, "
+                              + "and underexpansion eats a good share of the thrust; real afterburning engines all use a variable-area nozzle"));
                         AfterburnerComponent c = new AfterburnerComponent();
                         ComponentResult r = c.Solve(cur, ctx);
                         if (!Absorb(sol, n, r, ref res)) return sol;
@@ -565,7 +566,7 @@ namespace JetForge.Core
 
                     default:
                         // 未知部件：不静默跳过（静默跳过等于悄悄少算一段物理）
-                        res.Warnings.Add("模板里有未知部件 " + n.Part + "，已跳过");
+                        res.Warnings.Add(string.Format(Loc.T("模板里有未知部件 {0}，已跳过", "unknown component {0} in the template, skipped"), n.Part));
                         break;
                 }
 
@@ -585,7 +586,7 @@ namespace JetForge.Core
             }
             if (d.Hpc.Stages == 0 && d.Lpc.Stages == 0)
             {
-                res.Errors.Add("没有任何压气机级：这只是一台冲压发动机，不是涡喷/涡扇");
+                res.Errors.Add(Loc.T("没有任何压气机级：这只是一台冲压发动机，不是涡喷/涡扇", "No compressor stages at all: this is a ramjet, not a turbojet or turbofan"));
                 res.Ok = false;
             }
 
@@ -627,13 +628,13 @@ namespace JetForge.Core
 
             if (p0 > 0.0 && pExit / p0 < 1.0)
             {
-                res.Errors.Add("涡轮出口总压低于环境压力：喷管会倒流，设计不可行");
+                res.Errors.Add(Loc.T("涡轮出口总压低于环境压力：喷管会倒流，设计不可行", "Turbine exit total pressure is below ambient: the nozzle would reverse flow, the design is not flyable"));
                 res.Ok = false;
             }
             if (res.Thrust <= 0.0 && hasCoreNozzle)
             {
                 res.Errors.Add(string.Format(
-                    "设计点净推力 {0:F1} kN ≤ 0：排气速度比来流还慢，这组参数飞不动（喷口 Vj={1:F0} m/s，来流 {2:F0} m/s）",
+                    Loc.T("设计点净推力 {0:F1} kN ≤ 0：排气速度比来流还慢，这组参数飞不动（喷口 Vj={1:F0} m/s，来流 {2:F0} m/s）", "Design-point net thrust {0:F1} kN <= 0: the exhaust is slower than the incoming stream, these numbers cannot fly (Vj={1:F0} m/s vs {2:F0} m/s incoming)"),
                     res.Thrust / 1000.0, veCore, v0));
                 res.Ok = false;
             }
@@ -659,14 +660,14 @@ namespace JetForge.Core
                 sol.Ports = ports;
                 string pm;
                 int bad = Ports.Problems(ports, out pm);
-                if (bad > 0) sol.Warn("截面接口：" + pm);
+                if (bad > 0) sol.Warn(Loc.T("截面接口：", "Section interfaces: ") + pm);
                 int loose = Ports.Loose(ports, Ports.DefaultTolerancePct);
                 if (loose > 0)
-                    sol.Warn(string.Format("截面接口：{0} 处面积跳变超过 {1:F0}%（几何上该看一眼，不是算错）", loose, Ports.DefaultTolerancePct));
+                    sol.Warn(string.Format(Loc.T("截面接口：{0} 处面积跳变超过 {1:F0}%（几何上该看一眼，不是算错）", "Section interfaces: {0} places where the area jumps by more than {1:F0}% (worth a look at the geometry, not a calculation error)"), loose, Ports.DefaultTolerancePct));
             }
             catch (Exception e)
             {
-                sol.Warn("截面接口校核异常：" + e.Message);
+                sol.Warn(string.Format(Loc.T("截面接口校核异常：{0}", "Section interface check failed: {0}"), e.Message));
             }
 
             // 压气机特性图：热力学只给了一个设计点，而"这个点离喘振线多远"必须看图。
@@ -688,7 +689,7 @@ namespace JetForge.Core
             }
             catch (Exception e)
             {
-                sol.Warn("特性图异常：" + e.Message);
+                sol.Warn(string.Format(Loc.T("特性图异常：{0}", "Compressor map error: {0}"), e.Message));
             }
 
             return sol;
@@ -727,7 +728,7 @@ namespace JetForge.Core
                 {
                     string who = n != null && !string.IsNullOrEmpty(n.Part) ? n.Part
                              : (n != null ? n.Kind.ToString() : "部件");
-                    sol.Warn(string.Format("{0} 出口状态不合格（{1}）：{2}", who, v, why));
+                    sol.Warn(string.Format(Loc.T("{0} 出口状态不合格（{1}）：{2}", "{0} exit state invalid ({1}): {2}"), who, v, why));
                 }
             }
 
@@ -746,7 +747,7 @@ namespace JetForge.Core
                 if (kv.Value > 1.0 && !driven.Contains(kv.Key))
                 {
                     res.Errors.Add(string.Format(
-                        "轴 {0} 上有 {1:F2} MW 的压气机负载，但没有涡轮驱动它 → 转不起来",
+                        Loc.T("轴 {0} 上有 {1:F2} MW 的压气机负载，但没有涡轮驱动它 → 转不起来", "Shaft {0} carries {1:F2} MW of compressor load but no turbine drives it, so it cannot spin up"),
                         kv.Key, kv.Value / 1e6));
                     res.Ok = false;
                 }

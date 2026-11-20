@@ -5,7 +5,7 @@
   "KSP/Source/Core/Arch/DuctLoss.cs": 1,
   "KSP/Source/Core/Arch/EngineComponent.cs": 2,
   "KSP/Source/Core/Arch/EngineLength.cs": 8,
-  "KSP/Source/Core/Arch/EngineNetwork.cs": 30,
+  "KSP/Source/Core/Arch/EngineNetwork.cs": 2,
   "KSP/Source/Core/Arch/GasPath.cs": 24,
   "KSP/Source/Core/Arch/GasState.cs": 21,
   "KSP/Source/Core/Arch/Ports.cs": 24,
@@ -21,7 +21,6 @@
   "KSP/Source/Core/Intake/IntakeGeometry.cs": 18,
   "KSP/Source/Core/Intake/IntakeInstall.cs": 10,
   "KSP/Source/Core/Intake/IntakeProfile.cs": 14,
-  "KSP/Source/Core/Intake/IntakeSolver.cs": 11,
   "KSP/Source/Core/Intake/StockIntakeBridge.cs": 7,
   "KSP/Source/Core/Loc.cs": 8,
   "KSP/Source/Core/LocKsp.cs": 1,
@@ -59,5 +58,5 @@
   "KSP/Source/UI/JetForgeDesignerWindow.cs": 6,
   "KSP/Source/UI/JetForgeHeatmapWindow.cs": 4
  },
- "total": 558
+ "total": 519
 }

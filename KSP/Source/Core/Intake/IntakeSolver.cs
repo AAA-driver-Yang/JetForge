@@ -63,11 +63,11 @@ namespace JetForge.Core
         public string Describe()
         {
             return string.Format(
-                "M{0:F2} TPR={1:F4} 面M={2:F2} 面积[唇{3:F4} 喉{4:F4} 面{5:F4}] 流量[捕获{6:F2} 可用{7:F2} 溢流{8:F2}] {9}{10}",
+                Loc.T("M{0:F2} TPR={1:F4} 面M={2:F2} 面积[唇{3:F4} 喉{4:F4} 面{5:F4}] 流量[捕获{6:F2} 可用{7:F2} 溢流{8:F2}] {9}{10}", "M{0:F2} | recovery {1:F4} | face Mach {2:F2} | areas lip {3:F4} / throat {4:F4} / engine face {5:F4} m2 | flows captured {6:F2} / available {7:F2} / spilled {8:F2} kg/s | {9}{10}"),
                 Mach, Tpr, FaceMach, CaptureArea, ThroatArea, FaceArea,
                 CapturedMassFlow, AvailableMassFlow, SpillageMassFlow,
-                ThroatChoked ? "喉道壅塞" : (Spilling ? "溢流" : "正常"),
-                CrossflowDeg > 0.01 ? string.Format("｜横向角 {0:F0}°", CrossflowDeg) : "");
+                ThroatChoked ? Loc.T("喉道壅塞", "throat choked") : (Spilling ? Loc.T("溢流", "spilling") : Loc.T("正常", "nominal")),
+                CrossflowDeg > 0.01 ? string.Format(Loc.T("｜横向角 {0:F0}°", "｜crossflow {0:F0} deg"), CrossflowDeg) : "");
         }
     }
 
@@ -124,13 +124,13 @@ namespace JetForge.Core
             if (!GasState.IsFinite(alt) || alt < -500.0 || alt > 40000.0)
             {
                 s.Valid = false; s.FailureCode = "ALT_RANGE";
-                s.Warn("高度超出进气道模型范围（-0.5~40 km）");
+                s.Warn(Loc.T("高度超出进气道模型范围（-0.5~40 km）", "Altitude is outside the intake model range (-0.5 to 40 km)"));
                 return s;
             }
             if (!GasState.IsFinite(mach) || mach < 0.0 || mach > 4.0)
             {
                 s.Valid = false; s.FailureCode = "MACH_RANGE";
-                s.Warn("马赫数超出进气道模型范围（0~4）");
+                s.Warn(Loc.T("马赫数超出进气道模型范围（0~4）", "Mach is outside the intake model range (0 to 4)"));
                 return s;
             }
 
@@ -220,13 +220,13 @@ namespace JetForge.Core
             s.Spilling = s.SpillageMassFlow > 1e-6;
             s.InletDrag = s.SpillageMassFlow * s.FlightVelocity;
             if (s.Spilling && mach > 0.6)
-                s.Warn(string.Format("捕获不足：溢流 {0:F2} kg/s（MFR={1:F2}），进气道阻力约 {2:F0} N",
+                s.Warn(string.Format(Loc.T("捕获不足：溢流 {0:F2} kg/s（MFR={1:F2}），进气道阻力约 {2:F0} N", "Captured short of demand: spill {0:F2} kg/s (MFR={1:F2}), intake drag about {2:F0} N"),
                     s.SpillageMassFlow,
                     tubeFlow > 1e-9 ? s.CapturedMassFlow / tubeFlow : 0.0,
                     s.InletDrag));
 
             if (s.ThroatChoked)
-                s.Warn(string.Format("喉道壅塞：要 {0:F1} kg/s，喉道只能过 {1:F1} kg/s（面马赫 {2:F2} 太高或喉道比太小）",
+                s.Warn(string.Format(Loc.T("喉道壅塞：要 {0:F1} kg/s，喉道只能过 {1:F1} kg/s（面马赫 {2:F2} 太高或喉道比太小）", "Throat choked: it needs {0:F1} kg/s but the throat can pass only {1:F1} kg/s (face Mach {2:F2} too high, or the throat ratio too small)"),
                     s.RequiredMassFlow, throatCap, faceMach));
 
             // ---- 起动状态 ----
@@ -238,7 +238,7 @@ namespace JetForge.Core
                 : !(mach > 2.0 && (spec.Kind == IntakeKind.Pitot || spec.Kind == IntakeKind.Cone) && tpr < 0.72);
             s.Unstarted = !s.Started;
             if (s.Unstarted)
-                s.Warn(string.Format("进气道未起动：几何压缩角 {0:F1}° 超过 M{1:F2} 的 θmax {2:F1}°，激波脱体（恢复按正激波 {3:F3}）",
+                s.Warn(string.Format(Loc.T("进气道未起动：几何压缩角 {0:F1}° 超过 M{1:F2} 的 θmax {2:F1}°，激波脱体（恢复按正激波 {3:F3}）", "Intake not started: the geometric compression angle {0:F1} deg exceeds theta-max {2:F1} deg at M{1:F2}, the shock has detached (recovery taken as a normal shock, {3:F3})"),
                     Intake.RampHalfAngleDeg(spec.Kind, designMach), mach, Shock.MaxDeflectionDeg(mach), tpr));
             string incWarn = Intake.IncidenceWarning(spec.Kind, cross, mach);
             if (incWarn != null) s.Warn(incWarn);
@@ -254,7 +254,7 @@ namespace JetForge.Core
             {
                 s.Valid = false;
                 s.FailureCode = "AREA_INVALID";
-                s.Warn("进气道面积非法（喉道/唇口/进口截面必须为正）");
+                s.Warn(Loc.T("进气道面积非法（喉道/唇口/进口截面必须为正）", "Intake areas are illegal (throat, lip and engine face must all be positive)"));
             }
 
             return s;
