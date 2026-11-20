@@ -1,0 +1,160 @@
+"""发布前闸门：出包之前把"会让人装不进去 / 找不到贴图 / 开着调试开关"的事先拦下来。
+
+它检查的四类东西，都是**只有在别人机器上才会炸**的：
+
+1. 版本号三处一致（AssemblyInfo.cs / JetForge.version / netkan 里的版本）——
+   不一致 CKAN 会拒装，或者装上之后装着旧版。
+2. 零件 cfg 引用的模型与贴图真的在包里 —— 缺一张就整件变白模，而且日志里
+   只有一行 warning，玩家看到的是"这 mod 的东西是白的"。
+3. 源码里没有调试残留（JF_PROBE 探针接线、Console.WriteLine）—— 探针一旦漏进发布包，
+   玩家装完控制台会被刷屏，而我们自己看不到。
+4. 发布包里该有的文档都在（README / INSTALL / LICENSE / CHANGELOG）。
+
+用法：python tools/check_release.py        # 只看源码与配置，不需要先出包
+      python tools/check_release.py --zip   # 连 _release 里最新的 zip 一起查
+"""
+
+import io
+import json
+import os
+import re
+import sys
+import zipfile
+
+sys.stdout.reconfigure(encoding="utf-8")
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GAMEDATA = os.path.join(ROOT, "GameData", "JetForge")
+SOURCE = os.path.join(ROOT, "KSP", "Source")
+RELEASE = os.path.join(ROOT, "_release")
+
+FAILS = []
+NOTES = []
+
+
+def fail(msg):
+    FAILS.append(msg)
+
+
+def note(msg):
+    NOTES.append(msg)
+
+
+def read(path):
+    with io.open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def check_version():
+    asm = os.path.join(SOURCE, "Properties", "AssemblyInfo.cs")
+    ver = os.path.join(GAMEDATA, "JetForge.version")
+    if not os.path.exists(asm):
+        fail("找不到 KSP/Source/Properties/AssemblyInfo.cs")
+        return None
+    if not os.path.exists(ver):
+        fail("找不到 GameData/JetForge/JetForge.version（CKAN/AVC 靠它认版本）")
+        return None
+    m = re.search(r'AssemblyVersion\("([^"]+)"\)', read(asm))
+    if not m:
+        fail("AssemblyInfo.cs 里没有 AssemblyVersion")
+        return None
+    av = m.group(1)
+    # AssemblyVersion 必须是四段（CLR 要求），版本文件是三段；
+    # 比对时把尾部的 .0 去掉再比，否则 "1.0.0.0" 与 "1.0.0" 会被判成不一致。
+    avc = av[:-2] if re.fullmatch(r"\d+\.\d+\.\d+\.0", av) else av
+    try:
+        vj = json.loads(read(ver))
+    except Exception as e:
+        fail("JetForge.version 不是合法 JSON：%s" % e)
+        return None
+    mv = str(vj.get("VERSION", {}).get("MAJOR", "")) + "." + \
+        str(vj.get("VERSION", {}).get("MINOR", "")) + "." + \
+        str(vj.get("VERSION", {}).get("PATCH", ""))
+    if avc != mv:
+        fail("版本号不一致：AssemblyInfo=%s，JetForge.version=%s" % (avc, mv))
+    netkans = [p for p in os.listdir(RELEASE) if p.endswith(".netkan")] if os.path.isdir(RELEASE) else []
+    for n in netkans:
+        mm = re.search(r'"version"\s*:\s*"([^"]+)"', read(os.path.join(RELEASE, n)))
+        if mm and mm.group(1) != avc:
+            note("netkan（%s）写的是 %s，源码是 %s —— 出包脚本会重写它，只提醒" % (n, mm.group(1), av))
+    return av
+
+
+def check_parts():
+    parts = os.path.join(GAMEDATA, "Parts")
+    if not os.path.isdir(parts):
+        fail("GameData/JetForge/Parts 不存在")
+        return
+    for name in sorted(os.listdir(parts)):
+        if not name.endswith(".cfg"):
+            continue
+        text = read(os.path.join(parts, name))
+        for m in re.finditer(r'model\s*=\s*(\S+)', text):
+            rel = m.group(1).replace("\\", "/")
+            if rel.startswith("Squad/") or "Parts/" in rel and not rel.startswith("JetForge/"):
+                continue   # 原版件借用的是游戏自带模型，不该在包里找
+            path = os.path.join(GAMEDATA, rel + ".mu")
+            alt = os.path.join(GAMEDATA, rel + ".cfg")
+            if not (os.path.exists(path) or os.path.exists(alt)):
+                fail("%s 引用的模型不存在：%s" % (name, rel))
+        for m in re.finditer(r'texture\s*=\s*(\S+)', text):
+            rel = m.group(1).replace("\\", "/")
+            base = os.path.join(GAMEDATA, rel)
+            if not (os.path.exists(base + ".png") or os.path.exists(base + ".dds")):
+                fail("%s 引用的贴图不存在：%s" % (name, rel))
+
+
+def check_sources():
+    for dp, dn, fn in os.walk(SOURCE):
+        for f in fn:
+            if not f.endswith(".cs"):
+                continue
+            p = os.path.join(dp, f)
+            short = p.replace(ROOT + os.sep, "")
+            for i, line in enumerate(read(p).splitlines(), 1):
+                if 'GetEnvironmentVariable("JF_' in line:
+                    fail("%s:%d 调试探针接线还在（JF_PROBE）" % (short, i))
+                if "Console.WriteLine(" in line:
+                    fail("%s:%d 还有 Console.WriteLine（游戏里没地方看，发布前该删）" % (short, i))
+
+
+def check_zip():
+    if not os.path.isdir(RELEASE):
+        note("还没有 _release 目录（没出过包）")
+        return
+    zips = sorted(p for p in os.listdir(RELEASE) if p.endswith(".zip"))
+    if not zips:
+        note("_release 里没有 zip")
+        return
+    latest = os.path.join(RELEASE, zips[-1])
+    need = ["README.md", "INSTALL.md", "LICENSE", "CHANGELOG.md", "GameData/JetForge/JetForge.version"]
+    with zipfile.ZipFile(latest) as z:
+        names = set(n.replace("\\", "/") for n in z.namelist())
+        for n in need:
+            if n not in names:
+                fail("%s 里缺 %s" % (zips[-1], n))
+        pngs = [n for n in names if n.lower().endswith(".png")]
+        if len(pngs) < 14:
+            fail("%s 里贴图只有 %d 张（七套各带 _N 至少 14 张）" % (zips[-1], len(pngs)))
+        note("%s：%d 个文件，%d 张图" % (zips[-1], len(names), len(pngs)))
+
+
+def main():
+    ver = check_version()
+    check_parts()
+    check_sources()
+    if "--zip" in sys.argv:
+        check_zip()
+    for n in NOTES:
+        print("注意 %s" % n)
+    if FAILS:
+        print("FAIL 发布闸门：%d 条" % len(FAILS))
+        for f in FAILS:
+            print("  - " + f)
+        return 1
+    print("OK   发布闸门：版本 %s｜零件引用齐｜无调试残留" % (ver or "?"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

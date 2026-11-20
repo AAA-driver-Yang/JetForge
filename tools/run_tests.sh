@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# 一整套自动化测试：构建 → 回归 → 实机自检 → 出包检查。
+# 一整套自动化测试：构建 → 回归 → 实机自检 → 出包 → 发布闸门。
 #
 # 为什么要有它：这四种东西以前是我一条一条手敲的，敲漏一条就会出现
 # "回归绿了但游戏里炸"或者"游戏里好了但打包里还是旧 dll"。
 # 现在一条命令跑完，最后只印一行结论——绿的还是红的。
 #
 # 用法：
-#   tools/run_tests.sh              # 全套（会启动游戏，约 1 分钟）
+#   tools/run_tests.sh              # 全套（会启动游戏，约 1.5 分钟）
 #   tools/run_tests.sh --no-game    # 只跑构建与回归（不启动游戏，约 20 秒）
 #   KSP_DIR="D:/别的路径" tools/run_tests.sh
 set -uo pipefail
@@ -24,7 +24,7 @@ ok()   { echo "   OK   $*"; }
 bad()  { echo "   FAIL $*"; FAILS=$((FAILS + 1)); }
 
 # ---------- 1. 构建 ----------
-step "1/5 构建（mod + 测试）"
+step "1/6 构建（mod + 测试）"
 BUILD_OUT=$(dotnet build KSP/JetForge.csproj -c Release -v q --nologo 2>&1)
 if echo "$BUILD_OUT" | grep -qE "error CS"; then
   echo "$BUILD_OUT" | grep -E "error CS" | head -5
@@ -52,7 +52,7 @@ if [ "$FAILS" != "0" ]; then
 fi
 
 # ---------- 2. 回归 ----------
-step "2/5 回归（每段都是断言，末行给结论）"
+step "2/6 回归与两道闸门"
 PANEL_OUT=$(python tools/check_panels.py 2>&1)
 if [ $? -eq 0 ]; then
   ok "$(echo "$PANEL_OUT" | head -1 | sed 's/^OK   //')"
@@ -81,9 +81,9 @@ fi
 
 # ---------- 3. 实机自检 ----------
 if [ "$GAME_ARG" = "--no-game" ]; then
-  step "3/5 实机自检（--no-game，跳过）"
+  step "3/6 实机自检（--no-game，跳过）"
 else
-  step "3/5 实机自检（真启动一次游戏，跑一遍 JetForge.SelfTest）"
+  step "3/6 实机自检（真启动一次游戏，跑一遍 JetForge.SelfTest）"
   if [ ! -d "$KSP_DIR" ]; then
     bad "找不到游戏目录：$KSP_DIR（用 KSP_DIR 环境变量指过去）"
   elif tasklist 2>/dev/null | grep -q "KSP_x64"; then
@@ -123,7 +123,7 @@ else
 fi
 
 # ---------- 4. 出包检查 ----------
-step "4/5 出包（三处版本一致 + 包里没有垃圾）"
+step "4/6 出包（三处版本一致 + 包里没有垃圾）"
 if bash tools/make_release.sh > /tmp/jf_release.log 2>&1; then
   ok "$(grep -c "" /tmp/jf_release.log) 行日志，末行：$(tail -1 /tmp/jf_release.log)"
 else
@@ -131,10 +131,21 @@ else
   bad "出包失败（看上面几行）"
 fi
 
+# ---------- 5. 发布闸门 ----------
+step "5/6 发布闸门（版本 / 贴图引用 / 调试残留 / 包内容）"
+REL_OUT=$(python tools/check_release.py --zip 2>&1)
+if [ $? -eq 0 ]; then
+  ok "$(echo "$REL_OUT" | grep '^OK' | sed 's/^OK   //')"
+  echo "$REL_OUT" | grep '^注意' | sed 's/^/   /' | head -3
+else
+  echo "$REL_OUT" | head -10
+  bad "发布闸门没过"
+fi
+
 # ---------- 结论 ----------
 echo
 if [ "$FAILS" = "0" ]; then
-  echo "全部通过。"
+  echo "6/6 全部通过。"
   exit 0
 else
   echo "$FAILS 项没通过。"
