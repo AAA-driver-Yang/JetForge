@@ -451,7 +451,7 @@ namespace JetForge.Core
                 r.Put("pr_bound", 1.0);
                 r.Warn(string.Format(Loc.T(
                     "{0} 的单级落压比顶到 {1:F2} 的极限：这一级的功被压比卡住，不是叶尖速度不够",
-                    "{0} hit the {1:F2} per-stage pressure limit: this stage is capped by pressure ratio, not by tip speed"),
+                    "{0} is at the {1:F2} per-stage pressure limit: this stage is capped by pressure ratio, not by tip speed"),
                     _name, tech.TurbStagePrMax));
             }
 

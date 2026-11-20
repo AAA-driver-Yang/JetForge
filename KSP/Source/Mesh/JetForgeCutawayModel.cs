@@ -336,7 +336,7 @@ namespace JetForge
             Dims m = Measure(d);
             return string.Format(
                 Loc.T("剖视：画了 {0} 个部件｜占轴向 {1:F2}~{2:F2} m（机长 {3:F2} m）｜最粗处半径 {4:F3} m（进气口 {5:F3} m）｜落到图纸外面的部件 {6} 个｜形状压成一条线的 {7} 个",
-                    "Cutaway: {0} parts | axial {1:F2}-{2:F2} m (engine {3:F2} m) | fattest radius {4:F3} m (inlet {5:F3} m) | off-page parts {6} | flattened shapes {7}"),
+                    "Cutaway: {0} parts | axial {1:F2} to {2:F2} m (engine {3:F2} m) | fattest radius {4:F3} m (inlet {5:F3} m) | off-page parts {6} | flattened shapes {7}"),
                 list.Count, yBack, yFront, m.L, rMax, m.RIn, badTab, degenerate);
         }
     }

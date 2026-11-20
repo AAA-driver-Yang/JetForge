@@ -90,6 +90,11 @@ namespace JetForge.Diagnostics
         IEnumerator Run()
         {
             yield return null;
+            // 语言要在**第一句**之前装好：LocKsp.Install() 平时挂在
+            // ModuleJetForgeEngine.OnStart 里，而自检跑在加载阶段、还没有零件被实例化。
+            // 不装就会一路报中文——包括下面那些本该按语言走的判据文案，
+            // 于是"英文半边从没被验证过"这件事在日志里看不出来。
+            JetForge.Core.LocKsp.Install();
             Log("==== 开始自检 ====");
             Log("这份日志是一台机器把所有自检项跑一遍的记录：每行【】里是这一项在查什么，冒号后是结论，数字放在后面。");
             Log("只想看结论的话，盯两处：「判据」那一行说这一遍有没有红的，末行「==== 自检结束 ====」说明跑完了。");
@@ -523,6 +528,11 @@ namespace JetForge.Diagnostics
                         string f2 = global::KSP.Localization.Localizer.Format(raw2);
                         bool keyLeak = (f1 ?? "").Contains("#autoLOC") || (f2 ?? "").Contains("#autoLOC");
                         bool empty = string.IsNullOrEmpty(f1) || string.IsNullOrEmpty(f2);
+                        // 自检跑在加载阶段，那时可能还没有任何 JetForge 零件被实例化，
+                        // 而 LocKsp.Install() 挂在 ModuleJetForgeEngine.OnStart 里 —— 于是
+                        // 这一行会永远报"语言 中文"，即使 GameData/JetForge/Loc.cfg 里写着 en。
+                        // 自检自己先装一次：诊断要能看见真实状态，不能因为"没人开过车"就报默认值。
+                        JetForge.Core.LocKsp.Install();
                         Log(string.Format("  本地化：{0}｜发动机名 {1}（键 {2}）｜进气道名 {3}（键 {4}）｜上屏没有残留键 {5}",
                             Loc.Report(), f1, raw1, f2, raw2, (keyLeak || empty) ? "不对" : "对"));
                         // 右键菜单（PAW）的字段名走的也是 #autoLOC 键，而特性实参必须是编译期常量，

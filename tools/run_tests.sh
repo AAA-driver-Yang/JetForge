@@ -112,6 +112,15 @@ else
   echo "$PAIR_OUT" | head -10
   bad "本地化配对有中文槽被英文占的句子"
 fi
+# 英文句子拼接：`Loc.T("…。", "English.") + Loc.T("…", "more")` 这种两段拼接，
+# 中文那边永远看着正常，英文会在边界处挤成 `limit.Where` / `m,above`。
+JOIN_OUT=$(python tools/check_loc_join.py 2>&1)
+if [ $? -eq 0 ]; then
+  ok "$(echo "$JOIN_OUT" | head -1 | sed 's/^OK   //')"
+else
+  echo "$JOIN_OUT" | head -10
+  bad "英文拼接处缺标点或空格（中文看不出来，只有英文会挤成一句）"
+fi
 # 按钮文案长度：按钮不会折行，英文一长就挤掉兄弟按钮或被窗口边裁掉。
 # 中文能省就省不是问题（一个字才两格宽），英文 32 字符以上基本就会出画面。
 BTN_OUT=$(python tools/check_loc_btn.py 2>&1)

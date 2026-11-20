@@ -119,15 +119,13 @@ namespace JetForge.Core
             if (atCruise.CanLight)
             {
                 o.Add(new Finding("start.relight", Level.Ok,
-                    string.Format(Loc.T("空中再起动：11 km/Ma0.9 熄火后点得着（风车转速 {0:F0}%，进气总压 {1:F1} kPa，门槛 {2:F0}）。", "Air relight: after a flameout at 11 km/Ma0.9 it lights (windmill {0:F0}%, intake total pressure {1:F1} kPa, threshold {2:F0}).")
-                        + Loc.T("这一档的点火高度上限约 {3:F0} m", "This control tier tops out near {3:F0} m"),
+                    string.Format(Loc.T("空中再起动：11 km/Ma0.9 熄火后点得着（风车转速 {0:F0}%，进气总压 {1:F1} kPa，门槛 {2:F0}）。这一档的点火高度上限约 {3:F0} m", "Air relight: after a flameout at 11 km/Ma0.9 it lights (windmill {0:F0}%, intake total pressure {1:F1} kPa, threshold {2:F0}). This control tier tops out near {3:F0} m"),
                         atCruise.WindmillSpool * 100.0, atCruise.FacePressureKPa, atCruise.MinPressureKPa, ceiling)));
             }
             else
             {
                 o.Add(new Finding("start.relight", Level.Warn,
-                    string.Format(Loc.T("空中再起动：11 km/Ma0.9 熄火后点不着——{0}。这一档的点火高度上限约 {1:F0} m，", "Air relight: it will NOT light after a flameout at 11 km/Ma0.9 - {0}. This control tier tops out near {1:F0} m,")
-                        + Loc.T("高过它熄火就只能滑翔到下面去再点", "above that a flameout means gliding down before you try again"),
+                    string.Format(Loc.T("空中再起动：11 km/Ma0.9 熄火后点不着——{0}。这一档的点火高度上限约 {1:F0} m，高过它熄火就只能滑翔到下面去再点", "Air relight: it will NOT light after a flameout at 11 km/Ma0.9 — {0}. This control tier tops out near {1:F0} m; above that a flameout means gliding down before you try again"),
                         atCruise.Reason, ceiling)));
             }
             return o;

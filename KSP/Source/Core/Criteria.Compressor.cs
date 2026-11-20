@@ -63,7 +63,7 @@ namespace JetForge.Core
             {
                 double mAx = AxialVelocity(mdot, t, p, tipDiameter, hubTipRatio) / Gas.SoundSpeed(t);
                 o.Add(new Finding(string.Format("{0}.phi_high", name), Level.Warn,
-                    string.Format(Loc.T("{0} 流量系数 φ={1:F2} 偏大（常见 {2:F2}~{3:F2}），轴向马赫 {4:F2}：流道对这个流量偏窄", "{0} flow coefficient phi={1:F2} is high (typical {2:F2} to {3:F2}), axial Mach {4:F2}: the flow path is narrow for this flow"),
+                    string.Format(Loc.T("{0} 流量系数 φ={1:F2} 偏大（常见 {2:F2}~{3:F2}），轴向马赫 {4:F2}：流道对这个流量偏窄", "{0} flow coefficient phi={1:F2} is high (typical {2:F2} to {3:F2}), axial Mach {4:F2}: the annulus is narrow for this flow"),
                         name, phi, phiStall, phiHi, mAx),
                     phi, phiHi, "-", name));
             }
