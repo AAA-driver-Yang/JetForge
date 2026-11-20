@@ -339,6 +339,44 @@ def check_doc_pairs():
     if missing_zh:
         fail("CHANGELOG.md 缺这些版本条目：%s（中英两份对不上）" % "、".join(missing_zh))
 
+    check_changelog_bullets(zh_p, en_p)
+
+
+def changelog_bullets(path):
+    """按版本段数条目：返回 {版本号: 条目数}。
+
+    数的是每条 `- ` 而不是行数：一个条目经常折成两三行，按行数会比出假差额。
+    只数到下一个 `## ` 标题为止，所以"归档"段不会混进来。
+    """
+    out = {}
+    cur = None
+    for line in read(path).splitlines():
+        m = re.match(r"\s*##\s+([0-9]+\.[0-9]+\.[0-9]+)\b", line)
+        if m:
+            cur = m.group(1)
+            out[cur] = 0
+            continue
+        if re.match(r"\s*##\s", line):
+            cur = None      # 归档等非版本段
+            continue
+        if cur and re.match(r"\s*[-*]\s+\S", line):
+            out[cur] += 1
+    return out
+
+
+def check_changelog_bullets(zh_p, en_p):
+    """同一个版本，中英两份的条目数必须一样。
+
+    版本标题齐只是"英文没停在旧版本"；条目数齐才是"这一版里每条改动都有人翻"。
+    少一条的表现是：英文玩家以为这次只修了一个 bug。数量能不匹配的合法情形
+    只有一个——某条改动对中文玩家可见、对英文玩家不可见，那它本来就不该写成两条。
+    """
+    zh, en = changelog_bullets(zh_p), changelog_bullets(en_p)
+    for ver in sorted(set(zh) & set(en)):
+        if zh[ver] != en[ver]:
+            fail("CHANGELOG %s：中文 %d 条、英文 %d 条（同一版本条目数必须相等，"
+                 "差的那条英文玩家看不到）" % (ver, zh[ver], en[ver]))
+
 
 def check_sources():
     for dp, dn, fn in os.walk(SOURCE):

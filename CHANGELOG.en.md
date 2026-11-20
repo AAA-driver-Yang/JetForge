@@ -30,6 +30,27 @@ This file records only what a player can notice. Item-by-item technical detail l
   same defect never punished twice).
 - **Engine test bench** (designer readout page): sea-level static thrust, operating points across
   altitude / Mach / throttle, SFC curves.
+- **Design wizard**: pick a calibrated preset by role (fighter / transport), era and flight Mach, type a
+  target thrust, and the wizard solves tip diameter and fan pressure ratio (it only scales sizes; pressure
+  ratios, efficiencies and temperatures stay put). It lists where every starting value came from and which
+  ones contradict each other. Three steps of undo if it goes wrong.
+- **English and Chinese**: UI, status line, check descriptions, part names and descriptions all have
+  English; the log stays Chinese (that is for the developer). A missing English string falls back to
+  Chinese rather than printing half a sentence.
+- **Control system tiers**: mechanical / hydro-mechanical / analog / digital (FADEC). The difference is
+  real capability, not a label: mechanical does not limit temperature, analog has neither surge
+  suppression nor overspeed fuel cut, and only digital relights by itself. Era decides which tiers are
+  available, and whether the nozzle runs closed-loop.
+- **Air relight window**: 12%-70% spool, igniter pressure threshold 45/35/28/20 kPa by tier. Outside the
+  window it will not light and says whether spool or inlet pressure is what you lack.
+- **Per-stage surge margin**: not just one number for the whole compressor — it reports which stage is
+  tightest (front stages carry more load, rear stages less, and variable stators flatten that out); the
+  other common trap is moving towards choke when you pull the throttle back.
+- **Model accuracy ledger**: 22 models, each with its source, assumptions, error and limits of
+  applicability, graded A to D. Grade D says plainly "no real-engine data, relative comparison only" —
+  better to know what is unknown than to pretend.
+- **Checks sorted by severity**: the one thing you should fix first is always on the first line; passing
+  checks collapse into "N other checks pass".
 
 ### Fixed
 
@@ -53,6 +74,13 @@ This file records only what a player can notice. Item-by-item technical detail l
   fingerprint comparison, self-heal polling).
 - **Intake angle of attack / sideslip always zero**: `PartModule.FixedUpdate` is never called by KSP (it
   has to be `OnFixedUpdate`).
+- **Renaming a label silently changed behaviour**: the wizard used to dispatch input fields by their
+  on-screen text (only "Thrust" routed to kN), so one wording change fell through to the else branch — the
+  Mach box became a 0-25 range and typing 26 was clamped to 25 without a word. Fields now dispatch by
+  their own range, independent of what the screen says.
+- **The failing check sat on the sixth screen**: checks were listed in physical order (temperature →
+  combustion → nozzle → shaft → choke → stage), so with one FAIL among seven WARNs you had to scroll to
+  find it. They are now sorted by severity, stable within a severity.
 
 ### Known limitations
 
@@ -65,6 +93,9 @@ This file records only what a player can notice. Item-by-item technical detail l
   and this one inertia term.
 - Cone shock is approximated by an equal-deflection oblique shock plus 1.25× loss (no closed form);
   published charts show 20–30% higher loss at the same deflection.
+- The compressor map is **synthetic**: a design point plus three constants (surge flow coefficient 0.90,
+  choke 1.18, surge pressure ratio 1.20), not real engine data. Surge margin is therefore only good for
+  comparing designs ("which one is tighter"), never as an absolute figure — the ledger grades it D.
 - The stock intake `area × 64` conversion has only ever been matched against one sample (CircularIntake);
   other parts fall back to measuring the shape.
 - Length estimate is within ±8–10% of real engines; dry mass runs heavy for composite fans (the GTF kind).
