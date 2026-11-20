@@ -206,6 +206,20 @@ namespace JetForge.Core
         /// 直径一样、叶片数差 70%——所以它必须能改，不能由直径唯一决定。
         /// </summary>
         public int BladeCount = 0;
+
+        /// <summary>
+        /// 风扇减速齿轮比 = 低压轴转速 / 风扇转速。1 = 风扇直接坐在低压轴上（传统涡扇）；
+        /// 大于 1 = 低压轴经行星齿轮减速后带动风扇，也就是 GTF（齿轮传动涡扇）。
+        ///
+        /// 这东西为什么值得单独一个参数：风扇能不能高效工作，取决于**叶尖速度**。
+        /// 想让风扇转得慢（叶尖不过声速、级压比低、级数少、涵道比大），传统做法是把
+        /// 低压涡轮做成五六级去凑低速；齿轮的作用就是让"低压涡轮按它喜欢的转速转、
+        /// 风扇按它喜欢的转速转"。PW1100G 的比值约 3.0（低压轴 ~9000 rpm、风扇 ~3000 rpm）。
+        /// </summary>
+        public double GearRatio = 1.0;
+
+        /// <summary>减速齿轮箱效率；&lt;=0 表示按 0.995（单级行星齿轮，真机 0.99~0.997）。</summary>
+        public double GearEta = 0.0;
     }
 
     public class BurnerSpec
@@ -444,7 +458,7 @@ namespace JetForge.Core
             {
                 Diameter = Fan.Diameter, Stages = Fan.Stages,
                 HubTipRatio = Fan.HubTipRatio, PressureRatio = Fan.PressureRatio, Shaft = Fan.Shaft,
-                BladeCount = Fan.BladeCount
+                BladeCount = Fan.BladeCount, GearRatio = Fan.GearRatio, GearEta = Fan.GearEta
             };
             c.Lpc = Lpc.Clone();
             c.Hpc = Hpc.Clone();

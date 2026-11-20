@@ -51,6 +51,10 @@ namespace JetForge.Core
 
             double total = FrontBase + FrontPerDiameter * dFront;
             total += RotorLength(d.Fan != null ? d.Fan.Stages : 0, d.Fan != null ? d.Fan.Diameter : dFront);
+            // GTF 的减速齿轮箱夹在风扇与低压压气机之间，轴向要占一段。
+            // 真机 PW1100G 的风扇/齿轮箱/增压级这一整段本来就更长，这里只加齿轮箱本身那截。
+            if (d.HasFan && d.Fan.GearRatio > 1.0001)
+                total += GearboxLength(d.Fan.Diameter, d.Fan.GearRatio);
             bool hasLpc = d.Lpc != null && d.Lpc.Stages > 0;
             bool hasHpc = d.Hpc != null && d.Hpc.Stages > 0;
             if (hasLpc) total += RotorLength(d.Lpc.Stages, TipOr(d.Lpc, dFront));
@@ -83,6 +87,18 @@ namespace JetForge.Core
         /// <summary>涡轮每级与压气机每级的比例（冷却叶片 + 级间封严更长）。</summary>
         private const double TurbineScale =
             (TurbineStageSlope + TurbineStageBias) / (AxialPerStageSlope + AxialPerStageBias);
+
+        /// <summary>
+        /// 风扇减速齿轮箱的轴向长度。行星齿轮箱的直径受风扇轮毂限制，
+        /// 长度主要随传动功率（∝ 风扇直径²）长，齿轮比越大齿圈越厚。
+        /// 0.10 m 是轴承与支撑机匣的固定底数。
+        /// </summary>
+        public static double GearboxLength(double fanDiameter, double gearRatio)
+        {
+            double df = IsFinite(fanDiameter) && fanDiameter > 0.0 ? fanDiameter : 1.0;
+            double r = IsFinite(gearRatio) && gearRatio > 1.0 ? gearRatio : 1.0;
+            return 0.10 + 0.12 * df + 0.02 * (r - 1.0);
+        }
 
         /// <summary>N 级转子占多长。0 级 = 没有这一段。</summary>
         public static double RotorLength(int stages, double tipDiameter)

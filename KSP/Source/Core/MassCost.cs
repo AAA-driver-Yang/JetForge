@@ -7,6 +7,8 @@ namespace JetForge.Core
     public sealed class MassBreakdown
     {
         public double Fan, Compressor, Turbine, Burner, Casing, Shaft, Nozzle, Accessory, AccessoryGearbox;
+        /// <summary>风扇减速齿轮箱（GTF）。直驱机型这一项是 0，老存档读数一个数都不会变。</summary>
+        public double Gearbox;
         public double TotalDry;          // 干重 kg
         public double ThrustToWeight;    // 推重比（用设计点推力）
         public double Cost;              // 造价（KSP funds）
@@ -144,6 +146,20 @@ namespace JetForge.Core
 
             // ---------- 推重比与造价 ----------
             CycleResult r = Cycle.SolveDesignPoint(d);
+
+            // ---------- 风扇减速齿轮箱（GTF） ----------
+            // 放在这里而不是上面：齿轮箱的质量吃**传递的扭矩**，扭矩要用设计点算出来的
+            // 风扇功率倒推（扭矩 = P / ω），所以只能等 r 出来再算。
+            // 而且它必须计入干重与造价——不然"加个齿轮比"就变成免费的推力增益。
+            // 量级校核：10 MW 级风扇、比值 3 的箱子落在百公斤（PW1100G 公开值约 120 kg）。
+            if (d.HasFan && d.Fan != null && d.Fan.GearRatio > 1.0001)
+            {
+                double fankW = Math.Max(r.WFan, 0.0) / 1000.0;
+                double ratio = d.Fan.GearRatio;
+                m.Gearbox = 40.0 + 0.0055 * fankW * ratio;
+                m.TotalDry += m.Gearbox;
+            }
+
             double thrustN = r.Ok ? r.Thrust : 0.0;
             m.ThrustToWeight = m.TotalDry > 1.0 ? thrustN / (m.TotalDry * g) : 0.0;
 
@@ -158,6 +174,8 @@ namespace JetForge.Core
                 m.Casing, m.Burner, m.Nozzle));
             m.Lines.Add(string.Format("主轴 {0:F0} kg · 附件 {1:F0} kg · 干重 {2:F0} kg",
                 m.Shaft, m.Accessory, m.TotalDry));
+            if (m.Gearbox > 0.5)
+                m.Lines.Add(string.Format("风扇减速齿轮箱 {0:F0} kg（比值 {1:F2}）", m.Gearbox, d.Fan.GearRatio));
             m.Lines.Add(string.Format("推重比 {0:F2} · 造价 {1:N0} funds",
                 m.ThrustToWeight, m.Cost));
             return m;

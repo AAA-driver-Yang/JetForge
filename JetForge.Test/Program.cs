@@ -407,6 +407,10 @@ namespace JetForge.Test
             RunGLimitCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 78 段 风扇齿轮变速：GTF 的转速拆分、齿轮箱代价、直驱逐位不变 ==");
+            RunGearCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -458,6 +462,105 @@ namespace JetForge.Test
             ExpectTrue("满加强会变重", b1.TotalDry > b0.TotalDry);
             double gain = (b1.TotalDry - b0.TotalDry) / Math.Max(b0.TotalDry, 1.0);
             ExpectTrue("变重的幅度在 5%~15%（不是白送的强度）", gain > 0.05 && gain < 0.15);
+        }
+
+        /// <summary>
+        /// 第 78 段：风扇齿轮变速（GTF）。
+        ///
+        /// 齿轮减速这个机构能不能用，看三件事：
+        /// ①风扇叶尖速度要与轴转速**分开**算（同一根轴，齿轮比 3 时风扇只有 1/3 转速）；
+        /// ②代价必须摆在明面上——齿轮箱有重量、传动有 1/η 的功率损失、整机变长；
+        /// ③直驱机型一个数都不能动（老存档里那些机器还得是原来那台机器）。
+        /// </summary>
+        private static void RunGearCases()
+        {
+            EngineDesignData gtf = Presets.Build("GTF1100");
+            ExpectTrue("GTF 预设存在", gtf != null);
+            if (gtf == null) return;
+
+            // 预设要经得起 Clone：FanSpec 是逐字段抄的，抄漏了不会报错，
+            // 只会让"预设里写好的齿轮比"在克隆之后悄悄回到 1.0。
+            ExpectTrue("齿轮比 3.0 经 Clone 之后还在", Math.Abs(gtf.Fan.GearRatio - 3.0) < 1e-9);
+            ExpectTrue("齿轮效率经 Clone 之后还在", gtf.Fan.GearEta > 0.9);
+
+            CycleResult r = Cycle.SolveDesignPoint(gtf);
+            ExpectTrue("GTF 预设能解出设计点", r.Ok);
+            // 要说清楚这个 5 是哪来的：真机 PW1100G 的涵道比是 12.5，本模型算出来 6.8。
+            // 差异不在齿轮，在核心机通流面积的口径——本模型的核心流量由环形面积与
+            // 叶尖速度定，真机那 30~40 kg/s 的核心流量在这里推不出更小的面积。
+            // 所以这条断言守的是"这是一台大涵道比涡扇"，不是"复现 12.5"。
+            ExpectTrue(string.Format("是大涵道比涡扇（BPR {0:F1} > 5）", r.Bpr), r.Bpr > 5.0);
+
+            // ---------- ① 转速拆分 ----------
+            ShaftSet set = ShaftSet.Build(gtf);
+            ShaftState n1;
+            ExpectTrue("低压轴存在", set.States.TryGetValue(1, out n1));
+            if (set.States.TryGetValue(1, out n1))
+            {
+                double rpmShaft = n1.OmegaDesign * 60.0 / (2.0 * Math.PI);
+                double rpmFan = rpmShaft / gtf.Fan.GearRatio;
+                double tipFan = Cycle.TipSpeed(gtf.Fan.Diameter, rpmFan);
+                double tipDirect = Cycle.TipSpeed(gtf.Fan.Diameter, rpmShaft);
+                ExpectTrue(string.Format("轴 {0:F0} rpm / 风扇 {1:F0} rpm，转速真的分开了", rpmShaft, rpmFan),
+                    rpmShaft > rpmFan * 2.5);
+                ExpectTrue(string.Format("风扇叶尖速度 {0:F0} m/s 是亚声速（GTF 的全部意义）", tipFan), tipFan < 420.0);
+                ExpectTrue(string.Format("按轴转速直驱会到 {0:F0} m/s（明显更快）", tipDirect),
+                    tipDirect > tipFan * 2.5);
+
+                // 等效惯量要乘齿轮比的平方：同一份惯量，转速降一半就要乘 4。
+                EngineDesignData direct = gtf.Clone();
+                direct.Fan.GearRatio = 1.0;
+                ShaftSet setDirect = ShaftSet.Build(direct);
+                ExpectTrue("齿轮减速的低压轴等效惯量更大（响应更慢，真机也这样）",
+                    n1.Inertia > setDirect.States[1].Inertia + 0.05);
+            }
+
+            // ---------- ② 代价 ----------
+            MassBreakdown mGeared = MassCost.Estimate(gtf);
+            EngineDesignData dd = gtf.Clone();
+            dd.Fan.GearRatio = 1.0;
+            MassBreakdown mDirect = MassCost.Estimate(dd);
+
+            ExpectTrue(string.Format("齿轮箱有重量：{0:F0} kg", mGeared.Gearbox), mGeared.Gearbox > 40.0);
+            ExpectTrue("直驱机型的齿轮箱重量是 0", Math.Abs(mDirect.Gearbox) < 1e-9);
+            ExpectTrue("带齿轮的干重比直驱重（不是白送的推力）", mGeared.TotalDry > mDirect.TotalDry + 40.0);
+            ExpectTrue(string.Format("齿轮箱量级合理（{0:F0} kg，真机百公斤级）", mGeared.Gearbox),
+                mGeared.Gearbox < 800.0);
+            ExpectTrue("齿轮箱占轴向长度",
+                EngineLength.Estimate(gtf) > EngineLength.Estimate(dd) + 0.15);
+
+            EngineDesignData lossless = gtf.Clone();
+            lossless.Fan.GearEta = 1.0;
+            CycleResult rLossless = Cycle.SolveDesignPoint(lossless);
+            ExpectTrue("齿轮传动有功率损失（比无损多要一点功）", r.WFan > rLossless.WFan);
+            double penalty = (r.WFan - rLossless.WFan) / Math.Max(rLossless.WFan, 1.0);
+            ExpectTrue(string.Format("损失落在 0.3%~1.0%（实得 {0:F2}%）", penalty * 100.0),
+                penalty > 0.003 && penalty < 0.010);
+
+            // ---------- ③ 直驱机型逐位不变 ----------
+            EngineDesignData j79 = Presets.Build("J79");
+            ExpectTrue("涡喷没有齿轮（比例 1.0）", Math.Abs(j79.Fan.GearRatio - 1.0) < 1e-12);
+            EngineDesignData rd33 = Presets.Build("RD-33");
+            ExpectTrue("低涵道比直驱风扇也没有齿轮",
+                Math.Abs(rd33.Fan.GearRatio - 1.0) < 1e-12 && Math.Abs(MassCost.Estimate(rd33).Gearbox) < 1e-9);
+
+            ConfigNode node = new ConfigNode("MODULE");
+            gtf.Save(node);
+            EngineDesignData back = EngineDesignData.Load(node);
+            Check("齿轮比存得回来", back.Fan.GearRatio, gtf.Fan.GearRatio, 0.01);
+
+            ConfigNode node2 = new ConfigNode("MODULE");
+            j79.Save(node2);
+            ConfigNode fanNode = node2.GetNode("FAN");
+            ExpectTrue("直驱机型不写 gearRatio 这个键（老存档路径一字不变）",
+                fanNode != null && fanNode.GetValue("gearRatio") == null);
+            ExpectTrue("直驱读回来还是 1.0", Math.Abs(EngineDesignData.Load(node2).Fan.GearRatio - 1.0) < 1e-12);
+
+            Console.WriteLine("    齿轮：齿比 {0:F2}｜风扇叶尖 {1:F0} m/s｜齿轮箱 {2:F0} kg｜BPR {3:F1}｜推力 {4:F1} kN",
+                gtf.Fan.GearRatio,
+                Cycle.TipSpeed(gtf.Fan.Diameter,
+                    set.States[1].OmegaDesign * 60.0 / (2.0 * Math.PI) / gtf.Fan.GearRatio),
+                mGeared.Gearbox, r.Bpr, r.Thrust / 1000.0);
         }
 
         /// <summary>第 77 段用的小工具：把 <see cref="Defects.For"/> 里那个 q 重算一遍，好对门槛。</summary>

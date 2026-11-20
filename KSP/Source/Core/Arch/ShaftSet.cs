@@ -202,7 +202,11 @@ namespace JetForge.Core
                     massOnShaft += mass;
                 };
 
-                if (d.HasFan && d.Fan.Shaft == id) { attach("FAN", rFan, 0.45); def.Rotors.Add("风扇"); }
+                // 风扇若经齿轮减速，折算到低压轴的惯量要乘齿轮比的平方
+                // （同一份转动惯量，转速降一半，等效惯量就要乘 4）——GTF 的低压轴
+                // 响应比直驱慢，原因就在这里，不是参数没调好。
+                double fanGear = (d.HasFan && d.Fan.GearRatio > 1.0) ? d.Fan.GearRatio : 1.0;
+                if (d.HasFan && d.Fan.Shaft == id) { attach("FAN", rFan, 0.45 * fanGear); def.Rotors.Add(fanGear > 1.0001 ? "风扇（齿轮减速）" : "风扇"); }
                 if (d.Lpc != null && d.Lpc.Stages > 0 && d.Lpc.Shaft == id) { attach("LPC", rLpc, 0.55); def.Rotors.Add("低压压气机"); }
                 if (d.Hpc != null && d.Hpc.Stages > 0 && d.Hpc.Shaft == id) { attach("HPC", rHpc, 0.55); def.Rotors.Add("高压压气机"); }
                 if (d.Hpt != null && d.Hpt.Stages > 0 && d.Hpt.Shaft == id) { attach("HPT", rHpt, 0.55); def.Turbines.Add("高压涡轮"); }

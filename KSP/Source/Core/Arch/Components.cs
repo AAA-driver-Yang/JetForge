@@ -100,9 +100,15 @@ namespace JetForge.Core
 
             double tt1 = inlet.TotalTemperature, pt1 = inlet.TotalPressure;
             double fpr = 1.0, etaFan = tech.FanEtaPol;
+            double gear = 1.0, gearEta = 1.0;
             if (d.HasFan)
             {
-                double rpm = ctx.ShaftRpm(d.Fan.Shaft);
+                gear = d.Fan.GearRatio > 1.0 ? d.Fan.GearRatio : 1.0;
+                gearEta = d.Fan.GearEta > 0.0 ? Math.Min(Math.Max(d.Fan.GearEta, 0.90), 1.0) : 0.995;
+                if (gear <= 1.0001) gearEta = 1.0;
+                // 齿轮减速：风扇叶尖速度按"轴转速 / 齿轮比"算。GTF 的意义全在这一行——
+                // 低压涡轮按它喜欢的 9000 rpm 转，风扇按它喜欢的 3000 rpm 转。
+                double rpm = ctx.ShaftRpm(d.Fan.Shaft) / gear;
                 double u = Cycle.TipSpeed(d.Fan.Diameter, rpm);
                 ScaleInfo si;
                 etaFan = Cycle.ScaleEta(d.Fan.Diameter, d.Fan.HubTipRatio, u, tt1, pt1,
@@ -110,6 +116,9 @@ namespace JetForge.Core
                 if (si != null) r.Scale["FAN"] = si;
                 double piF = Math.Pow(Cycle.StagePi(u, tt1, etaFan, tech.FanPsi), d.Fan.Stages);
                 fpr = d.Fan.PressureRatio > 0.0 ? d.Fan.PressureRatio : piF;
+                r.Put("fan_rpm", rpm);
+                r.Put("gear", gear);
+                r.Put("gear_eta", gearEta);
             }
 
             double g1 = Gas.Gamma(tt1);
@@ -122,7 +131,7 @@ namespace JetForge.Core
             r.TemperatureRise = tt2 - tt1;
 
             if (d.HasFan && fpr > 1.0001)
-                r.PowerRequired = inlet.MassFlow * Gas.Cp(tt2) * (tt2 - tt1) / tech.MechEfficiency;
+                r.PowerRequired = inlet.MassFlow * Gas.Cp(tt2) * (tt2 - tt1) / (tech.MechEfficiency * gearEta);
 
             r.Put("fpr", fpr);
             r.Put("eta", etaFan);

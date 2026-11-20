@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace JetForge.Core
@@ -290,6 +290,50 @@ namespace JetForge.Core
                 RealOpr = 21.0, RealThrustKN = 50.0, RealMdot = 75.5,
                 RealSfc = 0.735 * SfcLbToSI, RealDryKg = 1055.0,
                 Base = rd33
+            });
+
+            // ---- PW1100G 级：齿轮传动涡扇（GTF） ----
+            // 这台预设存在的意义不是"再抄一台真机"，是**把齿轮减速这条路走通**：
+            // 风扇 Ø2.06 m 只有 18 片宽弦叶片、单级、叶尖速度压到 ~300 m/s，
+            // 低压涡轮却按 9000 rpm 转——两个转速差 3 倍，全靠齿轮箱。
+            // 注意齿轮比会同时抬高齿轮箱重量（百公斤级）与轴上的等效惯量（×比值²），
+            // 所以它不是"免费的推力增益"：加速会变慢，这也是真 GTF 的特点。
+            EngineDesignData gtf = new EngineDesignData();
+            gtf.DesignName = "GTF-1100（齿轮传动涡扇）";
+            gtf.Kind = EngineKind.Turbofan;
+            gtf.TechName = "2010s";
+            gtf.Length = 3.85; gtf.LengthAuto = false;   // PW1100G 全长约 3.85 m
+            gtf.NacelleDiameter = 2.15;                  // 短舱最大外径（风扇 2.06 m + 包容机匣）
+            gtf.Fan = new FanSpec
+            {
+                Diameter = 2.06, Stages = 1, HubTipRatio = 0.30, BladeCount = 18,
+                // 风扇压比按真机给：单级宽弦从叶尖速度反推只有 1.05 左右，
+                // 那是把"齿轮把风扇转速压低"当成了"风扇不干活"。真机风扇压比 1.4~1.5。
+                PressureRatio = 1.10,
+                Shaft = 1, GearRatio = 3.0, GearEta = 0.995
+            };
+            gtf.Lpc = new CompressorSpec { Name = "LPC", Stages = 3, TipDiameter = 0.66, PsiScale = 0.72, Shaft = 1 };
+            gtf.Hpc = new CompressorSpec { Name = "HPC", Stages = 11, TipDiameter = 0.52, PsiScale = 0.72, Shaft = 2 };
+            gtf.Hpt = new TurbineSpec { Name = "HPT", Stages = 2, TipDiameter = 0.52, Shaft = 2 };
+            gtf.Lpt = new TurbineSpec { Name = "LPT", Stages = 5, TipDiameter = 0.66, Shaft = 1 };
+            gtf.Ipt = new TurbineSpec { Name = "IPT", Stages = 0, Shaft = 2 };
+            gtf.Burner.ExitTemp = 1800.0;
+            gtf.Burner.Kind = BurnerKind.Annular;
+            gtf.Burner.CanCount = 0;
+            gtf.Burner.LinerLd = 1.6;
+            gtf.Afterburner.Enabled = false;
+            gtf.ShaftCount = 2;
+            gtf.OverrideBpr = 0.0;
+            gtf.Nozzle = NozzleKind.Converging;
+            list.Add(new PresetInfo
+            {
+                Key = "GTF1100",
+                Label = "PW1100G 级齿轮传动涡扇（GTF，风扇 Ø2.06 m，齿轮比 3.0）",
+                Note = "齿轮比 3.0：低压轴约 4600 rpm、风扇约 1500 rpm。想比较直驱/齿轮传动的差别，把齿轮比改回 1 再看同一个设计点。" +
+                       "已知偏差：模型算出的涵道比 6.8（真机 12.5）——核心机通流面积在本模型里由叶尖直径定，压不到真机那么小；推力/流量/SFC 三项是按真机标定过的。",
+                RealOpr = 50.0, RealThrustKN = 110.0, RealMdot = 480.0,
+                RealSfc = 0.51 * SfcLbToSI, RealDryKg = 2858.0,
+                Base = gtf
             });
 
             return list;

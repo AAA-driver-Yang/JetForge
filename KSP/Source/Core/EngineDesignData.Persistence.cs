@@ -55,6 +55,12 @@ namespace JetForge.Core
             fan.SetValue("pressureRatio", F(Fan.PressureRatio), true);
             fan.SetValue("shaft", Fan.Shaft.ToString(), true);
             fan.SetValue("bladeCount", Fan.BladeCount.ToString(), true);
+            // 齿轮比只在 GTF 上写盘：直驱机型不写这一行，老存档的读写路径一个字都不用变
+            if (Fan.GearRatio > 1.0001)
+            {
+                fan.SetValue("gearRatio", F(Fan.GearRatio), true);
+                if (Fan.GearEta > 0.0) fan.SetValue("gearEta", F(Fan.GearEta), true);
+            }
 
             SaveComp(node, "LPC", Lpc);
             SaveComp(node, "HPC", Hpc);
@@ -185,6 +191,9 @@ namespace JetForge.Core
                 d.Fan.PressureRatio = GetD(fan, "pressureRatio", 0.0);
                 d.Fan.Shaft = (int)GetD(fan, "shaft", 1);
                 d.Fan.BladeCount = (int)GetD(fan, "bladeCount", 0);
+                d.Fan.GearRatio = GetD(fan, "gearRatio", 1.0);
+                d.Fan.GearEta = GetD(fan, "gearEta", 0.0);
+                if (d.Fan.GearRatio < 1.0) d.Fan.GearRatio = 1.0;
             }
             d.Lpc = LoadComp(node.GetNode("LPC"), d.Lpc);
             d.Hpc = LoadComp(node.GetNode("HPC"), d.Hpc);

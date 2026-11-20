@@ -611,6 +611,16 @@ namespace JetForge.UI
             Slider("风扇压比（0=自动）", ref _edit.Fan.PressureRatio, 0.0f, 3.0f, "F2", "", true);
             _edit.Fan.Shaft = (int)SliderI("挂在第几轴", _edit.Fan.Shaft, 1, _edit.ShaftCount);
             _edit.Fan.BladeCount = (int)SliderI("叶片数（0=按直径自动）", _edit.Fan.BladeCount, 0, 48);
+
+            // ---- 齿轮传动（GTF）----
+            GUILayout.Space(3f);
+            Slider("减速齿轮比（1=直驱）", ref _edit.Fan.GearRatio, 1.0f, 4.0f, "F2", "", true);
+            if (_edit.Fan.GearRatio > 1.0001f)
+            {
+                Slider("齿轮效率（0=0.995）", ref _edit.Fan.GearEta, 0.0f, 1.0f, "F3", "", true);
+                GUILayout.Label(string.Format("风扇转速 = 低压轴转速 / {0:F2}　｜　齿轮箱 {1:F0} kg",
+                    _edit.Fan.GearRatio, MassCost.Estimate(_edit).Gearbox));
+            }
             int autoBlades = JetForgeMeshBuilder.BladesOf(_edit);
             GUILayout.Label(string.Format("实际叶片 {0} 片{1}",
                 autoBlades, _edit.Fan.BladeCount > 0 ? "（手动）" : "（自动）"));
