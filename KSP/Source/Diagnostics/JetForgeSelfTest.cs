@@ -418,6 +418,7 @@ namespace JetForge.Diagnostics
                     Log(string.Format("贴图：子网格 {0} 个｜UV u {1:F2}~{2:F2}（≈{3:F1} 圈）v {4:F2}~{5:F2}（≈{6:F1} 圈，按 {7:F2} m 平铺）",
                         merged.subMeshCount, uMin, uMax, (uMax - uMin),
                         vMin, vMax, (vMax - vMin), JetForgeMeshBuilder.UvWorldSize));
+                    Log("  贴图按世界坐标平铺：UV 涨 1 就是贴图重复一遍，所以上面写的「≈几圈」是这台机器身上这套贴图重复了几次。");
                     Log("  " + JetForgeMeshBuilder.DescribeMaterials(null));
                     Log("  " + JetForgeMeshBuilder.DescribeSurface());
                     // 绕序：写反了整台机器就内翻（Unity 剔背面），从外面看是透明的。
@@ -838,6 +839,7 @@ namespace JetForge.Diagnostics
                     // 材质探针：把两个候选 shader 到底支持哪些属性、默认值是什么打出来。
                     // 上个版本"一片死白"就是没量这个——原版件材质用的是 Emissive/Specular（不支持法线），
                     // 克隆它就等于放弃法线贴图；而自己 new 出来又得猜默认值。先量再选。
+                    Log("  下面两行是在问游戏：这两个着色器各自认哪些参数、默认值多少。参数名是着色器自带的，不能改；「无」表示它不认这个参数。");
                     Log("  " + JetForgeMeshBuilder.DescribeShader("KSP/Bumped Specular"));
                     Log("  " + JetForgeMeshBuilder.DescribeShader("KSP/Emissive/Specular"));
                 }
