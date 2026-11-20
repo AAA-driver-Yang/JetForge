@@ -59,7 +59,7 @@ namespace JetForge.UI
         private void OnGUI()
         {
             if (!_visible || _prof == null) return;
-            _rect = GUILayout.Window(WindowId, _rect, Draw, "JetForge · 截面轮廓",
+            _rect = GUILayout.Window(WindowId, _rect, Draw, Loc.T("JetForge · 截面轮廓", "JetForge - Section profile"),
                 GUILayout.MinWidth(380f));
             _rect.x = Mathf.Clamp(_rect.x, 0f, Mathf.Max(0f, Screen.width - _rect.width));
             _rect.y = Mathf.Clamp(_rect.y, 0f, Mathf.Max(0f, Screen.height - _rect.height));
@@ -71,16 +71,16 @@ namespace JetForge.UI
             // 再改下去就是"改了没反应、还不吭声"——必须当面说清楚。
             if (_alive != null && !_alive())
             {
-                GUILayout.Label("这条型线已经不在草稿里了（主面板重置/还原过）。");
-                if (GUILayout.Button("关闭", GUILayout.Width(80f))) _visible = false;
+                GUILayout.Label(Loc.T("这条型线已经不在草稿里了（主面板重置/还原过）。", "This profile is no longer in the draft (the main panel was reset or reverted)."));
+                if (GUILayout.Button(Loc.T("关闭", "Close"), GUILayout.Width(80f))) _visible = false;
                 GUI.DragWindow(new Rect(0f, 0f, 10000f, 20f));
                 return;
             }
 
             if (_prof == null || _index >= _prof.Sections.Count)
             {
-                GUILayout.Label("截面已经没了（型线被改短或被还原）。");
-                if (GUILayout.Button("关闭")) _visible = false;
+                GUILayout.Label(Loc.T("截面已经没了（型线被改短或被还原）。", "That section is gone (the profile was shortened or reverted)."));
+                if (GUILayout.Button(Loc.T("关闭", "Close"))) _visible = false;
                 GUI.DragWindow(new Rect(0f, 0f, 10000f, 20f));
                 return;
             }
@@ -90,14 +90,14 @@ namespace JetForge.UI
             // ---- 选哪一段 ----
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("◀", GUILayout.Width(28f))) Switch(-1);
-            GUILayout.Label(string.Format("截面 {0}/{1}", _index + 1, _prof.Sections.Count),
+            GUILayout.Label(string.Format(Loc.T("截面 {0}/{1}", "Section {0}/{1}"), _index + 1, _prof.Sections.Count),
                 GUILayout.ExpandWidth(true));
             if (GUILayout.Button("▶", GUILayout.Width(28f))) Switch(1);
-            if (GUILayout.Button("+ 截面", GUILayout.Width(64f))) AddSection();
-            if (GUILayout.Button("− 截面", GUILayout.Width(64f))) DeleteSection();
+            if (GUILayout.Button(Loc.T("+ 截面", "+ Section"), GUILayout.Width(64f))) AddSection();
+            if (GUILayout.Button(Loc.T("− 截面", "- Section"), GUILayout.Width(64f))) DeleteSection();
             GUILayout.EndHorizontal();
 
-            GUILayout.Label("拖边改宽高、拖中心改偏移；多边形可以逐点拖。按住 Shift 走细步。");
+            GUILayout.Label(Loc.T("拖边改宽高、拖中心改偏移；多边形可以逐点拖。按住 Shift 走细步。", "Drag a side to set width or height, drag the centre to offset; on a polygon you can drag each point. Hold Shift for fine steps."));
 
             // ---- 画布：固定正方形 ----
             // 不给 ExpandWidth：一旦被窗口拉宽拉扁，圆就变成椭圆，手上的点和画出来的点也不在同一处。
@@ -113,14 +113,14 @@ namespace JetForge.UI
 
             // ---- 数值 ----
             GUILayout.BeginHorizontal();
-            Field("x", "轴向 m", ref sec.X);
-            Field("w", "宽 m", ref sec.Width, 0.02);
-            Field("h", "高 m", ref sec.Height, 0.02);
+            Field("x", Loc.T("轴向 m", "Axial m"), ref sec.X);
+            Field("w", Loc.T("宽 m", "Width m"), ref sec.Width, 0.02);
+            Field("h", Loc.T("高 m", "Height m"), ref sec.Height, 0.02);
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
-            Field("y", "上下 m", ref sec.OffsetY);
-            Field("z", "左右 m", ref sec.OffsetZ);
+            Field("y", Loc.T("上下 m", "Up/down m"), ref sec.OffsetY);
+            Field("z", Loc.T("左右 m", "Left/right m"), ref sec.OffsetZ);
             if (GUILayout.Button(ShapeName(sec), GUILayout.Width(72f)))
             {
                 sec.Shape = (IntakeSectionShape)(((int)sec.Shape + 1) % 3);
@@ -129,34 +129,34 @@ namespace JetForge.UI
                 _buf.Clear();
                 Changed();
             }
-            if (sec.Shape == IntakeSectionShape.Superellipse) Field("n", "指数", ref sec.Exponent);
+            if (sec.Shape == IntakeSectionShape.Superellipse) Field("n", Loc.T("指数", "Exponent"), ref sec.Exponent);
             GUILayout.EndHorizontal();
 
             // ---- 预设轮廓 ----
             GUILayout.Space(3f);
-            GUILayout.Label("预设轮廓：");
+            GUILayout.Label(Loc.T("预设轮廓：", "Presets:"));
             GUILayout.BeginHorizontal();
-            PresetButton(sec, SectionPreset.Circle, "圆");
-            PresetButton(sec, SectionPreset.WideEllipse, "宽椭圆");
-            PresetButton(sec, SectionPreset.TallEllipse, "竖椭圆");
-            PresetButton(sec, SectionPreset.RoundedRect, "圆角矩形");
-            PresetButton(sec, SectionPreset.Rect, "矩形");
+            PresetButton(sec, SectionPreset.Circle, Loc.T("圆", "Circle"));
+            PresetButton(sec, SectionPreset.WideEllipse, Loc.T("宽椭圆", "Wide ellipse"));
+            PresetButton(sec, SectionPreset.TallEllipse, Loc.T("竖椭圆", "Tall ellipse"));
+            PresetButton(sec, SectionPreset.RoundedRect, Loc.T("圆角矩形", "Rounded rect"));
+            PresetButton(sec, SectionPreset.Rect, Loc.T("矩形", "Rectangle"));
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
-            PresetButton(sec, SectionPreset.Diamond, "菱形");
-            PresetButton(sec, SectionPreset.Trapezoid, "梯形");
-            PresetButton(sec, SectionPreset.Lens, "双凸透镜");
-            PresetButton(sec, SectionPreset.Barrel, "鼓形");
+            PresetButton(sec, SectionPreset.Diamond, Loc.T("菱形", "Diamond"));
+            PresetButton(sec, SectionPreset.Trapezoid, Loc.T("梯形", "Trapezoid"));
+            PresetButton(sec, SectionPreset.Lens, Loc.T("双凸透镜", "Biconvex"));
+            PresetButton(sec, SectionPreset.Barrel, Loc.T("鼓形", "Barrel"));
             GUILayout.EndHorizontal();
 
             // ---- 镜像 ----
             GUILayout.Space(2f);
             GUILayout.BeginHorizontal();
-            GUILayout.Label("镜像：", GUILayout.Width(42f));
+            GUILayout.Label(Loc.T("镜像：", "Mirror:"), GUILayout.Width(42f));
             if (!sec.HasPolygon)
             {
                 // 参数化形状（圆/椭圆/超椭圆）本来就上下左右对称，镜像它等于什么都没做。
-                GUILayout.Label("先把截面转成自由多边形（参数化形状本来就对称）。");
+                GUILayout.Label(Loc.T("先把截面转成自由多边形（参数化形状本来就对称）。", "Convert the section to a free polygon first (parametric shapes are already symmetric)."));
             }
             else
             {
@@ -164,60 +164,60 @@ namespace JetForge.UI
                 // 以前是按钮直接对顶点取反，按完第一个再按第二个，第一个的效果会被"翻转 + 旋转"
                 // 悄悄顶掉（玩家说"两个按钮叠在一起"）。现在两个开关都以同一份基准轮廓为起点，
                 // 四种组合（都不翻 / 只上下 / 只左右 / 都翻）各自确定，互不干扰。
-                bool mx = GUILayout.Toggle(sec.MirrorXOn, " X 轴（上下翻）", GUILayout.Width(126f));
+                bool mx = GUILayout.Toggle(sec.MirrorXOn, Loc.T(" X 轴（上下翻）", " X axis (flip up-down)"), GUILayout.Width(126f));
                 if (mx != sec.MirrorXOn)
                 {
                     sec.SetMirror(mx, sec.MirrorYOn);
-                    Apply(mx ? "已上下翻" : "已取消上下翻");
+                    Apply(mx ? Loc.T("已上下翻", "Flipped up-down") : Loc.T("已取消上下翻", "Up-down flip cancelled"));
                 }
-                bool my = GUILayout.Toggle(sec.MirrorYOn, " Y 轴（左右翻）", GUILayout.Width(126f));
+                bool my = GUILayout.Toggle(sec.MirrorYOn, Loc.T(" Y 轴（左右翻）", " Y axis (flip left-right)"), GUILayout.Width(126f));
                 if (my != sec.MirrorYOn)
                 {
                     sec.SetMirror(sec.MirrorXOn, my);
-                    Apply(my ? "已左右翻" : "已取消左右翻");
+                    Apply(my ? Loc.T("已左右翻", "Flipped left-right") : Loc.T("已取消左右翻", "Left-right flip cancelled"));
                 }
-                if (GUILayout.Button("XY 轴对称", GUILayout.Width(96f)))
+                if (GUILayout.Button(Loc.T("XY 轴对称", " XY symmetric"), GUILayout.Width(96f)))
                 {
                     // 先做一遍：做不成就别把开关打开——以前是先置位再试，
                     // 失败了开关还亮着，下一次任意拖动都会再拼一次，形状就一点点被抹平。
-                    if (RefitQuarter(sec)) { _symmetry = true; Apply("已按第一象限生成四象限对称"); }
+                    if (RefitQuarter(sec)) { _symmetry = true; Apply(Loc.T("已按第一象限生成四象限对称", "Four-quadrant symmetry generated from the first quadrant")); }
                 }
-                bool q = GUILayout.Toggle(_symmetry, " XY 轴对称（只编辑第一象限）", GUILayout.Width(186f));
+                bool q = GUILayout.Toggle(_symmetry, Loc.T(" XY 轴对称（只编辑第一象限）", " XY symmetric (edit the first quadrant only)"), GUILayout.Width(186f));
                 if (q != _symmetry)
                 {
-                    if (!q) { _symmetry = false; _status = "已退出轴对称（形状保留）"; }
-                    else if (RefitQuarter(sec)) { _symmetry = true; Apply("已按第一象限生成四象限对称"); }
+                    if (!q) { _symmetry = false; _status = Loc.T("已退出轴对称（形状保留）", "Symmetry off (shape kept)"); }
+                    else if (RefitQuarter(sec)) { _symmetry = true; Apply(Loc.T("已按第一象限生成四象限对称", "Four-quadrant symmetry generated from the first quadrant")); }
                     else _symmetry = false;   // RefitQuarter 已经把失败原因写进 _status
                 }
                 _view.LockQuarter = _symmetry;
             }
             GUILayout.EndHorizontal();
-            GUILayout.Label("X 轴镜像＝上下翻，Y 轴镜像＝左右翻（可同时开）｜XY 轴对称＝只画第一象限，四象限自动补齐");
+            GUILayout.Label(Loc.T("X 轴镜像＝上下翻，Y 轴镜像＝左右翻（可同时开）｜XY 轴对称＝只画第一象限，四象限自动补齐", "X mirror flips up-down, Y mirror flips left-right (both at once is fine) | XY symmetry means you draw the first quadrant only and the other three follow."));
 
             // ---- 自由多边形 ----
             GUILayout.Space(2f);
             GUILayout.BeginHorizontal();
             if (!sec.HasPolygon)
             {
-                if (GUILayout.Button("转为自由多边形", GUILayout.Width(140f)))
+                if (GUILayout.Button(Loc.T("转为自由多边形", "Convert to free polygon"), GUILayout.Width(140f)))
                 {
                     sec.Polygon = sec.ToPolygon(24);
                     _view.MarkDirty();
                     _buf.Clear();
                     Changed();
                 }
-                GUILayout.Label("参数化形状；转成多边形后可逐点拖动。");
+                GUILayout.Label(Loc.T("参数化形状；转成多边形后可逐点拖动。", "Parametric shape; once it is a polygon you can drag each point."));
             }
             else
             {
-                if (GUILayout.Button("+ 顶点", GUILayout.Width(64f)))
+                if (GUILayout.Button(Loc.T("+ 顶点", "+ Point"), GUILayout.Width(64f)))
                 {
                     sec.InsertPolygonPoint(Math.Max(0, _view.Vertex));
                     _view.MarkDirty();
                     _buf.Clear();
                     Changed();
                 }
-                if (GUILayout.Button("− 顶点", GUILayout.Width(64f)))
+                if (GUILayout.Button(Loc.T("− 顶点", "- Point"), GUILayout.Width(64f)))
                 {
                     if (sec.RemovePolygonPoint(Math.Max(0, _view.Vertex)))
                     {
@@ -227,7 +227,7 @@ namespace JetForge.UI
                         Changed();
                     }
                 }
-                if (GUILayout.Button("退回参数化", GUILayout.Width(96f)))
+                if (GUILayout.Button(Loc.T("退回参数化", "Back to parametric"), GUILayout.Width(96f)))
                 {
                     sec.Polygon = null;
                     _view.Vertex = -1;
@@ -235,18 +235,18 @@ namespace JetForge.UI
                     _buf.Clear();
                     Changed();
                 }
-                GUILayout.Label(string.Format("{0} 个顶点", sec.Polygon.Count));
+                GUILayout.Label(string.Format(Loc.T("{0} 个顶点", "{0} points"), sec.Polygon.Count));
             }
             GUILayout.EndHorizontal();
 
             // ---- 这一段的读数 ----
             double eq = 2.0 * Math.Sqrt(Math.Max(sec.Area, 1e-9) / Math.PI);
-            Row(string.Format("  面积 {0:F4} m²｜周长 {1:F3} m｜等面积圆 Ø{2:F3} m", sec.Area, sec.Perimeter, eq));
-            Row(string.Format("  全型线：捕获 Ø{0:F3} → 喉道 Ø{1:F3}（比 {2:F3}）→ 出口 Ø{3:F3}\n轴长 {4:F3} m",
+            Row(string.Format(Loc.T("  面积 {0:F4} m²｜周长 {1:F3} m｜等面积圆 Ø{2:F3} m", "  Area {0:F4} m2 | perimeter {1:F3} m | equal-area circle dia {2:F3} m"), sec.Area, sec.Perimeter, eq));
+            Row(string.Format(Loc.T("  全型线：捕获 Ø{0:F3} → 喉道 Ø{1:F3}（比 {2:F3}）→ 出口 Ø{3:F3}\n轴长 {4:F3} m", "  Whole profile: capture dia {0:F3} -> throat dia {1:F3} (ratio {2:F3}) -> exit dia {3:F3}\naxis length {4:F3} m"),
                 _prof.EquivalentCaptureDiameter,
                 2.0 * Math.Sqrt(Math.Max(_prof.ThroatArea, 1e-9) / Math.PI), _prof.ThroatRatio,
                 2.0 * Math.Sqrt(Math.Max(_prof.ExitArea, 1e-9) / Math.PI), _prof.Length));
-            Row(string.Format("  压缩角 {0:F1}°（{1} 级）｜弯曲 {2:F1}°｜湿面积 {3:F2} m²",
+            Row(string.Format(Loc.T("  压缩角 {0:F1}°（{1} 级）｜弯曲 {2:F1}°｜湿面积 {3:F2} m²", "  Compression angle {0:F1} deg ({1} stages) | bend {2:F1} deg | wetted area {3:F2} m2"),
                 _prof.CompressionDeg, _prof.CompressionStages, _prof.BendDeg, _prof.WettedArea));
 
             string why;
@@ -256,7 +256,7 @@ namespace JetForge.UI
                 GUILayout.Label(_status);
 
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("关闭", GUILayout.Width(80f))) _visible = false;
+            if (GUILayout.Button(Loc.T("关闭", "Close"), GUILayout.Width(80f))) _visible = false;
             GUILayout.EndHorizontal();
 
             GUI.DragWindow(new Rect(0f, 0f, 10000f, 20f));
@@ -277,7 +277,7 @@ namespace JetForge.UI
         {
             if (_prof.Sections.Count >= IntakeProfile.MaxSections)
             {
-                _status = "截面上限 " + IntakeProfile.MaxSections + " 段";
+                _status = Loc.T("截面上限 ", "Section limit ") + IntakeProfile.MaxSections + Loc.T(" 段", " sections");
                 return;
             }
             int i = Mathf.Clamp(_index, 0, _prof.Sections.Count - 2);
@@ -297,7 +297,7 @@ namespace JetForge.UI
         {
             if (_prof.Sections.Count <= IntakeProfile.MinSections)
             {
-                _status = "至少留 " + IntakeProfile.MinSections + " 段，不然气道连不起来";
+                _status = Loc.T("至少留 ", "Keep at least ") + IntakeProfile.MinSections + Loc.T(" 段，不然气道连不起来", " sections or the duct cannot connect");
                 return;
             }
             _prof.Sections.RemoveAt(_index);
@@ -311,7 +311,7 @@ namespace JetForge.UI
             if (_onChanged != null)
             {
                 try { _onChanged(); }
-                catch (Exception e) { _status = "改不了：" + e.Message; }
+                catch (Exception e) { _status = Loc.T("改不了：", "Cannot change: ") + e.Message; }
             }
         }
 
@@ -319,9 +319,9 @@ namespace JetForge.UI
         {
             switch (s.Shape)
             {
-                case IntakeSectionShape.Circle: return "圆";
-                case IntakeSectionShape.Ellipse: return "椭圆";
-                default: return "超椭圆";
+                case IntakeSectionShape.Circle: return Loc.T("圆", "Circle");
+                case IntakeSectionShape.Ellipse: return Loc.T("椭圆", "Ellipse");
+                default: return Loc.T("超椭圆", "Superellipse");
             }
         }
 
@@ -338,7 +338,7 @@ namespace JetForge.UI
             if (!GUILayout.Button(label, GUILayout.Width(84f))) return;
             sec.ApplyPreset(preset);
             if (_symmetry && sec.HasPolygon) RefitQuarter(sec);
-            Apply("换成 " + label);
+            Apply(Loc.T("换成 ", "Switch to ") + label);
         }
 
         /// <summary>
@@ -348,7 +348,7 @@ namespace JetForge.UI
         /// </summary>
         private bool RefitQuarter(IntakeSection sec)
         {
-            if (sec == null || !sec.HasPolygon) { _status = "这一截面不是自由多边形"; return false; }
+            if (sec == null || !sec.HasPolygon) { _status = Loc.T("这一截面不是自由多边形", "This section is not a free polygon"); return false; }
             int keep = _view.Vertex;
             double ku = 0.0, kw = 0.0;
             bool hasKeep = keep >= 0 && keep < sec.Polygon.Count;

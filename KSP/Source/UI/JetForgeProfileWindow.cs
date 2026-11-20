@@ -66,7 +66,7 @@ namespace JetForge.UI
         private void OnGUI()
         {
             if (!_visible || _prof == null) return;
-            _rect = GUILayout.Window(WindowId, _rect, Draw, "JetForge · 型线骨架",
+            _rect = GUILayout.Window(WindowId, _rect, Draw, Loc.T("JetForge · 型线骨架", "JetForge - Profile skeleton"),
                 GUILayout.MinWidth(520f));
             _rect.x = Mathf.Clamp(_rect.x, 0f, Mathf.Max(0f, Screen.width - _rect.width));
             _rect.y = Mathf.Clamp(_rect.y, 0f, Mathf.Max(0f, Screen.height - _rect.height));
@@ -76,15 +76,15 @@ namespace JetForge.UI
         {
             if (_alive != null && !_alive())
             {
-                GUILayout.Label("这条型线已经不在草稿里了（主面板重置/还原过）。");
-                if (GUILayout.Button("关闭", GUILayout.Width(80f))) _visible = false;
+                GUILayout.Label(Loc.T("这条型线已经不在草稿里了（主面板重置/还原过）。", "This profile is no longer in the draft (the main panel was reset or reverted)."));
+                if (GUILayout.Button(Loc.T("关闭", "Close"), GUILayout.Width(80f))) _visible = false;
                 GUI.DragWindow(new Rect(0f, 0f, 10000f, 20f));
                 return;
             }
             if (_prof == null || _prof.Sections.Count == 0)
             {
-                GUILayout.Label("型线已经没了。");
-                if (GUILayout.Button("关闭")) _visible = false;
+                GUILayout.Label(Loc.T("型线已经没了。", "The profile is gone."));
+                if (GUILayout.Button(Loc.T("关闭", "Close"))) _visible = false;
                 GUI.DragWindow(new Rect(0f, 0f, 10000f, 20f));
                 return;
             }
@@ -93,19 +93,19 @@ namespace JetForge.UI
             int sel = Mathf.Clamp(_view.Selected, 0, n - 1);
 
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(_view.TopView ? "看侧视" : "看俯视", GUILayout.Width(76f)))
+            if (GUILayout.Button(_view.TopView ? Loc.T("看侧视", "Side view") : Loc.T("看俯视", "Top view"), GUILayout.Width(76f)))
             {
                 _view.TopView = !_view.TopView;
                 _view.Refit();   // 换视角就得重新算量程，否则还是上一个视角的框
             }
             if (GUILayout.Button("◀", GUILayout.Width(28f))) Select(sel - 1);
-            GUILayout.Label(string.Format("截面 {0}/{1}", sel + 1, n), GUILayout.Width(76f));
+            GUILayout.Label(string.Format(Loc.T("截面 {0}/{1}", "Section {0}/{1}"), sel + 1, n), GUILayout.Width(76f));
             if (GUILayout.Button("▶", GUILayout.Width(28f))) Select(sel + 1);
-            if (GUILayout.Button("+ 截面", GUILayout.Width(64f))) AddSection();
-            if (GUILayout.Button("− 截面", GUILayout.Width(64f))) DeleteSection();
-            if (GUILayout.Button("重置型线", GUILayout.Width(76f))) ResetProfile();
+            if (GUILayout.Button(Loc.T("+ 截面", "+ Section"), GUILayout.Width(64f))) AddSection();
+            if (GUILayout.Button(Loc.T("− 截面", "- Section"), GUILayout.Width(64f))) DeleteSection();
+            if (GUILayout.Button(Loc.T("重置型线", "Reset profile"), GUILayout.Width(76f))) ResetProfile();
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button("编辑这个截面的轮廓…", GUILayout.Width(160f)))
+            if (GUILayout.Button(Loc.T("编辑这个截面的轮廓…", "Edit this section's outline..."), GUILayout.Width(160f)))
             {
                 JetForgeProfileWindow self = this;
                 JetForgeSectionWindow.Open(_prof, sel,
@@ -115,8 +115,8 @@ namespace JetForge.UI
             GUILayout.EndHorizontal();
 
             GUILayout.Label(_view.TopView
-                ? "俯视：左右是横向位置，上下是轴向位置。拖中心块改偏移，拖竖线改轴向，Shift 走细步。"
-                : "侧视：左右是轴向，上下是高度。拖中心块改上下，拖上/下边改这段的高度，拖动只按位移走，不会跳。");
+                ? Loc.T("俯视：左右是横向位置，上下是轴向位置。拖中心块改偏移，拖竖线改轴向，Shift 走细步。", "Top view: left-right is lateral, up-down is axial. Drag the centre block to offset, drag a vertical line to move axially, Shift for fine steps.")
+                : Loc.T("侧视：左右是轴向，上下是高度。拖中心块改上下，拖上/下边改这段的高度，拖动只按位移走，不会跳。", "Side view: left-right is axial, up-down is height. Drag the centre block to move it up or down, drag the top or bottom edge to change this section's height; dragging follows the displacement and never jumps."));
 
             Rect canvas = GUILayoutUtility.GetRect(600f, 300f, GUILayout.ExpandWidth(true));
             bool changed = _view.Draw(canvas, _prof);
@@ -124,9 +124,9 @@ namespace JetForge.UI
 
             IntakeSection sec = _prof.Sections[Mathf.Clamp(_view.Selected, 0, n - 1)];
             GUILayout.BeginHorizontal();
-            GUILayout.Label(string.Format("这段：宽 {0:F3} × 高 {1:F3} m｜中心 {2:F3}, {3:F3}\n轴向 {4:F3} m",
+            GUILayout.Label(string.Format(Loc.T("这段：宽 {0:F3} × 高 {1:F3} m｜中心 {2:F3}, {3:F3}\n轴向 {4:F3} m", "This section: {0:F3} wide x {1:F3} m high | centre {2:F3}, {3:F3}\naxial {4:F3} m"),
                 sec.Width, sec.Height, sec.OffsetZ, sec.OffsetY, sec.X), GUILayout.ExpandWidth(true));
-            if (GUILayout.Button("让这段等于上一段", GUILayout.Width(150f)) && sel > 0)
+            if (GUILayout.Button(Loc.T("让这段等于上一段", "Match the previous section"), GUILayout.Width(150f)) && sel > 0)
             {
                 IntakeSection prev = _prof.Sections[sel - 1];
                 sec.Width = prev.Width; sec.Height = prev.Height;
@@ -137,14 +137,14 @@ namespace JetForge.UI
             }
             GUILayout.EndHorizontal();
 
-            GUILayout.Label(string.Format("全型线：捕获 Ø{0:F2} → 喉道 Ø{1:F2}（比 {2:F3}）→ 出口 Ø{3:F2}｜轴长 {4:F2} m\n{5}",
+            GUILayout.Label(string.Format(Loc.T("全型线：捕获 Ø{0:F2} → 喉道 Ø{1:F2}（比 {2:F3}）→ 出口 Ø{3:F2}｜轴长 {4:F2} m\n{5}", "Whole profile: capture dia {0:F2} -> throat dia {1:F2} (ratio {2:F3}) -> exit dia {3:F2} | length {4:F2} m\n{5}"),
                 _prof.EquivalentCaptureDiameter,
                 2.0 * Math.Sqrt(Math.Max(_prof.ThroatArea, 1e-9) / Math.PI), _prof.ThroatRatio,
                 2.0 * Math.Sqrt(Math.Max(_prof.ExitArea, 1e-9) / Math.PI), _prof.Length,
-                _prof.HasSpinner ? string.Format("中心体 L{0:F2} m", _prof.SpinnerLength) : "无中心体"));
+                _prof.HasSpinner ? string.Format(Loc.T("中心体 L{0:F2} m", "Centre body L{0:F2} m"), _prof.SpinnerLength) : Loc.T("无中心体", "No centre body")));
 
             if (!string.IsNullOrEmpty(_status)) GUILayout.Label(_status);
-            if (GUILayout.Button("关闭", GUILayout.Width(80f))) _visible = false;
+            if (GUILayout.Button(Loc.T("关闭", "Close"), GUILayout.Width(80f))) _visible = false;
             GUI.DragWindow(new Rect(0f, 0f, 10000f, 20f));
         }
 
@@ -174,7 +174,7 @@ namespace JetForge.UI
             _prof.Sections.Insert(at + 1, copy);
             for (int i = 0; i < _prof.Sections.Count; i++) _prof.Sections[i].EnsureCounterClockwise();
             _view.Selected = at + 1;
-            _status = string.Format("在第 {0} 段后面插了一段（{1}/{2}）", at + 1, at + 2, _prof.Sections.Count);
+            _status = string.Format(Loc.T("在第 {0} 段后面插了一段（{1}/{2}）", "Inserted a section after #{0} ({1}/{2})"), at + 1, at + 2, _prof.Sections.Count);
             Sync(copy);
         }
 
@@ -185,7 +185,7 @@ namespace JetForge.UI
             _prof.Sections.RemoveAt(at);
             for (int i = 0; i < _prof.Sections.Count; i++) _prof.Sections[i].EnsureCounterClockwise();
             _view.Selected = Mathf.Clamp(at, 0, _prof.Sections.Count - 1);
-            _status = string.Format("删掉了第 {0} 段，剩 {1} 段", at + 1, _prof.Sections.Count);
+            _status = string.Format(Loc.T("删掉了第 {0} 段，剩 {1} 段", "Deleted section #{0}; {1} left"), at + 1, _prof.Sections.Count);
             _view.MarkDirty();
             if (_onChanged != null) _onChanged();
         }
@@ -201,7 +201,7 @@ namespace JetForge.UI
             _prof.SpinnerLength = fresh.SpinnerLength;
             _prof.SpinnerHalfAngleDeg = fresh.SpinnerHalfAngleDeg;
             _view.Selected = 0;
-            _status = "型线重置成两段直筒（0.92 收缩）";
+            _status = Loc.T("型线重置成两段直筒（0.92 收缩）", "Profile reset to two straight sections (0.92 contraction)");
             _view.MarkDirty();
             if (_onChanged != null) _onChanged();
         }

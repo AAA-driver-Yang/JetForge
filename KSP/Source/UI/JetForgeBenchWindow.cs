@@ -67,7 +67,7 @@ namespace JetForge.UI
 
         private void Run()
         {
-            if (_design == null) { _note = "没有接上发动机"; return; }
+            if (_design == null) { _note = Loc.T("没有接上发动机", "No engine attached"); return; }
             _rows.Clear();
             try
             {
@@ -86,11 +86,11 @@ namespace JetForge.UI
                         _rows.AddRange(EngineBench.Sweep(_design, false, Install()));
                         break;
                 }
-                _note = _rows.Count == 0 ? "这一组没算出来" : "";
+                _note = _rows.Count == 0 ? Loc.T("这一组没算出来", "This set did not solve") : "";
             }
             catch (Exception e)
             {
-                _note = "求解抛了异常：" + e.Message;
+                _note = Loc.T("求解抛了异常：", "The solve threw: ") + e.Message;
             }
         }
 
@@ -102,34 +102,34 @@ namespace JetForge.UI
         private void OnGUI()
         {
             if (!_visible) return;
-            _rect = GUILayout.Window(WindowId, _rect, DrawWindow, "JetForge · 发动机测试台");
+            _rect = GUILayout.Window(WindowId, _rect, DrawWindow, Loc.T("JetForge · 发动机测试台", "JetForge - Engine bench"));
         }
 
         private void DrawWindow(int id)
         {
-            GUILayout.Label("这里的每一格都是正式求解的结果，和飞行中用同一套公式，只是把高度、速度、油门换着参数跑一遍。");
+            GUILayout.Label(Loc.T("这里的每一格都是正式求解的结果，和飞行中用同一套公式，只是把高度、速度、油门换着参数跑一遍。", "Every cell here is a real solve - the same equations in flight, just swept over altitude, speed and throttle."));
 
             GUILayout.BeginHorizontal();
-            if (GUILayout.Toggle(_view == View.Point, "单点", GUI.skin.button, GUILayout.Width(70f))) _view = View.Point;
-            if (GUILayout.Toggle(_view == View.Throttle, "油门线", GUI.skin.button, GUILayout.Width(70f))) _view = View.Throttle;
-            if (GUILayout.Toggle(_view == View.Altitude, "高度剖面", GUI.skin.button, GUILayout.Width(80f))) _view = View.Altitude;
-            if (GUILayout.Toggle(_view == View.Mach, "马赫剖面", GUI.skin.button, GUILayout.Width(80f))) _view = View.Mach;
+            if (GUILayout.Toggle(_view == View.Point, Loc.T("单点", "Single point"), GUI.skin.button, GUILayout.Width(70f))) _view = View.Point;
+            if (GUILayout.Toggle(_view == View.Throttle, Loc.T("油门线", "Throttle sweep"), GUI.skin.button, GUILayout.Width(70f))) _view = View.Throttle;
+            if (GUILayout.Toggle(_view == View.Altitude, Loc.T("高度剖面", "Altitude profile"), GUI.skin.button, GUILayout.Width(80f))) _view = View.Altitude;
+            if (GUILayout.Toggle(_view == View.Mach, Loc.T("马赫剖面", "Mach profile"), GUI.skin.button, GUILayout.Width(80f))) _view = View.Mach;
             GUILayout.EndHorizontal();
 
             if (_view == View.Point)
             {
-                GUILayout.Label(string.Format("高度 {0:F0} m", _alt));
+                GUILayout.Label(string.Format(Loc.T("高度 {0:F0} m", "Altitude {0:F0} m"), _alt));
                 _alt = GUILayout.HorizontalSlider((float)_alt, 0f, 25000f);
-                GUILayout.Label(string.Format("马赫 {0:F2}", _mach));
+                GUILayout.Label(string.Format(Loc.T("马赫 {0:F2}", "Mach {0:F2}"), _mach));
                 _mach = GUILayout.HorizontalSlider((float)_mach, 0f, 2.5f);
-                GUILayout.Label(string.Format("油门 {0:F0}%（台架按稳态算，不含加减速瞬态）", _throttle * 100.0));
+                GUILayout.Label(string.Format(Loc.T("油门 {0:F0}%（台架按稳态算，不含加减速瞬态）", "Throttle {0:F0}% (steady state only, no acceleration transient)"), _throttle * 100.0));
                 _throttle = GUILayout.HorizontalSlider((float)_throttle, 0f, 1f);
             }
 
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(_rows.Count == 0 ? "开始算" : "重算", GUILayout.Width(90f))) Run();
-            if (GUILayout.Button("关掉", GUILayout.Width(70f))) _visible = false;
-            GUILayout.Label(string.Format("{0} 行", _rows.Count));
+            if (GUILayout.Button(_rows.Count == 0 ? Loc.T("开始算", "Start") : Loc.T("重算", "Recompute"), GUILayout.Width(90f))) Run();
+            if (GUILayout.Button(Loc.T("关掉", "Close"), GUILayout.Width(70f))) _visible = false;
+            GUILayout.Label(string.Format(Loc.T("{0} 行", "{0} rows"), _rows.Count));
             GUILayout.EndHorizontal();
 
             if (_note.Length > 0) GUILayout.Label(_note);

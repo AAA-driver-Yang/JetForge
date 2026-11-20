@@ -172,9 +172,9 @@ namespace JetForge.UI
             {
                 // 保持"算完了"的状态，只留一句说明。回到 _thrust = null 会让 Update
                 // 立刻从头再算一遍，白白烧 2.5 秒还什么都不显示。
-                _note = "这张图一个格都没算出来：设计点不成立或这个油门烧不出推力。";
+                _note = Loc.T("这张图一个格都没算出来：设计点不成立或这个油门烧不出推力。", "Not a single cell came out: the design point does not hold, or this throttle makes no thrust.");
                 _done = Nx * Ny;
-                _stats = string.Format("有效格 0/{0}：这台设计在这个油门下整片都烧不出推力。", Nx * Ny);
+                _stats = string.Format(Loc.T("有效格 0/{0}：这台设计在这个油门下整片都烧不出推力。", "Valid cells 0/{0}: this design makes no thrust anywhere at this throttle."), Nx * Ny);
                 Debug.Log("[JetForge] 热力图：" + _stats);
                 return;
             }
@@ -197,7 +197,7 @@ namespace JetForge.UI
             double[] alt = AltNodes();
             double[] mach = MachNodes();
             int bi = best / Nx, bj = best % Nx;
-            _stats = string.Format("最大 {0:F2} kN（{1:F1} km / Ma {2:F2}）｜有效格 {3}/{4}\n算完用了 {5:F0} ms",
+            _stats = string.Format(Loc.T("最大 {0:F2} kN（{1:F1} km / Ma {2:F2}）｜有效格 {3}/{4}\n算完用了 {5:F0} ms", "Max {0:F2} kN ({1:F1} km / Ma {2:F2}) | valid cells {3}/{4}\ncomputed in {5:F0} ms"),
                 _thrust[best] / 1000.0, alt[bi] / 1000.0, mach[bj], valid, Nx * Ny, _buildMs);
             _buildMs = (DateTime.UtcNow - _buildStart).TotalMilliseconds;
             _builtThr = _throttle;
@@ -242,13 +242,13 @@ namespace JetForge.UI
             GUI.skin = HighLogic.Skin;
             _rect.x = Mathf.Clamp(_rect.x, 0f, Mathf.Max(0f, Screen.width - 300f));
             _rect.y = Mathf.Clamp(_rect.y, 0f, Mathf.Max(0f, Screen.height - 200f));
-            _rect = GUILayout.Window(0x4A47, _rect, DrawWindow, "JetForge · 推力热力图");
+            _rect = GUILayout.Window(0x4A47, _rect, DrawWindow, Loc.T("JetForge · 推力热力图", "JetForge - Thrust heatmap"));
         }
 
         private void DrawWindow(int id)
         {
             GUILayout.BeginHorizontal();
-            GUILayout.Label("油门", GUILayout.Width(40f));
+            GUILayout.Label(Loc.T("油门", "Throttle"), GUILayout.Width(40f));
             float t = GUILayout.HorizontalSlider(_throttle, 0f, 1f, GUILayout.Width(220f));
             GUILayout.Label(string.Format("{0:P0}", _throttle), GUILayout.Width(48f));
             if (Math.Abs(t - _throttle) > 0.005f)
@@ -259,29 +259,29 @@ namespace JetForge.UI
 
             if (_design.Afterburner != null && _design.Afterburner.Enabled)
             {
-                bool ab = GUILayout.Toggle(_ab, "开加力", GUILayout.Width(72f));
+                bool ab = GUILayout.Toggle(_ab, Loc.T("开加力", "Afterburner"), GUILayout.Width(72f));
                 if (ab != _ab) { _ab = ab; Invalidate(); }
             }
 
-            GUILayout.Label("高度上限", GUILayout.Width(60f));
+            GUILayout.Label(Loc.T("高度上限", "Altitude ceiling"), GUILayout.Width(60f));
             double am = SliderRange("alt", _altMax / 1000.0, 5.0, 40.0);
             if (Math.Abs(am - _altMax / 1000.0) > 1e-6) { _altMax = am * 1000.0; Invalidate(); }
             GUILayout.Label(string.Format("{0:F0} km", _altMax / 1000.0), GUILayout.Width(52f));
 
-            GUILayout.Label("速度上限", GUILayout.Width(60f));
+            GUILayout.Label(Loc.T("速度上限", "Speed ceiling"), GUILayout.Width(60f));
             double mm = SliderRange("mach", _machMax, 0.8, 5.0);
             if (Math.Abs(mm - _machMax) > 1e-6) { _machMax = mm; Invalidate(); }
             GUILayout.Label(string.Format("Ma {0:F1}", _machMax), GUILayout.Width(54f));
 
-            if (GUILayout.Button("重算", GUILayout.Width(56f))) Invalidate();
+            if (GUILayout.Button(Loc.T("重算", "Recompute"), GUILayout.Width(56f))) Invalidate();
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button("关闭", GUILayout.Width(56f))) _visible = false;
+            if (GUILayout.Button(Loc.T("关闭", "Close"), GUILayout.Width(56f))) _visible = false;
             GUILayout.EndHorizontal();
 
             if (_thrust == null || _done < Nx * Ny)
             {
-                GUILayout.Label(string.Format("正在算：{0}/{1} 格（每格一次真实解算）", _done, Nx * Ny));
-                if (GUILayout.Button("开始算")) Invalidate();
+                GUILayout.Label(string.Format(Loc.T("正在算：{0}/{1} 格（每格一次真实解算）", "Computing {0}/{1} cells (one real solve per cell)"), _done, Nx * Ny));
+                if (GUILayout.Button(Loc.T("开始算", "Start"))) Invalidate();
                 GUI.DragWindow(new Rect(0f, 0f, _rect.width, 22f));
                 return;
             }
@@ -292,10 +292,10 @@ namespace JetForge.UI
             DrawMap();
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label("颜色：", GUILayout.Width(42f));
-            GUILayout.Label(string.Format("0 kN（蓝）→ {0:F1} kN（红）", _hi / 1000.0));
+            GUILayout.Label(Loc.T("颜色：", "Colour:"), GUILayout.Width(42f));
+            GUILayout.Label(string.Format(Loc.T("0 kN（蓝）→ {0:F1} kN（红）", "0 kN (blue) -> {0:F1} kN (red)"), _hi / 1000.0));
             GUILayout.FlexibleSpace();
-            GUILayout.Label(_builtAb ? "加力档" : "干态");
+            GUILayout.Label(_builtAb ? Loc.T("加力档", "Afterburner") : Loc.T("干态", "Dry"));
             GUILayout.EndHorizontal();
 
             GUI.DragWindow(new Rect(0f, 0f, _rect.width, 22f));
@@ -366,9 +366,9 @@ namespace JetForge.UI
                 GUI.color = Color.white;
 
                 string text = _ok[k]
-                    ? string.Format("推力 {0:F2} kN\n{1:F1} km / Ma {2:F2}",
+                    ? string.Format(Loc.T("推力 {0:F2} kN\n{1:F1} km / Ma {2:F2}", "Thrust {0:F2} kN\n{1:F1} km / Ma {2:F2}"),
                         _thrust[k] / 1000.0, alt[i] / 1000.0, mach[j])
-                    : string.Format("这一格烧不出推力\n{0:F1} km / Ma {1:F2}", alt[i] / 1000.0, mach[j]);
+                    : string.Format(Loc.T("这一格烧不出推力\n{0:F1} km / Ma {1:F2}", "No thrust in this cell\n{0:F1} km / Ma {1:F2}"), alt[i] / 1000.0, mach[j]);
                 // 靠右时把提示框往左挪，别让它跑出窗口
                 float bw = 190f, bh = 40f;
                 float bx = e.mousePosition.x + 14f;
@@ -439,8 +439,8 @@ namespace JetForge.UI
             double altMax, double machMax, int nx, int ny)
         {
             StatsResult r = Compute(d, throttle, abFrac, altMax, machMax, nx, ny);
-            if (!r.Ok) return "一格都没有";
-            return string.Format("最大 {0:F2} kN @ {1:F1} km / Ma {2:F2}｜有效 {3}/{4}",
+            if (!r.Ok) return Loc.T("一格都没有", "Not one cell");
+            return string.Format(Loc.T("最大 {0:F2} kN @ {1:F1} km / Ma {2:F2}｜有效 {3}/{4}", "Max {0:F2} kN @ {1:F1} km / Ma {2:F2} | valid {3}/{4}"),
                 r.MaxThrust / 1000.0, r.MaxAlt / 1000.0, r.MaxMach, r.Valid, r.Total);
         }
     }
