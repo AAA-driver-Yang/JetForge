@@ -1118,6 +1118,15 @@ namespace JetForge.UI
             }
             GUILayout.Label("按当前油门算一张高度×速度的推力图，鼠标移上去读点。", GUILayout.ExpandWidth(false));
             GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("发动机测试台…", GUILayout.Width(160f)))
+            {
+                // 台架要的是"飞行里那台机器"，所以传 _target 而不是草稿：
+                // 它自己会在打开时拷一份设计，并且读这一台接上的进气道。
+                if (_target != null) JetForgeBenchWindow.Open(_target);
+            }
+            GUILayout.Label("挑高度/马赫/油门开机，或扫一整条剖面看趋势。", GUILayout.ExpandWidth(false));
+            GUILayout.EndHorizontal();
 
             if (_target != null && _target.Grid != null)
             {

@@ -88,6 +88,8 @@
     <!-- 运行时状态审计：核对"结果自己跟自己对得上吗"，不重算物理。 -->
     <Compile Include="..\KSP\Source\Core\Diagnostics\StateAudit.cs" Link="Core\Diagnostics\StateAudit.cs" />
     <Compile Include="..\KSP\Source\Core\Diagnostics\FaultBook.cs" Link="Core\Diagnostics\FaultBook.cs" />
+    <!-- 测试台的表：它是"选工况→调正式求解→排版"，所以要进回归。 -->
+    <Compile Include="..\KSP\Source\Core\Diagnostics\EngineBench.cs" Link="Core\Diagnostics\EngineBench.cs" />
   </ItemGroup>
 
 </Project>

@@ -427,6 +427,10 @@ namespace JetForge.Test
             RunBleedCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 83 段 发动机测试台：选工况、调正式求解、把数排出来 ==");
+            RunBenchCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -569,6 +573,62 @@ namespace JetForge.Test
             noB.Save(savedOff);
             EngineDesignData backOff = EngineDesignData.Load(savedOff);
             Expect("关掉的那台读回来还是关着", backOff.Hpc.Bleed, false);
+        }
+
+        /// <summary>
+        /// 第 83 段：发动机测试台。
+        ///
+        /// 台架的用处不是"再算一遍"，而是把"这台机器在整个包线里像不像一台发动机"摊开来看。
+        /// 所以这一段验的是三件趋势，不是三个定值：
+        ///   ①油门往上推，净推力往上走（不单调就说明某个环节在逆着来）；
+        ///   ②同一油门，飞得高推力就小（空气稀了）；
+        ///   ③一格都算不出来（Ok=false）是不允许的——台架上出现空格，玩家看到的就是"这机器有问题"。
+        /// 定值断言只在"设计点附近"写一条，其余全写关系：关系才是物理，定值只是个记号。
+        /// </summary>
+        private static void RunBenchCases()
+        {
+            EngineDesignData j79 = Presets.Build("J79");
+            Expect("J79 预设存在", j79 != null, true);
+            if (j79 == null) return;
+
+            List<BenchRow> line = EngineBench.ThrottleLine(j79, 0.0, 0.0);
+            for (int i = 0; i < line.Count; i++) Console.WriteLine("    " + line[i].Line());
+            Expect("油门线五档都算得出来", line.Count == 5 && line.TrueForAll(x => x.Ok), true);
+
+            bool mono = true;
+            for (int i = 1; i < line.Count; i++)
+                if (line[i].NetThrust < line[i - 1].NetThrust - 0.05) mono = false;
+            Expect("油门往上推，净推力不往回走", mono, true);
+            Expect("满油门确实比慢车推得多", line[line.Count - 1].NetThrust > line[0].NetThrust + 5.0, true);
+
+            // 慢车的耗油率该比满油门差：这是涡喷的老毛病，也是台架最该暴露的那一行。
+            Console.WriteLine("    慢车耗油率 {0:F4}，满油门 {1:F4} kg/(N·h)",
+                line[0].Sfc, line[line.Count - 1].Sfc);
+
+            List<BenchRow> high = EngineBench.Sweep(j79, true);
+            for (int i = 0; i < high.Count; i++) Console.WriteLine("    " + high[i].Line());
+            Expect("高度剖面五档都算得出来", high.Count == 5 && high.TrueForAll(x => x.Ok), true);
+            Expect("同一马赫、飞得越高净推力越小", high[0].NetThrust > high[4].NetThrust, true);
+
+            List<BenchRow> fast = EngineBench.Sweep(j79, false);
+            for (int i = 0; i < fast.Count; i++) Console.WriteLine("    " + fast[i].Line());
+            Expect("马赫剖面五档都算得出来", fast.Count == 5 && fast.TrueForAll(x => x.Ok), true);
+
+            // 台架与设计点求解必须是同一台机器：满油门、设计高度、设计马赫时，
+            // 台架给的净推力该与设计点读数量级一致（差在"设计点 vs 非设计点"的口径上，
+            // 不是差在"两套公式"上——差一个数量级就说明台架调错了东西）。
+            CycleResult dp = EngineNetwork.SolveDesign(j79).Result;
+            BenchRow atDesign = EngineBench.Point(j79, j79.DesignAlt, j79.DesignMach, 1.0);
+            Console.WriteLine("    设计点：循环给 {0:F2} kN，台架给 {1:F2} kN", dp.Thrust / 1000.0, atDesign.NetThrust);
+            Expect("台架与设计点同量级（不是两套公式）", Math.Abs(atDesign.NetThrust - dp.Thrust / 1000.0) < dp.Thrust / 1000.0 * 0.6, true);
+
+            // 坏设计上台架：要返回一行带原因的说明，而不是抛异常或给 0。
+            EngineDesignData broken = j79.Clone();
+            broken.Hpc.Stages = 0;
+            broken.Lpc.Stages = 0;
+            BenchRow bad = EngineBench.Point(broken, 0.0, 0.0, 1.0);
+            Console.WriteLine("    压气机级数 0 的坏设计：{0}｜{1}", bad.Ok ? "居然算出来了" : "算不出来", bad.Note);
+            Expect("坏设计不抛异常，给的是说明", bad.Ok || bad.Note.Length > 0, true);
         }
 
         /// <summary>
