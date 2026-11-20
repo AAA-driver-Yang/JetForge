@@ -101,6 +101,15 @@ namespace JetForge.Core
         public int HpcChartFlags;
 
         /// <summary>
+        /// 风扇叶尖线速度（m/s）。齿轮比 >1 时它等于"轴转速/齿轮比"算出来的那一个，
+        /// 与轴的叶尖速度（`TipSpeed`）不同——GTF 的全部意义就在这个差上。
+        /// 0 = 没有风扇（涡喷）。
+        /// </summary>
+        public double FanTipSpeed;
+        /// <summary>风扇物理转速（rpm）。同上，齿轮比 >1 时是轴的 1/齿轮比。</summary>
+        public double FanRpm;
+
+        /// <summary>
         /// 中间级放气抽走了核心流量的多少（0~0.12）。抽走的那股从旁路排掉、不做功，
         /// 所以它是"拿推力换喘振裕度"的那笔账：设计点恒为 0，低转速才开。
         /// </summary>

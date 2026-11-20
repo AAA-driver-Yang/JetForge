@@ -117,6 +117,7 @@ namespace JetForge.Core
                 double piF = Math.Pow(Cycle.StagePi(u, tt1, etaFan, tech.FanPsi), d.Fan.Stages);
                 fpr = d.Fan.PressureRatio > 0.0 ? d.Fan.PressureRatio : piF;
                 r.Put("fan_rpm", rpm);
+                r.Put("fan_tip", u);
                 r.Put("gear", gear);
                 r.Put("gear_eta", gearEta);
             }

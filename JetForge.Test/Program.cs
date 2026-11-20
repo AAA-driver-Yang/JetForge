@@ -521,6 +521,10 @@ namespace JetForge.Test
             RunSaveMigrationCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 107 段 齿轮让风扇与轴解耦：设计点与非设计点都得成立 ==");
+            RunGearOffDesignCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -10035,6 +10039,62 @@ namespace JetForge.Test
                 Math.Abs(slow.Spool - slow.WindmillSpool) < 1e-12, true);
             Expect("风车转速随马赫上升", fast.WindmillSpool > slow.WindmillSpool + 1e-6, true);
             ExpectTrue("读数里写了窗口范围", slow.Note.Contains("窗口"));
+        }
+
+        /// <summary>
+        /// 第 107 段：齿轮减速到底在哪几条路径上生效。
+        ///
+        /// 起因：`CHANGELOG.md` 的"已知限制"里写着「非设计点风扇转速仍按轴转速比例缩放，
+        /// 齿轮比只影响设计点与其后的折算」——那句话是前一轮凭印象写的，没人验过。
+        /// 验法很简单：同一个设计只改齿轮比，看风扇叶尖线速度。齿轮真生效，它就该掉到 1/3，
+        /// 而轴一侧的转速与推力关系不该跟着一起动。
+        ///
+        /// 结果（§204）：设计点与非设计点**都**乘了 1/齿轮比，那句限制是过期的。
+        /// 断言钉的是"风扇叶尖速度比 ≈ 齿轮比"，不是推力差——推力还受旁路面积、风扇压比一起影响，
+        /// 拿它当齿轮的证据是拿混在一起的数当单变量用。
+        /// </summary>
+        private static void RunGearOffDesignCases()
+        {
+            EngineDesignData g = Presets.Build("GTF1100");
+            ExpectTrue("GTF1100 预设存在", g != null);
+            if (g == null) return;
+            Expect("预设的风扇带 3.0 的齿轮比", Math.Abs(g.Fan.GearRatio - 3.0) < 1e-9, true);
+
+            EngineDesignData direct = g.Clone();
+            direct.Fan.GearRatio = 1.0;
+
+            // ① 设计点：风扇叶尖速度按 1/齿轮比 掉。
+            NetworkSolution a = EngineNetwork.SolveAt(g, 0.0, 0.0, 1.0);
+            NetworkSolution b = EngineNetwork.SolveAt(direct, 0.0, 0.0, 1.0);
+            double tipGear = a.Result.FanTipSpeed, tipDirect = b.Result.FanTipSpeed;
+            Console.WriteLine("    设计点风扇叶尖速度：齿轮 3.0 {0:F2} m/s｜直驱 {1:F2} m/s（比值 {2:F3}）",
+                tipGear, tipDirect, tipDirect > 0 ? tipGear / tipDirect : 0.0);
+            Expect("设计点：风扇叶尖速度 ≈ 直驱的 1/3",
+                tipDirect > 1.0 && Math.Abs(tipGear / tipDirect - 1.0 / 3.0) < 0.01, true);
+            Expect("设计点：风扇转速也按 1/3 掉",
+                a.Result.FanRpm > 1.0 && b.Result.FanRpm > 1.0
+                && Math.Abs(a.Result.FanRpm / b.Result.FanRpm - 1.0 / 3.0) < 0.01, true);
+
+            // ② 非设计点（70% 转速）：同一件事还得成立——这就是那句"已知限制"的证伪点。
+            NetworkSolution c = EngineNetwork.SolveAt(g, 0.0, 0.0, 0.7);
+            NetworkSolution e = EngineNetwork.SolveAt(direct, 0.0, 0.0, 0.7);
+            double tipGear70 = c.Result.FanTipSpeed, tipDirect70 = e.Result.FanTipSpeed;
+            Console.WriteLine("    70% 转速风扇叶尖速度：齿轮 3.0 {0:F2} m/s｜直驱 {1:F2} m/s（比值 {2:F3}）",
+                tipGear70, tipDirect70, tipDirect70 > 0 ? tipGear70 / tipDirect70 : 0.0);
+            ExpectTrue("70% 转速下风扇仍在转（两侧都算出了正数）", tipGear70 > 1.0 && tipDirect70 > 1.0);
+            Expect("非设计点：齿轮比同样让人慢转（比值仍是 1/3）",
+                tipDirect70 > 1.0 && Math.Abs(tipGear70 / tipDirect70 - 1.0 / 3.0) < 0.01, true);
+            Expect("掉转速时风扇叶尖速度跟着掉", tipGear70 < tipGear && tipDirect70 < tipDirect, true);
+
+            // ③ 没有风扇就没有这个量：涡喷不该报一个"风扇叶尖速度"。
+            EngineDesignData jt = Presets.Build("J79");
+            ExpectTrue("J79 预设存在", jt != null);
+            if (jt != null)
+            {
+                NetworkSolution j = EngineNetwork.SolveAt(jt, 0.0, 0.0, 1.0);
+                Console.WriteLine("    涡喷的风扇叶尖速度：{0:F2} m/s", j.Result.FanTipSpeed);
+                Expect("涡喷没有风扇，这一项是 0", Math.Abs(j.Result.FanTipSpeed) < 1e-9, true);
+            }
         }
     }
 }

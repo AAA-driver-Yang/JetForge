@@ -282,6 +282,11 @@ namespace JetForge.Core
                         ctx.AddDemand(d.Fan.Shaft, wFan);
                         res.Fpr = fpr;
                         res.T2 = cur.TotalTemperature;
+                        // 风扇叶尖速度与轴的叶尖速度是两件事：齿轮比 >1 时风扇按"轴转速/齿轮比"转。
+                        // 以前结果里没有这两个量，非设计点想说"齿轮生效"只能靠旁路推力间接猜，
+                        // 所以这里如实报出来（§204）。
+                        res.FanTipSpeed = r.Get("fan_tip");
+                        res.FanRpm = r.Get("fan_rpm");
                         break;
                     }
 

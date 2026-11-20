@@ -533,7 +533,7 @@ namespace JetForge.KSP
             {
                 string sig = Design != null ? DesignSignature.Of(Design) : "空";
                 Debug.Log("[JetForge] 起飞准备 " + (part != null && part.partInfo != null ? part.partInfo.name : "?") +
-                          "｜" + (HighLogic.LoadedSceneIsFlight ? Loc.T("飞行", "Flight") : Loc.T("编辑器", "Editor")) +
+                          "｜" + (HighLogic.LoadedSceneIsFlight ? "飞行" : "编辑器") +
                           "｜设计名 " + (Design != null ? Design.DesignName : "空") +
                           "｜指纹 " + ShortSig(sig));
             }
