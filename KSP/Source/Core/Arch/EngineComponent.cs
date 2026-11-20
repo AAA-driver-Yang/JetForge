@@ -47,7 +47,7 @@ namespace JetForge.Core
         public string Describe()
         {
             return string.Format("{0}{1}/{2}/{3}{4}",
-                PortId, Role == PortRole.Inlet ? "→" : "→出",
+                PortId, Role == PortRole.Inlet ? "→" : Loc.T("→出", "→out"),
                 Flow, Stations.Name(Station),
                 GasState.IsFinite(Area) ? string.Format(" A={0:F4}m²", Area) : "");
         }
@@ -167,7 +167,7 @@ namespace JetForge.Core
         public string Describe()
         {
             GasState o = Outlet;
-            return o == null ? "(无出口)" : o.Describe();
+            return o == null ? Loc.T("(无出口)", "(no outlet)") : o.Describe();
         }
     }
 

@@ -1377,12 +1377,12 @@ namespace JetForge.UI
         {
             string[] probe = { "进气道直径 a", Loc.T("  级数", "  Stages"), Loc.T("长度", "Length"), Loc.T("整机长度", "Overall length"), Loc.T("点亮油门", "Light throttle"), Loc.T("喷管", "Nozzle"), "完全没登记的项" };
             StringBuilder sb = new StringBuilder();
-            sb.Append("提示表 ").Append(Hints.Count).Append(" 条｜抽样 ");
+            sb.Append(Loc.T("提示表 ", "hint table ")).Append(Hints.Count).Append(" 条｜抽样 ");
             for (int i = 0; i < probe.Length; i++)
             {
                 string h = HintOf(probe[i]);
                 sb.Append(probe[i].Trim()).Append('=');
-                sb.Append(h == null ? "（没有）" : h.Substring(0, Math.Min(8, h.Length)) + "…");
+                sb.Append(h == null ? Loc.T("（没有）", "(none)") : h.Substring(0, Math.Min(8, h.Length)) + "…");
                 if (i < probe.Length - 1) sb.Append("｜");
             }
             return sb.ToString();

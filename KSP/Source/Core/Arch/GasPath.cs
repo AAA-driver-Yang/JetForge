@@ -211,20 +211,26 @@ namespace JetForge.Core
         public void Validate(EngineDesignData d, List<string> errors, List<string> warnings = null)
         {
             if (errors == null) errors = new List<string>();
-            if (d == null) { errors.Add("没有设计"); return; }
-            if (Nodes.Count == 0) { errors.Add("气路模板是空的"); return; }
+            if (d == null) { errors.Add(Loc.T("没有设计", "No design")); return; }
+            if (Nodes.Count == 0) { errors.Add(Loc.T("气路模板是空的", "The gas path template is empty")); return; }
 
             if (Nodes[0].Kind != ComponentKind.Intake)
-                errors.Add("流路必须以进气道开头（现在第一个部件是 " + Nodes[0].Part + "）");
+                errors.Add(string.Format(
+                    Loc.T("流路必须以进气道开头（现在第一个部件是 {0}）",
+                          "The flow path must start at the intake (the first part is {0})"),
+                    Nodes[0].Part));
 
             PathNode nozzle = Find("NOZZLE");
-            if (nozzle == null) errors.Add("没有主喷管：这台机器没有出口");
+            if (nozzle == null) errors.Add(Loc.T("没有主喷管：这台机器没有出口", "No main nozzle: this engine has no exit"));
             else if (Nodes[Nodes.Count - 1] != nozzle && Find("NOZZLE").Flow == FlowRole.Core)
             {
                 // 主喷管后面不该再挂核心部件
                 int at = Nodes.IndexOf(nozzle);
                 if (at >= 0 && at != Nodes.Count - 1)
-                    errors.Add("主喷管后面还接着部件（" + Nodes[at + 1].Part + "）：排气已经出去了");
+                    errors.Add(string.Format(
+                        Loc.T("主喷管后面还接着部件（{0}）：排气已经出去了",
+                              "Another part ({0}) is still attached behind the main nozzle: the exhaust has already left"),
+                        Nodes[at + 1].Part));
             }
 
             // 测站连续：每个核心节点的入口必须等于上一个核心节点的出口
@@ -233,22 +239,22 @@ namespace JetForge.Core
             {
                 if (n.Kind == ComponentKind.Splitter) { prevOut = n.OutletStation; continue; }
                 if (prevOut >= 0 && n.InletStation != prevOut)
-                    errors.Add(string.Format("测站不连续：{0} 从 {1} 进，但上一个部件出的是 {2}",
+                    errors.Add(string.Format(Loc.T("测站不连续：{0} 从 {1} 进，但上一个部件出的是 {2}", "Stations are not continuous: {0} enters at {1} but the previous part leaves at {2}"),
                         n.Part, Stations.Name(n.InletStation), Stations.Name(prevOut)));
                 prevOut = n.OutletStation;
             }
 
             // 机型与部件对得上
             if (d.Kind == EngineKind.Turbofan && !d.HasFan)
-                errors.Add("标成了涡扇但没有风扇（风扇直径必须 > 0）");
+                errors.Add(Loc.T("标成了涡扇但没有风扇（风扇直径必须 > 0）", "Marked as a turbofan but has no fan (the fan diameter must be > 0)"));
             if (d.Kind == EngineKind.Turbojet && d.HasFan)
-                errors.Add("标成了涡喷却装了风扇：改 Kind 或者把风扇直径清零");
+                errors.Add(Loc.T("标成了涡喷却装了风扇：改 Kind 或者把风扇直径清零", "Marked as a turbojet but a fan is fitted: change Kind or zero the fan diameter"));
 
             bool hasComp = (d.Lpc != null && d.Lpc.Stages > 0) || (d.Hpc != null && d.Hpc.Stages > 0);
-            if (!hasComp) errors.Add("没有任何压气机级：这只是一台冲压发动机");
+            if (!hasComp) errors.Add(Loc.T("没有任何压气机级：这只是一台冲压发动机", "No compressor stages at all: that is a ramjet"));
 
             if (d.Burner == null || d.Burner.ExitTemp <= 0.0)
-                errors.Add("燃烧室没有出口温度：这台机器不烧油");
+                errors.Add(Loc.T("燃烧室没有出口温度：这台机器不烧油", "The burner has no exit temperature: this engine burns no fuel"));
 
             // 每根轴上"有负载就必须有涡轮"，而且轴号得在设计范围内
             Dictionary<int, double> load = new Dictionary<int, double>();
@@ -261,9 +267,9 @@ namespace JetForge.Core
             Action<int, string> noteShaft = (sh, part) =>
             {
                 if (sh < 1)
-                    errors.Add(string.Format("{0} 挂在轴 {1}：轴号必须从 1 开始", part, sh));
+                    errors.Add(string.Format(Loc.T("{0} 挂在轴 {1}：轴号必须从 1 开始", "{0} is on shaft {1}: shaft numbers must start at 1"), part, sh));
                 else if (sh > maxShaft && warnings != null)
-                    warnings.Add(string.Format("{0} 挂在轴 {1}，但整机只设了 {2} 根轴：按第 {1} 根轴单独处理",
+                    warnings.Add(string.Format(Loc.T("{0} 挂在轴 {1}，但整机只设了 {2} 根轴：按第 {1} 根轴单独处理", "{0} is on shaft {1} but the engine declares only {2} shaft(s): it is solved on shaft {1} anyway"),
                                                 part, sh, maxShaft));
             };
             Action<int, string, double> addLoad = (sh, part, w) =>
@@ -272,22 +278,22 @@ namespace JetForge.Core
                 if (!load.ContainsKey(sh)) load[sh] = 0.0;
                 load[sh] += w;
             };
-            if (d.HasFan) addLoad(d.Fan.Shaft, "风扇", 1.0);
-            if (d.Lpc != null && d.Lpc.Stages > 0) addLoad(d.Lpc.Shaft, "低压压气机", 1.0);
-            if (d.Hpc != null && d.Hpc.Stages > 0) addLoad(d.Hpc.Shaft, "高压压气机", 1.0);
+            if (d.HasFan) addLoad(d.Fan.Shaft, Loc.T("风扇", "fan"), 1.0);
+            if (d.Lpc != null && d.Lpc.Stages > 0) addLoad(d.Lpc.Shaft, Loc.T("低压压气机", "LPC"), 1.0);
+            if (d.Hpc != null && d.Hpc.Stages > 0) addLoad(d.Hpc.Shaft, Loc.T("高压压气机", "HPC"), 1.0);
             Action<int, string> addDriven = (sh, part) =>
             {
                 noteShaft(sh, part);
                 driven[sh] = true;
             };
-            if (d.Hpt != null && d.Hpt.Stages > 0) addDriven(d.Hpt.Shaft, "高压涡轮");
-            if (d.Ipt != null && d.Ipt.Stages > 0) addDriven(d.Ipt.Shaft, "中压涡轮");
-            if (d.Lpt != null && d.Lpt.Stages > 0) addDriven(d.Lpt.Shaft, "低压涡轮");
+            if (d.Hpt != null && d.Hpt.Stages > 0) addDriven(d.Hpt.Shaft, Loc.T("高压涡轮", "HPT"));
+            if (d.Ipt != null && d.Ipt.Stages > 0) addDriven(d.Ipt.Shaft, Loc.T("中压涡轮", "IPT"));
+            if (d.Lpt != null && d.Lpt.Stages > 0) addDriven(d.Lpt.Shaft, Loc.T("低压涡轮", "LPT"));
             foreach (KeyValuePair<int, double> kv in load)
             {
                 bool ok;
                 if (!driven.TryGetValue(kv.Key, out ok) || !ok)
-                    errors.Add(string.Format("轴 {0} 上有转子负载，但没有涡轮驱动它 → 转不起来", kv.Key));
+                    errors.Add(string.Format(Loc.T("轴 {0} 上有转子负载，但没有涡轮驱动它 → 转不起来", "Shaft {0} carries rotor load but no turbine drives it, so it cannot spin"), kv.Key));
             }
         }
 

@@ -207,7 +207,7 @@ namespace JetForge.Core
             {
                 c.Ok = false;
                 c.Errors.Add(string.Format(CultureInfo.InvariantCulture,
-                    "设计点压气机出口 {0:F0} K 已不低于 T4={1:F0} K：增压比 {2:F1} 与燃烧室温度不相容",
+                    Loc.T("设计点压气机出口 {0:F0} K 已不低于 T4={1:F0} K：增压比 {2:F1} 与燃烧室温度不相容", "Design-point compressor exit {0:F0} K is not below T4={1:F0} K: pressure ratio {2:F1} and burner temperature are incompatible"),
                     t3, sd.T4, sd.Opr));
                 return c;
             }
@@ -220,7 +220,7 @@ namespace JetForge.Core
             {
                 c.Ok = false;
                 c.Errors.Add(string.Format(CultureInfo.InvariantCulture,
-                    "设计点涡轮出口温度 {0:F0} K 不合理：增压比 {1:F1} 配 T4={2:F0} K 时轴功率不平衡",
+                    Loc.T("设计点涡轮出口温度 {0:F0} K 不合理：增压比 {1:F1} 配 T4={2:F0} K 时轴功率不平衡", "Design-point turbine exit temperature {0:F0} K does not add up: shaft power does not balance at pressure ratio {1:F1} with T4={2:F0} K"),
                     t5, sd.Opr, sd.T4));
                 return c;
             }
@@ -273,7 +273,7 @@ namespace JetForge.Core
                 if (cap > 0.0 && mdotAir > cap * 1.0005)
                 {
                     res.Warnings.Add(string.Format(CultureInfo.InvariantCulture,
-                        "进气道喉道壅塞：想要 {0:F1} kg/s，喉道只放过 {1:F1} kg/s（喉道/捕获 {2:F2}）",
+                        Loc.T("进气道喉道壅塞：想要 {0:F1} kg/s，喉道只放过 {1:F1} kg/s（喉道/捕获 {2:F2}）", "Intake throat choked: it wants {0:F1} kg/s but the throat passes only {1:F1} kg/s (throat/capture {2:F2})"),
                         mdotAir, cap, sd.IntakeThroatRatio));
                     mdotAir = cap;
                 }
@@ -318,7 +318,7 @@ namespace JetForge.Core
             {
                 res.Ok = false;
                 res.Errors.Add(string.Format(CultureInfo.InvariantCulture,
-                    "T4={0:F0} K 时涡轮功 {1:F1} kJ/kg 扣掉风扇后没有剩余驱动压气机：这台机器在这个状态下转不起来",
+                    Loc.T("T4={0:F0} K 时涡轮功 {1:F1} kJ/kg 扣掉风扇后没有剩余驱动压气机：这台机器在这个状态下转不起来", "At T4={0:F0} K the turbine work {1:F1} kJ/kg leaves nothing for the compressor after the fan: the engine cannot run in this state"),
                     t4Cmd, wTurb / 1000.0));
                 return res;
             }
@@ -341,7 +341,7 @@ namespace JetForge.Core
                 {
                     res.Ok = false;
                     res.Errors.Add(string.Format(CultureInfo.InvariantCulture,
-                        "T4={0:F0} K 时涡轮已无剩余功率驱动压气机", t4Cmd));
+                        Loc.T("T4={0:F0} K 时涡轮已无剩余功率驱动压气机", "At T4={0:F0} K the turbine has no power left to drive the compressor"), t4Cmd));
                     return res;
                 }
             }
@@ -361,7 +361,7 @@ namespace JetForge.Core
             res.TurbineLimited = limited;
             if (limited)
                 res.Warnings.Add(string.Format(CultureInfo.InvariantCulture,
-                    "涡轮可用落压比只有 {0:F2}，低于冻结温比要求的 {1:F2}：出口温度被抬到 {2:F0} K（冻结值 {3:F0} K）",
+                    Loc.T("涡轮可用落压比只有 {0:F2}，低于冻结温比要求的 {1:F2}：出口温度被抬到 {2:F0} K（冻结值 {3:F0} K）", "The turbine has only {0:F2} available pressure ratio, below the {1:F2} the frozen temperature ratio needs: exit temperature raised to {2:F0} K (frozen {3:F0} K)"),
                     pt4f / p0, piTfClamped, t5, t4Cmd * ttrUse));
 
             // 燃烧室
@@ -371,14 +371,14 @@ namespace JetForge.Core
             {
                 res.Ok = false;
                 res.Errors.Add(string.Format(CultureInfo.InvariantCulture,
-                    "T4={0:F0} K 不高于压气机出口 {1:F0} K：无法加热", t4Cmd, t3));
+                    Loc.T("T4={0:F0} K 不高于压气机出口 {1:F0} K：无法加热", "T4={0:F0} K is not above the compressor exit {1:F0} K: nothing to heat"), t4Cmd, t3));
                 return res;
             }
             double denom = Gas.LhvJet * etaB - cp4 * dT;
             if (denom <= 0.0)
             {
                 res.Ok = false;
-                res.Errors.Add("燃烧室温升过高，能量不守恒");
+                res.Errors.Add(Loc.T("燃烧室温升过高，能量不守恒", "Burner temperature rise is too high; energy does not balance"));
                 return res;
             }
             res.Far = cp3 * dT / denom;
@@ -544,13 +544,13 @@ namespace JetForge.Core
             r.N1Rpm *= nFrac;
             r.N2Rpm *= nFrac;
             if (sd.Kind == EngineKind.Turbojet)
-                r.Warnings.Add("单轴机：N1/N2 为等效读数，实际同轴同步");
+                r.Warnings.Add(Loc.T("单轴机：N1/N2 为等效读数，实际同轴同步", "Single-shaft engine: N1/N2 are equivalent readouts; the shafts actually turn together"));
             if (spoolLimited)
                 r.Warnings.Add(string.Format(CultureInfo.InvariantCulture,
-                    "风扇换算转速顶到 {0:F0}% 上限：物理转速被限到 {1:F0}%（θ={2:F3}）",
+                    Loc.T("风扇换算转速顶到 {0:F0}% 上限：物理转速被限到 {1:F0}%（θ={2:F3}）", "Fan corrected speed is at its {0:F0}% ceiling: physical spool limited to {1:F0}% (theta={2:F3})"),
                     tech.OverspeedLimit * 100.0, nFrac * 100.0, thetaFan));
             if (r.N1Pct > tech.OverspeedLimit * 100.0)
-                r.Warnings.Add(string.Format(CultureInfo.InvariantCulture, "N1 {0:F0}% 超过超转线", r.N1Pct));
+                r.Warnings.Add(string.Format(CultureInfo.InvariantCulture, Loc.T("N1 {0:F0}% 超过超转线", "N1 {0:F0}% is past the overspeed line"), r.N1Pct));
             return r;
         }
 
