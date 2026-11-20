@@ -485,6 +485,9 @@ namespace JetForge.Test
             Console.WriteLine("== 第 97 段 堵塞越界要真的截流：报出来还不够，气得压回去 ==");
             RunChokeLimitCases();
 
+            Console.WriteLine("== 第 98 段 模型档案：每个数都得说得出来源、边界与误差 ==");
+            RunModelLedgerCases();
+
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
@@ -1012,6 +1015,63 @@ namespace JetForge.Test
                 Expect("没限流时吞气上限是 0（没算过），不许拿它当读数", fast.Result.CompressorSwallowLimit == 0.0, true);
 
             Expect("压比是有限值", GasState.IsFinite(fast.Result.Opr) && fast.Result.Opr < 40.0, true);
+        }
+
+/// <summary>
+        /// 第 98 段：模型档案（Phase3 文档 §9 的精度管理）。
+        ///
+        /// 这一段守的不是"某个数值对不对"，而是**这台机器里每个数都有出处**：
+        /// 新加一个会输出数字的模型，就必须在 ModelLedger 里登记一条，
+        /// 写清算法、假设、边界、来源、已知误差，并给它定一个等级
+        /// （A 守恒解／B 经验式／C 真机标定／D 游戏近似）。
+        ///
+        /// 为什么要把它做成断言：文档会漂，代码里的人会走。漏登记一个模型不会让任何
+        /// 计算变错，只会让"这个数是怎么来的"永远说不清——而那正好是"能不能正式发布"
+        /// 的分界线之一。
+        /// </summary>
+        private static void RunModelLedgerCases()
+        {
+            IList<ModelEntry> all = ModelLedger.Entries;
+            Console.WriteLine("  模型档案 {0} 条：{1}", all.Count, ModelLedger.Summary());
+            Expect("档案条数与分级统计对得上",
+                ModelLedger.CountOf(ModelGrade.A) + ModelLedger.CountOf(ModelGrade.B)
+                + ModelLedger.CountOf(ModelGrade.C) + ModelLedger.CountOf(ModelGrade.D) == all.Count, true);
+            Expect("条数至少覆盖到 15 条（不是应付了事）", all.Count >= 15, true);
+
+            int missing = 0;
+            for (int i = 0; i < ModelLedger.RequiredKeys.Length; i++)
+                if (ModelLedger.Get(ModelLedger.RequiredKeys[i]) == null) missing++;
+            Expect("必需键全部登记（漏一个就说明有新模型没写进档案）", missing, 0);
+
+            int empty = 0;
+            for (int i = 0; i < all.Count; i++)
+            {
+                ModelEntry m = all[i];
+                if (string.IsNullOrEmpty(m.Key) || string.IsNullOrEmpty(m.Name)
+                    || string.IsNullOrEmpty(m.Equations) || string.IsNullOrEmpty(m.Assumptions)
+                    || string.IsNullOrEmpty(m.Limits) || string.IsNullOrEmpty(m.Source)
+                    || string.IsNullOrEmpty(m.KnownError)) empty++;
+            }
+            Expect("每条都写全了（算法/假设/边界/来源/误差）", empty, 0);
+
+            // 分级不许一边倒：全是 A 说明有人在吹，全是 D 说明没做建模。
+            Expect("确实有守恒级的模型", ModelLedger.CountOf(ModelGrade.A) >= 3, true);
+            Expect("也确实有明说是游戏近似的", ModelLedger.CountOf(ModelGrade.D) >= 3, true);
+
+            // 钉几个最容易被人"顺手升级"的：改它们必须是有意识的编辑，不是笔误。
+            ExpectEq("喷管流动是守恒解", ModelLedger.Get("nozzle.flow").Grade, ModelGrade.A);
+            ExpectEq("压气机功是守恒解", ModelLedger.Get("compressor.work").Grade, ModelGrade.A);
+            ExpectEq("质量估算是游戏近似", ModelLedger.Get("mass.cost").Grade, ModelGrade.D);
+            ExpectEq("转速控制是游戏近似", ModelLedger.Get("control.spool").Grade, ModelGrade.D);
+            ExpectEq("进气恢复是经验式", ModelLedger.Get("intake.recovery").Grade, ModelGrade.B);
+
+            // 读不到的键必须返回 null，不许凭空造一条"看着挺对"的档案。
+            Expect("没登记的键就是 null", ModelLedger.Get("no.such.model") == null, true);
+
+            string full = all[0].DescribeFull();
+            Expect("详述里有来源与误差两栏",
+                full.Contains("来源") && full.Contains("误差"), true);
+            Expect("一句话摘要带等级字母", all[0].Describe().Contains("｜"), true);
         }
 
         /// <summary>

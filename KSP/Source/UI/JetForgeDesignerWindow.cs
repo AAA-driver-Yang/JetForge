@@ -881,6 +881,9 @@ namespace JetForge.UI
                     GUILayout.Label("  " + _verdict.Lines[i]);
                 GUILayout.Space(6f);
             }
+            // 这些数有多少是算出来的、多少是估出来的：一行说清（详见自检日志与文档 §170）。
+            GUILayout.Label("<color=#9fd0ff>模型精度</color>　" + ModelLedger.Summary()
+                            + "（A 守恒解／B 经验式／C 真机标定／D 游戏近似）");
             if (Selector("喷管", ref _edit.Nozzle, NozzleNames)) { }
             GUILayout.BeginHorizontal();
             bool vec = GUILayout.Toggle(_edit.ThrustVectoring, " 矢量喷口", GUILayout.Width(110f));

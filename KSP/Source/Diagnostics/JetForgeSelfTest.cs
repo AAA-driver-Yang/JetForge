@@ -207,6 +207,15 @@ namespace JetForge.Diagnostics
                     StateAudit.Summarize(di), StateAudit.Summarize(oi), StateAudit.Summarize(ii),
                     StateAudit.ErrorCount(di) + StateAudit.ErrorCount(oi) + StateAudit.ErrorCount(ii)));
                 foreach (string ln in StateAudit.Lines(ii)) Log("  " + ln);
+
+                // 模型档案：每条物理模型是 A/B/C/D 哪一级、误差多大。
+                // 念出来的目的是让"这个数是算出来的还是估出来的"每次自检都被提醒一次——
+                // 文档可以漂，日志里的这一行跟着构建走。
+                Log(string.Format("模型档案：{0} 条｜{1}", ModelLedger.Entries.Count, ModelLedger.Summary()));
+                ModelEntry worst = null;
+                foreach (ModelEntry me in ModelLedger.Entries)
+                    if (worst == null || me.Grade > worst.Grade) worst = me;
+                if (worst != null) Log(string.Format("  最粗的一条：{0}（{1}）", worst.Name, worst.GradeName()));
             }
             catch (Exception e) { Log("状态审计异常: " + e.Message); }
 
