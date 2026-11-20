@@ -767,6 +767,30 @@ namespace JetForge.Test
                     Loc.Classify("de-de") == null, true);
                 Expect("空串交回 null", Loc.Classify("") == null, true);
 
+                // 探测状态要能区分"认出来了"和"根本没人问过"。
+                // 这两件事在日志里长得一样（都是「语言 中文」），区别是：前者是实测，后者是缺省值。
+                Loc.Probe = () => Lang.English;
+                Expect("探针认出英文时状态说得出来", Loc.ProbeState, "认出 English");
+                Expect("认出之后 Current 跟着变", Loc.Current == Lang.English, true);
+
+                Loc.Probe = () => null;
+                Expect("探针装了但认不出，状态要说认不出", Loc.ProbeState, "装了但认不出语言");
+
+                Loc.Probe = () => { throw new Exception("装作游戏内部炸了"); };
+                Expect("探针抛异常也要说清楚（不能静默保持中文）", Loc.ProbeState, "抛异常");
+
+                // 拿掉探针：这不等于"语言变回中文"，而是"以后不再有人问语言"。
+                // 所以 Current 保持上一次确定的值（这里先摆成中文，再看它不被改），
+                // 只有状态必须如实说"没装"。
+                Loc.Current = Lang.Chinese;
+                Loc.Probe = null;
+                Expect("没有探针时必须说没装，不能拿缺省值冒充实测",
+                    Loc.ProbeState, "没装（读的是缺省值）");
+                Expect("拿掉探针不改动已经确定过的语言（只是不再探测）",
+                    Loc.Current == Lang.Chinese, true);
+                Expect("那一行状态里要同时带上探测状态",
+                    Loc.Report().Contains("探测 没装"), true);
+
                 // 悬停提示的查表：这张表按中文起键，而英文界面递过来的是英文。
                 // 以前这段逻辑在 Unity 侧，只能进游戏点开设计器才算跑过——现在搬进 Core，这里钉住它。
                 Dictionary<string, string> table = new Dictionary<string, string>

@@ -27,6 +27,7 @@ namespace JetForge.Core
         private static bool _ready;
         private static int _fallbacks;
         private static Func<Lang?> _probe;
+        private static string _probeState = "没装";
         private static readonly Dictionary<string, string> _enToZh =
             new Dictionary<string, string>(StringComparer.Ordinal);
         private static readonly Dictionary<string, string> _zhToEn =
@@ -142,18 +143,36 @@ namespace JetForge.Core
         {
             if (_ready) return;
             _ready = true;
-            if (_probe == null) return;
+            if (_probe == null)
+            {
+                // 探针没装：`Current` 是构造缺省值。这不是"探测结果是中文"，
+                // 是"还没人问过语言"。日志必须把这两件事分开说，否则一行看着正常的
+                // 「语言 中文」会替一整条没验过的链路作证（§232 就是这么被骗了七十多轮）。
+                _probeState = "没装（读的是缺省值）";
+                return;
+            }
             Lang? l = null;
             try { l = _probe(); }
             // 探测豁免：识别语言失败不是错误，保持中文是正确回落。
-            catch (Exception) { }
-            if (l.HasValue) _current = l.Value;
+            catch (Exception) { _probeState = "抛异常"; }
+            if (l.HasValue)
+            {
+                _current = l.Value;
+                _probeState = "认出 " + Name(l.Value);
+            }
+            else if (_probeState != "抛异常")
+            {
+                _probeState = "装了但认不出语言";
+            }
         }
+
+        /// <summary>语言探测的真实状态（没装 / 认不出 / 抛异常 / 认出哪个）。自检里念出来。</summary>
+        public static string ProbeState { get { EnsureReady(); return _probeState; } }
 
         /// <summary>一行状态，自检与日志用。</summary>
         public static string Report()
         {
-            return string.Format("语言 {0}｜漏翻 {1} 句", Name(Current), Fallbacks);
+            return string.Format("语言 {0}｜漏翻 {1} 句｜探测 {2}", Name(Current), Fallbacks, ProbeState);
         }
     }
 }
