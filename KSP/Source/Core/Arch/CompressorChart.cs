@@ -348,6 +348,36 @@ namespace JetForge.Core
             return ((s.Pr / op.Pr) * (op.Wc / s.Wc) - 1.0) * 100.0;
         }
 
+        /// <summary>
+        /// 堵塞侧余量（横向，按换算流量算）：
+        ///
+        ///     CM = ( Wc_堵塞 / Wc_工作 − 1 ) × 100%
+        ///
+        /// 喘振线是"再收油门就转不动"，堵塞线是"再加油门只有流量、没有压比"。
+        /// 两条都是墙，但撞墙的方向相反：本模型以前只检查了喘振那一侧，
+        /// 于是"流量塞进超过堵塞线"的工作点会被当成正常点算下去——
+        /// 那不是裕度大，那是这条等转速线根本过不去这么多气。
+        ///
+        /// 返回 -1 表示读数不可用（流量非正、图是空的）。
+        /// </summary>
+        public double ChokeMargin(MapPoint op)
+        {
+            if (op.Wc <= 0.0 || Lines.Count == 0) return -1.0;
+            MapPoint c = ChokeAt(op.Nc);
+            if (c.Wc <= 0.0) return -1.0;
+            return (c.Wc / op.Wc - 1.0) * 100.0;
+        }
+
+        /// <summary>这个工作点是不是已经越过堵塞线（横向越界，不是"快到了"）。</summary>
+        public bool Choked(MapPoint op)
+        {
+            double cm = ChokeMargin(op);
+            // -1 是"读数不可用"的记号（没有图、流量非正）。必须排掉，
+            // 否则"没有读数"会被当成"越界"——审计里那条 65 条假警报就是这么来的。
+            if (Math.Abs(cm + 1.0) < 1e-9) return false;
+            return cm < -1e-6;
+        }
+
         /// <summary>这张图是不是自洽（设计点能原样取回、边界单调）。给回归与自检用。</summary>
         public bool SelfCheck(out string why)
         {

@@ -1926,6 +1926,10 @@ namespace JetForge.KSP
                     CompressorChart cht = DesignPoint.Chart;
                     MapPoint op = cht.WorkingPoint(1.0);
                     sb.AppendFormat("压气机图 {0} 条转速线｜喘振裕度 {1:F1}%\n", cht.Lines.Count, cht.SurgeMargin(op));
+                    // 堵塞侧也要看：喘振是"再收油门就转不动"，堵塞是"再加油门只有流量没有压比"。
+                    // 两条墙方向相反，只看一边等于只报告一半的边界。
+                    sb.AppendFormat("堵塞余量 {0:F1}%{1}\n", cht.ChokeMargin(op),
+                        cht.Choked(op) ? "（已越界）" : "");
                     sb.AppendFormat("工作点 Wc {0:F1} kg/s｜π {1:F2}｜η {2:F2}\n", op.Wc, op.Pr, op.Eta);
                 }
                 catch { }

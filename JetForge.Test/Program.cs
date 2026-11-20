@@ -475,6 +475,10 @@ namespace JetForge.Test
             RunStageLoadCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 95 段 堵塞边界：喘振是收油门撞墙，堵塞是加油门撞墙 ==");
+            RunChokeCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -1020,6 +1024,66 @@ namespace JetForge.Test
             Console.WriteLine("  判据：{0}", fs == null ? "（没有这一条）" : fs.Message);
             Expect("判据里有级间负荷这一条", fs != null, true);
             Expect("RD-33 这一条是 Ok", fs != null && fs.LevelValue == Level.Ok, true);
+        }
+
+        /// <summary>
+        /// 第 95 段：堵塞侧边界。
+        ///
+        /// 特性图一直有堵塞线（`SpeedLine.Choke`），但求解器以前只问"离喘振线多远"，
+        /// 于是"塞进去的气比这条等转速线能过的还多"的工作点被当成正常点算下去——
+        /// 那不是裕度大，是这条线根本过不去这么多气。这一段钉的是：
+        /// 1. 设计点必须在堵塞线以内，且余量等于图上那条线的位置（不是拍出来的数）；
+        /// 2. 横向越界能被认出来（不是"快到了"，是"已经过了"）；
+        /// 3. 读数不可用时给 -1，不许把"没读数"说成"越界"。
+        /// </summary>
+        private static void RunChokeCases()
+        {
+            // 一张风扇量级的图：π 1.6、0.45 m 叶尖、设计点 Wc 30 kg/s。
+            CompressorChart ch = CompressorChart.Build(30.0, 288.15, 101325.0, 1.60, 0.90, 0.45, 0.35, 12000.0, 0.90, 1.18);
+            Expect("图能建起来", ch != null && ch.Lines.Count == 12, true);
+
+            MapPoint design = ch.PointAt(1.0, 1.0);
+            double cmDesign = ch.ChokeMargin(design);
+            Console.WriteLine("  设计点：Wc {0:F2} kg/s，堵塞线 Wc {1:F2}，横向余量 {2:F1}%",
+                design.Wc, ch.ChokeAt(1.0).Wc, cmDesign);
+            // 图上设计点是 f=1.00、堵塞线是 f=1.18，所以余量必然落在 18% 附近——
+            // 这个数不是标出来的，是图自己长出来的。
+            Expect("设计点离堵塞线约 18%（图上 1.18/1.00 − 1）", Math.Abs(cmDesign - 18.0) < 0.6, true);
+            Expect("设计点不算越界", ch.Choked(design), false);
+
+            // 把工作点推到堵塞线上：余量恰好归零附近，再过去就该判越界。
+            MapPoint onLine = ch.PointAt(1.0, 1.18);
+            Expect("正好在堵塞线上时余量≈0", Math.Abs(ch.ChokeMargin(onLine)) < 0.6, true);
+            MapPoint past = ch.PointAt(1.0, 1.30);
+            Expect("越过堵塞线时余量为负", ch.ChokeMargin(past) < -1.0, true);
+            Expect("越过堵塞线能被认出来", ch.Choked(past), true);
+
+            // 高转速线：堵塞流量随转速涨，所以同一条 Wc 在低转速下可能已经越界。
+            MapPoint lowLine = ch.PointAt(0.60, 1.18);
+            MapPoint hiLine = ch.PointAt(1.00, 1.18);
+            Expect("换算转速越高，堵塞流量越大", hiLine.Wc > lowLine.Wc, true);
+
+            // 非正流量是"读数不可用"，不是"越界"：这条最容易被写反。
+            Expect("流量为 0 时余量是 -1（不可用）", Math.Abs(ch.ChokeMargin(new MapPoint(1.0, 0.0, 1.0, 0.9)) + 1.0) < 1e-9, true);
+            Expect("流量为 0 时不许判越界", ch.Choked(new MapPoint(1.0, 0.0, 1.0, 0.9)), false);
+            Expect("空图的余量是 -1", new CompressorChart().ChokeMargin(design) < -0.5, true);
+
+            // 真机：设计点绝不能在堵塞线外——那说明图建错了，不是机器有问题。
+            EngineDesignData rd = Presets.Build("J79");
+            CycleResult cr = Cycle.SolveDesignPoint(rd);
+            if (cr.Chart != null && cr.HpcSurgeMargin > -0.5)
+            {
+                MapPoint op = cr.Chart.WorkingPoint(1.0);
+                double cm = cr.Chart.ChokeMargin(op);
+                Console.WriteLine("  J79 工作点：喘振裕度 {0:F1}%，堵塞余量 {1:F1}%",
+                    cr.Chart.SurgeMargin(op), cm);
+                Expect("J79 的设计工作点在堵塞线以内", cm > 0.0, true);
+            }
+
+            // 判据里真有这一条，且"没有图"要如实说没有图。
+            ResultView bare = new ResultView();
+            List<Finding> none = Criteria.CheckChoke(bare);
+            Expect("没有压气机图时判据说清楚它不评价", none.Count == 1 && none[0].Key == "comp.choke", true);
         }
 
         private static Finding FindKey(List<Finding> list, string key)

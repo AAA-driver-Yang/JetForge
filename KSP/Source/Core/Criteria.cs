@@ -401,6 +401,12 @@ namespace JetForge.Core
             }
             v.Set("n1_pct", n1); v.Set("n2_pct", n2);
             v.Set("self_sustaining", r.SelfSustaining ? 1.0 : 0.0);
+            v.Set("hpc_surge", r.HpcSurgeMargin); v.Set("lpc_surge", r.LpcSurgeMargin);
+            v.Set("hpc_surge_risk", r.HpcSurgeRisk ? 1.0 : 0.0);
+            v.Set("lpc_surge_risk", r.LpcSurgeRisk ? 1.0 : 0.0);
+            v.Set("hpc_choke", r.HpcChokeMargin); v.Set("lpc_choke", r.LpcChokeMargin);
+            v.Set("hpc_choked", r.HpcChoked ? 1.0 : 0.0);
+            v.Set("lpc_choked", r.LpcChoked ? 1.0 : 0.0);
             return v;
         }
 
@@ -654,6 +660,46 @@ namespace JetForge.Core
             o.Add(new Finding("comp.stageload", lvl, rep.Describe(),
                 rep.WorstVsMean, 2.2, "×", rep.WorstStage));
             return o;
+        }
+
+        /// <summary>
+        /// 堵塞侧：工作点的换算流量离这条等转速线的堵塞流量还有多远。
+        ///
+        /// 与喘振判据配对。喘振是"再收油门就转不动"，堵塞是"再加油门只有流量、没有压比"——
+        /// 两条都是墙，方向相反。以前只查了喘振一侧，于是越过堵塞线的工作点被当成正常点，
+        /// 算出来的压比不是这台机器能给的。
+        ///
+        /// -1 是"读数不可用"的记号（没有这张图），必须先排掉，否则会把没有读数说成越界。
+        /// </summary>
+        public static List<Finding> CheckChoke(ResultView v)
+        {
+            List<Finding> o = new List<Finding>();
+            bool any = false;
+            any |= ChokeOne(o, v, "hpc", "高压压气机");
+            any |= ChokeOne(o, v, "lpc", "低压压气机");
+            if (!any)
+                o.Add(new Finding("comp.choke", Level.Ok, "堵塞侧：这台机器没有可判的压气机图，这条不评价"));
+            return o;
+        }
+
+        private static bool ChokeOne(List<Finding> o, ResultView v, string pre, string name)
+        {
+            if (!v.Num.ContainsKey(pre + "_choke")) return false;
+            double cm = v.Get(pre + "_choke");
+            if (Math.Abs(cm + 1.0) < 1e-9) return false;
+            bool over = v.Get(pre + "_choked") > 0.5;
+            if (over)
+                o.Add(new Finding("comp.choke." + pre, Level.Warn,
+                    string.Format("{0}已经越过堵塞线（换算流量比这条转速线能过的多 {1:F0}%）：再加油门只有流量没有压比",
+                        name, -cm), cm, 0.0, "%", name));
+            else if (cm < 3.0)
+                o.Add(new Finding("comp.choke." + pre, Level.Warn,
+                    string.Format("{0}贴着堵塞线（只剩 {1:F1}% 横向余量）：油门再往上推只会把流量推出去",
+                        name, cm), cm, 3.0, "%", name));
+            else
+                o.Add(new Finding("comp.choke." + pre, Level.Ok,
+                    string.Format("{0}离堵塞线还有 {1:F0}% 横向余量", name, cm), cm, 3.0, "%", name));
+            return true;
         }
 
         /// <summary>风车：停车状态下只报整流阻力量级。</summary>
@@ -946,6 +992,7 @@ namespace JetForge.Core
             rep.AddRange(CheckSpoolBalance(design, v));
             rep.AddRange(CheckFlowPath(design, v, tech));
             rep.AddRange(CheckStageLoad(v));
+            rep.AddRange(CheckChoke(v));
 
             double thrust = v.Get("thrust");
             if (thrust <= 0.0)

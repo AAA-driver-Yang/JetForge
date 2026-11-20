@@ -326,6 +326,20 @@ namespace JetForge.Core
                                     MapPoint op = new MapPoint(nc, wc, prAct, chart.DesignEta);
                                     double sm = chart.SurgeMargin(op);
                                     if (low) res.LpcSurgeMargin = sm; else res.HpcSurgeMargin = sm;
+
+                                    // 堵塞侧：流量塞得比这条等转速线能过的还多。
+                                    // 以前这里只看喘振一侧，于是"过不去的气"被当成正常点算下去——
+                                    // 那样算出来的压比不是这台机器能给的，是这条线撑不住了。
+                                    double cm = chart.ChokeMargin(op);
+                                    if (low) res.LpcChokeMargin = cm; else res.HpcChokeMargin = cm;
+                                    if (chart.Choked(op))
+                                    {
+                                        if (low) res.LpcChoked = true; else res.HpcChoked = true;
+                                        sol.Warn(string.Format(
+                                            "{0}越过堵塞边界：换算流量 {1:F2} kg/s 超过 Nc {2:F2} 这条线能过的 {3:F2}（多 {4:F0}%），再挤只有流量没有压比",
+                                            low ? "低压压气机" : "压气机", wc, nc,
+                                            chart.ChokeAt(nc).Wc, -cm));
+                                    }
                                     // 判据只管"离喘振线够不够远"，负裕度是**已经越过**，
                                     // 那比"快到了"更该报。`-1` 是"读数不可用"的记号（图没建起来），
                                     // 用它当"越过喘振线"会把没读数说成有读数，所以先把它排掉。

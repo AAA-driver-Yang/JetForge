@@ -77,6 +77,19 @@ namespace JetForge.Core
         public bool LpcSurgeRisk;
 
         /// <summary>
+        /// 堵塞侧余量（%）：工作点的换算流量离这条等转速线的堵塞流量还有多远。
+        /// 与喘振裕度是两把尺子：那边问"再收油门能不能转"，这边问"再加油门还有没有压比"。
+        /// -1 = 读数不可用（没有这张图）。
+        /// </summary>
+        public double HpcChokeMargin = -1.0;
+        /// <summary>低压压气机的堵塞侧余量，口径同 <see cref="HpcChokeMargin"/>。</summary>
+        public double LpcChokeMargin = -1.0;
+        /// <summary>工作点已经越过堵塞线（塞进去的气比这条线能过的多）。</summary>
+        public bool HpcChoked;
+        /// <summary>低压压气机越过堵塞线。</summary>
+        public bool LpcChoked;
+
+        /// <summary>
         /// 中间级放气抽走了核心流量的多少（0~0.12）。抽走的那股从旁路排掉、不做功，
         /// 所以它是"拿推力换喘振裕度"的那笔账：设计点恒为 0，低转速才开。
         /// </summary>
