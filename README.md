@@ -25,6 +25,7 @@ B 段只能人做（截图、英文审校、真地址与 stable、CKAN 提交）
 | `GameData/JetForge/` | 随包发布的内容：零件 cfg、贴图、声音、Waterfall/RSE 配置、`.version`、词条 |
 | `JetForge.Test/` | 回归工程（段数见 `dotnet run` 末行，不引用 UnityEngine） |
 | `tools/` | 贴图/音效生成器、六道闸门、备份与发布打包脚本 |
+| `proto/` | 最早的 Python 原型（移植到 C# 之前的参照实现，不参与构建） |
 
 ## 构建
 

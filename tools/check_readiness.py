@@ -77,6 +77,29 @@ def check_readme():
         fail("README.md 没指向 INSTALL.md：新玩家从 README 进来，找不到安装说明就走了")
 
 
+def check_readme_paths():
+    """README 的目录表要跟磁盘对得上——两个方向都查。
+
+    一个方向：表里写的每个路径都得真的存在（§222 那次它就列了两个根本不存在的目录
+    `KSP/Source/Arch/` 与 `KSP/Source/Intake/`，而文件其实在 `Core/` 下面）。
+    另一个方向：磁盘上的顶层目录都得在表里出现（`proto/` 就这样在表外待了很久）。
+    两个方向都不会有任何东西报错：链接点了 404，读者以为自己找错了地方。
+    """
+    text = read("README.md")
+    listed = re.findall(r"`([A-Za-z0-9_][A-Za-z0-9_./-]*/)`", text)
+    for rel in sorted(set(listed)):
+        if not os.path.isdir(os.path.join(ROOT, rel)):
+            fail("README 的目录表列了 `%s`，磁盘上不存在（读者会以为自己的包缺了东西）" % rel)
+    for name in sorted(os.listdir(ROOT)):
+        full = os.path.join(ROOT, name)
+        if not os.path.isdir(full) or name.startswith("_") or name.startswith(".") or name == "out":
+            continue  # `_release`/`_scratch` 是产物与草稿，`out/` 是打包输出，`.` 开头不是内容目录
+        # 顶层目录可以只以更长的路径出现在表里（`GameData` 就是这样以 `GameData/JetForge/` 出现的），
+        # 所以判据是"有没有任何一行从它开始"，不是"有没有恰好这一行"。
+        if not any(rel == name + "/" or rel.startswith(name + "/") for rel in listed):
+            fail("磁盘上有顶层目录 `%s/`，README 的目录表里没有它" % name)
+
+
 def check_pack_readme():
     """随包发的玩家说明（`GameData/JetForge/README.md`）必须存在、成对、且页数属实。
 
@@ -224,6 +247,7 @@ def main():
 
     check_license()
     check_readme()
+    check_readme_paths()
     check_pack_readme()
     check_changelog_entry(ver)
 
