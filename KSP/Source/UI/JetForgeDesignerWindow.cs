@@ -633,75 +633,75 @@ namespace JetForge.UI
 
         private void DrawFan()
         {
-            GUILayout.Label("<b>风扇</b>");
+            GUILayout.Label(Loc.T("<b>风扇</b>", "<b>Fan</b>"));
             if (_edit.Kind == EngineKind.Turbojet)
             {
-                GUILayout.Label("涡喷没有风扇。要在总体页改成涡扇。");
+                GUILayout.Label(Loc.T("涡喷没有风扇。要在总体页改成涡扇。", "A turbojet has no fan. Switch to turbofan on the General page."));
                 return;
             }
-            Slider("风扇直径", ref _edit.Fan.Diameter, 0.2f, 3.0f, "F2", " m", true);
-            _edit.Fan.Stages = (int)SliderI("叶片级数", _edit.Fan.Stages, 1, 4);
+            Slider(Loc.T("风扇直径", "Fan diameter"), ref _edit.Fan.Diameter, 0.2f, 3.0f, "F2", " m", true);
+            _edit.Fan.Stages = (int)SliderI(Loc.T("叶片级数", "Blade stages"), _edit.Fan.Stages, 1, 4);
             Slider("轮毂/叶尖比", ref _edit.Fan.HubTipRatio, 0.2f, 0.75f, "F2", "", true);
-            Slider("风扇压比（0=自动）", ref _edit.Fan.PressureRatio, 0.0f, 3.0f, "F2", "", true);
+            Slider(Loc.T("风扇压比（0=自动）", "Fan pressure ratio (0 = auto)"), ref _edit.Fan.PressureRatio, 0.0f, 3.0f, "F2", "", true);
             _edit.Fan.Shaft = (int)SliderI("挂在第几轴", _edit.Fan.Shaft, 1, _edit.ShaftCount);
-            _edit.Fan.BladeCount = (int)SliderI("叶片数（0=按直径自动）", _edit.Fan.BladeCount, 0, 48);
+            _edit.Fan.BladeCount = (int)SliderI(Loc.T("叶片数（0=按直径自动）", "Blade count (0 = from diameter)"), _edit.Fan.BladeCount, 0, 48);
 
             // ---- 齿轮传动（GTF）----
             GUILayout.Space(3f);
-            Slider("减速齿轮比（1=直驱）", ref _edit.Fan.GearRatio, 1.0f, 4.0f, "F2", "", true);
+            Slider(Loc.T("减速齿轮比（1=直驱）", "Gear ratio (1 = direct drive)"), ref _edit.Fan.GearRatio, 1.0f, 4.0f, "F2", "", true);
             if (_edit.Fan.GearRatio > 1.0001f)
             {
-                Slider("齿轮效率（0=0.995）", ref _edit.Fan.GearEta, 0.0f, 1.0f, "F3", "", true);
-                GUILayout.Label(string.Format("风扇转速 = 低压轴转速 / {0:F2}　｜　齿轮箱 {1:F0} kg",
+                Slider(Loc.T("齿轮效率（0=0.995）", "Gear efficiency (0 = 0.995)"), ref _edit.Fan.GearEta, 0.0f, 1.0f, "F3", "", true);
+                GUILayout.Label(string.Format(Loc.T("风扇转速 = 低压轴转速 / {0:F2}　｜　齿轮箱 {1:F0} kg", "Fan speed = LP shaft speed / {0:F2}　|　gearbox {1:F0} kg"),
                     _edit.Fan.GearRatio, MassCost.Estimate(_edit).Gearbox));
             }
             int autoBlades = JetForgeMeshBuilder.BladesOf(_edit);
-            GUILayout.Label(string.Format("实际叶片 {0} 片{1}",
-                autoBlades, _edit.Fan.BladeCount > 0 ? "（手动）" : "（自动）"));
+            GUILayout.Label(string.Format(Loc.T("实际叶片 {0} 片{1}", "{0} blades as built{1}"),
+                autoBlades, _edit.Fan.BladeCount > 0 ? Loc.T("（手动）", " (manual)") : Loc.T("（自动）", " (auto)")));
             GUILayout.Space(3f);
-            GUILayout.Label(string.Format("涵道比 {0:F2}　核心机进口 {1:F2} m",
+            GUILayout.Label(string.Format(Loc.T("涵道比 {0:F2}　核心机进口 {1:F2} m", "Bypass ratio {0:F2}　core inlet {1:F2} m"),
                 _edit.BypassRatio(), _edit.CoreInletD));
         }
 
         private void DrawCompressors()
         {
-            GUILayout.Label("<b>压气机</b>");
-            DrawComp("低压压气机 LPC", _edit.Lpc);
+            GUILayout.Label(Loc.T("<b>压气机</b>", "<b>Compressor</b>"));
+            DrawComp(Loc.T("低压压气机 LPC", "Low-pressure compressor (LPC)"), _edit.Lpc);
             GUILayout.Space(6f);
-            DrawComp("高压压气机 HPC", _edit.Hpc);
+            DrawComp(Loc.T("高压压气机 HPC", "High-pressure compressor (HPC)"), _edit.Hpc);
         }
 
-        private static readonly string[] CompressorKindNames = { "轴流 axial", "离心 centrifugal" };
+        private static readonly string[] CompressorKindNames = { Loc.T("轴流 axial", "Axial"), Loc.T("离心 centrifugal", "Centrifugal") };
 
         private void DrawComp(string title, CompressorSpec c)
         {
             GUILayout.Label(title);
-            if (Selector("  形式", ref c.Kind, CompressorKindNames)) { }
-            c.Stages = (int)SliderI("  级数", c.Stages, 0, 16);
-            Slider("  叶尖直径", ref c.TipDiameter, 0.1f, 1.6f, "F2", " m", true);
-            Slider("  轮毂/叶尖比", ref c.HubTipRatio, 0.3f, 0.92f, "F2", "", true);
-            Slider("  载荷系数 ×", ref c.PsiScale, 0.3f, 1.6f, "F2", "", true);
-            c.Shaft = (int)SliderI("  挂在第几轴", c.Shaft, 1, _edit.ShaftCount);
+            if (Selector(Loc.T("  形式", "  Form"), ref c.Kind, CompressorKindNames)) { }
+            c.Stages = (int)SliderI(Loc.T("  级数", "  Stages"), c.Stages, 0, 16);
+            Slider(Loc.T("  叶尖直径", "  Tip diameter"), ref c.TipDiameter, 0.1f, 1.6f, "F2", " m", true);
+            Slider(Loc.T("  轮毂/叶尖比", "  Hub/tip ratio"), ref c.HubTipRatio, 0.3f, 0.92f, "F2", "", true);
+            Slider(Loc.T("  载荷系数 ×", "  Loading factor ×"), ref c.PsiScale, 0.3f, 1.6f, "F2", "", true);
+            c.Shaft = (int)SliderI(Loc.T("  挂在第几轴", "  Shaft"), c.Shaft, 1, _edit.ShaftCount);
             bool vigvOn = c.Vigv && c.Stages >= 4 && c.Kind == CompressorKind.Axial;
-            c.Vigv = GUILayout.Toggle(c.Vigv, "  可调静子（低转速把喘振线往左拽）", GUILayout.Width(300f));
+            c.Vigv = GUILayout.Toggle(c.Vigv, Loc.T("  可调静子（低转速把喘振线往左拽）", "  Variable IGVs (drag the surge line left at low speed)"), GUILayout.Width(300f));
             if (!c.Vigv)
-                GUILayout.Label("    没有静子：低转速会诚实地报「已越过喘振线」，这是模型在说真话。");
+                GUILayout.Label(Loc.T("    没有静子：低转速会诚实地报「已越过喘振线」，这是模型在说真话。", "    No IGVs: at low speed it honestly reports 'past the surge line' — the model is telling the truth."));
             else if (!vigvOn)
-                GUILayout.Label("    这台机器用不上它：离心级或级数 < 4，真机也没有这套作动机构。");
+                GUILayout.Label(Loc.T("    这台机器用不上它：离心级或级数 < 4，真机也没有这套作动机构。", "    This engine cannot use it: centrifugal stages, or fewer than 4 stages — real engines have no such actuator."));
 
             bool bleedOn = c.Bleed && c.Stages >= 4 && c.Kind == CompressorKind.Axial;
-            c.Bleed = GUILayout.Toggle(c.Bleed, "  中间级放气（低转速从流道中段抽走一截）", GUILayout.Width(300f));
+            c.Bleed = GUILayout.Toggle(c.Bleed, Loc.T("  中间级放气（低转速从流道中段抽走一截）", "  Mid-stage bleed (draws air from the middle of the duct at low speed)"), GUILayout.Width(300f));
             if (!c.Bleed)
-                GUILayout.Label("    不放气：核心流量多一点、推力大一点。");
+                GUILayout.Label(Loc.T("    不放气：核心流量多一点、推力大一点。", "    No bleed: a little more core flow, a little more thrust."));
             else if (!bleedOn)
-                GUILayout.Label("    这台机器用不上它：离心级或级数 < 4，没有中间级可抽。");
+                GUILayout.Label(Loc.T("    这台机器用不上它：离心级或级数 < 4，没有中间级可抽。", "    This engine cannot use it: centrifugal stages, or fewer than 4 stages — nothing in the middle to tap."));
             else if (c.BleedFrac > 1e-6)
-                Slider("  放气比例", ref c.BleedFrac, 0.01f, 0.25f, "F3", "", false);
+                Slider(Loc.T("  放气比例", "  Bleed fraction"), ref c.BleedFrac, 0.01f, 0.25f, "F3", "", false);
             else
             {
-                GUILayout.Label("    自动：低于 92% 转速开阀，最多抽 12%；设计点一分不放。");
-                GUILayout.Label("    注意：本模型把压气机当一个整体，抽走的气只减核心流量（推力变小），");
-                GUILayout.Label("    还看不到逐级放气对喘振裕度的好处——那要等逐级求解。");
+                GUILayout.Label(Loc.T("    自动：低于 92% 转速开阀，最多抽 12%；设计点一分不放。", "    Automatic: valve opens below 92% speed, up to 12%; nothing at all at the design point."));
+                GUILayout.Label(Loc.T("    注意：本模型把压气机当一个整体，抽走的气只减核心流量（推力变小），", "    Note: this model treats the compressor as one lump, so bled air only lowers core flow (less thrust);"));
+                GUILayout.Label(Loc.T("    还看不到逐级放气对喘振裕度的好处——那要等逐级求解。", "    the surge-margin benefit of stage-by-stage bleed is not visible yet — that needs a stage-by-stage solver."));
             }
             DrawCompStages(c);
         }
@@ -718,8 +718,8 @@ namespace JetForge.UI
             if (c.Stages <= 0) return;
             c.SyncStages();
             GUILayout.BeginHorizontal();
-            _showStages = GUILayout.Toggle(_showStages, "  逐级编辑", GUILayout.Width(90f));
-            if (GUILayout.Button("按收敛填满", GUILayout.Width(90f)))
+            _showStages = GUILayout.Toggle(_showStages, Loc.T("  逐级编辑", "  Per-stage edit"), GUILayout.Width(90f));
+            if (GUILayout.Button(Loc.T("按收敛填满", "Fill with contraction"), GUILayout.Width(90f)))
             {
                 // 轴流：叶尖从大到小（0.72 倍收口）；离心：一级一个叶轮，几乎不收。
                 double taper = c.Kind == CompressorKind.Centrifugal ? 0.94 : 0.72;
@@ -731,7 +731,7 @@ namespace JetForge.UI
                 }
                 Recompute();
             }
-            if (GUILayout.Button("清空", GUILayout.Width(60f)))
+            if (GUILayout.Button(Loc.T("清空", "Clear"), GUILayout.Width(60f)))
             {
                 c.StageTip.Clear();
                 c.StagePsi.Clear();
@@ -743,13 +743,13 @@ namespace JetForge.UI
             for (int i = 0; i < c.Stages; i++)
             {
                 double tip = c.StageTip[i] > 0.0 ? c.StageTip[i] : c.TipDiameter;
-                if (Slider("  第 " + (i + 1) + " 级叶尖", ref tip, 0.05f, 1.60f, "F3", " m", false))
+                if (Slider(Loc.T("  第 ", "  stage ") + (i + 1) + Loc.T(" 级叶尖", " tip"), ref tip, 0.05f, 1.60f, "F3", " m", false))
                 {
                     c.StageTip[i] = tip;
                     Recompute();
                 }
                 double psi = c.StagePsi[i] > 0.0 ? c.StagePsi[i] : c.PsiScale;
-                if (Slider("  第 " + (i + 1) + " 级载荷 ×", ref psi, 0.20f, 1.60f, "F3", "", false))
+                if (Slider(Loc.T("  第 ", "  stage ") + (i + 1) + Loc.T(" 级载荷 ×", " loading ×"), ref psi, 0.20f, 1.60f, "F3", "", false))
                 {
                     c.StagePsi[i] = psi;
                     Recompute();
@@ -759,22 +759,22 @@ namespace JetForge.UI
 
         private void DrawTurbines()
         {
-            GUILayout.Label("<b>涡轮</b>");
-            DrawTurb("高压涡轮 HPT", _edit.Hpt);
+            GUILayout.Label(Loc.T("<b>涡轮</b>", "<b>Turbine</b>"));
+            DrawTurb(Loc.T("高压涡轮 HPT", "High-pressure turbine (HPT)"), _edit.Hpt);
             GUILayout.Space(4f);
-            DrawTurb("中压涡轮 IPT（0 级=没有）", _edit.Ipt);
+            DrawTurb(Loc.T("中压涡轮 IPT（0 级=没有）", "Intermediate turbine (IPT; 0 stages = none)"), _edit.Ipt);
             GUILayout.Space(4f);
-            DrawTurb("低压涡轮 LPT", _edit.Lpt);
+            DrawTurb(Loc.T("低压涡轮 LPT", "Low-pressure turbine (LPT)"), _edit.Lpt);
         }
 
         private void DrawTurb(string title, TurbineSpec t)
         {
             GUILayout.Label(title);
-            t.Stages = (int)SliderI("  级数", t.Stages, 0, 8);
-            Slider("  叶尖直径", ref t.TipDiameter, 0.1f, 1.6f, "F2", " m", true);
-            Slider("  轮毂/叶尖比", ref t.HubTipRatio, 0.45f, 0.92f, "F2", "", true);
-            Slider("  载荷系数 ×", ref t.PsiScale, 0.3f, 1.6f, "F2", "", true);
-            t.Shaft = (int)SliderI("  驱动第几轴", t.Shaft, 1, _edit.ShaftCount);
+            t.Stages = (int)SliderI(Loc.T("  级数", "  Stages"), t.Stages, 0, 8);
+            Slider(Loc.T("  叶尖直径", "  Tip diameter"), ref t.TipDiameter, 0.1f, 1.6f, "F2", " m", true);
+            Slider(Loc.T("  轮毂/叶尖比", "  Hub/tip ratio"), ref t.HubTipRatio, 0.45f, 0.92f, "F2", "", true);
+            Slider(Loc.T("  载荷系数 ×", "  Loading factor ×"), ref t.PsiScale, 0.3f, 1.6f, "F2", "", true);
+            t.Shaft = (int)SliderI(Loc.T("  驱动第几轴", "  Drives shaft"), t.Shaft, 1, _edit.ShaftCount);
             DrawTurbStages(t);
         }
 
@@ -784,8 +784,8 @@ namespace JetForge.UI
             if (t.Stages <= 0) return;
             t.SyncStages();
             GUILayout.BeginHorizontal();
-            _showStages = GUILayout.Toggle(_showStages, "  逐级编辑", GUILayout.Width(90f));
-            if (GUILayout.Button("按外扩填满", GUILayout.Width(90f)))
+            _showStages = GUILayout.Toggle(_showStages, Loc.T("  逐级编辑", "  Per-stage edit"), GUILayout.Width(90f));
+            if (GUILayout.Button(Loc.T("按外扩填满", "Fill with expansion"), GUILayout.Width(90f)))
             {
                 for (int i = 0; i < t.Stages; i++)
                 {
@@ -795,7 +795,7 @@ namespace JetForge.UI
                 }
                 Recompute();
             }
-            if (GUILayout.Button("清空", GUILayout.Width(60f)))
+            if (GUILayout.Button(Loc.T("清空", "Clear"), GUILayout.Width(60f)))
             {
                 t.StageTip.Clear();
                 t.StagePsi.Clear();
@@ -807,13 +807,13 @@ namespace JetForge.UI
             for (int i = 0; i < t.Stages; i++)
             {
                 double tip = t.StageTip[i] > 0.0 ? t.StageTip[i] : t.TipDiameter;
-                if (Slider("  第 " + (i + 1) + " 级叶尖", ref tip, 0.05f, 1.60f, "F3", " m", false))
+                if (Slider(Loc.T("  第 ", "  stage ") + (i + 1) + Loc.T(" 级叶尖", " tip"), ref tip, 0.05f, 1.60f, "F3", " m", false))
                 {
                     t.StageTip[i] = tip;
                     Recompute();
                 }
                 double psi = t.StagePsi[i] > 0.0 ? t.StagePsi[i] : t.PsiScale;
-                if (Slider("  第 " + (i + 1) + " 级载荷 ×", ref psi, 0.20f, 1.60f, "F3", "", false))
+                if (Slider(Loc.T("  第 ", "  stage ") + (i + 1) + Loc.T(" 级载荷 ×", " loading ×"), ref psi, 0.20f, 1.60f, "F3", "", false))
                 {
                     t.StagePsi[i] = psi;
                     Recompute();
@@ -821,68 +821,68 @@ namespace JetForge.UI
             }
         }
 
-        private static readonly string[] BurnerNames = { "罐式 can", "罐环式 cannular", "环形 annular", "短环形 short_annular" };
+        private static readonly string[] BurnerNames = { Loc.T("罐式 can", "Can"), Loc.T("罐环式 cannular", "Cannular"), Loc.T("环形 annular", "Annular"), Loc.T("短环形 short_annular", "Short annular") };
 
         private void DrawBurner()
         {
-            GUILayout.Label("<b>燃烧室</b>");
-            if (Selector("形式", ref _edit.Burner.Kind, BurnerNames)) { }
-            Slider("长度", ref _edit.Burner.Length, 0.10f, 1.20f, "F2", " m", true);
-            Slider("出口温度 T4", ref _edit.Burner.ExitTemp, 700.0f, 2200.0f, "F0", " K", true);
-            Slider("总压损失 ΔP/P（-1=按型查表）", ref _edit.Burner.DpRatio, -1.0f, 0.15f, "F3", "", true);
-            Slider("燃烧效率（-1=按型查表）", ref _edit.Burner.EtaComb, -1.0f, 1.0f, "F3", "", true);
-            Slider("火焰筒长径比 L/H（0=按型）", ref _edit.Burner.LinerLd, 0.0f, 6.0f, "F2", "", true);
-            _edit.Burner.CanCount = (int)SliderI("罐数（0=按型，环形无罐）", _edit.Burner.CanCount, 0, 20);
+            GUILayout.Label(Loc.T("<b>燃烧室</b>", "<b>Burner</b>"));
+            if (Selector(Loc.T("形式", "Form"), ref _edit.Burner.Kind, BurnerNames)) { }
+            Slider(Loc.T("长度", "Length"), ref _edit.Burner.Length, 0.10f, 1.20f, "F2", " m", true);
+            Slider(Loc.T("出口温度 T4", "Exit temperature T4"), ref _edit.Burner.ExitTemp, 700.0f, 2200.0f, "F0", " K", true);
+            Slider(Loc.T("总压损失 ΔP/P（-1=按型查表）", "Total-pressure loss ΔP/P (-1 = from type)"), ref _edit.Burner.DpRatio, -1.0f, 0.15f, "F3", "", true);
+            Slider(Loc.T("燃烧效率（-1=按型查表）", "Combustion efficiency (-1 = from type)"), ref _edit.Burner.EtaComb, -1.0f, 1.0f, "F3", "", true);
+            Slider(Loc.T("火焰筒长径比 L/H（0=按型）", "Liner L/H (0 = from type)"), ref _edit.Burner.LinerLd, 0.0f, 6.0f, "F2", "", true);
+            _edit.Burner.CanCount = (int)SliderI(Loc.T("罐数（0=按型，环形无罐）", "Cans (0 = from type; annular has none)"), _edit.Burner.CanCount, 0, 20);
 
             Cycle.BurnerPerf bp = Cycle.BurnerPerformance(_edit.Burner);
-            GUILayout.Label(string.Format("实际采用：ΔP/P={0:F3}　η_b={1:F3}　L/H={2:F2}　罐数={3}",
+            GUILayout.Label(string.Format(Loc.T("实际采用：ΔP/P={0:F3}　η_b={1:F3}　L/H={2:F2}　罐数={3}", "Actually used: ΔP/P={0:F3}　η_b={1:F3}　L/H={2:F2}　cans={3}"),
                 1.0 - bp.Sigma, bp.Eta, bp.Ld, bp.Cans));
-            GUILayout.Label(string.Format("出口温度不均匀度 {0:F2}（涡轮热点 ≈ +{1:F0} K）",
+            GUILayout.Label(string.Format(Loc.T("出口温度不均匀度 {0:F2}（涡轮热点 ≈ +{1:F0} K）", "Exit temperature spread {0:F2} (turbine hot spot ≈ +{1:F0} K)"),
                 bp.PatternFactor, bp.PatternFactor * _edit.Burner.ExitTemp));
         }
 
-        private static readonly string[] AbNames = { "环形 ring", "喷雾环 spray_ring", "直喷 dump" };
+        private static readonly string[] AbNames = { Loc.T("环形 ring", "Ring"), Loc.T("喷雾环 spray_ring", "Spray ring"), Loc.T("直喷 dump", "Dump") };
 
         private void DrawAfterburner()
         {
-            GUILayout.Label("<b>加力燃烧室</b>");
-            _edit.Afterburner.Enabled = GUILayout.Toggle(_edit.Afterburner.Enabled, "配备加力");
+            GUILayout.Label(Loc.T("<b>加力燃烧室</b>", "<b>Afterburner</b>"));
+            _edit.Afterburner.Enabled = GUILayout.Toggle(_edit.Afterburner.Enabled, Loc.T("配备加力", "Fitted with afterburner"));
             if (!_edit.Afterburner.Enabled)
             {
-                GUILayout.Label("没有加力时，喷油量输入无效。");
+                GUILayout.Label(Loc.T("没有加力时，喷油量输入无效。", "Without an afterburner the fuel-ratio input does nothing."));
                 return;
             }
-            if (Selector("形式", ref _edit.Afterburner.Kind, AbNames)) { }
+            if (Selector(Loc.T("形式", "Form"), ref _edit.Afterburner.Kind, AbNames)) { }
             // 加力段是独立的一节筒体：太短燃气烧不完，太长白占机身长度
             double abLen = _edit.Afterburner.Length;
-            Slider("加力段长度（0=按核心机自适应）", ref abLen, 0.0f, 3.0f, "F2", " m", true);
+            Slider(Loc.T("加力段长度（0=按核心机自适应）", "Afterburner length (0 = sized to the core)"), ref abLen, 0.0f, 3.0f, "F2", " m", true);
             _edit.Afterburner.Length = abLen;
-            Slider("喷油量 far_ab（0=按温度）", ref _edit.Afterburner.FuelRatio, 0.0f, 0.045f, "F4", "", true);
-            Slider("加力出口温度 T7", ref _edit.Afterburner.ExitTemp, 1200.0f, 2200.0f, "F0", " K", true);
+            Slider(Loc.T("喷油量 far_ab（0=按温度）", "Fuel ratio far_ab (0 = from temperature)"), ref _edit.Afterburner.FuelRatio, 0.0f, 0.045f, "F4", "", true);
+            Slider(Loc.T("加力出口温度 T7", "Afterburner exit temperature T7"), ref _edit.Afterburner.ExitTemp, 1200.0f, 2200.0f, "F0", " K", true);
 
             GUILayout.Space(3f);
             _edit.Afterburner.AutoLight = GUILayout.Toggle(_edit.Afterburner.AutoLight,
-                "油门过线自动点亮（AJE 式）");
+                Loc.T("油门过线自动点亮（AJE 式）", "Light automatically above a throttle line (AJE style)"));
             if (_edit.Afterburner.AutoLight)
             {
                 double lt = _edit.Afterburner.LightThrottle;
-                Slider("点亮油门", ref lt, 0.30f, 0.95f, "P0", "", true);
+                Slider(Loc.T("点亮油门", "Light throttle"), ref lt, 0.30f, 0.95f, "P0", "", true);
                 _edit.Afterburner.LightThrottle = lt;
                 GUILayout.Label(string.Format(
-                    "油门 {0:P0} 以下纯军推；往上线性注入，100% 油门才是满加力。\n"
-                    + "飞行中那个「加力」按钮仍然能强制点亮。",
+                    Loc.T("油门 {0:P0} 以下纯军推；往上线性注入，100% 油门才是满加力。\n", "Below {0:P0} throttle it is dry thrust; above that it ramps in linearly, and only at 100% is it full afterburner.\n")
+                    + Loc.T("飞行中那个「加力」按钮仍然能强制点亮。", "The in-flight 'Afterburner' button can still force it on."),
                     _edit.Afterburner.LightThrottle));
             }
             else
             {
-                GUILayout.Label("关闭自动点亮：只能靠飞行中的「加力」按钮开，全开全关。");
+                GUILayout.Label(Loc.T("关闭自动点亮：只能靠飞行中的「加力」按钮开，全开全关。", "Auto-light off: only the in-flight 'Afterburner' button lights it, all or nothing."));
             }
 
             if (_edit.Nozzle == NozzleKind.Converging)
-                GUILayout.Label("<color=#ffcc44>加力机的喷管会被气流卡住——建议改成可变面积或收扩喷管。</color>");
+                GUILayout.Label(Loc.T("<color=#ffcc44>加力机的喷管会被气流卡住——建议改成可变面积或收扩喷管。</color>", "<color=#ffcc44>An afterburning engine will choke its own nozzle — switch to a variable-area or convergent-divergent nozzle.</color>"));
         }
 
-        private static readonly string[] NozzleNames = { "固定收敛", "可变面积", "收扩 C-D" };
+        private static readonly string[] NozzleNames = { Loc.T("固定收敛", "Fixed convergent"), Loc.T("可变面积", "Variable area"), Loc.T("收扩 C-D", "Convergent-divergent") };
         /// <summary>
         /// 控制系统选择器。`Selector` 是按下标映射枚举值的，而 `ControlKind` 的数值顺序
         /// （None 0、Hydro 1、Fadec 2、Mechanical 3、Analog 4）是为了存档兼容才长成这样，
@@ -945,51 +945,51 @@ namespace JetForge.UI
 
         private void DrawReadout()
         {
-            GUILayout.Label("<b>设计点读数</b>");
+            GUILayout.Label(Loc.T("<b>设计点读数</b>", "<b>Design-point readout</b>"));
             // 先给结论，再给数：逐条判据说"哪个数越界"，这里说"那我该先改什么"。
             if (_verdict != null)
             {
-                GUILayout.Label("<b>评价</b>　" + _verdict.Headline);
+                GUILayout.Label(Loc.T("<b>评价</b>　", "<b>Verdict</b>　") + _verdict.Headline);
                 for (int i = 0; i < _verdict.Lines.Count; i++)
                     GUILayout.Label("  " + _verdict.Lines[i]);
                 GUILayout.Space(6f);
             }
             // 这些数有多少是算出来的、多少是估出来的：一行说清（详见自检日志与文档 §170）。
-            GUILayout.Label("<color=#9fd0ff>模型精度</color>　" + ModelLedger.Summary()
-                            + "（A 守恒解／B 经验式／C 真机标定／D 游戏近似）");
-            if (Selector("喷管", ref _edit.Nozzle, NozzleNames)) { }
+            GUILayout.Label(Loc.T("<color=#9fd0ff>模型精度</color>　", "<color=#9fd0ff>Model accuracy</color>　") + ModelLedger.Summary()
+                            + Loc.T("（A 守恒解／B 经验式／C 真机标定／D 游戏近似）", "(A conservation-based / B empirical / C calibrated to real engines / D game approximation)"));
+            if (Selector(Loc.T("喷管", "Nozzle"), ref _edit.Nozzle, NozzleNames)) { }
             GUILayout.BeginHorizontal();
-            bool vec = GUILayout.Toggle(_edit.ThrustVectoring, " 矢量喷口", GUILayout.Width(110f));
+            bool vec = GUILayout.Toggle(_edit.ThrustVectoring, Loc.T(" 矢量喷口", " Vectoring nozzle"), GUILayout.Width(110f));
             if (vec != _edit.ThrustVectoring) _edit.ThrustVectoring = vec;
             GUILayout.Label(_edit.Nozzle == NozzleKind.Converging
-                ? "<color=#ffcc44>收敛喷管没有可动段，偏不了</color>"
-                : "跟着飞控的俯仰/偏航指令偏", GUILayout.ExpandWidth(false));
+                ? Loc.T("<color=#ffcc44>收敛喷管没有可动段，偏不了</color>", "<color=#ffcc44>A convergent nozzle has no moving section — it cannot vector</color>")
+                : Loc.T("跟着飞控的俯仰/偏航指令偏", "Follows the flight computer's pitch/yaw commands"), GUILayout.ExpandWidth(false));
             GUILayout.EndHorizontal();
             if (_edit.ThrustVectoring && _edit.Nozzle != NozzleKind.Converging)
             {
-                Slider("最大偏转角", ref _edit.GimbalMaxDeg, 0.0f, 25.0f, "F0", " °", true);
+                Slider(Loc.T("最大偏转角", "Maximum deflection"), ref _edit.GimbalMaxDeg, 0.0f, 25.0f, "F0", " °", true);
                 // 三个方向的开关：偏航那一轴最容易被 SAS 噪声带得发抖，
                 // 关掉它喷口就只做俯仰。装在轴线上时滚转本来就没有力臂，开关留着但会写明。
                 GUILayout.BeginHorizontal();
-                GUILayout.Label("  跟着偏的轴", GUILayout.Width(96f));
-                bool vp = GUILayout.Toggle(_edit.VectorPitch, " 俯仰", GUILayout.Width(70f));
+                GUILayout.Label(Loc.T("  跟着偏的轴", "  Axes to follow"), GUILayout.Width(96f));
+                bool vp = GUILayout.Toggle(_edit.VectorPitch, Loc.T(" 俯仰", " Pitch"), GUILayout.Width(70f));
                 if (vp != _edit.VectorPitch) _edit.VectorPitch = vp;
-                bool vy = GUILayout.Toggle(_edit.VectorYaw, " 偏航", GUILayout.Width(70f));
+                bool vy = GUILayout.Toggle(_edit.VectorYaw, Loc.T(" 偏航", " Yaw"), GUILayout.Width(70f));
                 if (vy != _edit.VectorYaw) _edit.VectorYaw = vy;
-                bool vr = GUILayout.Toggle(_edit.VectorRoll, " 滚转", GUILayout.Width(70f));
+                bool vr = GUILayout.Toggle(_edit.VectorRoll, Loc.T(" 滚转", " Roll"), GUILayout.Width(70f));
                 if (vr != _edit.VectorRoll) _edit.VectorRoll = vr;
                 GUILayout.EndHorizontal();
-                GUILayout.Label("指令带 4% 死区与限速率：SAS 的微抖不会让花瓣颤。滚转要有偏心力矩才生效。");
+                GUILayout.Label(Loc.T("指令带 4% 死区与限速率：SAS 的微抖不会让花瓣颤。滚转要有偏心力矩才生效。", "The command has a 4% dead band and a slew limit so SAS jitter does not shake the petals. Roll only works with an off-axis thrust line."));
                 GUILayout.Label(string.Format(
-                    "偏满时轴向推力 {0:P1}、侧向 {1:P1}——偏转只换方向，不增加推力。",
+                    Loc.T("偏满时轴向推力 {0:P1}、侧向 {1:P1}——偏转只换方向，不增加推力。", "At full deflection the axial thrust is {0:P1} and the sideways {1:P1} — vectoring turns thrust, it does not add any."),
                     System.Math.Cos(_edit.GimbalMaxDeg * System.Math.PI / 180.0),
                     System.Math.Sin(_edit.GimbalMaxDeg * System.Math.PI / 180.0)));
             }
-            Slider("音效音量", ref _edit.SoundGain, 0.0f, 2.0f, "F2", " ×", true);
+            Slider(Loc.T("音效音量", "Sound volume"), ref _edit.SoundGain, 0.0f, 2.0f, "F2", " ×", true);
             GUILayout.Space(4f);
             if (_preview == null)
             {
-                GUILayout.Label("没有结果。");
+                GUILayout.Label(Loc.T("没有结果。", "No result."));
                 return;
             }
             if (!_preview.Ok)
@@ -999,34 +999,34 @@ namespace JetForge.UI
                 return;
             }
 
-            Row("推力", _preview.Thrust / 1000.0, "kN", "F2");
+            Row(Loc.T("推力", "Thrust"), _preview.Thrust / 1000.0, "kN", "F2");
             if (!string.IsNullOrEmpty(_cappedNote))
                 GUILayout.Label("<color=#ff9933>! " + _cappedNote + "</color>");
-            Row("单位推力", _preview.FnPerMdot, "N/(kg/s)", "F0");
-            Row("SFC", _preview.Sfc, "kg/(N·h)", "F4");
-            Row("SFC", _preview.Sfc / 0.10197, "lb/(lbf·h)", "F3");
-            Row("燃油流量", _preview.FuelFlow, "kg/s", "F3");
+            Row(Loc.T("单位推力", "Specific thrust"), _preview.FnPerMdot, "N/(kg/s)", "F0");
+            Row(Loc.T("SFC", "SFC"), _preview.Sfc, "kg/(N·h)", "F4");
+            Row(Loc.T("SFC", "SFC"), _preview.Sfc / 0.10197, "lb/(lbf·h)", "F3");
+            Row(Loc.T("燃油流量", "Fuel flow"), _preview.FuelFlow, "kg/s", "F3");
             if (_idleFuel > 1e-6)
             {
                 // 只读：这是设计点反解出来的慢车油量，飞行时低于它转速就会自己往下掉。
-                Row("最低喷油量（只读）", _idleFuel, "kg/s", "F3");
+                Row(Loc.T("最低喷油量（只读）", "Minimum fuel flow (read-only)"), _idleFuel, "kg/s", "F3");
                 if (_preview.FuelFlow > 1e-6)
-                    GUILayout.Label(string.Format("  设计点耗油是最低量的 {0:F1} 倍", _preview.FuelFlow / _idleFuel));
+                    GUILayout.Label(string.Format(Loc.T("  设计点耗油是最低量的 {0:F1} 倍", "  The design point burns {0:F1}× the minimum"), _preview.FuelFlow / _idleFuel));
             }
             GUILayout.Space(3f);
-            Row("进气量", _preview.MdotAir, "kg/s", "F1");
-            Row("核心流量", _preview.MdotCore, "kg/s", "F1");
-            Row("涵道比", _preview.Bpr, "", "F2");
-            Row("总增压比", _preview.Opr, "", "F2");
-            Row("风扇压比", _preview.Fpr, "", "F2");
+            Row(Loc.T("进气量", "Intake airflow"), _preview.MdotAir, "kg/s", "F1");
+            Row(Loc.T("核心流量", "Core airflow"), _preview.MdotCore, "kg/s", "F1");
+            Row(Loc.T("涵道比", "Bypass ratio"), _preview.Bpr, "", "F2");
+            Row(Loc.T("总增压比", "Overall pressure ratio"), _preview.Opr, "", "F2");
+            Row(Loc.T("风扇压比", "Fan pressure ratio"), _preview.Fpr, "", "F2");
             // 级间负荷：整机喘振裕度是一个数，失速却总是某一级先转不动。
             StageLoadReport sl = StageLoadReport.Of(_preview.Stages);
             if (sl.Ok)
-                GUILayout.Label(string.Format("级间负荷　{0}", sl.Describe()));
+                GUILayout.Label(string.Format(Loc.T("级间负荷　{0}", "Stage loading　{0}"), sl.Describe()));
             GUILayout.Space(3f);
             // 长度到底吃掉了多少：以前拉长发动机读数一分不动，现在这里能看见钱花在哪。
             GUILayout.Label(string.Format(
-                "管道损失　进气 {0:P2}｜核心 {1:P2}｜排气 {2:P2}｜外涵 {3:P2}（整机 {4:F2} m）",
+                Loc.T("管道损失　进气 {0:P2}｜核心 {1:P2}｜排气 {2:P2}｜外涵 {3:P2}（整机 {4:F2} m）", "Duct loss　intake {0:P2} | core {1:P2} | exhaust {2:P2} | bypass {3:P2} (engine {4:F2} m)"),
                 _preview.DuctInletLoss, _preview.DuctCoreLoss, _preview.DuctExhaustLoss,
                 _preview.DuctBypassLoss, _edit.EffectiveLength));
             GUILayout.Space(3f);
@@ -1038,11 +1038,11 @@ namespace JetForge.UI
             GUILayout.Space(3f);
             foreach (KeyValuePair<string, double> kv in _preview.Spool)
                 Row(kv.Key, kv.Value, "%", "F1");
-            GUILayout.Label(_preview.SelfSustaining ? "自持：是" : "<color=#ff6666>自持：否</color>");
-            Row("压气机功", _preview.WComp / 1e6, "MW", "F2");
-            Row("风扇功", _preview.WFan / 1e6, "MW", "F2");
+            GUILayout.Label(_preview.SelfSustaining ? Loc.T("自持：是", "Self-sustaining: yes") : Loc.T("<color=#ff6666>自持：否</color>", "<color=#ff6666>Self-sustaining: no</color>"));
+            Row(Loc.T("压气机功", "Compressor power"), _preview.WComp / 1e6, "MW", "F2");
+            Row(Loc.T("风扇功", "Fan power"), _preview.WFan / 1e6, "MW", "F2");
             DrawMassBlock();
-            GUILayout.Label(string.Format("设计点求解 {0:F1} ms", _previewSeconds));
+            GUILayout.Label(string.Format(Loc.T("设计点求解 {0:F1} ms", "Design-point solve {0:F1} ms"), _previewSeconds));
         }
 
         // ---------- 简单模式页 ----------
@@ -1054,8 +1054,8 @@ namespace JetForge.UI
         /// </summary>
         private void DrawSimpleParams()
         {
-            GUILayout.Label("<b>简单模式参数</b>");
-            GUILayout.Label("只给目标，不给几何。适合快速试一台机器能不能跑。");
+            GUILayout.Label(Loc.T("<b>简单模式参数</b>", "<b>Simple mode parameters</b>"));
+            GUILayout.Label(Loc.T("只给目标，不给几何。适合快速试一台机器能不能跑。", "Goals only, no geometry. Good for finding out quickly whether an engine will run at all."));
 
             _simpleEdit.Name = Text(Loc.T("名称", "Name"), _simpleEdit.Name);
             SimpleTechSelector();
@@ -1077,26 +1077,26 @@ namespace JetForge.UI
             GUILayout.EndHorizontal();
 
             GUILayout.Space(4f);
-            Slider("发动机直径", ref _simpleEdit.Diameter, 0.2f, 3.0f, "F2", " m", true);
+            Slider(Loc.T("发动机直径", "Engine diameter"), ref _simpleEdit.Diameter, 0.2f, 3.0f, "F2", " m", true);
 
             GUILayout.Space(6f);
-            GUILayout.Label("<b>循环目标</b>");
+            GUILayout.Label(Loc.T("<b>循环目标</b>", "<b>Cycle goals</b>"));
             if (_simpleEdit.Kind == EngineKind.Turbofan)
             {
-                Slider("涵道比 BPR", ref _simpleEdit.Bpr, 0.0f, 12.0f, "F2", "", true);
-                GUILayout.Label(string.Format("　风扇压比按统计式：{0:F2}（可下面覆盖）",
+                Slider(Loc.T("涵道比 BPR", "Bypass ratio BPR"), ref _simpleEdit.Bpr, 0.0f, 12.0f, "F2", "", true);
+                GUILayout.Label(string.Format(Loc.T("　风扇压比按统计式：{0:F2}（可下面覆盖）", "　Fan pressure ratio from the statistic: {0:F2} (overridable below)"),
                     Simple.FprFromBpr(_simpleEdit.Bpr)));
-                Slider("风扇压比覆盖（0=自动）", ref _simpleEdit.Fpr, 0.0f, 3.0f, "F2", "", true);
+                Slider(Loc.T("风扇压比覆盖（0=自动）", "Fan pressure ratio override (0 = auto)"), ref _simpleEdit.Fpr, 0.0f, 3.0f, "F2", "", true);
             }
-            Slider("总增压比 OPR", ref _simpleEdit.Opr, 2.0f, 45.0f, "F1", "", true);
-            Slider("燃烧室出口温度 T4", ref _simpleEdit.T4, 800.0f, 2200.0f, "F0", " K", true);
-            if (Slider("慢车 T4（0=自动 55%）", ref _simpleEdit.T4Idle, 0.0f, 1800.0f, "F0", " K", true)) { }
+            Slider(Loc.T("总增压比 OPR", "Overall pressure ratio OPR"), ref _simpleEdit.Opr, 2.0f, 45.0f, "F1", "", true);
+            Slider(Loc.T("燃烧室出口温度 T4", "Burner exit temperature T4"), ref _simpleEdit.T4, 800.0f, 2200.0f, "F0", " K", true);
+            if (Slider(Loc.T("慢车 T4（0=自动 55%）", "Idle T4 (0 = auto, 55%)"), ref _simpleEdit.T4Idle, 0.0f, 1800.0f, "F0", " K", true)) { }
 
             GUILayout.Space(6f);
-            GUILayout.Label("<b>排气与加力</b>");
-            Slider("排气温度 T7 / EGT 上限", ref _simpleEdit.TExhaust, 0.0f, 2200.0f, "F0", " K", true);
-            GUILayout.Label("　不配加力时它是 EGT 上限；配了加力它就是 T7。");
-            Slider("加力喷油量 far_ab（0=不加力）", ref _simpleEdit.AbFuelRatio, 0.0f, 0.045f, "F4", "", true);
+            GUILayout.Label(Loc.T("<b>排气与加力</b>", "<b>Exhaust and afterburner</b>"));
+            Slider(Loc.T("排气温度 T7 / EGT 上限", "Exhaust temperature T7 / EGT limit"), ref _simpleEdit.TExhaust, 0.0f, 2200.0f, "F0", " K", true);
+            GUILayout.Label(Loc.T("　不配加力时它是 EGT 上限；配了加力它就是 T7。", "　Without an afterburner this is the EGT limit; with one it is T7."));
+            Slider(Loc.T("加力喷油量 far_ab（0=不加力）", "Afterburner fuel ratio far_ab (0 = none)"), ref _simpleEdit.AbFuelRatio, 0.0f, 0.045f, "F4", "", true);
             if (_simpleEdit.AbFuelRatio > 0.0)
                 Slider("加力油门门槛", ref _simpleEdit.AbThrottle, 0.5f, 1.0f, "F2", "", true);
 
@@ -1104,16 +1104,16 @@ namespace JetForge.UI
             GUILayout.Label("<b>设计点与环境</b>");
             Slider(Loc.T("设计马赫", "Design Mach"), ref _simpleEdit.DesignMach, 0.0f, 2.5f, "F2", "", true);
             Slider(Loc.T("设计高度", "Design altitude"), ref _simpleEdit.DesignAlt, 0.0f, 20000.0f, "F0", " m", true);
-            if (Selector("喷管", ref _simpleEdit.Nozzle, NozzleNames)) { }
+            if (Selector(Loc.T("喷管", "Nozzle"), ref _simpleEdit.Nozzle, NozzleNames)) { }
             Slider("非设计点效率折减 k", ref _simpleEdit.EtaOffdesignK, 0.0f, 1.5f, "F2", "", true);
         }
 
         private void DrawSimpleReadout()
         {
-            GUILayout.Label("<b>设计点读数</b>");
+            GUILayout.Label(Loc.T("<b>设计点读数</b>", "<b>Design-point readout</b>"));
             if (_simplePreview == null)
             {
-                GUILayout.Label("没有结果。");
+                GUILayout.Label(Loc.T("没有结果。", "No result."));
                 return;
             }
             if (!_simplePreview.Ok)
@@ -1123,17 +1123,17 @@ namespace JetForge.UI
             }
             foreach (string w in _simplePreview.Warnings) GUILayout.Label("<color=#ffcc44>! " + w + "</color>");
 
-            Row("推力", _simplePreview.Thrust / 1000.0, "kN", "F2");
-            Row("单位推力", _simplePreview.FnPerMdot, "N/(kg/s)", "F0");
-            Row("SFC", _simplePreview.Sfc, "kg/(N·h)", "F4");
-            Row("SFC", _simplePreview.Sfc / 0.10197, "lb/(lbf·h)", "F3");
-            Row("燃油流量", _simplePreview.FuelFlow, "kg/s", "F3");
+            Row(Loc.T("推力", "Thrust"), _simplePreview.Thrust / 1000.0, "kN", "F2");
+            Row(Loc.T("单位推力", "Specific thrust"), _simplePreview.FnPerMdot, "N/(kg/s)", "F0");
+            Row(Loc.T("SFC", "SFC"), _simplePreview.Sfc, "kg/(N·h)", "F4");
+            Row(Loc.T("SFC", "SFC"), _simplePreview.Sfc / 0.10197, "lb/(lbf·h)", "F3");
+            Row(Loc.T("燃油流量", "Fuel flow"), _simplePreview.FuelFlow, "kg/s", "F3");
             GUILayout.Space(3f);
-            Row("进气量", _simplePreview.MdotAir, "kg/s", "F1");
-            Row("核心流量", _simplePreview.MdotCore, "kg/s", "F1");
-            Row("涵道比", _simplePreview.Bpr, "", "F2");
-            Row("总增压比", _simplePreview.Opr, "", "F2");
-            Row("风扇压比", _simplePreview.Fpr, "", "F2");
+            Row(Loc.T("进气量", "Intake airflow"), _simplePreview.MdotAir, "kg/s", "F1");
+            Row(Loc.T("核心流量", "Core airflow"), _simplePreview.MdotCore, "kg/s", "F1");
+            Row(Loc.T("涵道比", "Bypass ratio"), _simplePreview.Bpr, "", "F2");
+            Row(Loc.T("总增压比", "Overall pressure ratio"), _simplePreview.Opr, "", "F2");
+            Row(Loc.T("风扇压比", "Fan pressure ratio"), _simplePreview.Fpr, "", "F2");
             GUILayout.Space(3f);
             Row("T3", _simplePreview.T3, "K", "F0");
             Row("T4", _simplePreview.T4, "K", "F0");
@@ -1145,11 +1145,11 @@ namespace JetForge.UI
             Row("N2", _simplePreview.N2Pct, "%", "F1");
             Row("N1 转速", _simplePreview.N1Rpm, "rpm", "F0");
             Row("N2 转速", _simplePreview.N2Rpm, "rpm", "F0");
-            GUILayout.Label(_simplePreview.SelfSustaining ? "自持：是" : "<color=#ff6666>自持：否</color>");
+            GUILayout.Label(_simplePreview.SelfSustaining ? Loc.T("自持：是", "Self-sustaining: yes") : Loc.T("<color=#ff6666>自持：否</color>", "<color=#ff6666>Self-sustaining: no</color>"));
             if (_simplePreview.TurbineLimited)
                 GUILayout.Label("<color=#ffcc44>涡轮落压比已到可用上限，涡轮少抽了功。</color>");
             DrawMassBlock();
-            GUILayout.Label(string.Format("设计点求解 {0:F1} ms", _previewSeconds));
+            GUILayout.Label(string.Format(Loc.T("设计点求解 {0:F1} ms", "Design-point solve {0:F1} ms"), _previewSeconds));
         }
 
         private void SimpleTechSelector()
@@ -1173,7 +1173,7 @@ namespace JetForge.UI
             GUILayout.Label("飞行中不跑求解器，只在这张表里三线性内插。");
 
             GUILayout.BeginHorizontal();
-            int mode = GUILayout.Toolbar(_gridTab, new[] { "推力", "SFC" });
+            int mode = GUILayout.Toolbar(_gridTab, new[] { Loc.T("推力", "Thrust"), Loc.T("SFC", "SFC") });
             if (mode != _gridTab) { _gridTab = mode; }
             GUILayout.EndHorizontal();
 
@@ -1290,7 +1290,7 @@ namespace JetForge.UI
         ///
         /// 说明文字集中在这一张表里而不是散在四十个调用点：改文案只改一处，
         /// 也顺手逼着每条说明都写成"玩家看得懂的一句话"，而不是代码注释的复述。
-        /// 匹配用"精确 → 包含"，所以带缩进的子项（"  级数"）不用重复登记。
+        /// 匹配用"精确 → 包含"，所以带缩进的子项（Loc.T("  级数", "  Stages")）不用重复登记。
         /// </summary>
         private static readonly Dictionary<string, string> Hints = new Dictionary<string, string>
         {
@@ -1301,39 +1301,39 @@ namespace JetForge.UI
             { Loc.T("设计马赫", "Design Mach"), "标定点马赫。冲压升温、进气总压恢复、换算流量都按它算——不是飞行时的马赫。" },
             { Loc.T("设计高度", "Design altitude"), "标定点高度，ISA 温度压力从这里取。改它会把整台机器的标定点搬到天上。" },
             { Loc.T("涵道比覆盖（0=自动）", "Bypass ratio override (0 = auto)"), "0 = 由风扇与核心机流量比自动算。填了就强制用它，用于试「这台的涵道比再大一点会怎样」。" },
-            { "风扇直径", "风扇叶尖直径。叶尖速度被马赫上限锁住，所以直径越大转速越低、流量越大。" },
-            { "叶片级数", "风扇级数。多一级多一份压比，也多一份质量与阻力。" },
+            { Loc.T("风扇直径", "Fan diameter"), "风扇叶尖直径。叶尖速度被马赫上限锁住，所以直径越大转速越低、流量越大。" },
+            { Loc.T("叶片级数", "Blade stages"), "风扇级数。多一级多一份压比，也多一份质量与阻力。" },
             { "轮毂/叶尖比", "轮毂半径/叶尖半径。越小叶片越长、涵道越薄；太大会让气流通道扁得没有流量。" },
-            { "叶片数（0=按直径自动）", "只改外形，不改性能。自动档按每米半径 28 片估（CFM56-7B 1.55 m 是 22 片宽弦，PW4000 2.54 m 是 38 片薄弦）。" },
+            { Loc.T("叶片数（0=按直径自动）", "Blade count (0 = from diameter)"), "只改外形，不改性能。自动档按每米半径 28 片估（CFM56-7B 1.55 m 是 22 片宽弦，PW4000 2.54 m 是 38 片薄弦）。" },
             { "装了自己的声音", "默认让 RSE 放基础层（两套循环叠一起会打拍）。RSE 是按零件名打补丁的第三方模组，哪天它不认这台机器了，勾上这个就由我们三层全放。" },
-            { "音效音量", "三层声音（气流轰鸣/压气机啸叫/加力轰爆）的总音量。装了 RSE 时基础层让给 RSE，我们只补加力层。" },
-            { "风扇压比（0=自动）", "0 = 按叶尖速度与载荷系数算。压比越高外涵射流越快，加力增益越小。" },
-            { "  形式", "轴流：级数多、单级压比小、效率高。离心：单级压比大但最多 2 级，效率低一点。" },
-            { "  级数", "级数只约束「这台机器能不能吃掉这份压比/温降」，不直接给推力。0 级 = 不存在。" },
-            { "  叶尖直径", "转子叶尖直径。叶尖速度被马赫上限锁死，所以改直径改的是转速，不是功率。" },
-            { "  轮毂/叶尖比", "轮毂比越大，通流面积越小、轴向速度越高，流量系数 φ 跟着变。" },
-            { "  载荷系数 ×", "ψ，这一级的做功系数。温升 ∝ ψU²，所以调它等于加强或削弱这一级。" },
-            { "  挂在第几轴", "这一级由哪根轴带着转。轴数在总体页改。" },
-            { "  驱动第几轴", "这台涡轮给哪根轴供功。和压气机对不上就会出现「轴带不动自己」。" },
-            { "长度", "火焰筒长度。太短油滴烧不完（效率掉、油耗涨），太长掺混压损涨。" },
-            { "出口温度 T4", "涡轮前温度。设计点锁住它，所以效率的代价落在油耗上而不是推力上。" },
-            { "总压损失 ΔP/P（-1=按型查表）", "-1 = 按型式查表：罐式约 7.5%、罐环 6%、环形 4.5%、短环形 5.5%。" },
-            { "燃烧效率（-1=按型查表）", "-1 = 按型式查表。火焰筒太短会在这个值上打折。" },
-            { "火焰筒长径比 L/H（0=按型）", "0 = 按型式。低于 1.6 油滴来不及烧完，超过 3.5 压损开始明显涨。" },
-            { "罐数（0=按型，环形无罐）", "罐式/罐环的火焰筒个数。0 = 按型式（罐式 8、罐环 10）。环形没有罐。" },
-            { "喷油量 far_ab（0=按温度）", "0 = 按加力出口温度反算。填了就强制用它，可以和出口温度对不上。" },
-            { "加力段长度（0=按核心机自适应）", "涡轮出口到喷管之间那一节独立筒体。0 = 按核心机半径自动给（约 3.4 倍半径）。它只改外形与质量，不改推力。" },
-            { "加力出口温度 T7", "加力段出口温度。它同时决定尾焰分档（暖/中/热）与涡轮后的热负荷。" },
-            { "点亮油门", "自动档下油门超过这个比例才开始点加力，之后按比例线性开到满——AJE 那种感觉。" },
-            { "喷管", "收敛：简单、干态够用，加力会被自己喉道憋住。可变：面积随油门放大。收扩：只有落压比够高才值。" },
-            { "发动机直径", "简单模式的整机直径，用来估流量、外形与质量。" },
-            { "涵道比 BPR", "外涵/内涵流量比。0 = 涡喷，5 以上是民航大涵道。" },
-            { "风扇压比覆盖（0=自动）", "0 = 由单级风扇的叶尖速度算。大涵道民航机的风扇压比通常在 1.5~1.7。" },
-            { "总增压比 OPR", "设计点总压比，决定核心机要做多少功、排多少热。现代战斗机发动机 25~35。" },
-            { "燃烧室出口温度 T4", "简单模式直接给涡轮前温度。它和 OPR 一起决定这台机器的推力上限。" },
-            { "慢车 T4（0=自动 55%）", "0 = 满油门 T4 的 55%。慢车推力占满油门 5~8% 才算像真的。" },
-            { "排气温度 T7 / EGT 上限", "排气温度上限，判据用它算超温与寿命。0 = 按技术年代算。" },
-            { "加力喷油量 far_ab（0=不加力）", "0 = 这台机器没有加力。填了就是加力段的油气比。" },
+            { Loc.T("音效音量", "Sound volume"), "三层声音（气流轰鸣/压气机啸叫/加力轰爆）的总音量。装了 RSE 时基础层让给 RSE，我们只补加力层。" },
+            { Loc.T("风扇压比（0=自动）", "Fan pressure ratio (0 = auto)"), "0 = 按叶尖速度与载荷系数算。压比越高外涵射流越快，加力增益越小。" },
+            { Loc.T("  形式", "  Form"), "轴流：级数多、单级压比小、效率高。离心：单级压比大但最多 2 级，效率低一点。" },
+            { Loc.T("  级数", "  Stages"), "级数只约束「这台机器能不能吃掉这份压比/温降」，不直接给推力。0 级 = 不存在。" },
+            { Loc.T("  叶尖直径", "  Tip diameter"), "转子叶尖直径。叶尖速度被马赫上限锁死，所以改直径改的是转速，不是功率。" },
+            { Loc.T("  轮毂/叶尖比", "  Hub/tip ratio"), "轮毂比越大，通流面积越小、轴向速度越高，流量系数 φ 跟着变。" },
+            { Loc.T("  载荷系数 ×", "  Loading factor ×"), "ψ，这一级的做功系数。温升 ∝ ψU²，所以调它等于加强或削弱这一级。" },
+            { Loc.T("  挂在第几轴", "  Shaft"), "这一级由哪根轴带着转。轴数在总体页改。" },
+            { Loc.T("  驱动第几轴", "  Drives shaft"), "这台涡轮给哪根轴供功。和压气机对不上就会出现「轴带不动自己」。" },
+            { Loc.T("长度", "Length"), "火焰筒长度。太短油滴烧不完（效率掉、油耗涨），太长掺混压损涨。" },
+            { Loc.T("出口温度 T4", "Exit temperature T4"), "涡轮前温度。设计点锁住它，所以效率的代价落在油耗上而不是推力上。" },
+            { Loc.T("总压损失 ΔP/P（-1=按型查表）", "Total-pressure loss ΔP/P (-1 = from type)"), "-1 = 按型式查表：罐式约 7.5%、罐环 6%、环形 4.5%、短环形 5.5%。" },
+            { Loc.T("燃烧效率（-1=按型查表）", "Combustion efficiency (-1 = from type)"), "-1 = 按型式查表。火焰筒太短会在这个值上打折。" },
+            { Loc.T("火焰筒长径比 L/H（0=按型）", "Liner L/H (0 = from type)"), "0 = 按型式。低于 1.6 油滴来不及烧完，超过 3.5 压损开始明显涨。" },
+            { Loc.T("罐数（0=按型，环形无罐）", "Cans (0 = from type; annular has none)"), "罐式/罐环的火焰筒个数。0 = 按型式（罐式 8、罐环 10）。环形没有罐。" },
+            { Loc.T("喷油量 far_ab（0=按温度）", "Fuel ratio far_ab (0 = from temperature)"), "0 = 按加力出口温度反算。填了就强制用它，可以和出口温度对不上。" },
+            { Loc.T("加力段长度（0=按核心机自适应）", "Afterburner length (0 = sized to the core)"), "涡轮出口到喷管之间那一节独立筒体。0 = 按核心机半径自动给（约 3.4 倍半径）。它只改外形与质量，不改推力。" },
+            { Loc.T("加力出口温度 T7", "Afterburner exit temperature T7"), "加力段出口温度。它同时决定尾焰分档（暖/中/热）与涡轮后的热负荷。" },
+            { Loc.T("点亮油门", "Light throttle"), "自动档下油门超过这个比例才开始点加力，之后按比例线性开到满——AJE 那种感觉。" },
+            { Loc.T("喷管", "Nozzle"), "收敛：简单、干态够用，加力会被自己喉道憋住。可变：面积随油门放大。收扩：只有落压比够高才值。" },
+            { Loc.T("发动机直径", "Engine diameter"), "简单模式的整机直径，用来估流量、外形与质量。" },
+            { Loc.T("涵道比 BPR", "Bypass ratio BPR"), "外涵/内涵流量比。0 = 涡喷，5 以上是民航大涵道。" },
+            { Loc.T("风扇压比覆盖（0=自动）", "Fan pressure ratio override (0 = auto)"), "0 = 由单级风扇的叶尖速度算。大涵道民航机的风扇压比通常在 1.5~1.7。" },
+            { Loc.T("总增压比 OPR", "Overall pressure ratio OPR"), "设计点总压比，决定核心机要做多少功、排多少热。现代战斗机发动机 25~35。" },
+            { Loc.T("燃烧室出口温度 T4", "Burner exit temperature T4"), "简单模式直接给涡轮前温度。它和 OPR 一起决定这台机器的推力上限。" },
+            { Loc.T("慢车 T4（0=自动 55%）", "Idle T4 (0 = auto, 55%)"), "0 = 满油门 T4 的 55%。慢车推力占满油门 5~8% 才算像真的。" },
+            { Loc.T("排气温度 T7 / EGT 上限", "Exhaust temperature T7 / EGT limit"), "排气温度上限，判据用它算超温与寿命。0 = 按技术年代算。" },
+            { Loc.T("加力喷油量 far_ab（0=不加力）", "Afterburner fuel ratio far_ab (0 = none)"), "0 = 这台机器没有加力。填了就是加力段的油气比。" },
             { "加力油门门槛", "简单模式的加力门槛：油门过这个值就点火，全开全关。" },
             { "非设计点效率折减 k", "偏离设计点后效率随转速掉多少。0 = 不掉（偏乐观），1 以上偏狠。" },
             { "  捕获直径", "唇口内缘那个圆的直径。0 = 按风扇直径（没风扇就按核心机进气口径）。它是三块面积里唯一由玩家直接定的那块。" },
@@ -1353,8 +1353,8 @@ namespace JetForge.UI
             if (string.IsNullOrEmpty(label)) return null;
             string s = label.Trim();
             if (s.Length == 0) return null;
-            // 先精确认：子项的键带缩进（"  级数"），标签也带缩进，两边都 trim 才比得上。
-            // 精确优先是必须的——"长度"（燃烧室）和"整机长度"都含"长度"，先包含匹配会串。
+            // 先精确认：子项的键带缩进（Loc.T("  级数", "  Stages")），标签也带缩进，两边都 trim 才比得上。
+            // 精确优先是必须的——Loc.T("长度", "Length")（燃烧室）和"整机长度"都含Loc.T("长度", "Length")，先包含匹配会串。
             foreach (KeyValuePair<string, string> kv in Hints)
                 if (kv.Key.Trim() == s) return kv.Value;
             foreach (KeyValuePair<string, string> kv in Hints)
@@ -1374,11 +1374,11 @@ namespace JetForge.UI
         /// <summary>
         /// 给自检用：提示表本身没法在命令行里测（这个类依赖 UnityEngine），
         /// 但"标签能不能对上提示"是个纯逻辑问题，可以在游戏里跑一遍再写进 selftest.log。
-        /// 特意把"长度"和"整机长度"一起探——两者都含"长度"，先包含匹配就会串。
+        /// 特意把Loc.T("长度", "Length")和"整机长度"一起探——两者都含Loc.T("长度", "Length")，先包含匹配就会串。
         /// </summary>
         public static string DescribeHints()
         {
-            string[] probe = { "进气道直径 a", "  级数", "长度", "整机长度", "点亮油门", "喷管", "完全没登记的项" };
+            string[] probe = { "进气道直径 a", Loc.T("  级数", "  Stages"), Loc.T("长度", "Length"), "整机长度", Loc.T("点亮油门", "Light throttle"), Loc.T("喷管", "Nozzle"), "完全没登记的项" };
             StringBuilder sb = new StringBuilder();
             sb.Append("提示表 ").Append(Hints.Count).Append(" 条｜抽样 ");
             for (int i = 0; i < probe.Length; i++)
