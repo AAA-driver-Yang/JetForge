@@ -65,6 +65,9 @@ namespace JetForge.Diagnostics
         {
             yield return null;
             Log("==== 开始自检 ====");
+            Log("这份日志是一台机器把所有自检项跑一遍的记录：每行【】里是这一项在查什么，冒号后是结论，数字放在后面。");
+            Log("只想看结论的话，盯两处：「判据」那一行说这一遍有没有红的，末行「==== 自检结束 ====」说明跑完了。");
+            Log("行尾标 **超差** 的是没通过的；标「WARN」的是过得去但值得看一眼的。");
 
             EngineDesignData design = null;
             try { design = LoadDesignFromGameDatabase(); }
@@ -76,7 +79,7 @@ namespace JetForge.Diagnostics
                 yield break;
             }
 
-            Log(string.Format("读到的设计：{0} / 轴数 {1} / 风扇 D={2:F3} 级数 {3} / HPC {4} 级 D={5:F3} / HPT {6} 级 / LPT {7} 级 / 燃烧室 {8} {9}K",
+            Log(string.Format("【设计】{0}，{1} 根轴｜风扇 Ø{2:F3} m、{3} 级｜高压压气机 {4} 级、叶尖 Ø{5:F3} m｜高压涡轮 {6} 级｜低压涡轮 {7} 级｜燃烧室 {8}，出口 {9:F0} K",
                 design.Kind, design.ShaftCount,
                 design.Fan.Diameter, design.Fan.Stages,
                 design.Hpc.Stages, design.Hpc.TipDiameter,
@@ -92,8 +95,9 @@ namespace JetForge.Diagnostics
                 if (dp == null || !dp.Ok)
                     Log("设计点求解失败: " + (dp == null ? "null" : string.Join("; ", dp.Errors.ToArray())));
                 else
-                    Log(string.Format("设计点 OK：OPR={0:F2} FPR={1:F2} BPR={2:F2} mdot={3:F1} kg/s 推力={4:F2} kN SFC={5:F4} kg/(N·h) 自持={6}",
-                        dp.Opr, dp.Fpr, dp.Bpr, dp.MdotAir, dp.Thrust / 1000.0, dp.Sfc, dp.SelfSustaining));
+                    Log(string.Format("【设计点】算得出来：总压比 {0:F2}，风扇压比 {1:F2}，涵道比 {2:F2}；空气流量 {3:F1} kg/s，推力 {4:F2} kN，耗油率 {5:F4} kg/(N·h)；{6}",
+                        dp.Opr, dp.Fpr, dp.Bpr, dp.MdotAir, dp.Thrust / 1000.0, dp.Sfc,
+                        dp.SelfSustaining ? "转速能自持" : "撑不住，转速会往下掉"));
             }
             catch (Exception e) { Log("设计点异常: " + e); }
 
@@ -103,7 +107,7 @@ namespace JetForge.Diagnostics
             try
             {
                 c = OffDesign.DeriveDesignConstants(design);
-                Log(string.Format("设计常数：CPR={0:F3} TTR={1:F4} fc={2:F3} A_turb={3:F5} m² A8={4:F4} m² 面积比={5:F2} T4=[{6:F0},{7:F0}] mdot_d={8:F1}",
+                Log(string.Format("【设计常数】由设计点反推出来的那些数：压气机总压比 {0:F3}，涡轮膨胀比 {1:F4}，风扇功常数 {2:F3}；涡轮喉道面积 {3:F5} m²，喷管出口面积 {4:F4} m²，出口/喉道面积比 {5:F2}；涡轮前温度可用 {6:F0}~{7:F0} K；设计流量 {8:F1} kg/s",
                     c.Cpr, c.Ttr, c.FanWorkConstant, c.ATurb, c.A8, c.NozzleAreaRatio, c.T4Idle, c.T4Max, c.MdotDAir));
             }
             catch (Exception e) { Log("设计常数异常: " + e); }
