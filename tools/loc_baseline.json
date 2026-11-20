@@ -20,8 +20,6 @@
   "KSP/Source/Core/CycleSampler.cs": 6,
   "KSP/Source/Core/Dependencies.cs": 10,
   "KSP/Source/Core/DesignSchema.cs": 23,
-  "KSP/Source/Core/DesignVerdict.cs": 21,
-  "KSP/Source/Core/DesignWizard.cs": 36,
   "KSP/Source/Core/DetailSpec.cs": 6,
   "KSP/Source/Core/EngineGeometry.cs": 6,
   "KSP/Source/Core/EngineGuard.cs": 3,
@@ -62,7 +60,7 @@
   "KSP/Source/Mesh/JetForgeMeshBuilder.Surface.cs": 37,
   "KSP/Source/Mesh/JetForgeMeshBuilder.cs": 20,
   "KSP/Source/ModuleJetForgeEngine.Fx.cs": 6,
-  "KSP/Source/ModuleJetForgeEngine.cs": 35,
+  "KSP/Source/ModuleJetForgeEngine.cs": 34,
   "KSP/Source/ModuleJetForgeIntake.cs": 5,
   "KSP/Source/Properties/AssemblyInfo.cs": 1,
   "KSP/Source/UI/IntakeProfileView.cs": 4,
@@ -72,5 +70,5 @@
   "KSP/Source/UI/JetForgeHeatmapWindow.cs": 4,
   "KSP/Source/UI/JetForgeWizardWindow.cs": 1
  },
- "total": 792
+ "total": 734
 }

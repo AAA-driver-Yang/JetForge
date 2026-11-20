@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -73,7 +73,7 @@ namespace JetForge.Core
 
     /// <summary>
     /// 全部物理模型的档案表。**新增一个会输出数字的模型，就要在这里登记一条**——
-    /// 回归第 98 段会检查必需的键都在，漏登记会红，这样Loc.T("这个数是怎么来的", "Where these numbers come from")不会丢。
+    /// 回归第 98 段会检查必需的键都在，漏登记会红，这样"这个数是怎么来的"不会丢。
     /// </summary>
     public static class ModelLedger
     {

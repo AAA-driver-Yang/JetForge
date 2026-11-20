@@ -32,13 +32,13 @@ namespace JetForge.Core
             DesignVerdict v = new DesignVerdict();
             if (d == null)
             {
-                v.Headline = "还没有设计";
+                v.Headline = Loc.T("还没有设计", "No design yet");
                 v.Worst = Level.Warn;
                 return v;
             }
             if (p == null || !p.Ok)
             {
-                v.Headline = "这台机器算不出来，先看左边那几条错误";
+                v.Headline = Loc.T("这台机器算不出来，先看左边那几条错误", "This engine does not solve; start with the errors on the left");
                 v.Worst = Level.Fail;
                 if (p != null)
                     foreach (string e in p.Errors) v.Lines.Add(e);
@@ -51,9 +51,9 @@ namespace JetForge.Core
             // 空对象算出来的 0 不是性能，是没填。
             if (!(p.NetThrust > 0.0) || !(p.MdotAir > 0.0))
             {
-                v.Headline = "这台机器还没有成形：推力或进气是 0，先填风扇直径与设计点";
+                v.Headline = Loc.T("这台机器还没有成形：推力或进气是 0，先填风扇直径与设计点", "This engine is not formed yet: thrust or inlet flow is zero, so set the fan diameter and the design point first");
                 v.Worst = Level.Fail;
-                v.Lines.Add(string.Format("实算推力 {0:F1} kN｜进气 {1:F2} kg/s：这两个是 0 就说明没有做功能量",
+                v.Lines.Add(string.Format(Loc.T("实算推力 {0:F1} kN｜进气 {1:F2} kg/s：这两个是 0 就说明没有做功能量", "Solved thrust {0:F1} kN | inlet flow {1:F2} kg/s: zero in either means there is no working energy"),
                     p.NetThrust / 1000.0, p.MdotAir));
                 return v;
             }
@@ -61,14 +61,14 @@ namespace JetForge.Core
             int fails = rep != null ? rep.Fails.Count : 0;
             int warns = rep != null ? rep.Warns.Count : 0;
             if (fails > 0)
-                v.Headline = string.Format("现在飞不起来：{0} 条不合格、{1} 条要留意", fails, warns);
+                v.Headline = string.Format(Loc.T("现在飞不起来：{0} 条不合格、{1} 条要留意", "It will not fly: {0} failures, {1} warnings"), fails, warns);
             else if (warns > 0)
-                v.Headline = string.Format("能飞，但有 {0} 处要留意", warns);
+                v.Headline = string.Format(Loc.T("能飞，但有 {0} 处要留意", "It flies, with {0} things to watch"), warns);
             else
-                v.Headline = "能飞，判据全过";
+                v.Headline = Loc.T("能飞，判据全过", "It flies; every criterion passes");
 
             // ---- 性能 ----
-            v.Lines.Add(string.Format("性能：设计点 {0:F1} kN｜耗油率 {1:F4}｜总压比 {2:F2}",
+            v.Lines.Add(string.Format(Loc.T("性能：设计点 {0:F1} kN｜耗油率 {1:F4}｜总压比 {2:F2}", "Performance: design point {0:F1} kN | SFC {1:F4} | overall pressure ratio {2:F2}"),
                 p.NetThrust / 1000.0, p.Sfc, p.Opr));
             // 纸面推力来自设计闭式，满油门那个数来自部件地图迭代。两条路差得明显时
             // 必须说出来，否则玩家按纸面数配飞机，飞起来差 8% 会以为哪里坏了。
@@ -77,30 +77,30 @@ namespace JetForge.Core
                 double gap = (p.NetThrust - paperThrust) / paperThrust;
                 if (Math.Abs(gap) > 0.03)
                     v.Lines.Add(string.Format(
-                        "纸面 {0:F1} kN，满油门实飞 {1:F1} kN（{2:+0.0;-0.0}%）：差在满油门这条路上喉道或风扇先到限，不是算错",
+                        Loc.T("纸面 {0:F1} kN，满油门实飞 {1:F1} kN（{2:+0.0;-0.0}%）：差在满油门这条路上喉道或风扇先到限，不是算错", "Paper {0:F1} kN, full-throttle in flight {1:F1} kN ({2:+0.0;-0.0}%): on the full-throttle path the throat or the fan runs out first; this is not a miscalculation"),
                         paperThrust / 1000.0, p.NetThrust / 1000.0, 100.0 * gap));
             }
             if (!d.HasFan && p.NetThrust < 20e3)
-                v.Lines.Add("推力偏小：涡喷靠加大直径最有效，加级数只加长不加直径");
+                v.Lines.Add(Loc.T("推力偏小：涡喷靠加大直径最有效，加级数只加长不加直径", "Thrust too low: on a turbojet a larger diameter helps most; more stages only add length, not diameter"));
 
             // ---- 热力 ----
             // 涡前温度的上限在 TechLevel.T4Limit（材料的账记在年代上），不在燃烧室规格里
             double t4Lim = d.Tech != null ? d.Tech.T4Limit : 0.0;
-            string t4Note = t4Lim > 0.0 && p.T4 > t4Lim * 0.98 ? "（贴上限）" : "";
-            v.Lines.Add(string.Format("热力：涡前 {0:F0} K{1}｜涡轮后 {2:F0} K｜转速 {3:F0}%",
+            string t4Note = t4Lim > 0.0 && p.T4 > t4Lim * 0.98 ? Loc.T("（贴上限）", " (on the limit)") : "";
+            v.Lines.Add(string.Format(Loc.T("热力：涡前 {0:F0} K{1}｜涡轮后 {2:F0} K｜转速 {3:F0}%", "Thermal: turbine inlet {0:F0} K{1} | turbine exit {2:F0} K | speed {3:F0}%"),
                 p.T4, t4Note, p.T5, p.N1Pct));
             if (t4Note.Length > 0)
-                v.Lines.Add(string.Format("涡前温度贴着材料上限（{0:F0} K）：想再多就换代（材料）或减级数，别硬推", t4Lim));
+                v.Lines.Add(string.Format(Loc.T("涡前温度贴着材料上限（{0:F0} K）：想再多就换代（材料）或减级数，别硬推", "Turbine inlet sits on the material limit ({0:F0} K): to go higher, change era (materials) or drop stages; do not force it"), t4Lim));
 
             // ---- 气路 ----
             // 喘振裕度只有特性图算得出来；设计点这条路径上没有图，就跳过这一行，
             // 不写"裕度未知"这种没用的字——判据里本来就有喘振那一条。
             if (p.IntakeLimited)
-                v.Lines.Add("进气道供不上这么多气：进气量被喉道压下来了，加大捕获直径或提高喉道比");
+                v.Lines.Add(Loc.T("进气道供不上这么多气：进气量被喉道压下来了，加大捕获直径或提高喉道比", "The intake cannot feed that much air: the throat is capping the flow, so enlarge the capture diameter or raise the throat ratio"));
             if (p.NozzleCapped)
-                v.Lines.Add("喷管喉道过不去这股气：加大 A8 或减少加力油气比");
+                v.Lines.Add(Loc.T("喷管喉道过不去这股气：加大 A8 或减少加力油气比", "The nozzle throat cannot pass this flow: open A8 or lean the afterburner"));
             if (p.A8OpenRatio > 1.15)
-                v.Lines.Add(string.Format("喷口开得比需要的大 {0:P0}：落压比白掉，压力推力丢了", p.A8OpenRatio - 1.0));
+                v.Lines.Add(string.Format(Loc.T("喷口开得比需要的大 {0:P0}：落压比白掉，压力推力丢了", "The nozzle is {0:P0} open beyond what is needed: pressure ratio is wasted and pressure thrust is lost"), p.A8OpenRatio - 1.0));
 
             // ---- 尺寸与重量 ----
             double mass = 0.0;
@@ -108,9 +108,9 @@ namespace JetForge.Core
             double len = d.EffectiveLength;
             double dia = d.HasFan && d.Fan != null ? d.Fan.Diameter : d.InletDiameter;
             if (mass > 0.0 && dia > 0.0)
-                v.Lines.Add(string.Format("尺寸：长 {0:F2} m｜最大 Ø{1:F2} m｜{2:F0} kg", len, dia, mass));
+                v.Lines.Add(string.Format(Loc.T("尺寸：长 {0:F2} m｜最大 Ø{1:F2} m｜{2:F0} kg", "Size: {0:F2} m long | max dia {1:F2} m | {2:F0} kg"), len, dia, mass));
             if (len > 0.0 && dia > 0.0 && len / dia > 8.0)
-                v.Lines.Add(string.Format("长径比 {0:F1}：细长得离谱，减级数或加大直径", len / dia));
+                v.Lines.Add(string.Format(Loc.T("长径比 {0:F1}：细长得离谱，减级数或加大直径", "Length/diameter {0:F1}: absurdly slender; drop stages or enlarge the diameter"), len / dia));
 
             // ---- 判据 ----
             if (rep != null && rep.Findings.Count > 0)
@@ -119,18 +119,18 @@ namespace JetForge.Core
                 foreach (Finding f in rep.Findings)
                     if (f.LevelValue != Level.Ok) bad.Add(f);
                 if (bad.Count == 0)
-                    v.Lines.Add("判据：全部通过");
+                    v.Lines.Add(Loc.T("判据：全部通过", "Criteria: all pass"));
                 else
                 {
                     // 只报最严重的三条：一屏说三件事比说十条有用
                     int n = 0;
                     foreach (Finding f in bad)
                     {
-                        v.Lines.Add("要留意：" + f.Message);
+                        v.Lines.Add(Loc.T("要留意：", "Watch:") + f.Message);
                         if (++n >= 3) break;
                     }
                     if (bad.Count > 3)
-                        v.Lines.Add(string.Format("……还有 {0} 条，见判据页", bad.Count - 3));
+                        v.Lines.Add(string.Format(Loc.T("……还有 {0} 条，见判据页", "... {0} more on the criteria page"), bad.Count - 3));
                 }
             }
             return v;

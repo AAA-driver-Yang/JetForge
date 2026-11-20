@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -105,12 +105,12 @@ namespace JetForge.Core
     }
 
     /// <summary>
-    /// 设计可行性判据。这里不重复求解器的功平衡，只回答Loc.T("这个设计能不能造、能不能飞", "Can it be built, and will it fly")：
+    /// 设计可行性判据。这里不重复求解器的功平衡，只回答"这个设计能不能造、能不能飞"：
     /// 叶尖速度、超转、喘振裕度、材料温度、熄火边界、喷管压比、轴平衡。
     ///
     /// 诚实声明：喘振裕度用的是流量系数 φ 与失速 φ 的比值做代理指标，
-    /// 不是真正的压气机特性线。它能排相对好坏、能抓Loc.T("流道开得太窄/太宽", "flow path too narrow / too wide")，
-    /// 但不要拿它当Loc.T("裕度 18%", "margin 18%")这种绝对数字去写论文。
+    /// 不是真正的压气机特性线。它能排相对好坏、能抓"流道开得太窄/太宽"，
+    /// 但不要拿它当"裕度 18%"这种绝对数字去写论文。
     /// </summary>
     public static class Criteria
     {
@@ -514,8 +514,8 @@ namespace JetForge.Core
                 o.Add(new Finding("nozzle.backpressure", Level.Warn,
                     Loc.T("固定收敛喷管喉道吃不下当前流量：真实加力推力会低于本模型读数", "A fixed converging throat cannot pass this flow: real afterburner thrust would be lower than this reading"), v.Get("mdot_core")));
 
-            // 喷管容量进了求解器之后，症状从Loc.T("憋住", "blocked")变成Loc.T("流量被压下来", "flow has been throttled back")。
-            // 这比憋住更狠：同样的油门，推力反而比干态低——真机上这就是Loc.T("加力配了固定喷口", "afterburner on a fixed nozzle")的下场。
+            // 喷管容量进了求解器之后，症状从"憋住"变成"流量被压下来"。
+            // 这比憋住更狠：同样的油门，推力反而比干态低——真机上这就是"加力配了固定喷口"的下场。
             //
             // 注意这里必须自己算一次加力工况：设计点本身是干态的，永远撞不上这个限制，
             // 只查 v 的话这条判据就是个摆设（本轮先写成查 v，差点又交一条永不通过的判据）。
@@ -547,10 +547,10 @@ namespace JetForge.Core
         }
 
         /// <summary>
-        /// 控制系统：年代上做不做得出来，以及Loc.T("无控却指望它自己别喘", "no control, yet expected not to surge")。
+        /// 控制系统：年代上做不做得出来，以及"无控却指望它自己别喘"。
         ///
         /// 这不是风格问题——无控的机器油门就是油量，猛推就是会喘、超温就是会烧，
-        /// 玩家抱怨Loc.T("这引擎不听话", "this engine will not obey")的时候，往往就是设计里选了无控。
+        /// 玩家抱怨"这引擎不听话"的时候，往往就是设计里选了无控。
         /// </summary>
         public static List<Finding> CheckControl(EngineDesignData d)
         {
@@ -558,9 +558,9 @@ namespace JetForge.Core
             if (d == null) return o;
 
             ControlKind max = ControlSystem.Allowed(d.Tech);
-            // 比的是Loc.T("能力高低", "how much it can do")不是枚举数值：Mechanical=3、Analog=4 是后加的成员，
+            // 比的是"能力高低"不是枚举数值：Mechanical=3、Analog=4 是后加的成员，
             // 数值顺序（3 > 1）与能力顺序（机械 < 液压）不一致，直接比大小会把 1950s 的
-            // 机械调速器判成Loc.T("超出年代上限", "past what that era could build")。
+            // 机械调速器判成"超出年代上限"。
             if (ControlSystem.Rank(d.Control) > ControlSystem.Rank(max))
             {
                 o.Add(new Finding("control.era", Level.Warn, string.Format(
@@ -604,7 +604,7 @@ namespace JetForge.Core
         /// 矢量喷口的两条：构型上能不能偏、偏多少。
         ///
         /// 收敛喷管只有一圈固定的锥壳，没有可动段——真机上装矢量的都是可变/收扩喷管。
-        /// 所以Loc.T("矢量 + 收敛", "vectoring plus converging")不是警告，是构型矛盾，直接判 FAIL。
+        /// 所以"矢量 + 收敛"不是警告，是构型矛盾，直接判 FAIL。
         /// </summary>
         public static List<Finding> CheckVectoring(EngineDesignData d)
         {
@@ -649,8 +649,8 @@ namespace JetForge.Core
                 return o;
             }
             int n = NozzleVisual.CountOf(d);
-            // 先说机构上真正的毛病，再说Loc.T("你填的数被我改了", "your number was overridden")——顺序决定玩家先看到什么，
-            // 而Loc.T("只有 8 片", "only 8 petals")比Loc.T("你填 6 我做 8", "you asked for 6, it makes 8")严重得多。
+            // 先说机构上真正的毛病，再说"你填的数被我改了"——顺序决定玩家先看到什么，
+            // 而"只有 8 片"比"你填 6 我做 8"严重得多。
             if (n < 12)
                 o.Add(new Finding("nozzle.petals", Level.Warn,
                     d.PetalCount > 0 && n != d.PetalCount
@@ -673,10 +673,10 @@ namespace JetForge.Core
         }
 
         /// <summary>
-        /// 空中再起动：熄火之后Loc.T("还点得着吗", "can it still light")。
+        /// 空中再起动：熄火之后"还点得着吗"。
         ///
         /// 这一条只报一个工况（11 km/Ma0.9，典型巡航高度），因为再点火窗口的本质是
-        /// Loc.T("能点的高度上限", "ceiling for lighting")——报上限比报某个高度的状态更能说明问题。
+        /// "能点的高度上限"——报上限比报某个高度的状态更能说明问题。
         /// 门槛来自 <see cref="Relight"/>，与飞行时的判定是同一个函数：
         /// 判据说点不着，飞的时候按一下也确实点不着，不会两套话。
         /// </summary>
@@ -733,7 +733,7 @@ namespace JetForge.Core
         /// 谁吃得最重、重到平均级的几倍、级间放气落在第几级。
         ///
         /// 阈值取真机的配平惯例：最重一级在平均级 1.6 倍以内算正常，
-        /// 超过 2.2 倍说Loc.T("没配平", "not trimmed")——这个数不是为了好看，是为了别把
+        /// 超过 2.2 倍说"没配平"——这个数不是为了好看，是为了别把
         /// 均匀设计的正常机器报成警告（审计那次的 65 条假警报就是这么来的）。
         /// </summary>
         public static List<Finding> CheckStageLoad(ResultView v)
@@ -750,11 +750,11 @@ namespace JetForge.Core
         /// <summary>
         /// 堵塞侧：工作点的换算流量离这条等转速线的堵塞流量还有多远。
         ///
-        /// 与喘振判据配对。喘振是Loc.T("再收油门就转不动", "pull the throttle back any further and it will not turn")，堵塞是Loc.T("再加油门只有流量、没有压比", "more throttle buys flow but no pressure ratio")——
+        /// 与喘振判据配对。喘振是"再收油门就转不动"，堵塞是"再加油门只有流量、没有压比"——
         /// 两条都是墙，方向相反。以前只查了喘振一侧，于是越过堵塞线的工作点被当成正常点，
         /// 算出来的压比不是这台机器能给的。
         ///
-        /// -1 是Loc.T("读数不可用", "reading unavailable")的记号（没有这张图），必须先排掉，否则会把没有读数说成越界。
+        /// -1 是"读数不可用"的记号（没有这张图），必须先排掉，否则会把没有读数说成越界。
         /// </summary>
         public static List<Finding> CheckChoke(ResultView v)
         {
@@ -800,7 +800,7 @@ namespace JetForge.Core
 
         /// <summary>
         /// 设计马赫落在超声速时的诚实提醒。
-        /// 流量算的是 A·f(面马赫=0.5)·总压/√总温，等价于Loc.T("换算流量恒定", "corrected flow holds constant")，
+        /// 流量算的是 A·f(面马赫=0.5)·总压/√总温，等价于"换算流量恒定"，
         /// 也就是假定进气道能把来流减速到面马赫 0.5。这个假定对亚声速进气道成立，
         /// 对超声速进气道就不成立了——真实进气道受捕获面积与喉道限制，
         /// 而且低空超声速时总压很高，模型会把流量算成静压口径的好几倍。
@@ -827,7 +827,7 @@ namespace JetForge.Core
         /// <summary>
         /// 压气机形式的边界。离心级每级压比高，但通流面积小、级数上不去，
         /// 而且真机的离心叶轮叶尖速度有上限（轮盘强度）。这里只报事实，不改算法：
-        /// 数字是求解器按 ψU² 真算出来的，判据的作用是提醒Loc.T("这组参数能不能造出来", "can these numbers be built")。
+        /// 数字是求解器按 ψU² 真算出来的，判据的作用是提醒"这组参数能不能造出来"。
         /// </summary>
         public static List<Finding> CheckCompressorKind(EngineDesignData d)
         {
@@ -927,7 +927,7 @@ namespace JetForge.Core
         /// <summary>
         /// 进气道：型式与设计点配不配、喉道比在不在合理区、抽气抽了多少。
         ///
-        /// 只报警，不改数——Loc.T("这台机器的进气道不合理", "this engine's intake does not add up")是设计判断，不是解算错误。
+        /// 只报警，不改数——"这台机器的进气道不合理"是设计判断，不是解算错误。
         /// 真正的损失已经通过 `Intake.Recovery()` 进了循环。
         /// </summary>
         public static List<Finding> CheckIntake(EngineDesignData d)
@@ -964,7 +964,7 @@ namespace JetForge.Core
                     sp.BleedFrac)));
             }
 
-            // 可调压缩面：这是Loc.T("多了一个能在飞行中动的机构", "one more mechanism that moves in flight")，两头都要说清楚——
+            // 可调压缩面：这是"多了一个能在飞行中动的机构"，两头都要说清楚——
             // 一头是它真能收窄喉道（性能收益），一头是它要付作动系统的重量与钱，
             // 而这两样在任何按年代配的技术门槛下都不是免费的（§165）。
             if (sp.VariableGeometry)
@@ -1008,7 +1008,7 @@ namespace JetForge.Core
             double designAlt = d.DesignAlt;
             double designMach = d.DesignMach;
             // 判据要按这台机器**实际会装的**控制系统算点火边界：1950s 的老点火器与数字机
-// 能点着的高度不是一回事，拿老口径判数字机会把Loc.T("点不着", "will not light")报成 OK（或反过来）。
+// 能点着的高度不是一回事，拿老口径判数字机会把"点不着"报成 OK（或反过来）。
             AbResult at = AfterburnerLight.Check(d, designAlt, designMach, true, ControlSystem.Effective(d));
 
             if (at.Lit)
@@ -1055,11 +1055,11 @@ namespace JetForge.Core
             foreach (string e in v.Errors) rep.Add(new Finding("solver", Level.Fail, e));
             foreach (string w in v.Warnings) rep.Add(new Finding("solver.warn", Level.Warn, w));
 
-            // 进气道假设的边界要在Loc.T("求解成立与否", "whether the solve holds together")之前说：
+            // 进气道假设的边界要在"求解成立与否"之前说：
             // 设计马赫 > 1.2 时流量口径本身就有问题，求解失败时更需要这句话。
             rep.AddRange(CheckInletAssumption(design));
             // 这三条只看设计本身，不看循环解出来没有。挂在 if (!v.Ok) return rep; 之后
-            // 等于Loc.T("设计解不出来就不告诉你为什么点不着", "The design solve failed, so why it will not light is unknown")——上次 inlet 判据就是这么丢的。
+            // 等于"设计解不出来就不告诉你为什么点不着"——上次 inlet 判据就是这么丢的。
             rep.AddRange(CheckBurnerShape(design));
             rep.AddRange(CheckCompressorKind(design));
             rep.AddRange(CheckIntake(design));
