@@ -114,6 +114,42 @@ def check_dependencies():
                  % (n, "、".join(missing)))
 
 
+def check_netkan_meta():
+    """netkan 的玩家可见字段得能拿得出手：英文摘要、真地址、标签。
+
+    这几条都是"提交上去会被退回来但不告诉你为什么"的东西：
+      - abstract 是中文：CKAN 索引用英文，搜索也不做中文分词，玩家在列表里看到方块；
+      - release_status = stable 而 download 是 example.invalid：CKAN 会当真索引给玩家装，
+        然后 404 —— 本地出包时 zip 还躺在 _release/ 里，就该标 development；
+      - 没有 description/homepage：SpaceDock 页面上只有一行摘要，玩家不知道这 mod 干什么。
+    """
+    netkans = sorted(p for p in os.listdir(RELEASE) if p.endswith(".netkan")) if os.path.isdir(RELEASE) else []
+    if not netkans:
+        note("还没有 netkan（没出过包），元数据只查到这里")
+        return
+    for n in netkans:
+        try:
+            meta = json.loads(read(os.path.join(RELEASE, n)))
+        except Exception:
+            continue                      # JSON 坏掉由 check_dependencies 报，不重复喊
+        abstract = meta.get("abstract", "")
+        if re.search(r"[\u4e00-\u9fff]", abstract):
+            fail("%s 的 abstract 是中文（CKAN 的索引与搜索都是英文，玩家会看到方块）" % n)
+        status = meta.get("release_status", "")
+        if status not in ("development", "testing", "stable"):
+            fail("%s 的 release_status 是 %r，只能是 development/testing/stable" % (n, status))
+        download = meta.get("download", "")
+        placeholder = ("example.invalid" in download) or ("localhost" in download) or not download.startswith("https://")
+        if status == "stable" and placeholder:
+            fail("%s 标了 stable，但 download 还是占位地址 %s —— 玩家会装到一个 404" % (n, download))
+        if status != "stable" and not placeholder:
+            note("%s 的 download 已经是真地址（%s），可以考虑把 release_status 改成 stable" % (n, download))
+        if not meta.get("description"):
+            fail("%s 没有 description（SpaceDock 页面上玩家只看得到一行摘要）" % n)
+        if not meta.get("homepage"):
+            fail("%s 没有 homepage（玩家从 CKAN 里点不出去）" % n)
+
+
 def check_parts():
     parts = os.path.join(GAMEDATA, "Parts")
     if not os.path.isdir(parts):
@@ -325,6 +361,7 @@ def main():
     check_engine_limits()
     check_ksp_version()
     check_dependencies()
+    check_netkan_meta()
     check_sources()
     if "--zip" in sys.argv:
         check_zip()

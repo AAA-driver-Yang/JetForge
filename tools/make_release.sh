@@ -87,17 +87,29 @@ meta = {
     "spec_version": "v1.4",
     "identifier": "JetForge",
     "name": "JetForge",
-    "abstract": "程序化生成的喷气发动机：从设计参数到气路、外形、剖视与飞行表现",
+    # abstract/description 是英文：CKAN 的索引与客户端是英文世界的东西，
+    # 中文摘要会让英语玩家在列表里看到一串方块，而且 CKAN 的搜索不做中文分词。
+    "abstract": "Parametric jet engines: from design parameters to gas path, shape, cutaway and flight behaviour",
+    "description": ("Design an engine by its geometry: fan and compressor stages, burner, turbines and nozzle, "
+                    "plus a separate intake part with its own cross-section profile. The mod solves the gas path "
+                    "from those parameters - thrust, specific fuel consumption, spool speeds, surge and choke "
+                    "margins - instead of asking you for a performance curve. Includes a design wizard, a test "
+                    "bench, a cutaway view and a bilingual UI (English and Chinese)."),
     "author": "JetForge contributors",
     "license": "MIT",
+    "homepage": "https://github.com/JetForge/JetForge",
     "version": ver,
     # 兼容区间只写真跑过的：本模组在 1.12.4 上每次发布都真机自检一遍，
     # 更早的版本（1.8~1.11）从没装过——写 1.8.0 等于许诺一个没人验过的区间，
     # 玩家装上会撞 MissingMethodException，然后来问"为什么 KCAN 装完是坏的"。
     "ksp_version_min": "1.12.0",
     "ksp_version_max": "1.12.99",
-    "release_status": "stable",
-    "download": "https://example.invalid/JetForge-%s.zip" % ver,
+    # release_status 只有"包真的挂在一个能下载的地方"才配写 stable。
+    # 本地出包时 zip 还躺在 _release/ 里，download 是占位域名——
+    # 这种元数据如果标 stable，CKAN 会把它当真索引给玩家装，然后 404。
+    # 所以缺省 development；等真的传到 SpaceDock 再把地址与状态一起改。
+    "release_status": os.environ.get("JETFORGE_RELEASE_STATUS", "development"),
+    "download": os.environ.get("JETFORGE_DOWNLOAD", "https://example.invalid/JetForge-%s.zip" % ver),
     "download_size": os.path.getsize(zip_path),
     "download_hash": {"sha256": h.hexdigest()},
     # 依赖必须写在这里，不能只写在 README 里：CKAN 装的时候只读这份元数据，
