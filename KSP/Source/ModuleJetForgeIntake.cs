@@ -159,7 +159,11 @@ namespace JetForge.KSP
         public override void OnFixedUpdate()
         {
             UpdateFlightAngles();
-            // 每 15 帧比一次指纹：迎角侧滑每帧都在改 Spec，但它们不在指纹里，
+            // 几何只能从编辑器面板改：飞行中没有面板，比指纹是白花的——那一步还要拼
+            // 整条型线的字符串（每条截面几十个点），飞行中每秒三次纯属给 GC 添活。
+            // 所以指纹只在编辑器里比。
+            if (!HighLogic.LoadedSceneIsEditor) return;
+            // 每 15 帧比一次：迎角侧滑每帧都在改 Spec，但它们不在指纹里，
             // 所以正常情况下这里一直返回"三层都没变"，什么都不重建。
             if (++_stampAge < 15) return;
             _stampAge = 0;

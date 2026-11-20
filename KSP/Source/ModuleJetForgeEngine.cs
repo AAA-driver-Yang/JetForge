@@ -67,7 +67,10 @@ namespace JetForge.KSP
         public override void OnUpdate()
         {
             if (part == null) return;
-            if (!HighLogic.LoadedSceneIsEditor && !HighLogic.LoadedSceneIsFlight) return;
+            // 只在编辑器里做：ALT 复制 / 对称放置只发生在编辑器；飞行中的零件都是
+            // 读档新建的，不存在共享网格，也就没有什么要自愈的。以前这里飞行中也跑，
+            // 每 0.5 s 一次 FindModelTransform + GetComponent，纯属白花。
+            if (!HighLogic.LoadedSceneIsEditor) return;
             _healTimer -= TimeWarp.deltaTime;
             if (_healTimer > 0.0) return;
             _healTimer = 0.5;

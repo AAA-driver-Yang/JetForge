@@ -367,6 +367,12 @@ namespace JetForge
             public float Pitch = -999f;
             public float Yaw = -999f;
             public string Sig = "";
+            /// <summary>
+            /// 上一次算指纹时用的那份设计对象。指纹是整份设计的逐字段文本（几千字符），
+            /// 而这里每帧都被调一次——只要设计对象没换（换设计必是新对象，见 ApplyDesign
+            /// 里的 Clone），指纹就不可能变，没必要每帧重拼一遍。
+            /// </summary>
+            public EngineDesignData Design;
         }
 
         /// <summary>按开度更新花瓣网格。openFrac 0=收到底，1=全开。</summary>
@@ -399,7 +405,16 @@ namespace JetForge
                 PetalState ps = t.GetComponent<PetalState>();
                 if (ps == null) ps = t.gameObject.AddComponent<PetalState>();
                 string sig;
-                try { sig = DesignSignature.Of(d); } catch { sig = ""; }
+                if (ReferenceEquals(ps.Design, d) && !string.IsNullOrEmpty(ps.Sig))
+                {
+                    // 设计对象还是同一份，指纹不可能变 —— 不必每帧重拼那几千字符
+                    sig = ps.Sig;
+                }
+                else
+                {
+                    try { sig = DesignSignature.Of(d); } catch { sig = ""; }
+                    ps.Design = d;
+                }
                 if (Mathf.Abs(ps.Open - openFrac) < 0.004f
                     && Mathf.Abs(ps.Pitch - pitchDeg) < 0.05f
                     && Mathf.Abs(ps.Yaw - yawDeg) < 0.05f
