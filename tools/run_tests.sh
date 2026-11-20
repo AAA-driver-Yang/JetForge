@@ -139,6 +139,16 @@ else
   echo "$BTN_OUT" | head -10
   bad "有按钮文案英文太长，会挤爆窗口"
 fi
+# 随包文件里的开发笔记：`GameData/JetForge/**` 会被原样打包发出去，里面的 cfg 注释
+# 与随包 README 都是"货架上的东西"。开发期的"暂时用占位模型""下一步再生成外形"
+# 会跟着 zip 走，过几个月连自己都分不清哪句是现状（§242）。
+PACK_OUT=$(python tools/check_pack_notes.py 2>&1)
+if [ $? -eq 0 ]; then
+  ok "$(echo "$PACK_OUT" | head -1 | sed 's/^OK   //')"
+else
+  echo "$PACK_OUT" | head -10
+  bad "随包文件里还留着开发笔记（改写成现状，或进 tools/pack_notes_allow.txt 说明理由）"
+fi
 REG_OUT=$(dotnet run --project JetForge.Test/JetForge.Test.csproj -c Release --no-build 2>&1)
 REG_TAIL=$(echo "$REG_OUT" | tail -1)
 SECTIONS=$(echo "$REG_OUT" | grep -c "^== 第" || true)
