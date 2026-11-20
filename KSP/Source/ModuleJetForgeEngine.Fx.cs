@@ -86,6 +86,7 @@ namespace JetForge.KSP
             {
                 if (_sound != null) { _sound.Detach(); _sound = null; }
             }
+            // 探测豁免：零件销毁时 RSE 那边可能已经先一步没了，拆不掉是常态。
             catch (Exception) { }
         }
 

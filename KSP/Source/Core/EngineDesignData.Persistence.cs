@@ -324,6 +324,7 @@ namespace JetForge.Core
                 // 存档里出现未知枚举就退回默认——别让一个拼错的字段把整台机器读死
                 if (s != null) return (T)Enum.Parse(typeof(T), s, true);
             }
+            // 探测豁免：存档里出现未知枚举就退回默认，解析失败本身就是要的结果。
             catch (Exception)
             {
             }

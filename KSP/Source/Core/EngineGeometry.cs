@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace JetForge.Core
 {
@@ -111,6 +111,7 @@ namespace JetForge.Core
             s.YAb = s.YNoz + s.AbLen;
 
             double bpr = 0.0;
+            // 探测豁免：算不出涵道比就当 0（按"不是高涵道比"排布外形），比抛异常让整个零件没网格好。
             try { bpr = d.BypassRatio(); } catch { }
             s.HighBypass = s.HasFan && bpr > 2.5;
             if (s.HighBypass)

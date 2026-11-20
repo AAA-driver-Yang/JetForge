@@ -60,6 +60,14 @@ else
   echo "$PANEL_OUT" | head -8
   bad "面板读数太密（一行超过 5 个数）"
 fi
+# 空 catch：物理与状态路径上不许有「吞掉错误」的地方（§167 那次 FormatException 的教训）
+CATCH_OUT=$(python tools/check_catches.py 2>&1)
+if [ $? -eq 0 ]; then
+  ok "$(echo "$CATCH_OUT" | head -1 | sed 's/^OK   //')"
+else
+  echo "$CATCH_OUT" | head -8
+  bad "有静默吞错误的空 catch"
+fi
 REG_OUT=$(dotnet run --project JetForge.Test/JetForge.Test.csproj -c Release --no-build 2>&1)
 REG_TAIL=$(echo "$REG_OUT" | tail -1)
 SECTIONS=$(echo "$REG_OUT" | grep -c "^== 第" || true)

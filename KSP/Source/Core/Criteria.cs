@@ -532,6 +532,8 @@ namespace JetForge.Core
                                 abr.MdotAir),
                             abr.MdotAir));
                 }
+                // 探测豁免：满加力复算失败时宁可不给这一条判据，也不让整个判据面板崩掉；
+                // 复算本身的失败已经在 OffDesign 的告警里说过一次了。
                 catch (Exception) { /* 判据不该让窗口崩 */ }
             }
 

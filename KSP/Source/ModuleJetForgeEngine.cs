@@ -531,7 +531,9 @@ namespace JetForge.KSP
                           "｜设计名 " + (Design != null ? Design.DesignName : "空") +
                           "｜指纹 " + ShortSig(sig));
             }
-            catch { }
+            // 这一行是"设计到底有没有读进来"的唯一现场证据。它打不出来，说明日志本身就坏了，
+            // 那就换一条更简单的日志把它说出来——静默失败的日志比没有日志更坏。
+            catch (Exception e) { Debug.LogWarning("[JetForge] 启动信息没打全：" + e.GetType().Name + "：" + e.Message); }
             // 硬依赖：Waterfall（羽流）+ RSE（干态声音）。缺了不崩，但要说清楚缺什么。
             Dependencies.LogOnce();
             PruneStockPaw();
@@ -622,7 +624,7 @@ namespace JetForge.KSP
                           "｜设计名 " + (Design != null ? Design.DesignName : "空") +
                           "｜指纹 " + ShortSig(sig));
             }
-            catch { }
+            catch (Exception e) { Debug.LogWarning("[JetForge] 读档信息没打全：" + e.GetType().Name + "：" + e.Message); }
         }
 
         public override void OnSave(ConfigNode node)
@@ -946,7 +948,8 @@ namespace JetForge.KSP
             UpdateAttachNodes(src);
             if (part != null)
             {
-                try { part.UpdateMass(); } catch { }
+                try { part.UpdateMass(); }
+                catch (Exception e) { Debug.LogWarning("[JetForge] 质量没更新成，面板上的重量还是旧的：" + e.Message); }
             }
         }
 
@@ -1383,7 +1386,16 @@ namespace JetForge.KSP
                         0.0, _lastThrustN, _fuelSched.FullThrust * _designDerate);
                 }
             }
-            catch { }
+            // 控制器抛异常时不能静默：这一帧会沿用上一帧的油量继续飞，玩家看到的是
+            // "油门推了没反应"。每台机只报一次，避免每帧刷屏把日志挤爆。
+            catch (Exception e)
+            {
+                if (!_ctlErrorLogged)
+                {
+                    _ctlErrorLogged = true;
+                    Debug.LogWarning("[JetForge] 油量控制那一步没算成，本帧沿用上次油量：" + e.GetType().Name + "：" + e.Message);
+                }
+            }
 
             FlightStepResult r = FlightStep.Compute(
                 Sampler, thrCtl, spoolDt, alt, mach,
@@ -1553,7 +1565,10 @@ namespace JetForge.KSP
             // 过载也算进去：大幅机动（回杆、拉起）是"用坏了"的一条独立路径，
             // 与判据无关——一台判据全绿的好机器，连续 12 g 回杆也一样会断。
             double gNow = 0.0;
-            try { gNow = vessel != null ? vessel.geeForce : 0.0; } catch (Exception) { }
+            try { gNow = vessel != null ? vessel.geeForce : 0.0; }
+            // 探测豁免：拿不到过载就当 0——损伤模型里"没有 g 数据"与"没拉过载"后果相同，
+            // 这里不值得为一次容器 API 失败编一个数。
+            catch (Exception) { }
             Defects.Step(CurrentRisk(), _defect, spoolDt, thr, s.Egt, t4Lim, far, alt, gNow, _surge.Active);
 
             // 同一个缺陷只罚一次：设计期判据 FAIL 已经给了 ×0.78 的降额，
@@ -1740,6 +1755,8 @@ namespace JetForge.KSP
         /// 这部分由原版施力自己产生（它施的是 -forward × finalThrust）。
         /// </summary>
         /// <summary>最近一次算出的换算转速（N/√θ，0~1 量级）。喷管花瓣与求解器共用它。</summary>
+        private bool _ctlErrorLogged;
+
         public double ConvertedSpeedNow
         {
             get { return _ncVis > 0.0 ? _ncVis : 1.0; }
@@ -1914,7 +1931,8 @@ namespace JetForge.KSP
                             t.Name, t.NetTorque, t.TurbinePower / 1000.0, t.LoadPower / 1000.0);
                     }
                 }
-                catch { }
+                // 读数缺一段要留痕：以前这里静默吞，结果"零件信息栏少一行"被当成没实现。
+                catch (Exception e) { sb.AppendFormat("（逐轴转矩没算成：{0}）\n", e.GetType().Name); }
             }
             // 压气机特性图：判据说的"喘振裕度"是个比值代理，这里给的是图上的真数。
             // 两个数不一致时先看图——图上算的是"工作点到喘振线多远"，
@@ -1932,7 +1950,7 @@ namespace JetForge.KSP
                         cht.Choked(op) ? "（已越界）" : "");
                     sb.AppendFormat("工作点 Wc {0:F1} kg/s｜π {1:F2}｜η {2:F2}\n", op.Wc, op.Pr, op.Eta);
                 }
-                catch { }
+                catch (Exception e) { sb.AppendFormat("（特性图读数没取到：{0}）\n", e.GetType().Name); }
             }
             if (LastReport != null && LastReport.Worst != Level.Ok)
                 sb.AppendFormat("<color=#ffcc44>判据 {0}（{1} 条警告 / {2} 条不合格）</color>\n",

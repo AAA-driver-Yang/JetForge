@@ -38,6 +38,7 @@ namespace JetForge.Core
                     if (n.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0) return true;
                 }
             }
+            // 探测豁免：找不到依赖就是"没装"，return false 就是要的结果。
             catch (Exception) { }
             return false;
         }
