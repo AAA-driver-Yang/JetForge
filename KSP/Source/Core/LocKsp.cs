@@ -22,9 +22,10 @@ namespace JetForge.Core
 
         private static Lang? Detect()
         {
-            string forced = Forced();
-            if (forced == "en") return Lang.English;
-            if (forced == "zh") return Lang.Chinese;
+            // 手动覆盖先认：`en` / `English` / `zh` / `cn` 都交给 Loc.Classify，
+            // 认不出就当没写（不要"不是 en 就算 zh"——那是猜）。
+            Lang? forced = Loc.Classify(Forced());
+            if (forced.HasValue) return forced;
 
             try
             {
@@ -56,16 +57,18 @@ namespace JetForge.Core
             {
                 var db = GameDatabase.Instance;
                 if (db == null) return "";
-                // GameDatabase 没有 GetConfig(单数)：按 url 拿一组，取第一条。
-                UrlDir.UrlConfig[] hits = db.GetConfigs("JetForge/Loc");
-                if (hits == null || hits.Length == 0) return "";
-                ConfigNode cfg = hits[0].config;
+                // 别按「目录/文件名」查：`UrlConfig.url` 里带着节点名，
+                // KSP.log 写的是 `Config(JETFORGE_LOC) JetForge/Loc/JETFORGE_LOC`，
+                // 所以 `GetConfigs("JetForge/Loc")` 一条也拿不到 —— 这条按 URL 查的路
+                // 曾经让整只开关静默失效：Loc.cfg 里明明写着 en，界面还是中文。
+                // 按节点名取才对，也不在乎玩家把节点放进哪个 cfg。
+                ConfigNode[] nodes = db.GetConfigNodes("JETFORGE_LOC");
+                if (nodes == null || nodes.Length == 0) return "";
+                ConfigNode cfg = nodes[0];
                 if (cfg == null) return "";
                 string f = cfg.GetValue("forceLang");
                 if (string.IsNullOrEmpty(f)) return "";
-                f = f.Trim().ToLowerInvariant();
-                if (f.StartsWith("en")) return "en";
-                if (f.StartsWith("zh") || f.StartsWith("cn") || f.StartsWith("中")) return "zh";
+                return f.Trim();
             }
             // 探测豁免：没有 Loc.cfg 就是"不覆盖"。
             catch (Exception) { }
