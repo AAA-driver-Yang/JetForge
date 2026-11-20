@@ -85,6 +85,15 @@ else
   echo "$KEY_OUT" | head -10
   bad "有 #autoLOC 键在两份词条里对不上"
 fi
+# 占位符对账：成对字面量两边的 {n} 必须一致。少了 → 玩家看到半句话；
+# 多了 → string.Format 抛 FormatException，被 catch 吞掉就是一行空白（§203）
+FMT_OUT=$(python tools/check_loc_fmt.py 2>&1)
+if [ $? -eq 0 ]; then
+  ok "$(echo "$FMT_OUT" | head -1 | sed 's/^OK   //')"
+else
+  echo "$FMT_OUT" | head -10
+  bad "成对字面量的 {n} 对不上"
+fi
 REG_OUT=$(dotnet run --project JetForge.Test/JetForge.Test.csproj -c Release --no-build 2>&1)
 REG_TAIL=$(echo "$REG_OUT" | tail -1)
 SECTIONS=$(echo "$REG_OUT" | grep -c "^== 第" || true)
