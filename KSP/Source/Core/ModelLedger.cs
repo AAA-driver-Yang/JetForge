@@ -151,12 +151,17 @@ namespace JetForge.Core
                 Loc.T("没有实验对照，属游戏化简化；只影响裕度与推力 1~3%", "No test data behind it, a deliberate simplification; it moves margin and thrust by 1 to 3%"));
 
             // ---- 压气机 ----
-            Add("compressor.map", Loc.T("压气机特性图与工作点", "Compressor map and operating point"), ModelGrade.C,
-                Loc.T("φ→π 沿等转速线插值，喘振线 φ_stall 与堵塞线 φ_choke 由设计点 φ 按比例给出", "Pressure ratio is interpolated along the speed line; the surge and choke lines are set as ratios of the design flow coefficient"),
-                Loc.T("各级合成一条等转速线；相对流量系数口径（φ/φ_design），不是绝对 φ", "All stages collapse into one speed line; the flow coefficient is relative to design, not absolute"),
-                Loc.T("Nc 0.3~1.05；超出按端点外推；无逐级特性，故「哪一级先失速」不预测", "Corrected speed 0.3 to 1.05, extrapolated past the ends; there is no per-stage map, so which stage stalls first is not predicted"),
-                Loc.T("预设按公开压比-流量曲线拟合；喘振裕度定义与 MIL-E-5007 同口径", "Presets are fitted to published pressure-flow curves; surge margin uses the MIL-E-5007 definition"),
-                Loc.T("喘振边界 ±10%，堵塞流量 ±5%；J79 设计点裕度 33.3%（真机 25~35%）", "Surge boundary good to 10%, choke flow to 5%; J79 design margin reads 33.3% against 25 to 35% on the real engine"));
+            Add("compressor.map", Loc.T("压气机特性图（合成，无真机数据）", "Compressor map (synthesised, no engine data)"), ModelGrade.D,
+                Loc.T("等转速线 Nc 0.50~1.05 每 0.05 一条；沿线的压比由相对流量系数 φ 线性给定，ψ 斜率由「喘振点压比 = 设计压比 × 1.20」反解；喘振线 φ=0.90、堵塞线 φ=1.18（都相对设计点 φ=1）",
+                      "One speed line every 0.05 of corrected speed from 0.50 to 1.05; pressure ratio along a line is linear in the relative flow coefficient phi with a psi slope solved back from 'surge point = design pressure ratio times 1.20'; surge line at phi 0.90 and choke line at phi 1.18, both relative to design phi 1"),
+                Loc.T("整机压气机合成一条等转速线；φ 是相对值不是绝对流量系数；两条边界是常数，不随技术代、级数、叶片几何、可调静子位置连续变化（静子只有一档加减益）",
+                      "The whole compressor collapses into one speed line; phi is relative rather than absolute; both boundaries are constants that do not vary with era, stage count or blading, and the stator only switches between two gains"),
+                Loc.T("Nc 0.50~1.05，超出按端点外推并置 NcBelowMap / NcAboveMap 标记；单级机器与整机同口径；这一路径不建图的机器（涡喷某些分支）报 −1 表示不知道",
+                      "Corrected speed 0.50 to 1.05, extrapolated past the ends with NcBelowMap / NcAboveMap flags; single-stage machines reduce to the whole-machine figure; machines that build no chart on this path report -1 for unknown"),
+                Loc.T("没有真机数据。两条边界取工程惯例（严重失速前 φ 降到设计值约 0.9 倍、堵塞时约 1.18 倍），斜率锚在 1.20 的喘振压比惯例上",
+                      "No engine data at all. The two boundaries follow engineering practice (phi falls to about 0.9 of design before deep stall, about 1.18 at choke) and the slope is anchored on the usual 1.20 surge pressure ratio"),
+                Loc.T("这里给不出相对真机的误差带——它不是拟合出来的，所以「喘振边界 ±10%」这类话没有依据。内部自洽：设计点裕度恒为 33.3%，可用于横向比较（改级数、静子、放气之后往哪边走），不可当绝对判据。J79 读数 33.3% 与真机 25~35% 撞上是常数选得巧，不是核对过",
+                      "No error bar against real engines can be given here: it was never fitted to data, so statements like 'surge boundary within 10%' would be invented. It is internally consistent (design margin is always 33.3%) and good for relative comparisons such as which way a change moves the margin, but not as an absolute criterion. The J79 reading of 33.3% landing inside the real 25 to 35% is a lucky constant, not a validated match"));
 
             Add("compressor.work", Loc.T("压气机压缩功", "Compressor work"), ModelGrade.A,
                 Loc.T("逐级 w = ṁ·¼(cp(T1)+2cp(T2)+cp(T2'))·ΔT/η_mech（中点比热）", "Per stage: w = mdot times a quarter of (cp(T1) plus 2 cp(T2) plus cp(T2 prime)) times dT over mechanical efficiency (midpoint specific heat)"),

@@ -1454,6 +1454,11 @@ namespace JetForge.Test
             ExpectEq("质量估算是游戏近似", ModelLedger.Get("mass.cost").Grade, ModelGrade.D);
             ExpectEq("转速控制是游戏近似", ModelLedger.Get("control.spool").Grade, ModelGrade.D);
             ExpectEq("进气恢复是经验式", ModelLedger.Get("intake.recovery").Grade, ModelGrade.B);
+            // 特性图是「设计点 + 三个常数」合成的，没有任何真机数据在里面：
+            // 以前它标着 C 并写着「按公开压比-流量曲线拟合」——那句话是假的，
+            // 而且连带给出的"±10%"误差带无从谈起。分成 D 并如实写明来源，
+            // 是为了让后面的人（和玩家）知道这个裕度数字只能横向比。
+            ExpectEq("特性图是合成图，只能是 D", ModelLedger.Get("compressor.map").Grade, ModelGrade.D);
 
             // 读不到的键必须返回 null，不许凭空造一条"看着挺对"的档案。
             Expect("没登记的键就是 null", ModelLedger.Get("no.such.model") == null, true);

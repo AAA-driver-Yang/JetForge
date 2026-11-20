@@ -402,8 +402,9 @@ namespace JetForge.Core
             v.Set("n1_pct", n1); v.Set("n2_pct", n2);
             v.Set("self_sustaining", r.SelfSustaining ? 1.0 : 0.0);
             v.Set("hpc_surge", r.HpcSurgeMargin); v.Set("lpc_surge", r.LpcSurgeMargin);
-            v.Set("hpc_surge_risk", r.HpcSurgeRisk ? 1.0 : 0.0);
-            v.Set("lpc_surge_risk", r.LpcSurgeRisk ? 1.0 : 0.0);
+            // 只留下面这两个键：hpc_surge / lpc_surge 由 CheckStageMargin 用 "pre + _surge" 组合读取，
+// 而 *_surge_risk 从来没被任何判据读过——风险已经写进 CycleResult.Warnings 与模块状态行，
+// 再往视图里塞一份就是没人读的账（删掉时确认过 grep 不到消费者）。
             v.Set("hpc_choke", r.HpcChokeMargin); v.Set("lpc_choke", r.LpcChokeMargin);
             v.Set("hpc_choked", r.HpcChoked ? 1.0 : 0.0);
             v.Set("lpc_choked", r.LpcChoked ? 1.0 : 0.0);
