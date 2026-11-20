@@ -119,27 +119,34 @@ namespace JetForge.Core
             if (r.Spool < MinSpoolFrac)
             {
                 r.CanLight = false;
-                r.Reason = string.Format("转速 {0:F0}% 低于再点火下限 {1:F0}%：压气机压不出压比、燃油也雾化不了，"
+                r.Reason = string.Format(Loc.T("转速 {0:F0}% 低于再点火下限 {1:F0}%：压气机压不出压比、燃油也雾化不了，"
                     + "点着了也站不住火。俯冲把风车转速吹起来（这一高度风车约 {2:F0}%）再试",
+                    "Spool {0:F0}% is below the relight floor {1:F0}%: the compressor makes no pressure ratio and fuel will not atomise, "
+                    + "so even if it lights the flame will not hold. Dive to spin the windmill up (about {2:F0}% at this altitude) and try again"),
                     r.Spool * 100.0, MinSpoolFrac * 100.0, r.WindmillSpool * 100.0);
             }
             else if (r.Spool > MaxSpoolFrac)
             {
                 r.CanLight = false;
-                r.Reason = string.Format("转速 {0:F0}% 高于再点火上限 {1:F0}%：这个转速点火会富油、涡轮前温冲顶。"
+                r.Reason = string.Format(Loc.T("转速 {0:F0}% 高于再点火上限 {1:F0}%：这个转速点火会富油、涡轮前温冲顶。"
                     + "等转速掉进窗口再点（风车约 {2:F0}%）",
+                    "Spool {0:F0}% is above the relight ceiling {1:F0}%: lighting here runs rich and spikes turbine inlet temperature. "
+                    + "Let the spool fall into the window (windmill is about {2:F0}%) and try again"),
                     r.Spool * 100.0, MaxSpoolFrac * 100.0, r.WindmillSpool * 100.0);
             }
             else if (r.FacePressureKPa < r.MinPressureKPa)
             {
                 r.CanLight = false;
-                r.Reason = string.Format("进气总压 {0:F1} kPa 低于这一档点火器的 {1:F0} kPa：空气太稀，点火能量不够。"
+                r.Reason = string.Format(Loc.T("进气总压 {0:F1} kPa 低于这一档点火器的 {1:F0} kPa：空气太稀，点火能量不够。"
                     + "降到 {2:F0} m 以下再试",
+                    "Inlet total pressure {0:F1} kPa is below this igniter class requirement of {1:F0} kPa: the air is too thin for the ignition energy. "
+                    + "Descend below {2:F0} m and try again"),
                     r.FacePressureKPa, r.MinPressureKPa, CeilingMeters(d, mach, ctl));
             }
 
-            r.Note = string.Format("{0}｜转速 {1:F0}%｛窗口 {2:F0}%~{3:F0}%｝｜进气总压 {4:F1} kPa（门槛 {5:F0}）",
-                ctl == ControlKind.None ? "无控" : ControlSystem.KindName(ctl),
+            r.Note = string.Format(Loc.T("{0}｜转速 {1:F0}%｛窗口 {2:F0}%~{3:F0}%｝｜进气总压 {4:F1} kPa（门槛 {5:F0}）",
+                "{0} | spool {1:F0}% (window {2:F0}%-{3:F0}%) | inlet total pressure {4:F1} kPa (threshold {5:F0})"),
+                ctl == ControlKind.None ? Loc.T("无控", "no control") : ControlSystem.KindName(ctl),
                 r.Spool * 100.0, MinSpoolFrac * 100.0, MaxSpoolFrac * 100.0,
                 r.FacePressureKPa, r.MinPressureKPa);
             return r;

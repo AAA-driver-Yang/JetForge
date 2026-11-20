@@ -29,12 +29,11 @@
   "KSP/Source/Core/PerformanceGrid.cs": 1,
   "KSP/Source/Core/PlumeMath.cs": 4,
   "KSP/Source/Core/Presets.cs": 13,
-  "KSP/Source/Core/Relight.cs": 8,
+  "KSP/Source/Core/Relight.cs": 6,
   "KSP/Source/Core/Simple.cs": 11,
   "KSP/Source/Core/SpoolDynamics.cs": 1,
-  "KSP/Source/Core/StageLoad.cs": 9,
   "KSP/Source/Core/StockBridge.cs": 1,
-  "KSP/Source/Core/Surge.cs": 19,
+  "KSP/Source/Core/Surge.cs": 3,
   "KSP/Source/Core/ThrustVector.cs": 1,
   "KSP/Source/Core/UserLibrary.cs": 3,
   "KSP/Source/Core/VectorCommand.cs": 4,
@@ -56,5 +55,5 @@
   "KSP/Source/UI/JetForgeHeatmapWindow.cs": 4,
   "KSP/Source/UI/JetForgeWizardWindow.cs": 1
  },
- "total": 581
+ "total": 554
 }

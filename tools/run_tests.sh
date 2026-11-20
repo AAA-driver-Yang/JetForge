@@ -103,6 +103,15 @@ else
   echo "$MIX_OUT" | head -10
   bad "有句子成了半中半英"
 fi
+# 配对检查：Loc.T(中文, English) 两边写反或两边一样长句（中文槽被英文占）。
+# 这类错编译过、中文界面直接变英文，靠"某断言里含某个中文词"碰运气抓。
+PAIR_OUT=$(python tools/check_loc_pairs.py 2>&1)
+if [ $? -eq 0 ]; then
+  ok "$(echo "$PAIR_OUT" | head -1 | sed 's/^OK   //')"
+else
+  echo "$PAIR_OUT" | head -10
+  bad "本地化配对有中文槽被英文占的句子"
+fi
 REG_OUT=$(dotnet run --project JetForge.Test/JetForge.Test.csproj -c Release --no-build 2>&1)
 REG_TAIL=$(echo "$REG_OUT" | tail -1)
 SECTIONS=$(echo "$REG_OUT" | grep -c "^== 第" || true)

@@ -57,7 +57,8 @@ namespace JetForge.Core
             if (stages == null || stages.Count == 0)
             {
                 rep.Ok = false;
-                rep.Failure = "没有逐级数据：这个结果不是从级进级出的部件网络算出来的";
+                rep.Failure = Loc.T("没有逐级数据：这个结果不是从级进级出的部件网络算出来的",
+                    "No per-stage data: this result did not come from the stage-by-stage component network");
                 return rep;
             }
 
@@ -126,7 +127,7 @@ namespace JetForge.Core
                     if (mean > 1e-9 && row.VsMean > rep.WorstVsMean)
                     {
                         rep.WorstVsMean = row.VsMean;
-                        rep.WorstStage = string.Format(CultureInfo.InvariantCulture, "{0} 第 {1} 级", row.Part, row.Index);
+                        rep.WorstStage = string.Format(CultureInfo.InvariantCulture, Loc.T("{0} 第 {1} 级", "{0} stage {1}"), row.Part, row.Index);
                     }
                 }
 
@@ -136,13 +137,13 @@ namespace JetForge.Core
                     if (ratio > rep.PeakToTrough)
                     {
                         rep.PeakToTrough = ratio;
-                        rep.PeakToTroughPart = string.Format(CultureInfo.InvariantCulture, "{0} 第 {1} 级", rows[maxIdx].Part, rows[maxIdx].Index);
+                        rep.PeakToTroughPart = string.Format(CultureInfo.InvariantCulture, Loc.T("{0} 第 {1} 级", "{0} stage {1}"), rows[maxIdx].Part, rows[maxIdx].Index);
                     }
                 }
             }
 
             rep.Ok = rep.Rows.Count > 0;
-            if (!rep.Ok) rep.Failure = "逐级数据里没有可用的级";
+            if (!rep.Ok) rep.Failure = Loc.T("逐级数据里没有可用的级", "No usable stage in the per-stage data");
             return rep;
         }
 
@@ -152,14 +153,17 @@ namespace JetForge.Core
             if (!Ok) return Failure;
             if (WorstVsMean > 2.2)
                 return string.Format(CultureInfo.InvariantCulture,
-                    "{0} 吃了平均级的 {1:F2} 倍温升：级间负荷没配平，喘振会先在那一级出现",
+                    Loc.T("{0} 吃了平均级的 {1:F2} 倍温升：级间负荷没配平，喘振会先在那一级出现",
+                    "{0} takes {1:F2}x the average stage temperature rise: loading is not balanced, surge will start at that stage"),
                     WorstStage, WorstVsMean);
             if (WorstVsMean > 1.6)
                 return string.Format(CultureInfo.InvariantCulture,
-                    "{0} 吃了平均级的 {1:F2} 倍温升：偏重，但还在真机的配平范围里",
+                    Loc.T("{0} 吃了平均级的 {1:F2} 倍温升：偏重，但还在真机的配平范围里",
+                    "{0} takes {1:F2}x the average stage temperature rise: heavy, still within real-engine trim"),
                     WorstStage, WorstVsMean);
             return string.Format(CultureInfo.InvariantCulture,
-                "级间负荷均匀（最重一级 {0:F2} 倍平均）", WorstVsMean);
+                Loc.T("级间负荷均匀（最重一级 {0:F2} 倍平均）",
+                "Stage loading is even (heaviest stage {0:F2}x average)"), WorstVsMean);
         }
 
         public string Describe()
@@ -168,10 +172,10 @@ namespace JetForge.Core
             sb.Append(Headline());
             if (Ok && PeakToTrough > 1.0 && PeakToTroughPart.Length > 0)
                 sb.Append(string.Format(CultureInfo.InvariantCulture,
-                    "；最重 {0}，最重/最轻 {1:F2}", PeakToTroughPart, PeakToTrough));
+                    Loc.T("；最重 {0}，最重/最轻 {1:F2}", "; heaviest {0}, heaviest/lightest {1:F2}"), PeakToTroughPart, PeakToTrough));
             if (BleedStage > 0)
                 sb.Append(string.Format(CultureInfo.InvariantCulture,
-                    "；第 {0} 级后放气 {1:F2} kg/s", BleedStage, BleedFlow));
+                    Loc.T("；第 {0} 级后放气 {1:F2} kg/s", "; bleeding {1:F2} kg/s after stage {0}"), BleedStage, BleedFlow));
             return sb.ToString();
         }
     }

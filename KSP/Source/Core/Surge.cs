@@ -171,12 +171,12 @@ namespace JetForge.Core
                     double over = rt.Risk - TriggerRisk;
                     rt.Timer = Math.Min(MaxSeconds, MinSeconds + 0.55 * over);
                     rt.Wear = Math.Min(1.0, rt.Wear + WearPerEvent * (1.0 + over));
-                    rt.Note = string.Format("喘振（第 {0} 次）", rt.Events);
+                    rt.Note = string.Format(Loc.T("喘振（第 {0} 次）", "Surge (event {0})"), rt.Events);
                 }
                 else
                 {
                     // 没喘：只在风险确实接近边界时提一句，别让状态栏常年挂着警告。
-                    rt.Note = rt.Risk > 0.80 ? "接近喘振边界" : "";
+                    rt.Note = rt.Risk > 0.80 ? Loc.T("接近喘振边界", "near the surge line") : "";
                     ApplyWear(rt);
                     return;
                 }
@@ -188,14 +188,14 @@ namespace JetForge.Core
             bool bang = (rt.Phase % BangPeriod) < BangPeriod * BangDuty;
             rt.ThrustFactor = bang ? BangLow : BangHigh;
             rt.EgtKick = bang ? EgtKickK : EgtKickK * 0.25;
-            rt.Note = string.Format("喘振（第 {0} 次，{1:F1} s）", rt.Events, Math.Max(0.0, rt.Timer));
+            rt.Note = string.Format(Loc.T("喘振（第 {0} 次，{1:F1} s）", "Surge (event {0}, {1:F1} s)"), rt.Events, Math.Max(0.0, rt.Timer));
 
             if (rt.Timer <= 0.0)
             {
                 rt.Active = false;
                 rt.Timer = 0.0;
                 rt.Cooldown = CooldownSeconds;
-                rt.Note = "喘振刚停";
+                rt.Note = Loc.T("喘振刚停", "surge just ended");
             }
 
             ApplyWear(rt);
@@ -212,21 +212,22 @@ namespace JetForge.Core
         /// </summary>
         public static string Short(SurgeRuntime rt)
         {
-            if (rt == null) return "未启用";
-            if (rt.Active) return string.Format("喘振中（第 {0} 次）", rt.Events);
-            if (rt.Wear > 0.001) return string.Format("平稳｜叶片磨损 {0:P0}", rt.Wear);
-            return rt.Risk > 0.80 ? "接近喘振边界" : "平稳";
+            if (rt == null) return Loc.T("未启用", "not enabled");
+            if (rt.Active) return string.Format(Loc.T("喘振中（第 {0} 次）", "Surging (event {0})"), rt.Events);
+            if (rt.Wear > 0.001) return string.Format(Loc.T("平稳｜叶片磨损 {0:P0}", "Steady | blade wear {0:P0}"), rt.Wear);
+            return rt.Risk > 0.80 ? Loc.T("接近喘振边界", "near the surge line") : Loc.T("平稳", "steady");
         }
 
         /// <summary>状态栏/日志那句。</summary>
         public static string Describe(SurgeRuntime rt)
         {
-            if (rt == null) return "喘振：未启用";
+            if (rt == null) return Loc.T("喘振：未启用", "Surge: not enabled");
             string wear = rt.Wear > 0.001
-                ? string.Format("叶片磨损 {0:P0}（永久掉 {1:P1}）", rt.Wear, WearDerate * rt.Wear)
-                : "叶片完好";
-            return string.Format("喘振：风险 {0:F2}｜{1}｜已喘 {2} 次｜峰值风险 {3:F2}｜{4}",
-                rt.Risk, rt.Active ? "喘振中" : (rt.Risk > 0.80 ? "接近边界" : "平稳"),
+                ? string.Format(Loc.T("叶片磨损 {0:P0}（永久掉 {1:P1}）", "blade wear {0:P0} (permanently loses {1:P1})"), rt.Wear, WearDerate * rt.Wear)
+                : Loc.T("叶片完好", "blades intact");
+            return string.Format(Loc.T("喘振：风险 {0:F2}｜{1}｜已喘 {2} 次｜峰值风险 {3:F2}｜{4}",
+                "Surge: risk {0:F2} | {1} | {2} events | peak risk {3:F2} | {4}"),
+                rt.Risk, rt.Active ? Loc.T("喘振中", "surging") : (rt.Risk > 0.80 ? Loc.T("接近边界", "near the line") : Loc.T("平稳", "steady")),
                 rt.Events, rt.PeakRisk, wear);
         }
 
