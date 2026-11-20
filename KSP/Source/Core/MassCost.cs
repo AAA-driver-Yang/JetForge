@@ -7,6 +7,10 @@ namespace JetForge.Core
     public sealed class MassBreakdown
     {
         public double Fan, Compressor, Turbine, Burner, Casing, Shaft, Nozzle, Accessory, AccessoryGearbox;
+        /// <summary>加力段：筒体 + 隔热屏 + 火焰稳定器 + 喷油环。没有加力就是 0。</summary>
+        public double Afterburner;
+        /// <summary>可调喷管的作动系统（作动筒/液压管路/同步环）。固定收敛喷管为 0。</summary>
+        public double NozzleActuator;
         /// <summary>风扇减速齿轮箱（GTF）。直驱机型这一项是 0，老存档读数一个数都不会变。</summary>
         public double Gearbox;
         public double TotalDry;          // 干重 kg
@@ -124,13 +128,20 @@ namespace JetForge.Core
             double lNoz = Math.Max(d.EffectiveLength, 0.4) * 0.12;
             if (d.Nozzle == NozzleKind.ConvergingDiverging) lNoz *= 1.35;
             m.Nozzle = Math.PI * (2.0 * rNoz) * lNoz * NozzleT * CasingDensity;
+            // 加力段单独列出来：筒体、隔热屏、火焰稳定器与喷油环都在这一段。
+            // 以前它藏在喷管那一项里，玩家改了加力只看到"喷管重了几十公斤"，
+            // 看不出这是加力段的代价（§5.3 要求取舍由参数关系驱动，先得让它看得见）。
             if (d.Afterburner != null && d.Afterburner.Enabled)
-                m.Nozzle += Math.PI * (2.0 * rCore * 1.08) * Math.Max(d.EffectiveLength, 0.4) * 0.16 * CasingT * CasingDensity;
+                m.Afterburner = Math.PI * (2.0 * rCore * 1.08) * Math.Max(d.EffectiveLength, 0.4) * 0.16 * CasingT * CasingDensity;
+
+            // 可调喷管的作动系统：作动筒、液压管路、同步环。
+            // 固定收敛喷管没有这套东西——所以"选可调"要付重量，不能白调 A8。
+            m.NozzleActuator = NozzleSchedule.CanVary(d.Nozzle) ? 10.0 + 0.30 * (m.Nozzle + m.Afterburner) : 0.0;
 
             // ---------- 轴与附件 ----------
             double rotor = m.Fan + m.Compressor + m.Turbine;
             m.Shaft = rotor * ShaftFrac;
-            double sub = rotor + m.Casing + m.Burner + m.Nozzle + m.Shaft;
+            double sub = rotor + m.Casing + m.Burner + m.Nozzle + m.Afterburner + m.NozzleActuator + m.Shaft;
             m.Accessory = sub * AccessoryFrac;
             m.AccessoryGearbox = m.Accessory * 0.45;
             m.TotalDry = sub + m.Accessory;
@@ -172,6 +183,9 @@ namespace JetForge.Core
                 m.Fan, m.Compressor, m.Turbine));
             m.Lines.Add(string.Format("机匣 {0:F0} kg · 燃烧室 {1:F0} kg · 喷管 {2:F0} kg",
                 m.Casing, m.Burner, m.Nozzle));
+            if (m.Afterburner > 0.5 || m.NozzleActuator > 0.5)
+                m.Lines.Add(string.Format("加力段 {0:F0} kg · 喷管作动 {1:F0} kg",
+                    m.Afterburner, m.NozzleActuator));
             m.Lines.Add(string.Format("主轴 {0:F0} kg · 附件 {1:F0} kg · 干重 {2:F0} kg",
                 m.Shaft, m.Accessory, m.TotalDry));
             if (m.Gearbox > 0.5)

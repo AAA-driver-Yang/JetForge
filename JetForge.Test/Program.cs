@@ -3849,6 +3849,30 @@ namespace JetForge.Test
 
             Console.WriteLine("  JF-1 分解：");
             foreach (string s in a1.Lines) Console.WriteLine("    " + s);
+
+            // 加力段与可调喷管作动：这两项以前算在别处或干脆不收钱，
+            // 于是"开加力"和"选可调喷管"在重量读数上看不出代价。现在各占一行。
+            EngineDesignData rdw = Presets.Build("RD-33");
+            if (rdw != null)
+            {
+                // 预设一律按"干态额定"标定（见 Presets.cs 里那行注释），所以要测加力段的代价
+                // 得自己打开加力——这正是玩家在面板上会做的事。
+                EngineDesignData withAb = rdw.Clone();
+                withAb.Afterburner.Enabled = true;
+                if (withAb.Afterburner.ExitTemp < withAb.Burner.ExitTemp * 1.2)
+                    withAb.Afterburner.ExitTemp = withAb.Burner.ExitTemp * 1.25;
+                MassBreakdown mAB = MassCost.Estimate(withAb);
+                MassBreakdown mNoAb = MassCost.Estimate(rdw);
+                EngineDesignData fixedNoz = withAb.Clone(); fixedNoz.Nozzle = NozzleKind.Converging;
+                MassBreakdown mFixed = MassCost.Estimate(fixedNoz);
+                Console.WriteLine("  RD-33 加力型干重 {0:F0} kg（加力段 {1:F0} · 喷管作动 {2:F0}）｜干态 {3:F0}｜固定喷管 {4:F0}",
+                    mAB.TotalDry, mAB.Afterburner, mAB.NozzleActuator, mNoAb.TotalDry, mFixed.TotalDry);
+                ExpectTrue("带加力的机器有加力段质量", mAB.Afterburner > 1.0);
+                ExpectTrue("可调喷管有作动系统质量", mAB.NozzleActuator > 1.0);
+                ExpectTrue("去掉加力会变轻（加力不是白送的推力）", mNoAb.TotalDry < mAB.TotalDry - 1.0);
+                ExpectTrue("固定收敛喷管比可调喷管轻", mFixed.TotalDry < mAB.TotalDry - 1.0);
+                ExpectTrue("固定喷管没有作动系统质量", mFixed.NozzleActuator < 0.01);
+            }
         }
 
         /// <summary>
