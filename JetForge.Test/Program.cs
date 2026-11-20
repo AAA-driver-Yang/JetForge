@@ -463,6 +463,10 @@ namespace JetForge.Test
             RunVerdictCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 92 段 设计点自洽：设计闭式与满油门迭代必须在同一点上 ==");
+            RunDesignConsistencyCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -880,6 +884,42 @@ namespace JetForge.Test
         /// 这一段钉三件事：出口面积确实等于面积比×A8；A8 变它同比变；设计工况下两者相符
         /// （相符才是"没改数"，不是"没接上"）。
         /// </summary>
+        /// <summary>
+        /// 设计点 vs 满油门：这两个数应该是同一个工况。
+        ///
+        /// `Cycle.SolveDesignPoint` 走的是"设计闭式"（按设计常数直接算），
+        /// `OffDesign.Solve(设计高度, 设计马赫, 油门 1.0)` 走的是"部件地图 + 迭代"。
+        /// 两条路本该在这一点重合；不重合说明设计常数不是在满油门那条路上反解出来的。
+        ///
+        /// 这一段不追求"两边相等"（模型没有那个精度），只钉两条能证伪的：
+        /// ①差距有界；②**差 5% 以上必须有明说的原因**（喷管限流或风扇被转速限），
+        /// 不许出现"说不清为什么少了 8%"的机器——那种数最容易被当成手感调。
+        /// </summary>
+        private static void RunDesignConsistencyCases()
+        {
+            string[] keys = new string[] { "J79", "J57", "J85", "RD-33", "GTF1100" };
+            for (int i = 0; i < keys.Length; i++)
+            {
+                EngineDesignData kd = Presets.Build(keys[i]);
+                if (kd == null) { ExpectTrue(keys[i] + " 预设存在", false); continue; }
+                CycleResult cq = Cycle.SolveDesignPoint(kd);
+                OffDesignResult op = OffDesign.Solve(kd, kd.DesignAlt, kd.DesignMach, 1.0, 0.0);
+                if (cq == null || op == null || cq.Thrust <= 0.0)
+                {
+                    ExpectTrue(keys[i] + " 两条路都算得出来", false);
+                    continue;
+                }
+                double gap = (op.NetThrust - cq.Thrust) / cq.Thrust;
+                bool hasReason = op.NozzleCapped || op.FanSpeedLimited;
+                Console.WriteLine("    {0,-8} 设计点 {1,7:F2} kN / 满油门 {2,7:F2} kN（{3:+0.0;-0.0}%）｜进气 {4,6:F1} / {5,6:F1} kg/s｜限流 {6}｜风扇被限 {7}",
+                    keys[i], cq.Thrust / 1000.0, op.NetThrust / 1000.0, 100.0 * gap,
+                    cq.MdotAir, op.MdotAir, op.NozzleCapped, op.FanSpeedLimited);
+                ExpectTrue(keys[i] + " 满油门与设计点的差在 12% 以内", Math.Abs(gap) <= 0.12);
+                ExpectTrue(keys[i] + " 差超过 5% 时说得出原因（限流/风扇被限）",
+                    Math.Abs(gap) <= 0.05 || hasReason);
+            }
+        }
+
         private static void RunVerdictCases()
         {
             // 评价不是说好话：它要能把"能飞"和"飞不起来"分开，也要能指出该先改什么。
@@ -899,6 +939,17 @@ namespace JetForge.Test
             DesignVerdict v2 = DesignVerdict.Of(rd, p, rep);
             ExpectTrue("两次评价一致", v2.Headline == v.Headline && v2.Lines.Count == v.Lines.Count
                 && v2.Lines[0] == v.Lines[0]);
+
+            // 纸面推力与满油门实飞差得明显时必须解释（设计页那一栏是纸面数）。
+            // RD-33 这两条路差约 10%，所以这条正文一定要出现。
+            CycleResult paper = Cycle.SolveDesignPoint(rd);
+            DesignVerdict vp2 = DesignVerdict.Of(rd, p, rep, paper.Thrust);
+            bool explained = false;
+            for (int i = 0; i < vp2.Lines.Count; i++)
+                if (vp2.Lines[i].Contains("纸面") && vp2.Lines[i].Contains("实飞")) explained = true;
+            Console.WriteLine("    纸面 {0:F2} kN｜实飞 {1:F2} kN｜解释行 {2}",
+                paper.Thrust / 1000.0, p.NetThrust / 1000.0, explained);
+            ExpectTrue("纸面与实飞差得明显时给出解释", explained);
 
             // 算不出来的设计：不许给出"能飞"这种话。
             // 注意 `new EngineDesignData()` 不是"空设计"——它带着一整套缺省值，

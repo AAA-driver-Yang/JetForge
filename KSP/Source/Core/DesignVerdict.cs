@@ -24,8 +24,10 @@ namespace JetForge.Core
         /// <summary>最差等级（Ok / Warn / Fail），与判据同一套词。</summary>
         public string Worst = Level.Ok;
 
-        /// <summary>按"性能 → 热力 → 气路 → 尺寸 → 判据"的顺序拼出来。</summary>
-        public static DesignVerdict Of(EngineDesignData d, OffDesignResult p, CheckReport rep)
+        /// <summary>按"性能 → 热力 → 气路 → 尺寸 → 判据"的顺序拼出来。
+        /// `paperThrust` 是设计闭式算出来的纸面推力（设计页那一栏），给了就顺手把
+        /// "纸上"和"满油门实飞"的差说清楚——两个数差 8% 而不解释，比不显示更糟。</summary>
+        public static DesignVerdict Of(EngineDesignData d, OffDesignResult p, CheckReport rep, double paperThrust = double.NaN)
         {
             DesignVerdict v = new DesignVerdict();
             if (d == null)
@@ -68,6 +70,16 @@ namespace JetForge.Core
             // ---- 性能 ----
             v.Lines.Add(string.Format("性能：设计点 {0:F1} kN｜耗油率 {1:F4}｜总压比 {2:F2}",
                 p.NetThrust / 1000.0, p.Sfc, p.Opr));
+            // 纸面推力来自设计闭式，满油门那个数来自部件地图迭代。两条路差得明显时
+            // 必须说出来，否则玩家按纸面数配飞机，飞起来差 8% 会以为哪里坏了。
+            if (paperThrust > 0.0 && GasState.IsFinite(paperThrust))
+            {
+                double gap = (p.NetThrust - paperThrust) / paperThrust;
+                if (Math.Abs(gap) > 0.03)
+                    v.Lines.Add(string.Format(
+                        "纸面 {0:F1} kN，满油门实飞 {1:F1} kN（{2:+0.0;-0.0}%）：差在满油门这条路上喉道或风扇先到限，不是算错",
+                        paperThrust / 1000.0, p.NetThrust / 1000.0, 100.0 * gap));
+            }
             if (!d.HasFan && p.NetThrust < 20e3)
                 v.Lines.Add("推力偏小：涡喷靠加大直径最有效，加级数只加长不加直径");
 

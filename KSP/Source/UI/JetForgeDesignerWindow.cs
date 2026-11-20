@@ -167,7 +167,7 @@ namespace JetForge.UI
                 {
                     OffDesignResult vp = OffDesign.Solve(_edit, _edit.DesignAlt, _edit.DesignMach,
                         1.0, 0.0, null, 60, -1.0, 0.0, 1.0, 0, null);
-                    _verdict = DesignVerdict.Of(_edit, vp, _report);
+                    _verdict = DesignVerdict.Of(_edit, vp, _report, _preview != null ? _preview.Thrust : double.NaN);
                 }
                 else _verdict = null;
             }
