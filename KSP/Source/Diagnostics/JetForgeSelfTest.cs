@@ -41,6 +41,15 @@ namespace JetForge.Diagnostics
             StartCoroutine(Run());
         }
 
+        /// <summary>
+        /// 分段标题。日志四百多行没有小标题时，想找一段只能从头翻——加标题比把每行都润色一遍更值。
+        /// </summary>
+        void Section(string title)
+        {
+            Log("");
+            Log("—— " + title + " ——");
+        }
+
         void Log(string s)
         {
             Debug.Log("[JetForge.SelfTest] " + s);
@@ -226,6 +235,7 @@ namespace JetForge.Diagnostics
             {
                 Mesh merged = JetForgeMeshBuilder.Build(design);
                 var pieces = JetForgeMeshBuilder.BuildComponents(design);
+                Section("外形：网格、贴图、材质");
                 Log(string.Format("外形：合并网格 {0} 顶点 / {1} 三角（包围盒 {2:F2}×{3:F2}×{4:F2} m），分部件 {5} 个",
                     merged != null ? merged.vertexCount : 0,
                     merged != null ? merged.triangles.Length / 3 : 0,
@@ -2103,6 +2113,7 @@ namespace JetForge.Diagnostics
 
                 // 参数空间体检：和第 19 段同一条 LCG、同样的值域。
                 // 只数四件事：崩没崩、有没有荒唐数、不成立有没有理由、负推力判据拦下几个。
+                Section("边界：随机撒 240 组极端参数，看会不会出荒唐数");
                 {
                     uint seed = 20261114u;
                     int okN = 0, errN = 0, badN = 0, negN = 0;
@@ -2333,6 +2344,7 @@ namespace JetForge.Diagnostics
             try
             {
                 IList<PresetInfo> all = Presets.All;
+                Section("预设机型：每一台算什么数，和真机手册差多少");
                 Log(string.Format("真机预设：{0} 台，点一下换整套参数（几何照手册抄，psi 拟合到真机 OPR）", all.Count));
                 for (int i = 0; i < all.Count; i++)
                 {
@@ -3154,6 +3166,7 @@ namespace JetForge.Diagnostics
             catch (Exception e) { Log("  加速律异常: " + e.Message); }
 
             // ---- 进气道：从"函数"变成"零件" ----
+            Section("进气道：型式、恢复、限流、原版件兼容");
             try
             {
                 EngineDesignData id = new EngineDesignData();
