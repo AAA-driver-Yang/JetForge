@@ -121,7 +121,7 @@ namespace JetForge.Core
         {
             IntakeSpec sp = SpecOf(areaKps, scale, mouthDiameter);
             double face = faceDiameter > 0.0 ? faceDiameter : Math.Max(sp.CaptureDiameter * DefaultThroatRatio, 0.05);
-            return new IntakeUnit(sp, face, string.IsNullOrEmpty(name) ? "原版进气道" : name,
+            return new IntakeUnit(sp, face, string.IsNullOrEmpty(name) ? Loc.T("原版进气道", "Stock intake") : name,
                                   machLimit > 0.0 ? machLimit : 0.0, 0.0, supply, supplyStamp);
         }
 
@@ -180,11 +180,11 @@ namespace JetForge.Core
         public static string Describe(double areaKps, double scale, double mouthDiameter, string supplyStamp)
         {
             double capA = PhysicalCaptureArea(areaKps, scale, mouthDiameter);
-            if (capA <= 0.0) return "原版进气道：面积非法";
-            string how = mouthDiameter > MinMouthDiameter ? "量外形" : string.Format("按 cfg×{0:F0}", KspAreaToPhysical);
-            return string.Format("原版进气道：cfg area {0:F4} × 缩放 {1:F2}｜{2} → 捕获 Ø{3:F3} m（{4:F3} m²）｜喉道比 {5:F2}｜{6}",
+            if (capA <= 0.0) return Loc.T("原版进气道：面积非法", "Stock intake: illegal area");
+            string how = mouthDiameter > MinMouthDiameter ? Loc.T("量外形", "measured from the mesh") : string.Format(Loc.T("按 cfg×{0:F0}", "stock cfg x {0:F0}"), KspAreaToPhysical);
+            return string.Format(Loc.T("原版进气道：cfg area {0:F4} × 缩放 {1:F2}｜{2} → 捕获 Ø{3:F3} m（{4:F3} m²）｜喉道比 {5:F2}｜{6}", "Stock intake: cfg area {0:F4} x scale {1:F2} | {2} -> capture D{3:F3} m ({4:F3} m2) | throat ratio {5:F2} | {6}"),
                 areaKps, scale <= 1e-6 ? 1.0 : scale, how, CaptureDiameterOf(areaKps, scale, mouthDiameter), capA,
-                DefaultThroatRatio, string.IsNullOrEmpty(supplyStamp) ? "性能曲线：恒 1.0" : "性能曲线：按 cfg machCurve");
+                DefaultThroatRatio, string.IsNullOrEmpty(supplyStamp) ? Loc.T("性能曲线：恒 1.0", "curve: constant 1.0") : Loc.T("性能曲线：按 cfg machCurve", "curve: per the stock machCurve"));
         }
     }
 }

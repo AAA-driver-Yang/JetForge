@@ -74,11 +74,11 @@ namespace JetForge.Core
             if (d.Intake == null) return;
             IntakeSpec sp = d.Intake.Resolved();
             if (sp.ThroatRatio < 0.35 || sp.ThroatRatio > 1.20)
-                errors.Add(string.Format("进气道喉道比 {0:F2} 超出可行范围 0.35~1.20", sp.ThroatRatio));
+                errors.Add(string.Format(Loc.T("进气道喉道比 {0:F2} 超出可行范围 0.35~1.20", "Intake throat ratio {0:F2} is outside the feasible 0.35-1.20"), sp.ThroatRatio));
             if (sp.BleedFrac < 0.0 || sp.BleedFrac > 0.25)
-                errors.Add(string.Format("进气道抽气比例 {0:P0} 超出 0~25%", sp.BleedFrac));
+                errors.Add(string.Format(Loc.T("进气道抽气比例 {0:P0} 超出 0~25%", "Intake bleed fraction {0:P0} is outside 0-25%"), sp.BleedFrac));
             if (sp.DuctBendDeg < 0.0 || sp.DuctBendDeg > 60.0)
-                errors.Add(string.Format("进气道管道弯曲 {0:F0}° 超出 0~60°", sp.DuctBendDeg));
+                errors.Add(string.Format(Loc.T("进气道管道弯曲 {0:F0}° 超出 0~60°", "Intake duct bend {0:F0} deg is outside 0-60 deg"), sp.DuctBendDeg));
         }
     }
 
@@ -262,8 +262,8 @@ namespace JetForge.Core
 
         public override void Validate(EngineDesignData d, List<string> errors)
         {
-            if (_spec.Stages < 0) errors.Add(_name + " 级数为负");
-            if (_spec.Stages > 20) errors.Add(_name + " 级数超过 20（不是发动机，是一台风机）");
+            if (_spec.Stages < 0) errors.Add(_name + Loc.T(" 级数为负", " has a negative stage count"));
+            if (_spec.Stages > 20) errors.Add(_name + Loc.T(" 级数超过 20（不是发动机，是一台风机）", " has more than 20 stages (that is a fan, not an engine)"));
         }
     }
 
@@ -300,7 +300,7 @@ namespace JetForge.Core
             // 进口本来就是 0 流量（关车、风车）时核心流量当然是 0——那不是错，
             // 以前这里一律判失败，于是停车状态的求解会被标成"设计有问题"。
             if (inlet.MassFlow > 0.0 && mdotCore <= 0.0)
-                return ComponentResult.Failed("CORE_FLOW_ZERO", "核心机流量为零：检查风扇轮毂比 / 涵道比");
+                return ComponentResult.Failed("CORE_FLOW_ZERO", Loc.T("核心机流量为零：检查风扇轮毂比 / 涵道比", "Core flow is zero: check the fan hub/tip ratio and the bypass ratio"));
             return r;
         }
     }
@@ -327,7 +327,7 @@ namespace JetForge.Core
             double pt4 = inlet.TotalPressure * bp.Sigma;
             double t4 = Math.Min(d.Burner.ExitTemp, tech.T4Limit);
             if (d.Burner.ExitTemp > tech.T4Limit)
-                r.Warn(string.Format("设定 T4={0:F0} K 超过技术上限 {1:F0} K，已按上限",
+                r.Warn(string.Format(Loc.T("设定 T4={0:F0} K 超过技术上限 {1:F0} K，已按上限", "Requested T4={0:F0} K is above the {1:F0} K technology limit, clamped to the limit"),
                     d.Burner.ExitTemp, tech.T4Limit));
 
             r.Put("sigma", bp.Sigma);
@@ -338,7 +338,7 @@ namespace JetForge.Core
             if (t4 <= inlet.TotalTemperature)
             {
                 ComponentResult bad = ComponentResult.Failed("T4_BELOW_COMPRESSOR",
-                    string.Format("T4={0:F0}K 不高于压气机出口 {1:F0}K：无法加热", t4, inlet.TotalTemperature));
+                    string.Format(Loc.T("T4={0:F0}K 不高于压气机出口 {1:F0}K：无法加热", "T4={0:F0} K is not above the compressor exit {1:F0} K: nothing to heat"), t4, inlet.TotalTemperature));
                 foreach (string w in r.Warnings) bad.Warn(w);
                 bad.Put("t4", t4);
                 bad.Put("far", 0.0);
@@ -355,7 +355,7 @@ namespace JetForge.Core
             if (den <= 0.0)
             {
                 ComponentResult bad = ComponentResult.Failed("BURNER_ENERGY",
-                    "燃烧室温升过高，能量不守恒（检查 T4 与 LHV 模型）");
+                    Loc.T("燃烧室温升过高，能量不守恒（检查 T4 与 LHV 模型）", "Burner temperature rise is too high and the energy does not balance (check T4 and the LHV model)"));
                 foreach (string w in r.Warnings) bad.Warn(w);
                 bad.Put("t4", t4);
                 bad.Put("far", 0.0);
@@ -366,7 +366,7 @@ namespace JetForge.Core
 
             double far = cp3 * dT / den;
             if (far > 0.08)
-                r.Warn(string.Format("油气比 f={0:F3} 偏高（典型上限 ~0.068），燃烧室可能熄火", far));
+                r.Warn(string.Format(Loc.T("油气比 f={0:F3} 偏高（典型上限 ~0.068），燃烧室可能熄火", "Fuel/air ratio f={0:F3} is high (typical ceiling ~0.068); the burner may blow out"), far));
 
             double fuel = inlet.MassFlow * far;
             GasState o = GasState.FromTotal(Stations.BurnerExit, pt4, t4, inlet.MassFlow + fuel,
@@ -383,8 +383,8 @@ namespace JetForge.Core
 
         public override void Validate(EngineDesignData d, List<string> errors)
         {
-            if (d.Burner.ExitTemp <= 0.0) errors.Add("燃烧室出口温度未设定（必须 > 0）");
-            if (d.Burner.Length <= 0.0) errors.Add("燃烧室长度必须为正");
+            if (d.Burner.ExitTemp <= 0.0) errors.Add(Loc.T("燃烧室出口温度未设定（必须 > 0）", "Burner exit temperature is not set (must be > 0)"));
+            if (d.Burner.Length <= 0.0) errors.Add(Loc.T("燃烧室长度必须为正", "Burner length must be positive"));
         }
     }
 
@@ -450,7 +450,7 @@ namespace JetForge.Core
                 // 把"为什么只能这么多"写清楚：不是叶尖速度不够，是单级压比顶到天花板了。
                 r.Put("pr_bound", 1.0);
                 r.Warn(string.Format(Loc.T(
-                    "{0} 的单级落压比顶到 {1:F2} 的极限：这一级的功被压比卡住，不是叶尖速度不够",
+                    Loc.T("{0} 的单级落压比顶到 {1:F2} 的极限：这一级的功被压比卡住，不是叶尖速度不够", "{0} is at the {1:F2} per-stage pressure limit: this stage is capped by pressure ratio, not by tip speed"),
                     "{0} is at the {1:F2} per-stage pressure limit: this stage is capped by pressure ratio, not by tip speed"),
                     _name, tech.TurbStagePrMax));
             }
@@ -476,10 +476,10 @@ namespace JetForge.Core
             if (piT > piMax)
             {
                 r.Fail(string.Format(
-                    "{0} 落压比 {1:F2} 超过 {2} 级的极限 {3:F2}", _name, piT, _spec.Stages, piMax));
+                    Loc.T("{0} 落压比 {1:F2} 超过 {2} 级的极限 {3:F2}", "{0} pressure ratio {1:F2} exceeds the {2}-stage limit {3:F2}"), _name, piT, _spec.Stages, piMax));
             }
             if (tNext < 0.4 * tCur)
-                r.Warn(string.Format("{0} 温降过大（{1:F0}→{2:F0}K），涡轮可能超负荷", _name, tCur, tNext));
+                r.Warn(string.Format(Loc.T("{0} 温降过大（{1:F0}→{2:F0}K），涡轮可能超负荷", "{0} temperature drop is too large ({1:F0} to {2:F0} K); the turbine may be overloaded"), _name, tCur, tNext));
 
             GasState o = GasState.FromTotal(_outStation, pCur / Math.Max(piT, 1e-9), tNext,
                                             inlet.MassFlow, inlet.Role, inlet.FuelAirRatio);
@@ -495,7 +495,7 @@ namespace JetForge.Core
         public override void Validate(EngineDesignData d, List<string> errors)
         {
             if (_spec.Stages > 0 && _spec.Shaft < 1)
-                errors.Add(_name + " 没有挂在任何轴上");
+                errors.Add(_name + Loc.T(" 没有挂在任何轴上", " is not mounted on any shaft"));
         }
     }
 

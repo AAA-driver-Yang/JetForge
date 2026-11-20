@@ -160,7 +160,7 @@ namespace JetForge.Core
                 IntakeUnit u = units[i];
                 IntakeUnit copy = new IntakeUnit(u.Spec != null ? u.Spec.Clone() : new IntakeSpec(),
                                                 u.FaceDiameter,
-                                                string.IsNullOrEmpty(u.Name) ? string.Format("进气道 {0}", i + 1) : u.Name,
+                                                string.IsNullOrEmpty(u.Name) ? string.Format(Loc.T("进气道 {0}", "Intake {0}"), i + 1) : u.Name,
                                                 u.MaxMach, u.Length, u.Supply, u.SupplyStamp);
                 ins._units.Add(copy);
                 ins._names.Add(copy.Name);
@@ -220,7 +220,7 @@ namespace JetForge.Core
                 // 原版进气道自带马赫上限：过了这个数它原本就不进气了，我们不替它硬撑。
                 if (u.MaxMach > 0.0 && !StockIntakeBridge.SuppliesAt(u.MaxMach, mach))
                 {
-                    Warnings.Add(string.Format("{0}：M{1:F2} 超过它的马赫上限 M{2:F2}，这件不供气",
+                    Warnings.Add(string.Format(Loc.T("{0}：M{1:F2} 超过它的马赫上限 M{2:F2}，这件不供气", "{0}: M{1:F2} is above its M{2:F2} limit, so this intake supplies nothing"),
                         u.Name, mach, u.MaxMach));
                     continue;
                 }
@@ -230,7 +230,7 @@ namespace JetForge.Core
                 double supply = u.SupplyAt(mach);
                 if (supply <= 1e-6)
                 {
-                    Warnings.Add(string.Format("{0}：M{1:F2} 上它的性能曲线归零（原版 cfg 里就这么写的），这件不供气",
+                    Warnings.Add(string.Format(Loc.T("{0}：M{1:F2} 上它的性能曲线归零（原版 cfg 里就这么写的），这件不供气", "{0}: its curve is zero at M{1:F2} (that is what the stock cfg says), so this intake supplies nothing"),
                         u.Name, mach));
                     continue;
                 }
@@ -278,7 +278,7 @@ namespace JetForge.Core
                 Spilling |= s.Spilling;
                 Started &= s.Started;
 
-                // 只搬各件自己的告警，前面缀上是谁在报——"喉道壅塞"落在哪一件上是两回事。
+                // 只搬各件自己的告警，前面缀上是谁在报——Loc.T("喉道壅塞", "throat choked")落在哪一件上是两回事。
                 for (int k = 0; k < s.Warnings.Count; k++)
                     Warnings.Add(string.Format("{0}：{1}", u.Name, s.Warnings[k]));
             }
@@ -293,7 +293,7 @@ namespace JetForge.Core
             }
 
             Valid = ThroatArea > 1e-9 && CaptureArea > 1e-9 && FaceArea > 1e-9 && wsum > 1e-9;
-            if (!Valid) Warnings.Add("装上的进气道一件都没解出流量（面积非法或高度/马赫超范围）");
+            if (!Valid) Warnings.Add(Loc.T("装上的进气道一件都没解出流量（面积非法或高度/马赫超范围）", "None of the fitted intakes produced any flow (bad areas, or altitude/Mach out of range)"));
             else
             {
                 // ---- 把"N 件进气道"合成"一台发动机真正吃到的流量" ----
@@ -320,7 +320,7 @@ namespace JetForge.Core
                     InletDrag = SpillageMassFlow * v;
                     if (CapturedMassFlow < before * 0.99999)
                     {
-                        Warnings.Add(string.Format("多件进气道：这几件合起来能吞 {0:F2} kg/s，发动机只要 {1:F2} kg/s，多出来的 {2:F2} 溢流掉（溢流阻力已计入）",
+                        Warnings.Add(string.Format(Loc.T("多件进气道：这几件合起来能吞 {0:F2} kg/s，发动机只要 {1:F2} kg/s，多出来的 {2:F2} 溢流掉（溢流阻力已计入）", "Several intakes: together they swallow {0:F2} kg/s but the engine needs only {1:F2} kg/s; the extra {2:F2} is spilled (spill drag is included)"),
                             before, CapturedMassFlow, before - CapturedMassFlow));
                     }
                 }
@@ -408,10 +408,10 @@ namespace JetForge.Core
 
         public string Describe()
         {
-            if (!Present) return "接在自己的进气道上（没装独立进气道零件）";
-            return string.Format("接 {0} 件独立进气道：捕获 {1:F3} m²｜喉道 {2:F3} m²｜可用 {3:F1} kg/s｜总压恢复 {4:F3}｜畸变 {5:F3}｜{6}",
+            if (!Present) return Loc.T("接在自己的进气道上（没装独立进气道零件）", "On its own intake (no separate intake part fitted)");
+            return string.Format(Loc.T("接 {0} 件独立进气道：捕获 {1:F3} m²｜喉道 {2:F3} m²｜可用 {3:F1} kg/s｜总压恢复 {4:F3}｜畸变 {5:F3}｜{6}", "Fed by {0} intake part(s): capture {1:F3} m2 | throat {2:F3} m2 | available {3:F1} kg/s | recovery {4:F3} | distortion {5:F3} | {6}"),
                 Count, CaptureArea, ThroatArea, AvailableMassFlow, Tpr, Distortion,
-                ThroatChoked ? "喉道壅塞" : (Spilling ? "有溢流" : "正常"));
+                ThroatChoked ? Loc.T("喉道壅塞", "throat choked") : (Spilling ? Loc.T("有溢流", "spilling") : Loc.T("正常", "nominal")));
         }
     }
 }

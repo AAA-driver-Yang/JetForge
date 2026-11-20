@@ -1,6 +1,5 @@
 {
  "files": {
-  "KSP/Source/Core/Arch/Components.cs": 15,
   "KSP/Source/Core/Arch/CompressorChart.cs": 7,
   "KSP/Source/Core/Arch/DuctLoss.cs": 1,
   "KSP/Source/Core/Arch/EngineComponent.cs": 2,
@@ -19,9 +18,7 @@
   "KSP/Source/Core/EngineGeometry.cs": 6,
   "KSP/Source/Core/FanMap.cs": 1,
   "KSP/Source/Core/Intake/IntakeGeometry.cs": 18,
-  "KSP/Source/Core/Intake/IntakeInstall.cs": 10,
   "KSP/Source/Core/Intake/IntakeProfile.cs": 14,
-  "KSP/Source/Core/Intake/StockIntakeBridge.cs": 7,
   "KSP/Source/Core/Loc.cs": 8,
   "KSP/Source/Core/LocKsp.cs": 1,
   "KSP/Source/Core/NozzleVisual.cs": 1,
@@ -58,5 +55,5 @@
   "KSP/Source/UI/JetForgeDesignerWindow.cs": 6,
   "KSP/Source/UI/JetForgeHeatmapWindow.cs": 4
  },
- "total": 519
+ "total": 487
 }
