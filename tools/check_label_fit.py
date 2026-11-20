@@ -39,6 +39,44 @@ def key_of(zh, en):
     return zh + " ||| " + en
 
 
+def containers(lines):
+    """父容器宽度：`GUILayout.BeginVertical(GUILayout.Width(112f))` 之后、
+    对应 `End*` 之前的控件都被这个宽度框住，哪怕自己那行没写 Width。
+
+    为什么要这一层：`SectionWindow.Field()` 就是 `BeginVertical(Width(112f))` +
+    `GUILayout.Label(key)`，标签自己那行没有 Width，逐行扫永远看不见它（§245 之后补）。
+    """
+    out = []
+    begin = re.compile(r"GUILayout\.Begin(Horizontal|Vertical|Area|ScrollView)\s*\(")
+    end = re.compile(r"GUILayout\.End(Horizontal|Vertical|Area|ScrollView)\s*\(")
+    stack = []
+    for i, line in enumerate(lines, 1):
+        if end.search(line) and stack:
+            stack.pop()
+            continue
+        m = begin.search(line)
+        if m:
+            w = WIDTH.search(line)
+            stack.append(float(w.group(1)) if w else None)
+            continue
+        if not stack:
+            continue
+        width = None
+        for w in reversed(stack):
+            if w is not None:
+                width = w
+                break
+        if width is None:
+            continue
+        if WIDTH.search(line):
+            continue  # 自己指定了宽度，交给逐行那段
+        if "GUILayout." not in line and "GUILayout.Label(" not in line:
+            continue
+        for pair in PAIR.finditer(line):
+            out.append((i, width, pair.group(1), pair.group(2)))
+    return out
+
+
 def scan():
     """返回 [(key, 说明)]，同 key 只留一条（不同宽度取最紧的那个）。"""
     seen = {}
@@ -65,6 +103,14 @@ def scan():
                     note = "%s:%d 宽 %.0f px，英文约 %.0f px" % (rel, i, width, need)
                     if k not in seen or need / width > seen[k][0]:
                         seen[k] = (need / width, note)
+            for i, width, zh, en in containers(lines):
+                need = est_px(en)
+                if need <= width * PADDING:
+                    continue
+                k = key_of(zh, en)
+                note = "%s:%d 父容器宽 %.0f px，英文约 %.0f px" % (rel, i, width, need)
+                if k not in seen or need / width > seen[k][0]:
+                    seen[k] = (need / width, note)
             for helper, width in helpers(lines):
                 for i, line in enumerate(lines, 1):
                     for pair, need in helper_calls(line, helper):
