@@ -64,50 +64,50 @@ namespace JetForge.Core
             List<FieldSpec> o = new List<FieldSpec>();
 
             // ---- 整机 ----
-            o.Add(N("ShaftCount", Loc.T("整机", "Whole engine"), Loc.T("轴数", "Shafts"), 1, 3, 1, "", "1 单轴 / 2 双轴 / 3 三轴。多一根轴就多一组涡轮-压气机配对"));
-            o.Add(N("DesignMach", Loc.T("整机", "Whole engine"), Loc.T("设计马赫", "Design Mach"), 0.0, 3.0, 0.01, "Ma", "设计点飞行马赫。它只通过冲压总压/总温进循环，不当迎面马赫用"));
-            o.Add(N("DesignAlt", Loc.T("整机", "Whole engine"), Loc.T("设计高度", "Design altitude"), 0.0, 25000.0, 100.0, "m", "设计点高度，决定环境压力温度"));
-            o.Add(N("OverrideBpr", Loc.T("整机", "Whole engine"), Loc.T("涵道比覆盖", "Bypass ratio override"), 0.0, 12.0, 0.05, "", "0 = 由几何反推；大于 0 时按这个数算"));
-            o.Add(C("Kind", Loc.T("整机", "Whole engine"), Loc.T("发动机类型", "Engine type"), new[] { "Turbojet", "Turbofan" }, "涡喷或涡扇。改这个会连带改涵道比的有效值"));
-            o.Add(C("Nozzle", Loc.T("整机", "Whole engine"), Loc.T("喷管型式", "Nozzle type"), new[] { "Converging", "ConvergingDiverging", "Variable" }, "收敛 / 收扩 / 可变。收扩只在落压比够高时才划算"));
-            o.Add(N("SoundGain", Loc.T("整机", "Whole engine"), Loc.T("音量倍率", "Volume scale"), 0.0, 2.0, 0.05, "×", "只影响声音，不碰物理量"));
-            o.Add(T("ThrustVectoring", Loc.T("整机", "Whole engine"), Loc.T("矢量喷口", "Thrust vectoring"), "喷口能跟着飞控偏转。只把推力换个方向，不增加大小；收敛喷管没有可动段"));
-            o.Add(N("GimbalMaxDeg", Loc.T("整机", "Whole engine"), Loc.T("最大偏转角", "Max deflection"), 0.0, 25.0, 1.0, "°", "真机 15~20°。偏 15° 时轴向推力少 3.4%、侧向多 26%"));
+            o.Add(N("ShaftCount", Loc.T("整机", "Whole engine"), Loc.T("轴数", "Shafts"), 1, 3, 1, "", Loc.T("1 单轴 / 2 双轴 / 3 三轴。多一根轴就多一组涡轮-压气机配对", "1 single spool / 2 twin / 3 triple. Each extra shaft pairs another turbine with a compressor.")));
+            o.Add(N("DesignMach", Loc.T("整机", "Whole engine"), Loc.T("设计马赫", "Design Mach"), 0.0, 3.0, 0.01, "Ma", Loc.T("设计点飞行马赫。它只通过冲压总压/总温进循环，不当迎面马赫用", "Flight Mach at the design point. It only enters the cycle through ram total pressure/temperature; it is not the face Mach.")));
+            o.Add(N("DesignAlt", Loc.T("整机", "Whole engine"), Loc.T("设计高度", "Design altitude"), 0.0, 25000.0, 100.0, "m", Loc.T("设计点高度，决定环境压力温度", "Design-point altitude. Sets ambient pressure and temperature.")));
+            o.Add(N("OverrideBpr", Loc.T("整机", "Whole engine"), Loc.T("涵道比覆盖", "Bypass ratio override"), 0.0, 12.0, 0.05, "", Loc.T("0 = 由几何反推；大于 0 时按这个数算", "0 = derive from geometry; above 0 = use this number as-is.")));
+            o.Add(C("Kind", Loc.T("整机", "Whole engine"), Loc.T("发动机类型", "Engine type"), new[] { "Turbojet", "Turbofan" }, Loc.T("涡喷或涡扇。改这个会连带改涵道比的有效值", "Turbojet or turbofan. Changing this also changes the effective bypass ratio.")));
+            o.Add(C("Nozzle", Loc.T("整机", "Whole engine"), Loc.T("喷管型式", "Nozzle type"), new[] { "Converging", "ConvergingDiverging", "Variable" }, Loc.T("收敛 / 收扩 / 可变。收扩只在落压比够高时才划算", "Converging / converging-diverging / variable. A C-D nozzle only pays off when the pressure ratio is high enough.")));
+            o.Add(N("SoundGain", Loc.T("整机", "Whole engine"), Loc.T("音量倍率", "Volume scale"), 0.0, 2.0, 0.05, "×", Loc.T("只影响声音，不碰物理量", "Affects sound only; no physics.")));
+            o.Add(T("ThrustVectoring", Loc.T("整机", "Whole engine"), Loc.T("矢量喷口", "Thrust vectoring"), Loc.T("喷口能跟着飞控偏转。只把推力换个方向，不增加大小；收敛喷管没有可动段", "The nozzle can follow flight controls. It turns thrust, it does not add any; a converging nozzle has no moving section.")));
+            o.Add(N("GimbalMaxDeg", Loc.T("整机", "Whole engine"), Loc.T("最大偏转角", "Max deflection"), 0.0, 25.0, 1.0, "°", Loc.T("真机 15~20°。偏 15° 时轴向推力少 3.4%、侧向多 26%", "Real engines use 15-20 deg. At 15 deg you get 3.4% less axial and 26% more lateral thrust.")));
             o.Add(N("PetalCount", Loc.T("整机", "Whole engine"), Loc.T("花瓣数", "Petals"), 0.0, 32.0, 2.0, "片",
-                "0 = 自动 16 片（奇数会取偶）。真机 12~24 片：片少缝大漏气，片多每片太薄刚不住压差。只改外形与作动系统，喉道面积是气动的账，不随它动"));
+                Loc.T("0 = 自动 16 片（奇数会取偶）。真机 12~24 片：片少缝大漏气，片多每片太薄刚不住压差。只改外形与作动系统，喉道面积是气动的账，不随它动", "0 = 16 petals automatically (odd counts rounded to even). Real engines run 12-24: fewer petals leak through wider gaps, more petals are each too thin to hold the pressure difference. Shape and actuation only - throat area is the gas path's business.")));
             o.Add(N("PetalLengthFrac", Loc.T("整机", "Whole engine"), Loc.T("花瓣长度", "Petal length"), 0.6, 1.8, 0.05, "×",
-                "1.0 = 0.48×出口半径。叶片拉长能把同一喉道撑出更大的出口，代价是重量、根部弯矩与颤振风险"));
-            o.Add(T("VectorPitch", Loc.T("整机", "Whole engine"), Loc.T("矢量·俯仰", "Vector · pitch"), "俯仰跟着飞控偏。抖就把这一轴关掉，喷口只做偏航"));
-            o.Add(T("VectorYaw", Loc.T("整机", "Whole engine"), Loc.T("矢量·偏航", "Vector · yaw"), "偏航跟着飞控偏。SAS 在这一轴上最吵，玩家报的抖动出在这里；有死区与限速率，实在不行就关掉"));
-            o.Add(T("VectorRoll", Loc.T("整机", "Whole engine"), Loc.T("矢量·滚转", "Vector · roll"), "绕推力轴滚。只有喷口不在质心中轴线上时才真滚得动（力臂不为零），装在轴线上的单发按了没反应"));
+                Loc.T("1.0 = 0.48×出口半径。叶片拉长能把同一喉道撑出更大的出口，代价是重量、根部弯矩与颤振风险", "1.0 = 0.48x the exit radius. Longer petals give a larger exit for the same throat, paid for in weight, root bending and flutter risk.")));
+            o.Add(T("VectorPitch", Loc.T("整机", "Whole engine"), Loc.T("矢量·俯仰", "Vector · pitch"), Loc.T("俯仰跟着飞控偏。抖就把这一轴关掉，喷口只做偏航", "Pitch follows flight controls. Turn this axis off if it shakes; the nozzle then only yaws.")));
+            o.Add(T("VectorYaw", Loc.T("整机", "Whole engine"), Loc.T("矢量·偏航", "Vector · yaw"), Loc.T("偏航跟着飞控偏。SAS 在这一轴上最吵，玩家报的抖动出在这里；有死区与限速率，实在不行就关掉", "Yaw follows flight controls. SAS is noisiest on this axis, which is where the reported shaking comes from; there is a deadband and a rate limit, and turning it off always works.")));
+            o.Add(T("VectorRoll", Loc.T("整机", "Whole engine"), Loc.T("矢量·滚转", "Vector · roll"), Loc.T("绕推力轴滚。只有喷口不在质心中轴线上时才真滚得动（力臂不为零），装在轴线上的单发按了没反应", "Roll about the thrust axis. It only does something when the nozzle is off the mass-centre axis (non-zero moment arm); a single engine on the centreline will not respond.")));
             o.Add(C("Control", Loc.T("整机", "Whole engine"), Loc.T("控制系统", "Control system"), new[] { "无控", "机械液压", "全权限数字" },
-                "按年代解锁：1940s 只有无控，1960~70s 是液压，1990s 之后才有数字。油门在有控的机器上是「要多少推力」，在无控的机器上是「烧多少油」"));
+                Loc.T("按年代解锁：1940s 只有无控，1960~70s 是液压，1990s 之后才有数字。油门在有控的机器上是「要多少推力」，在无控的机器上是「烧多少油」", "Unlocked by era: 1940s uncontrolled only, 1960-70s hydro-mechanical, digital from the 1990s. On a controlled engine the throttle means 'how much thrust'; on an uncontrolled one it means 'how much fuel'.")));
             o.Add(C("Detail", Loc.T("整机", "Whole engine"), Loc.T("细节等级", "Detail level"), new[] { "低", "中", "高" },
-                "叶片排、静子、法兰、附件加多少。不参与气动，只影响三角数与观感；高档一台一万多三角，同一台机器摆二十个就要算这笔账"));
+                Loc.T("叶片排、静子、法兰、附件加多少。不参与气动，只影响三角数与观感；高档一台一万多三角，同一台机器摆二十个就要算这笔账", "How much blading, stators, flanges and accessories to add. Not part of the gas path; it only costs triangles and looks. A high-detail engine is over ten thousand triangles, so twenty of them is a real bill.")));
 
             // ---- 外形 ----
-            o.Add(N("InletDiameter", Loc.T("外形", "External"), Loc.T("进气口径", "Inlet diameter"), 0.2, 2.5, 0.01, "m", "没有风扇时用它算喉道面积"));
-            o.Add(N("CoreInletDiameter", Loc.T("外形", "External"), Loc.T("核心机进气口径", "Core inlet diameter"), 0.0, 1.5, 0.01, "m", "0 = 按核心机直径推。它只影响外形，不碰性能"));
+            o.Add(N("InletDiameter", Loc.T("外形", "External"), Loc.T("进气口径", "Inlet diameter"), 0.2, 2.5, 0.01, "m", Loc.T("没有风扇时用它算喉道面积", "Used for throat area when there is no fan.")));
+            o.Add(N("CoreInletDiameter", Loc.T("外形", "External"), Loc.T("核心机进气口径", "Core inlet diameter"), 0.0, 1.5, 0.01, "m", Loc.T("0 = 按核心机直径推。它只影响外形，不碰性能", "0 = derived from the core diameter. Affects shape only, not performance.")));
             o.Add(N("NacelleDiameter", Loc.T("外形", "External"), Loc.T("短舱直径", "Nacelle diameter"), 0.0, 4.0, 0.01, "m",
-                "0 = 按风扇直径。改成真机图纸的数值能让长径比对得上（JF-1 曾经 6.84 vs 真机 5.35）"));
+                Loc.T("0 = 按风扇直径。改成真机图纸的数值能让长径比对得上（JF-1 曾经 6.84 vs 真机 5.35）", "0 = fan diameter. Matching a real drawing gets the length-to-diameter ratio right (JF-1 was 6.84 against a real 5.35).")));
             // 整机长度**不是一个可设的项**：它由风扇/压气机级数、涡轮级数、燃烧室长度、
             // 加力段一起算出来（Core/Arch/EngineLength.cs）。这里只留一个逃生开关，不摆滑杆——
             // 摆出来就会有人去拧它，然后疑惑"为什么把级数改了推力没变"。
             o.Add(T("LengthAuto", Loc.T("外形", "External"), Loc.T("长度按部件自动算", "Length from parts"),
                 "缺省开。关掉之后长度改用存档里的手填值（Length）：那是给"
                 + "「真机多长我清楚」的老手留的口子。一般别关——手填的数字跟部件对不上，"
-                + "就会出现凭空多出来的管道，推力莫名其妙地掉一截"));
+                + Loc.T("就会出现凭空多出来的管道，推力莫名其妙地掉一截", "Off means you supply the length by hand; a wrong value leaves phantom ducting and quietly costs thrust.")));
             o.Add(T("ForceOwnBaseSound", Loc.T("外形", "External"), Loc.T("强制自带基础声", "Force own base sound"),
-                "RSE 在场时默认把基础声让给 RSE；打开它则两边都响（调试用，正常别开）"));
-            o.Add(T("DesignName", Loc.T("整机", "Whole engine"), Loc.T("备注名", "Label"), "只是名字，出现在存档与预设列表里"));
+                Loc.T("RSE 在场时默认把基础声让给 RSE；打开它则两边都响（调试用，正常别开）", "With RSE present the base sound is normally handed over to it. Turn this on and both play (debug only; normally leave it off).")));
+            o.Add(T("DesignName", Loc.T("整机", "Whole engine"), Loc.T("备注名", "Label"), Loc.T("只是名字，出现在存档与预设列表里", "A name only; it shows up in saves and the preset list.")));
 
             // ---- 结构强度 ----
             o.Add(T("GDamage", Loc.T("结构", "Structure"), Loc.T("过载损伤", "G damage"),
                 "关掉之后机动过载不再累积轴承应变（喘振/超温/超速照样会弄坏机器）。"
-                + "缺省开——真机的转子确实怕持续高 g"));
+                + Loc.T("缺省开——真机的转子确实怕持续高 g", "On by default - real rotors really do dislike sustained high g.")));
             o.Add(N("GReinforce", Loc.T("结构", "Structure"), Loc.T("加强系统", "Reinforcement"), 0.0, 1.0, 0.05, "",
                 "0 = 没有，1 = 满配。过载耐受 ×(1+r)，代价是结构重量 +12%×r："
-                + "想拿高 g 机动就得付重量，想轻就得老实飞"));
+                + Loc.T("想拿高 g 机动就得付重量，想轻就得老实飞", "High-g manoeuvres cost weight; staying light means flying gently.")));
 
             // ---- 进气道：不给选项 ----
             //
@@ -118,55 +118,55 @@ namespace JetForge.Core
             // 那是"一件进气道都没装"时的兜底口径，只是不再暴露给玩家调。
 
             // ---- 风扇 ----
-            o.Add(N("Fan.Diameter", Loc.T("风扇", "Fan"), Loc.T("直径", "Diameter"), 0.2, 3.0, 0.01, "m", "决定喉道面积与外形，也决定叶尖线速度"));
-            o.Add(N("Fan.Stages", Loc.T("风扇", "Fan"), Loc.T("级数", "Stages"), 0, 3, 1, "", "0 = 涡喷（没有风扇）"));
-            o.Add(N("Fan.HubTipRatio", Loc.T("风扇", "Fan"), Loc.T("轮毂比", "Hub/tip ratio"), 0.2, 0.75, 0.01, "", "轮毂半径/叶尖半径。太小叶片根部装不下，太大气流通道窄"));
-            o.Add(N("Fan.PressureRatio", Loc.T("风扇", "Fan"), Loc.T("压比", "Pressure ratio"), 0.0, 3.0, 0.01, "", "0 = 由叶尖速度与载荷系数推"));
-            o.Add(N("Fan.BladeCount", Loc.T("风扇", "Fan"), Loc.T("叶片数", "Blades"), 0, 48, 1, "片", "0 = 按直径自动（r×28，夹 12~38）"));
-            o.Add(N("Fan.Shaft", Loc.T("风扇", "Fan"), Loc.T("所在轴", "Shaft"), 1, 3, 1, "轴", "通常是低压轴（N1）"));
+            o.Add(N("Fan.Diameter", Loc.T("风扇", "Fan"), Loc.T("直径", "Diameter"), 0.2, 3.0, 0.01, "m", Loc.T("决定喉道面积与外形，也决定叶尖线速度", "Sets throat area and shape, and the tip speed.")));
+            o.Add(N("Fan.Stages", Loc.T("风扇", "Fan"), Loc.T("级数", "Stages"), 0, 3, 1, "", Loc.T("0 = 涡喷（没有风扇）", "0 = turbojet (no fan).")));
+            o.Add(N("Fan.HubTipRatio", Loc.T("风扇", "Fan"), Loc.T("轮毂比", "Hub/tip ratio"), 0.2, 0.75, 0.01, "", Loc.T("轮毂半径/叶尖半径。太小叶片根部装不下，太大气流通道窄", "Hub radius over tip radius. Too small and the blade roots do not fit; too large and the annulus is narrow.")));
+            o.Add(N("Fan.PressureRatio", Loc.T("风扇", "Fan"), Loc.T("压比", "Pressure ratio"), 0.0, 3.0, 0.01, "", Loc.T("0 = 由叶尖速度与载荷系数推", "0 = derived from tip speed and loading coefficient.")));
+            o.Add(N("Fan.BladeCount", Loc.T("风扇", "Fan"), Loc.T("叶片数", "Blades"), 0, 48, 1, "片", Loc.T("0 = 按直径自动（r×28，夹 12~38）", "0 = automatic by diameter (r x 28, clamped 12-38).")));
+            o.Add(N("Fan.Shaft", Loc.T("风扇", "Fan"), Loc.T("所在轴", "Shaft"), 1, 3, 1, "轴", Loc.T("通常是低压轴（N1）", "Normally the low-pressure shaft (N1).")));
             o.Add(N("Fan.GearRatio", Loc.T("风扇", "Fan"), Loc.T("减速齿轮比", "Gear ratio"), 1.0, 4.0, 0.05, "",
                 "低压轴转速 / 风扇转速。1 = 直驱；3 左右就是 PW1100G 那类齿轮传动涡扇（GTF）。" +
-                "它让低压涡轮按自己的高转速转、风扇按自己的低叶尖速度转：代价是齿轮箱重量与 1/η 的功率损失"));
+                Loc.T("它让低压涡轮按自己的高转速转、风扇按自己的低叶尖速度转：代价是齿轮箱重量与 1/η 的功率损失", "Lets the LP turbine spin at its own high speed while the fan runs at its own low tip speed, paid for in gearbox weight and 1/eta power loss.")));
             o.Add(N("Fan.GearEta", Loc.T("风扇", "Fan"), Loc.T("齿轮效率", "Gear efficiency"), 0.0, 1.0, 0.001, "",
-                "0 = 按 0.995（单级行星齿轮，真机 0.99~0.997）。齿轮比 = 1 时这一项不参与计算"));
+                Loc.T("0 = 按 0.995（单级行星齿轮，真机 0.99~0.997）。齿轮比 = 1 时这一项不参与计算", "0 = 0.995 (single-stage planetary; real engines 0.99-0.997). With a gear ratio of 1 this term is not used.")));
 
             // ---- 压气机 ----
-            o.Add(N("Lpc.Stages", Loc.T("压气机", "Compressor"), Loc.T("低压级数", "LP stages"), 0, 12, 1, "级", "0 = 没有低压压气机"));
-            o.Add(N("Lpc.TipDiameter", Loc.T("压气机", "Compressor"), Loc.T("低压叶尖直径", "LP tip diameter"), 0.1, 1.5, 0.01, "m", "与转速一起决定叶尖马赫"));
-            o.Add(C("Lpc.Kind", Loc.T("压气机", "Compressor"), Loc.T("低压型式", "LP type"), new[] { "Axial", "Centrifugal" }, "轴流能吃级数，离心一级顶两三级但压比上限低"));
-            o.Add(N("Hpc.Stages", Loc.T("压气机", "Compressor"), Loc.T("高压级数", "HP stages"), 0, 20, 1, "级", "真机一般 6~16 级"));
+            o.Add(N("Lpc.Stages", Loc.T("压气机", "Compressor"), Loc.T("低压级数", "LP stages"), 0, 12, 1, "级", Loc.T("0 = 没有低压压气机", "0 = no low-pressure compressor.")));
+            o.Add(N("Lpc.TipDiameter", Loc.T("压气机", "Compressor"), Loc.T("低压叶尖直径", "LP tip diameter"), 0.1, 1.5, 0.01, "m", Loc.T("与转速一起决定叶尖马赫", "Together with speed this sets tip Mach.")));
+            o.Add(C("Lpc.Kind", Loc.T("压气机", "Compressor"), Loc.T("低压型式", "LP type"), new[] { "Axial", "Centrifugal" }, Loc.T("轴流能吃级数，离心一级顶两三级但压比上限低", "Axial takes many stages; one centrifugal stage does the work of two or three but has a lower pressure-ratio ceiling.")));
+            o.Add(N("Hpc.Stages", Loc.T("压气机", "Compressor"), Loc.T("高压级数", "HP stages"), 0, 20, 1, "级", Loc.T("真机一般 6~16 级", "Real engines are usually 6-16 stages.")));
             o.Add(N("Hpc.TipDiameter", Loc.T("压气机", "Compressor"), Loc.T("高压叶尖直径", "HP tip diameter"), 0.1, 1.5, 0.01, "m", ""));
             o.Add(C("Hpc.Kind", Loc.T("压气机", "Compressor"), Loc.T("高压型式", "HP type"), new[] { "Axial", "Centrifugal" }, ""));
-            o.Add(N("Hpc.PsiScale", Loc.T("压气机", "Compressor"), Loc.T("载荷系数系数", "Loading coefficient"), 0.4, 1.6, 0.01, "×", "1.0 = 按技术代缺省。它决定每级能干多少活"));
+            o.Add(N("Hpc.PsiScale", Loc.T("压气机", "Compressor"), Loc.T("载荷系数系数", "Loading coefficient"), 0.4, 1.6, 0.01, "×", Loc.T("1.0 = 按技术代缺省。它决定每级能干多少活", "1.0 = technology-era default. It sets how much work each stage can do.")));
             o.Add(T("Hpc.Vigv", Loc.T("压气机", "Compressor"), Loc.T("可调静子（VIGV/VSV）", "Variable stators"),
-                "低转速时把前几级叶片转个角度，喘振线往左退。真机几乎都有；关掉它，低转速会诚实地报「已越过喘振线」。只在轴流、级数 ≥ 4 时生效"));
+                Loc.T("低转速时把前几级叶片转个角度，喘振线往左退。真机几乎都有；关掉它，低转速会诚实地报「已越过喘振线」。只在轴流、级数 ≥ 4 时生效", "At low speed the front stages are rotated, moving the surge line left. Almost every real engine has it; turn it off and low speed will honestly report 'surge line crossed'. Only active on axial compressors with 4 or more stages.")));
             o.Add(T("Hpc.Bleed", Loc.T("压气机", "Compressor"), Loc.T("中间级放气", "Interstage bleed"),
-                "低转速时从流道中段抽走一截气（从旁路排掉，不进核心），让前几级不先失速。它改的是流量，可调静子改的是边界，两回事。抽走的越多推力越少"));
+                Loc.T("低转速时从流道中段抽走一截气（从旁路排掉，不进核心），让前几级不先失速。它改的是流量，可调静子改的是边界，两回事。抽走的越多推力越少", "At low speed a slice of air is taken from the middle of the duct (dumped overboard, not into the core) so the front stages stall later. It changes flow; variable stators change the boundary - two different things. More bleed, less thrust.")));
             o.Add(N("Hpc.BleedFrac", Loc.T("压气机", "Compressor"), Loc.T("放气比例", "Bleed fraction"), 0.0, 0.25, 0.005, "",
-                "0 = 按转速自动（低于 92% 转速开阀，最多 12%）。填了就是固定比例，不管转速"));
+                Loc.T("0 = 按转速自动（低于 92% 转速开阀，最多 12%）。填了就是固定比例，不管转速", "0 = automatic by speed (valve opens below 92% speed, up to 12%). A number here is a fixed fraction regardless of speed.")));
 
             // ---- 燃烧室 ----
             o.Add(C("Burner.Kind", Loc.T("燃烧室", "Burner"), Loc.T("型式", "Type"), new[] { "Can", "Cannular", "Annular", "ShortAnnular" },
-                "罐式 / 罐环 / 环形 / 短环形。型式决定压损、效率、缺省长度与罐数"));
-            o.Add(N("Burner.Length", Loc.T("燃烧室", "Burner"), Loc.T("长度", "Length"), 0.0, 1.5, 0.01, "m", "0 = 按型式与长径比推"));
-            o.Add(N("Burner.LinerLd", Loc.T("燃烧室", "Burner"), Loc.T("火焰筒长径比", "Liner L/D"), 0.0, 6.0, 0.05, "L/H", "0 = 按型式。太短来不及烧完（效率掉），太长压不动"));
-            o.Add(N("Burner.CanCount", Loc.T("燃烧室", "Burner"), Loc.T("罐数", "Can count"), 0, 20, 1, "罐", "0 = 按型式。环形没有罐"));
-            o.Add(N("Burner.ExitTemp", Loc.T("燃烧室", "Burner"), Loc.T("出口温度", "Exit temperature"), 600.0, 2200.0, 10.0, "K", "设计点 T4"));
+                Loc.T("罐式 / 罐环 / 环形 / 短环形。型式决定压损、效率、缺省长度与罐数", "Can / can-annular / annular / short annular. The type sets pressure loss, efficiency, default length and can count.")));
+            o.Add(N("Burner.Length", Loc.T("燃烧室", "Burner"), Loc.T("长度", "Length"), 0.0, 1.5, 0.01, "m", Loc.T("0 = 按型式与长径比推", "0 = derived from type and liner L/D.")));
+            o.Add(N("Burner.LinerLd", Loc.T("燃烧室", "Burner"), Loc.T("火焰筒长径比", "Liner L/D"), 0.0, 6.0, 0.05, "L/H", Loc.T("0 = 按型式。太短来不及烧完（效率掉），太长压不动", "0 = by type. Too short and it cannot burn out (efficiency drops); too long and it cannot push the gas through.")));
+            o.Add(N("Burner.CanCount", Loc.T("燃烧室", "Burner"), Loc.T("罐数", "Can count"), 0, 20, 1, "罐", Loc.T("0 = 按型式。环形没有罐", "0 = by type. An annular burner has no cans.")));
+            o.Add(N("Burner.ExitTemp", Loc.T("燃烧室", "Burner"), Loc.T("出口温度", "Exit temperature"), 600.0, 2200.0, 10.0, "K", Loc.T("设计点 T4", "Design-point T4.")));
 
             // ---- 涡轮 ----
-            o.Add(N("Hpt.Stages", Loc.T("涡轮", "Turbine"), Loc.T("高压级数", "HP stages"), 1, 4, 1, "级", "高压涡轮，通常 1~2 级"));
+            o.Add(N("Hpt.Stages", Loc.T("涡轮", "Turbine"), Loc.T("高压级数", "HP stages"), 1, 4, 1, "级", Loc.T("高压涡轮，通常 1~2 级", "High-pressure turbine, usually 1-2 stages.")));
             o.Add(N("Hpt.TipDiameter", Loc.T("涡轮", "Turbine"), Loc.T("高压叶尖直径", "HP tip diameter"), 0.1, 1.5, 0.01, "m", ""));
-            o.Add(N("Hpt.PsiScale", Loc.T("涡轮", "Turbine"), Loc.T("载荷系数系数", "Loading coefficient"), 0.4, 1.6, 0.01, "×", "削弱涡轮能力要改这个或级数，改直径没用（转速会跟着叶尖马赫走）"));
-            o.Add(N("Ipt.Stages", Loc.T("涡轮", "Turbine"), Loc.T("中压级数", "IP stages"), 0, 4, 1, "级", "0 = 没有中压涡轮（双轴机常态）"));
+            o.Add(N("Hpt.PsiScale", Loc.T("涡轮", "Turbine"), Loc.T("载荷系数系数", "Loading coefficient"), 0.4, 1.6, 0.01, "×", Loc.T("削弱涡轮能力要改这个或级数，改直径没用（转速会跟着叶尖马赫走）", "To weaken the turbine change this or the stage count; diameter will not do it (speed follows tip Mach).")));
+            o.Add(N("Ipt.Stages", Loc.T("涡轮", "Turbine"), Loc.T("中压级数", "IP stages"), 0, 4, 1, "级", Loc.T("0 = 没有中压涡轮（双轴机常态）", "0 = no intermediate-pressure turbine (the usual twin-spool case).")));
             o.Add(N("Lpt.Stages", Loc.T("涡轮", "Turbine"), Loc.T("低压级数", "LP stages"), 0, 8, 1, "级", ""));
             o.Add(N("Lpt.TipDiameter", Loc.T("涡轮", "Turbine"), Loc.T("低压叶尖直径", "LP tip diameter"), 0.1, 1.5, 0.01, "m", ""));
 
             // ---- 加力 ----
-            o.Add(T("Afterburner.Enabled", Loc.T("加力", "Afterburner"), Loc.T("开关", "Enabled"), "关掉就没有加力段，也没有加力羽流与加力声"));
-            o.Add(N("Afterburner.ExitTemp", Loc.T("加力", "Afterburner"), Loc.T("加力温度", "Afterburner temperature"), 1200.0, 2400.0, 10.0, "K", "T7。它决定羽流颜色偏橙还是偏蓝紫"));
-            o.Add(N("Afterburner.FuelRatio", Loc.T("加力", "Afterburner"), Loc.T("喷油比", "Fuel ratio"), 0.0, 0.08, 0.001, "f/a", "0 = 按温升反推"));
-            o.Add(N("Afterburner.LightThrottle", Loc.T("加力", "Afterburner"), Loc.T("点火油门门槛", "Light-up throttle"), 0.0, 1.0, 0.01, "", "自动模式下推到这里才点火"));
-            o.Add(N("Afterburner.Length", Loc.T("加力", "Afterburner"), Loc.T("加力段长度", "Afterburner length"), 0.0, 2.5, 0.01, "m", "0 = 自适应"));
+            o.Add(T("Afterburner.Enabled", Loc.T("加力", "Afterburner"), Loc.T("开关", "Enabled"), Loc.T("关掉就没有加力段，也没有加力羽流与加力声", "Off means no afterburner section, and no afterburner plume or sound.")));
+            o.Add(N("Afterburner.ExitTemp", Loc.T("加力", "Afterburner"), Loc.T("加力温度", "Afterburner temperature"), 1200.0, 2400.0, 10.0, "K", Loc.T("T7。它决定羽流颜色偏橙还是偏蓝紫", "T7. It decides whether the plume leans orange or blue-violet.")));
+            o.Add(N("Afterburner.FuelRatio", Loc.T("加力", "Afterburner"), Loc.T("喷油比", "Fuel ratio"), 0.0, 0.08, 0.001, "f/a", Loc.T("0 = 按温升反推", "0 = derived from the temperature rise.")));
+            o.Add(N("Afterburner.LightThrottle", Loc.T("加力", "Afterburner"), Loc.T("点火油门门槛", "Light-up throttle"), 0.0, 1.0, 0.01, "", Loc.T("自动模式下推到这里才点火", "In automatic mode, this is the throttle where it lights.")));
+            o.Add(N("Afterburner.Length", Loc.T("加力", "Afterburner"), Loc.T("加力段长度", "Afterburner length"), 0.0, 2.5, 0.01, "m", Loc.T("0 = 自适应", "0 = adaptive.")));
 
             _all = o;
             return _all;

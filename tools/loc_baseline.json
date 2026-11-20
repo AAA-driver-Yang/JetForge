@@ -21,7 +21,7 @@
   "KSP/Source/Core/CycleSampler.cs": 6,
   "KSP/Source/Core/Defects.cs": 55,
   "KSP/Source/Core/Dependencies.cs": 10,
-  "KSP/Source/Core/DesignSchema.cs": 76,
+  "KSP/Source/Core/DesignSchema.cs": 23,
   "KSP/Source/Core/DesignVerdict.cs": 21,
   "KSP/Source/Core/DesignWizard.cs": 36,
   "KSP/Source/Core/DetailSpec.cs": 6,
@@ -78,5 +78,5 @@
   "KSP/Source/UI/JetForgeSectionWindow.cs": 59,
   "KSP/Source/UI/JetForgeWizardWindow.cs": 40
  },
- "total": 1550
+ "total": 1497
 }
