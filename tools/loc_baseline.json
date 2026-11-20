@@ -41,7 +41,6 @@
   "KSP/Source/Core/Windmill.cs": 2,
   "KSP/Source/FX/JetForgeSound.cs": 56,
   "KSP/Source/FX/JetForgeWaterfall.cs": 41,
-  "KSP/Source/Mesh/JetForgeCutawayModel.cs": 49,
   "KSP/Source/Mesh/JetForgeDetailModel.cs": 7,
   "KSP/Source/Mesh/JetForgeIntakeMesh.cs": 1,
   "KSP/Source/Mesh/JetForgeMeshBuilder.Surface.cs": 37,
@@ -57,5 +56,5 @@
   "KSP/Source/UI/JetForgeHeatmapWindow.cs": 4,
   "KSP/Source/UI/JetForgeWizardWindow.cs": 1
  },
- "total": 630
+ "total": 581
 }
