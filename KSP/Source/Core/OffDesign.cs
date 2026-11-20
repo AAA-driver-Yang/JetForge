@@ -1143,12 +1143,14 @@ namespace JetForge.Core
                 double fanRpmDesign; consts.RpmDesign.TryGetValue(d.Fan.Shaft, out fanRpmDesign);
             }
 
-            // ---- 多轴逐涡轮功平衡核对（三轴机的 IPT 不是装饰品）----
+            // ---- 逐轴涡轮功平衡核对（每根轴都要问一句"带得动吗"）----
             // 三根轴共用一个转速比例是已知简化：没有压气机特性线时，三根轴的独立转速欠定。
             // 但"每根轴要多少功"和"每根轴最多能挤出多少功"这两件事都能算准，
             // 于是可以逐台核对——某一根轴带不动时，真实发动机的表现就是掉转、掉功率。
-            if (d.ShaftCount >= 3 || d.Ipt.Stages > 0)
-                CheckSpoolBalance(d, res, tech, consts, mdotCore * (1.0 + farv), t4v2);
+            // **以前这段只在三轴机或有中压涡轮时才跑**，理由是"三轴机的 IPT 不是装饰品"，
+            // 结果双轴机（绝大多数涡喷/涡扇）在飞行时压根不问这句话：§195 修好的容量上限
+            // 只写进了设计点，飞行那套数里等于没有。轴数不是要不要核对的前提。
+            CheckSpoolBalance(d, res, tech, consts, mdotCore * (1.0 + farv), t4v2);
 
             // ---- 逐轴转速读数：N1/N2/N3 ----
             // 核心轴（拖压气机的那几根）在模型里共用同一个换算转速比例，但**物理转速不同**

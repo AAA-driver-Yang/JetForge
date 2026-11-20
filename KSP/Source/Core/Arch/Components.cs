@@ -421,29 +421,12 @@ namespace JetForge.Core
                                   inlet.TotalTemperature, inlet.TotalPressure, etaT, tech, 1.40, out si);
             if (si != null) r.Scale[_name] = si;
 
-            double maxDT = 0.0;
-            bool prBound = false;
-            double tStage = inlet.TotalTemperature;
-            for (int i = 0; i < _spec.Stages; i++)
-            {
-                double ui = Cycle.TipSpeed(_spec.TipOf(i), rpm);
-                double dt = Cycle.TurbineDT(ui, etaT, tech.TurbinePsi * _spec.PsiOf(i));
-
-                // 单级落压比的物理上限：一级涡轮再能干，压比也就 tech.TurbStagePrMax（1970s 2.4、2010s 3.0）。
-                // 以前这个数只用来**事后报错**，容量却按 ΔT 一路算到底——于是出现"日志说超了单级极限、
-                // 功率却照给"的矛盾：一台一级涡轮在 Ma1.6 高转速下报落压比 3.54，还照样把那部分功交出去。
-                // 容量必须两头上限取小：叶尖速度能榨出的 ΔT，和这个压比对应的 ΔT。
-                double gStage = Gas.Gamma(tStage);
-                double trLim = Math.Pow(tech.TurbStagePrMax, -(gStage - 1.0) * etaT / gStage);
-                double dtPr = tStage * (1.0 - trLim);
-                if (dtPr < dt)
-                {
-                    dt = dtPr;
-                    prBound = true;
-                }
-                maxDT += dt;
-                tStage = Math.Max(0.25 * inlet.TotalTemperature, tStage - dt);
-            }
+            // 容量两头上限取小：叶尖速度能榨出的 ΔT，和单级落压比对应的 ΔT。
+            // 公式在 Cycle.TurbineCapacityDt——非设计点的逐轴功平衡吃的是同一个函数，
+            // 两处各写一遍迟早会分叉（管弯损失踩过一次）。
+            bool prBound;
+            double maxDT = Cycle.TurbineCapacityDt(_spec, tech, rpm, inlet.TotalTemperature, etaT,
+                                                   tech.TurbinePsi, out prBound);
 
             double wDem = ctx.ShaftDemand.ContainsKey(_spec.Shaft) ? ctx.ShaftDemand[_spec.Shaft] : 0.0;
             double tCur = inlet.TotalTemperature, pCur = inlet.TotalPressure;

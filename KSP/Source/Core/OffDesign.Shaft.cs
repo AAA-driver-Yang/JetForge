@@ -144,8 +144,11 @@ namespace JetForge.Core
             }
             if (!(eta > 0.05)) eta = etaPol;
 
-            double dTStage = Cycle.TurbineDT(u, eta, psi);
-            double capDT = spec.Stages * Math.Max(dTStage, 0.0);
+            // 容量两头上限取小（叶尖速度 + 单级落压比）。这里以前只算叶尖速度，
+            // 于是"落地 Ma1.6 落压比 3.54 超了 2.40 的极限"这件事在**飞行时那套数**里根本看不到：
+            // 它只在设计点报一句红字，掉转因子却按偏大的容量算，等于白报。
+            bool prBound;
+            double capDT = Cycle.TurbineCapacityDt(spec, tech, rpm, Math.Max(tIn, 120.0), eta, tech.TurbinePsi, out prBound);
             double cp = Gas.Cp(Math.Max(tIn, 120.0));
             double capWork = capDT * cp * mTurb;
 

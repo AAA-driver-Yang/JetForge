@@ -565,6 +565,35 @@ namespace JetForge.Test
             Expect("加一级之后循环成立", hot2.Ok, true);
             Expect("两级的单级落压比同样不越限",
                 hot2.PiHpt <= Math.Pow(rd.Tech.TurbStagePrMax, stages + 1) * 1.02, true);
+
+            // ③ 共用一份容量公式：设计点（部件求解）与飞行时（逐轴功平衡）必须吃同一份数。
+            //    只修设计点的话，飞行那套数里容量还是按叶尖速度算，掉转因子偏大——
+            //    等于"设计时说超限了，飞起来当没这回事"。
+            DesignConstants dc = OffDesign.DeriveDesignConstants(rd);
+            double rpmHpt;
+            dc.RpmDesign.TryGetValue(rd.Hpt.Shaft, out rpmHpt);
+            bool prB;
+            double dtShared = Cycle.TurbineCapacityDt(rd.Hpt, rd.Tech, rpmHpt, hot.T4, rd.Tech.HptEtaPol,
+                                                      rd.Tech.TurbinePsi, out prB);
+            double uTip = Cycle.TipSpeed(rd.Hpt.MaxTip(), rpmHpt);
+            double dtPure = rd.Hpt.Stages * Cycle.TurbineDT(uTip, rd.Tech.HptEtaPol,
+                                                            rd.Tech.TurbinePsi * rd.Hpt.PsiOf(0));
+            Console.WriteLine("    HPT 容量：共用公式 {0:F0} K（{1}）｜只按叶尖速度 {2:F0} K｜设计点落压比 {3:F2}",
+                dtShared, prB ? "被单级压比卡住" : "没被压比卡住", dtPure, hot.PiHpt);
+            Expect("热工况下容量确实被单级压比卡住", prB, true);
+            Expect("被卡住时容量比只按叶尖速度算的更小", dtShared < dtPure, true);
+
+            // ④ 飞行时那套数（非设计点逐轴功平衡）同样受限，而且**双轴机也要问这句话**。
+            //    以前这段只在三轴机或有中压涡轮时跑，于是绝大多数涡喷/涡扇在飞行时
+            //    根本不核对"这根轴的涡轮带得动压气机吗"——设计点报的限值飞起来等于没有。
+            OffDesignResult off = OffDesign.Solve(rd, 0.0, 1.6, 1.0, 0.0);
+            double shortF = off.SpoolShortfall != null && off.SpoolShortfall.ContainsKey(rd.Hpt.Shaft)
+                ? off.SpoolShortfall[rd.Hpt.Shaft] : 1.0;
+            Console.WriteLine("    飞行时：CapHpt {0:F2} MW｜需 {1:F2} MW｜最紧的轴 {2}｜掉转因子 {3:F3}",
+                off.CapHpt / 1e6, off.WHpt / 1e6, off.LimitSpool, shortF);
+            Expect("飞行时逐轴功平衡真的跑了（以前双轴机整段被跳过）", off.WHpt > 0.0, true);
+            Expect("这根轴的涡轮带不动：掉转因子小于 1", shortF < 0.99, true);
+            Expect("掉的是高压轴（HPT 那根）", off.LimitSpool, rd.Hpt.Shaft);
         }
 
         private static void RunLocaleCases()

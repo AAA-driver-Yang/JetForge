@@ -323,6 +323,41 @@ namespace JetForge.Core
             return psi * u * u / Gas.CpAir / etaPol;
         }
 
+        /// <summary>
+        /// 一台涡轮在设计转速下最多能提供多少温降。**两条天花板取小**：
+        /// 一是叶尖速度能榨出的焓降（<see cref="TurbineDT"/>），二是单级落压比的物理上限
+        /// （<paramref name="tech"/>.TurbStagePrMax：1970s 2.4、1990s 2.7、2010s 3.0）。
+        /// 以前只有第一条在算，第二条仅在事后拿日志报一句错，于是出现"日志写落压比超限、功照给"。
+        /// 抽成一个函数是为了让设计点（部件求解）与非设计点（逐轴功平衡）吃同一份数——
+        /// 两处各写一遍，迟早会分叉（管弯损失踩过一次）。
+        /// 逐级用上一级出口温度算允许温降：涡轮前几级温降大，全用进口温度会高估后面。
+        /// </summary>
+        public static double TurbineCapacityDt(TurbineSpec spec, TechLevel tech, double rpm, double tIn,
+                                               double etaPol, double psiBase, out bool prBound)
+        {
+            prBound = false;
+            if (spec == null || spec.Stages <= 0 || !(tIn > 0.0) || !(etaPol > 0.05)) return 0.0;
+            double sum = 0.0;
+            double tStage = tIn;
+            for (int i = 0; i < spec.Stages; i++)
+            {
+                double ui = TipSpeed(spec.TipOf(i), rpm);
+                double dt = TurbineDT(ui, etaPol, psiBase * spec.PsiOf(i));
+
+                double g = Gas.Gamma(tStage);
+                double trLim = Math.Pow(tech.TurbStagePrMax, -(g - 1.0) * etaPol / g);
+                double dtPr = tStage * (1.0 - trLim);
+                if (dtPr < dt)
+                {
+                    dt = dtPr;
+                    prBound = true;
+                }
+                sum += dt;
+                tStage = Math.Max(0.25 * tIn, tStage - dt);
+            }
+            return sum;
+        }
+
         public static double PrFromTr(double tIn, double tOut, double etaPol)
         {
             if (tOut >= tIn) return 1.0;
