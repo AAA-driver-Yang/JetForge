@@ -17,9 +17,9 @@
   "KSP/Source/Core/EngineGeometry.cs": 6,
   "KSP/Source/Core/FanMap.cs": 1,
   "KSP/Source/Core/Intake/IntakeGeometry.cs": 18,
-  "KSP/Source/Core/Intake/IntakeProfile.cs": 14,
+  "KSP/Source/Core/Intake/IntakeProfile.Mirror.cs": 5,
+  "KSP/Source/Core/Intake/IntakeProfile.cs": 9,
   "KSP/Source/Core/Loc.cs": 8,
-  "KSP/Source/Core/LocKsp.cs": 1,
   "KSP/Source/Core/NozzleVisual.cs": 1,
   "KSP/Source/Core/PerformanceGrid.cs": 1,
   "KSP/Source/Core/PlumeMath.cs": 4,
@@ -53,5 +53,5 @@
   "KSP/Source/UI/JetForgeDesignerWindow.cs": 4,
   "KSP/Source/UI/JetForgeHeatmapWindow.cs": 4
  },
- "total": 452
+ "total": 451
 }

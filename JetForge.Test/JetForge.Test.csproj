@@ -90,6 +90,10 @@
     <Compile Include="..\KSP\Source\Core\Arch\CompressorChart.cs" Link="Core\Arch\CompressorChart.cs" />
     <Compile Include="..\KSP\Source\Core\Arch\RefreshPlan.cs" Link="Core\Arch\RefreshPlan.cs" />
     <Compile Include="..\KSP\Source\Core\Intake\IntakeProfile.cs" Link="Core\Intake\IntakeProfile.cs" />
+    <!-- 型线的三个 partial：预设轮廓 / 镜像 / 量出来的几何。逐个列，没有通配。 -->
+    <Compile Include="..\KSP\Source\Core\Intake\IntakeProfile.Presets.cs" Link="Core\Intake\IntakeProfile.Presets.cs" />
+    <Compile Include="..\KSP\Source\Core\Intake\IntakeProfile.Mirror.cs" Link="Core\Intake\IntakeProfile.Mirror.cs" />
+    <Compile Include="..\KSP\Source\Core\Intake\IntakeProfile.Geometry.cs" Link="Core\Intake\IntakeProfile.Geometry.cs" />
     <Compile Include="..\KSP\Source\Core\FuelSchedule.cs" Link="Core\FuelSchedule.cs" />
     <Compile Include="..\KSP\Source\Core\FuelLoop.cs" Link="Core\FuelLoop.cs" />
     <!-- 高空再起动窗口：熄火之后"还能不能点着"的判据，纯 Core，进回归。 -->
