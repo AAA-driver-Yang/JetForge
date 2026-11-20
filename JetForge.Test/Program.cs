@@ -922,25 +922,39 @@ namespace JetForge.Test
                 ExpectTrue("几何出口与流量要求相符（偏差 5% 内）", Math.Abs(ns.AeMismatch) < 0.05);
             }
 
-            // ③ 整机侧：高空硬烧加力也撑不满扩张段（见下面打印的灌满率），
-            //    所以出口面积退到喉道——这是当前模型的真实状态，如实钉住而不是假装它超声速。
+            // ③ 真烧加力的工况：这才是"喷口撑开了、气够不够"的真问题。
+            //    `abFrac = 1.0` 但 `farAb = 0` 是假工况（喷口按 1.36 撑开、油气比却是 0，
+            //    T7 一点没涨），拿来下结论会得出一堆错数——上一版就是这么得出
+            //    "A8 大三成"的，见 §157。
             OffDesignResult hi = OffDesign.Solve(rd, 11000.0, 0.9, 1.0, 1.0, null, 60, -1.0, 0.030, 1.0, 0, null, 1.00);
             if (hi.Ok)
             {
-                double ratioHi = hi.NozzleExitArea / Math.Max(hi.A8Used, 1e-9);
-                Console.WriteLine("    11 km/M0.9 硬烧：喉道 {0:F5}｜出口 {1:F5}｜出口/喉道 {2:F3}｜分离 {3}｜壅塞 {4}｜偏差 {5:P1}",
-                    hi.A8Used, hi.NozzleExitArea, ratioHi, hi.NozzleSeparated, hi.ChokedNozzle, hi.NozzleAeMismatch);
-                ExpectTrue("整机撑不满扩张段时，出口面积退到喉道（不许报成完全膨胀）",
-                    hi.NozzleSeparated ? Math.Abs(ratioHi - 1.0) < 0.02 : true);
+                double capHi = Gas.ChokedFlow(hi.A8Used, hi.P5, hi.T7, 0.0);
+                double mExhHi = hi.MdotCore * (1.0 + hi.Far);
+                Console.WriteLine("    11 km/M0.9 真烧加力：T7 {0:F0} K｜A8 {1:F5}｜排气 {2:F1} kg/s｜喉道容量 {3:F1}｜灌满 {4:P0}｜分离 {5}",
+                    hi.T7, hi.A8Used, mExhHi, capHi, capHi > 0.0 ? mExhHi / capHi : 0.0, hi.NozzleSeparated);
+                ExpectTrue("高空烧加力时喉道没灌满——如实钉住：满加力档位把 A8 撑到 1.36 倍，T7 却只从 1085 涨到 1111 K",
+                    mExhHi / Math.Max(capHi, 1e-9) < 0.90);
             }
 
-            // 顺手量一下"喉道到底灌满了没有"：设计点上按说应当刚好灌满。
-            OffDesignResult dp = OffDesign.Solve(rd, rd.DesignAlt, rd.DesignMach, 1.0, 1.0, null, 60, -1.0, 0.0, 1.0, 0, null, -1.0);
-            if (dp.Ok)
+            // 顺手量一下"喉道到底灌满了没有"：A8 是按**干态**设计点定尺寸的，
+            // 所以干态设计点应当刚好灌满；点火加力时 T7 高、容量大、A8 也按 1.36 撑开，
+            // 那时再看这条比例就没意义了（拿干态 A8 比加力工况也会得出一堆假结论）。
+            OffDesignResult dpDry = OffDesign.Solve(rd, rd.DesignAlt, rd.DesignMach, 1.0, 0.0, null, 60, -1.0, 0.0, 1.0, 0, null, -1.0);
+            OffDesignResult dpWet = OffDesign.Solve(rd, rd.DesignAlt, rd.DesignMach, 1.0, 1.0, null, 60, -1.0, 0.0, 1.0, 0, null, 1.00);
+            if (dpDry.Ok)
             {
-                double cap = Gas.ChokedFlow(dp.A8Used, dp.P5, dp.T7, 0.0);
-                Console.WriteLine("    设计点 {0:F0} m/M{1:F2}：核心流量 {2:F1} kg/s｜喉道容量 {3:F1} kg/s（{4:P0}）｜分离 {5}",
-                    rd.DesignAlt, rd.DesignMach, dp.MdotCore, cap, cap > 0.0 ? dp.MdotCore / cap : 0.0, dp.NozzleSeparated);
+                double capDry = Gas.ChokedFlow(dpDry.A8Used, dpDry.P5, dpDry.T7, 0.0);
+                Console.WriteLine("    干态设计点：核心流量 {0:F1} kg/s｜喉道容量 {1:F1} kg/s（{2:P0}）｜分离 {3}",
+                    dpDry.MdotCore, capDry, capDry > 0.0 ? dpDry.MdotCore / capDry : 0.0, dpDry.NozzleSeparated);
+                ExpectTrue("干态设计点喉道刚好灌满（A8 是照它定尺寸的）",
+                    Math.Abs(dpDry.MdotCore / Math.Max(capDry, 1e-9) - 1.0) < 0.10);
+            }
+            if (dpWet.Ok && dpDry.Ok)
+            {
+                double capWet = Gas.ChokedFlow(dpWet.A8Used, dpWet.P5, dpWet.T7, 0.0);
+                Console.WriteLine("    加力设计点：核心流量 {0:F1} kg/s｜喉道容量 {1:F1} kg/s（{2:P0}）｜A8 {3:F4}（干态 {4:F4}）",
+                    dpWet.MdotCore, capWet, capWet > 0.0 ? dpWet.MdotCore / capWet : 0.0, dpWet.A8Used, dpDry.A8Used);
             }
 
             ExpectTrue("偏差是有界的数（不是 NaN/Inf）",
