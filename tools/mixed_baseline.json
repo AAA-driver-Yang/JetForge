@@ -1,10 +1,1 @@
-{
- "KSP/Source/Core/Defects.cs": 2,
- "KSP/Source/Core/DesignSchema.cs": 28,
- "KSP/Source/Core/ModelLedger.cs": 18,
- "KSP/Source/Core/OffDesign.cs": 1,
- "KSP/Source/UI/JetForgeDesignerWindow.cs": 6,
- "KSP/Source/UI/JetForgeIntakeWindow.cs": 1,
- "KSP/Source/UI/JetForgeProfileWindow.cs": 1,
- "KSP/Source/UI/JetForgeWizardWindow.cs": 1
-}
+{}

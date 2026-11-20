@@ -124,8 +124,8 @@ namespace JetForge.Core
             o.Add(N("Fan.BladeCount", Loc.T("风扇", "Fan"), Loc.T("叶片数", "Blades"), 0, 48, 1, "片", Loc.T("0 = 按直径自动（r×28，夹 12~38）", "0 = automatic by diameter (r x 28, clamped 12-38).")));
             o.Add(N("Fan.Shaft", Loc.T("风扇", "Fan"), Loc.T("所在轴", "Shaft"), 1, 3, 1, "轴", Loc.T("通常是低压轴（N1）", "Normally the low-pressure shaft (N1).")));
             o.Add(N("Fan.GearRatio", Loc.T("风扇", "Fan"), Loc.T("减速齿轮比", "Gear ratio"), 1.0, 4.0, 0.05, "",
-                "低压轴转速 / 风扇转速。1 = 直驱；3 左右就是 PW1100G 那类齿轮传动涡扇（GTF）。" +
-                Loc.T("它让低压涡轮按自己的高转速转、风扇按自己的低叶尖速度转：代价是齿轮箱重量与 1/η 的功率损失", "Lets the LP turbine spin at its own high speed while the fan runs at its own low tip speed, paid for in gearbox weight and 1/eta power loss.")));
+                Loc.T("低压轴转速 / 风扇转速。1 = 直驱；3 左右就是 PW1100G 那类齿轮传动涡扇（GTF）。它让低压涡轮按自己的高转速转、风扇按自己的低叶尖速度转：代价是齿轮箱重量与 1/η 的功率损失",
+                    "LP shaft speed over fan speed. 1 = direct drive; around 3 is the geared turbofan class (PW1100G). It lets the LP turbine spin at its own high speed while the fan runs at its own low tip speed, paid for in gearbox weight and 1/eta power loss.")));
             o.Add(N("Fan.GearEta", Loc.T("风扇", "Fan"), Loc.T("齿轮效率", "Gear efficiency"), 0.0, 1.0, 0.001, "",
                 Loc.T("0 = 按 0.995（单级行星齿轮，真机 0.99~0.997）。齿轮比 = 1 时这一项不参与计算", "0 = 0.995 (single-stage planetary; real engines 0.99-0.997). With a gear ratio of 1 this term is not used.")));
 
