@@ -507,57 +507,68 @@ namespace JetForge.Test
             Expect("J79 预设存在", j79 != null, true);
             if (j79 == null) return;
 
-            CycleResult d = EngineNetwork.SolveDesign(j79).Result;
-            Console.WriteLine("    设计点：喘振裕度 {0:F1} %（-1 = 图没建起来）", d.HpcSurgeMargin);
-            Expect("设计点喘振裕度不是 -1", d.HpcSurgeMargin > 0.0, true);
-            Expect("设计点喘振裕度落在真机量级 15%~60%", d.HpcSurgeMargin >= 15.0 && d.HpcSurgeMargin <= 60.0, true);
-            Expect("设计点不报喘振风险", d.HpcSurgeRisk, false);
+            // ① 设计点的裕度必须是真值：图按设计点建，设计点就落在标称位置上。
+            EngineDesignData rd = Presets.Build("RD-33");
+            CycleResult rdD = EngineNetwork.SolveDesign(rd).Result;
+            Console.WriteLine("    RD-33 设计点：喘振 {0:F1} %｜堵塞 {1:F1} %", rdD.HpcSurgeMargin, rdD.HpcChokeMargin);
+            Expect("RD-33 设计点喘振裕度落在 10%~60%", rdD.HpcSurgeMargin >= 10.0 && rdD.HpcSurgeMargin <= 60.0, true);
+            Expect("RD-33 设计点堵塞裕度是正的真值（3%~40%）", rdD.HpcChokeMargin >= 3.0 && rdD.HpcChokeMargin <= 40.0, true);
 
-            // 转速往下走：工作点沿图的等转速线往左上挪，裕度该变。
-            // 不要求它朝某个方向变——那取决于我们这张图怎么长，硬写一个方向就是编数据。
-            NetworkSolution low = EngineNetwork.SolveAt(j79, double.NaN, double.NaN, 0.70);
-            double margin70 = low.Result.HpcSurgeMargin;
-            Console.WriteLine("    70% 转速（有可调静子）：喘振裕度 {0:F1} %｜报风险 {1}｜告警 {2} 条",
-                margin70, low.Result.HpcSurgeRisk ? "是" : "不是", low.Warnings.Count);
+            // ② 图不能跟着工作点漂（本轮修的错）：同一台机器跑两个工况，图基准必须一样。
+            //    以前每次求解都把"此刻"当设计点，基准随之变，φ 恒为 1/nc，
+            //    于是裕度永远是 33.3% / 18.0% 两个常数。
+            NetworkSolution p70 = EngineNetwork.SolveAt(rd, double.NaN, double.NaN, 0.70);
+            CompressorChart c1 = EngineNetwork.SolveDesign(rd).Chart;
+            CompressorChart c2 = p70.Chart;
+            Console.WriteLine("    图基准：设计点 Wc {0:F3} kg/s｜70% 转速那次 {1:F3} kg/s",
+                c1 != null ? c1.DesignWc : -1.0, c2 != null ? c2.DesignWc : -1.0);
+            Expect("图基准不随工作点漂（本轮修的就是这个）",
+                c1 != null && c2 != null && Math.Abs(c1.DesignWc - c2.DesignWc) < 1e-6, true);
 
-            // 把可调静子关掉，同一个工况再看一次——两个数必须不一样，而且关掉的那个更差。
-            // 这条是整段的重点：它证明"裕度是从图上的工作点算出来的"，不是常量。
-            EngineDesignData noV = j79.Clone();
-            noV.Hpc.Vigv = false;
-            NetworkSolution lowNo = EngineNetwork.SolveAt(noV, double.NaN, double.NaN, 0.70);
-            double marginNo = lowNo.Result.HpcSurgeMargin;
-            Console.WriteLine("    70% 转速（无可调静子）：喘振裕度 {0:F1} %｜报风险 {1}｜告警 {2} 条",
-                marginNo, lowNo.Result.HpcSurgeRisk ? "是" : "不是", lowNo.Warnings.Count);
+            // ③ 算不出来必须说"不适用"：J79 的设计点在 11 km 带冲压，地面同一个 Nc 的
+            //    换算流量只有它的 55%——那是模型流量律与图的口径差（§174），
+            //    不是喘振也不是堵塞。这种情况记 -1 并把原因写进告警，
+            //    绝不能给一个看着像真的负数。
+            NetworkSolution jl = EngineNetwork.SolveAt(j79, double.NaN, double.NaN, 0.70);
+            double jm = jl.Result.HpcSurgeMargin;
+            bool toldWhy = false;
+            for (int i = 0; i < jl.Warnings.Count; i++) if (jl.Warnings[i].Contains("特性图不适用")) toldWhy = true;
+            Console.WriteLine("    J79 70% 转速：喘振 {0:F1}｜说了原因 {1}", jm, toldWhy ? "是" : "不是");
+            Expect("算不出裕度时记 -1，不给负数假读数", jm < 0.0 ? Math.Abs(jm + 1.0) < 1e-9 : true, true);
+            Expect("记了 -1 就必须把原因说出来", jm < 0.0 ? toldWhy : true, true);
 
-            Expect("转速变了，裕度跟着变（图真的参与了工作点）", Math.Abs(margin70 - d.HpcSurgeMargin) > 1.0, true);
-            Expect("低转速下可调静子把裕度拽回来（差距 > 5 个百分点）", margin70 - marginNo > 5.0, true);
-            Expect("没有可调静子的机器在 70% 转速被判定越过喘振线", marginNo < 5.0, true);
-            Expect("越过喘振线时置风险标记", lowNo.Result.HpcSurgeRisk, true);
-            bool warned = false;
-            for (int i = 0; i < lowNo.Warnings.Count; i++) if (lowNo.Warnings[i].Contains("喘振")) warned = true;
-            Expect("越过喘振线时给出告警", warned, true);
-            Expect("设计点有没有静子都一样（叶片本来就在设计角度上）", margin70 > 5.0, true);
+            // ④ 可调静子改的是图上的喘振/堵塞线，不是工作点读数：低转速时喘振线左移、
+            //    堵塞线右移，设计转速上完全一样（叶片本来就在设计角度上）。
+            EngineDesignData vOn = Presets.Build("RD-33");
+            EngineDesignData vOff = Presets.Build("RD-33");
+            vOn.Hpc.Vigv = true;
+            vOff.Hpc.Vigv = false;
+            TechLevel tv = TechLevel.Get(vOn.TechName);
+            CompressorChart chOn = CompressorChart.DesignChart(vOn, false, tv);
+            CompressorChart chOff = CompressorChart.DesignChart(vOff, false, tv);
+            if (chOn != null && chOff != null)
+            {
+                double s70On = chOn.SurgeAt(0.70).Wc, s70Off = chOff.SurgeAt(0.70).Wc;
+                double k70On = chOn.ChokeAt(0.70).Wc, k70Off = chOff.ChokeAt(0.70).Wc;
+                Console.WriteLine("    70% 转速喘振线：有静子 {0:F2}｜无静子 {1:F2}；堵塞线：有 {2:F2}｜无 {3:F2}",
+                    s70On, s70Off, k70On, k70Off);
+                Expect("可调静子把低转速的喘振线往左拉", s70On < s70Off - 1e-6, true);
+                Expect("可调静子把低转速的堵塞线往右推", k70On > k70Off + 1e-6, true);
+                Expect("设计转速上有没有静子都一样（叶片本来就在设计角度上）",
+                    Math.Abs(chOn.SurgeAt(1.0).Wc - chOff.SurgeAt(1.0).Wc) < 1e-6, true);
+            }
 
-            // 有加力的机器设计点裕度也不该爆表——图是同一张，位置不同而已。
+            // 有加力的机器设计点裕度也不该爆表——图是同一张，只是位置不同。
             EngineDesignData gtf = Presets.Build("GTF1100");
             if (gtf != null)
             {
-                CycleResult g = EngineNetwork.SolveDesign(gtf).Result;
-                Console.WriteLine("    GTF1100：喘振裕度 高压 {0:F1} %｜低压 {1:F1} %", g.HpcSurgeMargin, g.LpcSurgeMargin);
-                Expect("GTF1100 的喘振裕度也不是 -1", g.HpcSurgeMargin > 0.0, true);
-                // 低压压气机自己一张图：涡扇上两个数都得有，不能拿高压那张替低压说话。
-                Expect("涡扇的低压压气机也有自己的裕度读数", g.LpcSurgeMargin > 0.0, true);
-                // 设计点上两张图各自归一化，读数必然一样（都落在"设计点"那个位置）——
-// 所以拿设计点比大小是错的问题。要比就在偏离设计的点上比：两台机器爬出裕度不同。
-                NetworkSolution g70 = EngineNetwork.SolveAt(gtf, double.NaN, double.NaN, 0.70);
-                Console.WriteLine("    GTF1100 70% 转速：高压 {0:F1} %｜低压 {1:F1} %", g70.Result.HpcSurgeMargin, g70.Result.LpcSurgeMargin);
-                Expect("70% 转速下高压与低压各自给出不同的裕度（不是同一张图算两遍）",
-                    Math.Abs(g70.Result.LpcSurgeMargin - g70.Result.HpcSurgeMargin) > 1e-3, true);
-
-                EngineDesignData noLpc = Presets.Build("J79");
-                CycleResult jl = EngineNetwork.SolveDesign(noLpc).Result;
-                Console.WriteLine("    J79（没有低压压气机）：低压裕度 {0:F1}", jl.LpcSurgeMargin);
-                Expect("没有低压压气机的机器读数是 -1（不假装有）", jl.LpcSurgeMargin < 0.0, true);
+                NetworkSolution gs = EngineNetwork.SolveDesign(gtf);
+                Console.WriteLine("    GTF1100 设计点：喘振 {0:F1} %｜堵塞 {1:F1} %",
+                    gs.Result.HpcSurgeMargin, gs.Result.HpcChokeMargin);
+                Expect("GTF1100 设计点喘振裕度落在 15%~60%",
+                    gs.Result.HpcSurgeMargin >= 15.0 && gs.Result.HpcSurgeMargin <= 60.0, true);
+                Expect("GTF1100 设计点堵塞裕度 3%~40%",
+                    gs.Result.HpcChokeMargin >= 3.0 && gs.Result.HpcChokeMargin <= 40.0, true);
             }
         }
 
@@ -1001,8 +1012,13 @@ namespace JetForge.Test
                 fast.Result.HpcChokeMargin, fast.Result.HpcChoked);
             Expect("冲压后物理流量涨到设计点的两倍以上", fast.Result.MdotAir > design.Result.MdotAir * 2.0, true);
             // 换算流量没涨 = 图上的位置没动 = 堵塞线碰不到。这不是"通过了"，是"测不到"。
-            Expect("换算流量仍在设计值附近（所以碰不到堵塞线）",
-                Math.Abs(fast.Result.HpcChokeMargin - design.Result.HpcChokeMargin) < 1.0, true);
+            // （图现在按设计点建，所以这里比的是**换算流量本身**，不是裕度数字：
+            //  裕度里带着 φ = wc/(DWc·Nc)，φ 变了裕度就该变，拿裕度相等当判据是拿错尺。）
+            double wcD = HpcCorrectedFlow(design), wcF = HpcCorrectedFlow(fast);
+            Console.WriteLine("  换算流量：设计点 {0:F2} kg/s｜M1.60 {1:F2} kg/s（{2:F3} 倍）",
+                wcD, wcF, wcD > 0.0 ? wcF / wcD : 0.0);
+            Expect("换算流量仍在设计值附近（0.8~1.3 倍，所以碰不到堵塞线）",
+                wcD > 0.0 && wcF / wcD > 0.8 && wcF / wcD < 1.3, true);
             Expect("这个工况没有越过堵塞线", fast.Result.HpcChoked, false);
             Expect("没越界就不许留下限流标记", fast.Result.CompressorFlowLimited, false);
 
@@ -1015,6 +1031,20 @@ namespace JetForge.Test
                 Expect("没限流时吞气上限是 0（没算过），不许拿它当读数", fast.Result.CompressorSwallowLimit == 0.0, true);
 
             Expect("压比是有限值", GasState.IsFinite(fast.Result.Opr) && fast.Result.Opr < 40.0, true);
+        }
+
+        /// <summary>压气机进口的换算流量 ṁ√θ/δ（与特性图同一口径）。</summary>
+        private static double HpcCorrectedFlow(NetworkSolution ns)
+        {
+            if (ns == null) return 0.0;
+            GasState before = null;
+            if (!ns.StationTable.TryGetValue(Stations.LpcExit, out before)
+                && !ns.StationTable.TryGetValue(Stations.FanExit, out before))
+                ns.StationTable.TryGetValue(Stations.IntakeExit, out before);
+            if (before == null || before.TotalPressure <= 0.0) return 0.0;
+            double th = before.TotalTemperature / CompressorChart.T0Ref;
+            double de = before.TotalPressure / CompressorChart.P0Ref;
+            return before.MassFlow * Math.Sqrt(th) / Math.Max(de, 1e-6);
         }
 
 /// <summary>

@@ -325,17 +325,35 @@ namespace JetForge.Core
                         {
                             try
                             {
-                                CompressorChart chart = low
-                                    ? CompressorChart.ForLowPressureCompressor(d, before, cur, ctx.Tech)
-                                    : CompressorChart.ForHighPressureCompressor(d, before, cur, ctx.Tech);
+                                // 图必须来自**设计点**（缓存），不能拿这一刻的进/出口现建：
+                                // 现建等于每次都宣布"此刻就是设计点"，φ 恒为 1/nc，
+                                // 50% 转速就报出 −29.5% 的假堵塞（§174）。
+                                CompressorChart chart = CompressorChart.DesignChart(d, low, ctx.Tech);
                                 if (chart != null && chart.DesignWc > 0.0 && cur.MassFlow > 0.0)
                                 {
                                     double th = before.TotalTemperature / CompressorChart.T0Ref;
                                     double de = before.TotalPressure / CompressorChart.P0Ref;
-                                    double wc = cur.MassFlow * Math.Sqrt(th) / Math.Max(de, 1e-6);
+                                    double wc = before.MassFlow * Math.Sqrt(th) / Math.Max(de, 1e-6);
                                     double nc = fracUse > 1e-3 ? fracUse : 1e-3;
                                     double phi = wc / Math.Max(chart.DesignWc * nc, 1e-9);
                                     double prAct = cur.TotalPressure / before.TotalPressure;
+                                    // 流量律与图的口径必须对得上：本模型的流量按"设计流量 × 转速"给，
+                                    // 而图的转速线在同一个 Nc 上只过一个换算流量。设计点带冲压
+                                    // （J79：11 km 与地面同一个 Nc，换算流量 143.3 对 78.1，差 1.8 倍），
+                                    // 两个点在图上是同一条转速线上的两个流量——那是图之外的口径差，
+                                    // 既不是喘振也不是堵塞。这种时候宁可报"不可用"（-1），
+                                    // 也不要报一个看着像真的负数（§174）。
+                                    if (phi < 0.75 || phi > 1.30)
+                                    {
+                                        if (low) { res.LpcSurgeMargin = -1.0; res.LpcChokeMargin = -1.0; }
+                                        else { res.HpcSurgeMargin = -1.0; res.HpcChokeMargin = -1.0; }
+                                        if (!sol.Warnings.Exists(delegate (string w) { return w.StartsWith("压气机特性图不适用"); }))
+                                            sol.Warn(string.Format(
+                                                "压气机特性图不适用：换算流量 {0:F1} kg/s 是设计转速线（Nc {1:F2}）的 {2:F0}%。流量按转速给、图按换算流量给，两者只在设计工况对齐，这一点的裕度不报数",
+                                                wc, nc, phi * 100.0));
+                                    }
+                                    else
+                                    {
                                     // 用实测压比定位，而不是用图上按 ψ 算回来的压比：
                                     // 图是我们自己造的，实测点才是这台机器这一刻的真身。
                                     MapPoint op = new MapPoint(nc, wc, prAct, chart.DesignEta);
@@ -373,6 +391,8 @@ namespace JetForge.Core
                                         sol.Warn(string.Format(
                                             "{0}贴近喘振：换算转速 {1:F2} 的工作点离喘振线只剩 {2:F0}% 裕度（换算流量 {3:F2} kg/s）",
                                             low ? "低压压气机" : "压气机", nc, sm, wc));
+
+                                    }
                                     }
                                 }
                             }
@@ -615,7 +635,7 @@ namespace JetForge.Core
                 if (!sol.StationTable.TryGetValue(Stations.LpcExit, out hpcIn)
                     && !sol.StationTable.TryGetValue(Stations.FanExit, out hpcIn))
                     sol.StationTable.TryGetValue(Stations.IntakeExit, out hpcIn);
-                sol.Chart = CompressorChart.ForHighPressureCompressor(d, hpcIn, hpcOut, tech);
+                sol.Chart = CompressorChart.DesignChart(d, false, tech);
                 // 顺手挂到总账上：模块侧只拿得到 CycleResult（它没有站表），
                 // 面板要显示"裕度多少"就得靠这个引用，而不是在 UI 里重算一遍图。
                 if (sol.Result != null) sol.Result.Chart = sol.Chart;
