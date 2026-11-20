@@ -203,8 +203,8 @@ namespace JetForge.UI
                                     : Loc.T("无中心体", "no centre body")));
 
                 GUILayout.BeginHorizontal();
-                Slider(Loc.T("中心体长度 m", "Centre body length m"), 0.0, 3.0, ref prof.SpinnerLength, "F2", Loc.T("（0 = 没有中心体）", "(0 = no centre body)"));
-                Slider(Loc.T("中心体半锥 °", "Centre body half-cone °"), 2.0, 30.0, ref prof.SpinnerHalfAngleDeg, "F1", Loc.T("（锥面压缩角，进激波模型）", "(the cone ramp angle the shock model uses)"));
+                Slider(Loc.T("中心体长度 m", "Cone length m"), 0.0, 3.0, ref prof.SpinnerLength, "F2", Loc.T("（0 = 没有中心体）", "(0 = no centre body)"));
+                Slider(Loc.T("中心体半锥 °", "Cone angle °"), 2.0, 30.0, ref prof.SpinnerHalfAngleDeg, "F1", Loc.T("（锥面压缩角，进激波模型）", "(the cone ramp angle the shock model uses)"));
                 GUILayout.EndHorizontal();
                 SyncProfile(prof);
             }

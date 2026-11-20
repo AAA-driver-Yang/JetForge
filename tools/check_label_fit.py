@@ -49,21 +49,79 @@ def scan():
             path = os.path.join(base, name)
             rel = os.path.relpath(path, ROOT).replace("\\", "/")
             with io.open(path, encoding="utf-8", newline="") as f:
-                for i, line in enumerate(f.read().splitlines(), 1):
-                    m = WIDTH.search(line)
-                    if not m:
+                text = f.read()
+            lines = text.splitlines()
+            for i, line in enumerate(lines, 1):
+                m = WIDTH.search(line)
+                if not m:
+                    continue
+                width = float(m.group(1))
+                for pair in PAIR.finditer(line):
+                    zh, en = pair.group(1), pair.group(2)
+                    need = est_px(en)
+                    if need <= width * PADDING:
                         continue
-                    width = float(m.group(1))
-                    for pair in PAIR.finditer(line):
-                        zh, en = pair.group(1), pair.group(2)
-                        need = est_px(en)
+                    k = key_of(zh, en)
+                    note = "%s:%d 宽 %.0f px，英文约 %.0f px" % (rel, i, width, need)
+                    if k not in seen or need / width > seen[k][0]:
+                        seen[k] = (need / width, note)
+            for helper, width in helpers(lines):
+                for i, line in enumerate(lines, 1):
+                    for pair, need in helper_calls(line, helper):
                         if need <= width * PADDING:
                             continue
+                        zh, en = pair
                         k = key_of(zh, en)
-                        note = "%s:%d 宽 %.0f px，英文约 %.0f px" % (rel, i, width, need)
+                        note = "%s:%d %s() 宽 %.0f px，英文约 %.0f px" % (rel, i, helper, width, need)
                         if k not in seen or need / width > seen[k][0]:
                             seen[k] = (need / width, note)
     return [(k, v[0], v[1]) for k, v in seen.items()]
+
+
+def helpers(lines):
+    """找「把标签塞进固定宽度里的辅助函数」：形参里有 string label/text，
+    函数体里又有 GUILayout.Label(... Width(Nf))。
+
+    为什么需要这一层：`TextField(label, value)` 里写一处 `Width(190f)`，
+    然后几十个调用点各传一句 `Loc.T(...)` —— 逐行扫 Width 的话，
+    那几十句英文全在闸门视野之外（§244）。
+    """
+    found = []
+    sig = re.compile(r"^\s*(?:private|public|internal|protected)?\s*(?:static\s+)?"
+                     r"(?:void|string|bool)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)")
+    for i, line in enumerate(lines):
+        m = sig.match(line)
+        if not m:
+            continue
+        name, params = m.group(1), m.group(2)
+        if not re.search(r"\bstring\s+(label|text)\b", params):
+            continue
+        body = lines[i:i + 40]
+        # 必须"同一行"里既有 GUILayout.Label(标签形参, …) 又有 Width(Nf)：
+        # 只按"函数体里出现过 Width"算，会把 `Row(string text)` 里那句
+        # 不限宽、让父容器撑开的整句说明也当成被裁（一次报出 6 倍宽度）。
+        for bl in body:
+            if "GUILayout.Label(" not in bl or WIDTH.search(bl) is None:
+                continue
+            pm = re.search(r"\b(string\s+)?(label|text)\b", params)
+            label = pm.group(2) if pm else None
+            if label is None or not re.search(r"\b" + label + r"\b", bl):
+                continue
+            found.append((name, float(WIDTH.search(bl).group(1))))
+            break
+    return found
+
+
+def helper_calls(line, helper):
+    """`Row(Loc.T("中文", "English"), ...)` → 取第一个实参里的英文。"""
+    out = []
+    for m in re.finditer(r"(?<![A-Za-z0-9_.])" + re.escape(helper) + r"\s*\(", line):
+        tail = line[m.end():m.end() + 200]
+        pair = PAIR.search(tail)
+        if pair:
+            en = pair.group(2)
+            out.append(((pair.group(1), en), est_px(en)))
+    return out
 
 
 def main():

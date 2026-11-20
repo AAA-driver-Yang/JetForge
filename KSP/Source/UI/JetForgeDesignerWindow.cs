@@ -593,7 +593,7 @@ namespace JetForge.UI
             GUILayout.Label("  " + JetForge.Core.EngineLength.Breakdown(_edit));
             GUILayout.Label(Loc.T("  长度进物理：管道摩擦（L/D → 总压损失）、质量、造价、外形。", "  Length is physical: duct friction (L/D to pressure loss), mass, cost, silhouette.")
                             + Loc.T("把压气机从 17 级改成 9 级，机器会真的短两米、管道损失跟着小。", "Take the compressor from 17 stages to 9 and the engine really gets two metres shorter, with less duct loss."));
-            if (Slider(Loc.T("核心机进口直径（0=自动）", "Core inlet diameter (0 = auto)"), ref _edit.CoreInletDiameter, 0.0f, 2.0f, "F2", " m", true)) { }
+            if (Slider(Loc.T("核心机进口直径（0=自动）", "Core inlet dia (0 = auto)"), ref _edit.CoreInletDiameter, 0.0f, 2.0f, "F2", " m", true)) { }
             if (Slider(Loc.T("设计马赫", "Design Mach"), ref _edit.DesignMach, 0.0f, 2.5f, "F2", "", true)) { }
             if (Slider(Loc.T("设计高度", "Design altitude"), ref _edit.DesignAlt, 0.0f, 20000.0f, "F0", " m", true)) { }
             GUILayout.Label(Loc.T("设计点是整台机器的标定点：冲压升温、进气总压恢复、流量都按它算。", "The design point calibrates the whole engine: ram rise, intake recovery and mass flow all follow it."));
@@ -608,7 +608,7 @@ namespace JetForge.UI
 
             GUILayout.Space(2f);
             GUILayout.Label(string.Format(Loc.T("涵道比（由几何推出）：{0:F2}", "Bypass ratio (from geometry): {0:F2}"), _edit.BypassRatio()));
-            if (Slider(Loc.T("涵道比覆盖（0=自动）", "Bypass ratio override (0 = auto)"), ref _edit.OverrideBpr, 0.0f, 12.0f, "F2", "", true)) { }
+            if (Slider(Loc.T("涵道比覆盖（0=自动）", "BPR override (0 = auto)"), ref _edit.OverrideBpr, 0.0f, 12.0f, "F2", "", true)) { }
 
             // 慢车不再是一个旋钮。它是"这台机器自己转着、火还留得住"的最低那一档，
             // 由求解器反解 T4（见 `OffDesign.CalibrateIdleAuto`），飞行里油门到底就是它。
@@ -642,13 +642,13 @@ namespace JetForge.UI
             Slider(Loc.T("风扇直径", "Fan diameter"), ref _edit.Fan.Diameter, 0.2f, 3.0f, "F2", " m", true);
             _edit.Fan.Stages = (int)SliderI(Loc.T("叶片级数", "Blade stages"), _edit.Fan.Stages, 1, 4);
             Slider(Loc.T("轮毂/叶尖比", "Hub/tip ratio"), ref _edit.Fan.HubTipRatio, 0.2f, 0.75f, "F2", "", true);
-            Slider(Loc.T("风扇压比（0=自动）", "Fan pressure ratio (0 = auto)"), ref _edit.Fan.PressureRatio, 0.0f, 3.0f, "F2", "", true);
+            Slider(Loc.T("风扇压比（0=自动）", "Fan PR (0 = auto)"), ref _edit.Fan.PressureRatio, 0.0f, 3.0f, "F2", "", true);
             _edit.Fan.Shaft = (int)SliderI(Loc.T("挂在第几轴", "Shaft"), _edit.Fan.Shaft, 1, _edit.ShaftCount);
             _edit.Fan.BladeCount = (int)SliderI(Loc.T("叶片数（0=按直径自动）", "Blade count (0 = from diameter)"), _edit.Fan.BladeCount, 0, 48);
 
             // ---- 齿轮传动（GTF）----
             GUILayout.Space(3f);
-            Slider(Loc.T("减速齿轮比（1=直驱）", "Gear ratio (1 = direct drive)"), ref _edit.Fan.GearRatio, 1.0f, 4.0f, "F2", "", true);
+            Slider(Loc.T("减速齿轮比（1=直驱）", "Gear ratio (1 = direct)"), ref _edit.Fan.GearRatio, 1.0f, 4.0f, "F2", "", true);
             if (_edit.Fan.GearRatio > 1.0001f)
             {
                 Slider(Loc.T("齿轮效率（0=0.995）", "Gear efficiency (0 = 0.995)"), ref _edit.Fan.GearEta, 0.0f, 1.0f, "F3", "", true);
@@ -829,8 +829,8 @@ namespace JetForge.UI
             if (Selector(Loc.T("形式", "Form"), ref _edit.Burner.Kind, BurnerNames)) { }
             Slider(Loc.T("长度", "Length"), ref _edit.Burner.Length, 0.10f, 1.20f, "F2", " m", true);
             Slider(Loc.T("出口温度 T4", "Exit temperature T4"), ref _edit.Burner.ExitTemp, 700.0f, 2200.0f, "F0", " K", true);
-            Slider(Loc.T("总压损失 ΔP/P（-1=按型查表）", "Total-pressure loss ΔP/P (-1 = from type)"), ref _edit.Burner.DpRatio, -1.0f, 0.15f, "F3", "", true);
-            Slider(Loc.T("燃烧效率（-1=按型查表）", "Combustion efficiency (-1 = from type)"), ref _edit.Burner.EtaComb, -1.0f, 1.0f, "F3", "", true);
+            Slider(Loc.T("总压损失 ΔP/P（-1=按型查表）", "Pressure loss ΔP/P (-1=tbl)"), ref _edit.Burner.DpRatio, -1.0f, 0.15f, "F3", "", true);
+            Slider(Loc.T("燃烧效率（-1=按型查表）", "Combustion eff. (-1 = table)"), ref _edit.Burner.EtaComb, -1.0f, 1.0f, "F3", "", true);
             Slider(Loc.T("火焰筒长径比 L/H（0=按型）", "Liner L/H (0 = from type)"), ref _edit.Burner.LinerLd, 0.0f, 6.0f, "F2", "", true);
             _edit.Burner.CanCount = (int)SliderI(Loc.T("罐数（0=按型，环形无罐）", "Cans (0 = from type; annular has none)"), _edit.Burner.CanCount, 0, 20);
 
@@ -855,10 +855,10 @@ namespace JetForge.UI
             if (Selector(Loc.T("形式", "Form"), ref _edit.Afterburner.Kind, AbNames)) { }
             // 加力段是独立的一节筒体：太短燃气烧不完，太长白占机身长度
             double abLen = _edit.Afterburner.Length;
-            Slider(Loc.T("加力段长度（0=按核心机自适应）", "Afterburner length (0 = sized to the core)"), ref abLen, 0.0f, 3.0f, "F2", " m", true);
+            Slider(Loc.T("加力段长度（0=按核心机自适应）", "AB length (0 = fit core)"), ref abLen, 0.0f, 3.0f, "F2", " m", true);
             _edit.Afterburner.Length = abLen;
-            Slider(Loc.T("喷油量 far_ab（0=按温度）", "Fuel ratio far_ab (0 = from temperature)"), ref _edit.Afterburner.FuelRatio, 0.0f, 0.045f, "F4", "", true);
-            Slider(Loc.T("加力出口温度 T7", "Afterburner exit temperature T7"), ref _edit.Afterburner.ExitTemp, 1200.0f, 2200.0f, "F0", " K", true);
+            Slider(Loc.T("喷油量 far_ab（0=按温度）", "far_ab (0 = from T)"), ref _edit.Afterburner.FuelRatio, 0.0f, 0.045f, "F4", "", true);
+            Slider(Loc.T("加力出口温度 T7", "AB exit temperature T7"), ref _edit.Afterburner.ExitTemp, 1200.0f, 2200.0f, "F0", " K", true);
 
             GUILayout.Space(3f);
             _edit.Afterburner.AutoLight = GUILayout.Toggle(_edit.Afterburner.AutoLight,
@@ -1086,7 +1086,7 @@ namespace JetForge.UI
                 Slider(Loc.T("涵道比 BPR", "Bypass ratio BPR"), ref _simpleEdit.Bpr, 0.0f, 12.0f, "F2", "", true);
                 GUILayout.Label(string.Format(Loc.T("　风扇压比按统计式：{0:F2}（可下面覆盖）", "　Fan pressure ratio from the statistic: {0:F2} (overridable below)"),
                     Simple.FprFromBpr(_simpleEdit.Bpr)));
-                Slider(Loc.T("风扇压比覆盖（0=自动）", "Fan pressure ratio override (0 = auto)"), ref _simpleEdit.Fpr, 0.0f, 3.0f, "F2", "", true);
+                Slider(Loc.T("风扇压比覆盖（0=自动）", "Fan PR override (0 = auto)"), ref _simpleEdit.Fpr, 0.0f, 3.0f, "F2", "", true);
             }
             Slider(Loc.T("总增压比 OPR", "Overall pressure ratio OPR"), ref _simpleEdit.Opr, 2.0f, 45.0f, "F1", "", true);
             Slider(Loc.T("燃烧室出口温度 T4", "Burner exit temperature T4"), ref _simpleEdit.T4, 800.0f, 2200.0f, "F0", " K", true);
@@ -1094,9 +1094,9 @@ namespace JetForge.UI
 
             GUILayout.Space(6f);
             GUILayout.Label(Loc.T("<b>排气与加力</b>", "<b>Exhaust and afterburner</b>"));
-            Slider(Loc.T("排气温度 T7 / EGT 上限", "Exhaust temperature T7 / EGT limit"), ref _simpleEdit.TExhaust, 0.0f, 2200.0f, "F0", " K", true);
+            Slider(Loc.T("排气温度 T7 / EGT 上限", "EGT limit / T7"), ref _simpleEdit.TExhaust, 0.0f, 2200.0f, "F0", " K", true);
             GUILayout.Label(Loc.T("　不配加力时它是 EGT 上限；配了加力它就是 T7。", "　Without an afterburner this is the EGT limit; with one it is T7."));
-            Slider(Loc.T("加力喷油量 far_ab（0=不加力）", "Afterburner fuel ratio far_ab (0 = none)"), ref _simpleEdit.AbFuelRatio, 0.0f, 0.045f, "F4", "", true);
+            Slider(Loc.T("加力喷油量 far_ab（0=不加力）", "far_ab (0 = none)"), ref _simpleEdit.AbFuelRatio, 0.0f, 0.045f, "F4", "", true);
             if (_simpleEdit.AbFuelRatio > 0.0)
                 Slider(Loc.T("加力油门门槛", "Afterburner throttle gate"), ref _simpleEdit.AbThrottle, 0.5f, 1.0f, "F2", "", true);
 
@@ -1105,7 +1105,7 @@ namespace JetForge.UI
             Slider(Loc.T("设计马赫", "Design Mach"), ref _simpleEdit.DesignMach, 0.0f, 2.5f, "F2", "", true);
             Slider(Loc.T("设计高度", "Design altitude"), ref _simpleEdit.DesignAlt, 0.0f, 20000.0f, "F0", " m", true);
             if (Selector(Loc.T("喷管", "Nozzle"), ref _simpleEdit.Nozzle, NozzleNames)) { }
-            Slider(Loc.T("非设计点效率折减 k", "Off-design efficiency factor k"), ref _simpleEdit.EtaOffdesignK, 0.0f, 1.5f, "F2", "", true);
+            Slider(Loc.T("非设计点效率折减 k", "Off-design eff. factor k"), ref _simpleEdit.EtaOffdesignK, 0.0f, 1.5f, "F2", "", true);
         }
 
         private void DrawSimpleReadout()
@@ -1301,17 +1301,17 @@ namespace JetForge.UI
         { { Loc.T("技术年代", "Technology era"), Loc.T("决定一整组常数：材料耐温、压气机与涡轮效率、燃烧室压损、造价。同一份几何换个年代，性能会差一截。", "One knob for a whole era of constants: material limits, efficiencies, burner loss and cost.") },
             { Loc.T("机匣进气口直径 a", "Casing inlet diameter a"), Loc.T("发动机机匣自己的进气口径（唇口对接那一圈）。进气道零件的捕获面积由零件决定，不在这里。", "The engine casing's own inlet diameter (the lip ring). An intake part brings its own capture area and is not covered here.") },
             { Loc.T("整机长度", "Overall length"), Loc.T("唇口到喷口的总长。按各部件 axial 尺寸自动算出（不能直接设）：压气机/涡轮每级加长、燃烧室更长，机器就更长；长度进管道摩擦、质量与外形。", "Not set directly: the sum of every part's axial size. A longer engine costs duct friction and mass.") },
-            { Loc.T("核心机进口直径（0=自动）", "Core inlet diameter (0 = auto)"), Loc.T("压气机进口直径。0 = 按设计点流量与面马赫 0.5 自动反算。", "Compressor inlet diameter. 0 = back-calculated from design-point flow at face Mach 0.5.") },
+            { Loc.T("核心机进口直径（0=自动）", "Core inlet dia (0 = auto)"), Loc.T("压气机进口直径。0 = 按设计点流量与面马赫 0.5 自动反算。", "Compressor inlet diameter. 0 = back-calculated from design-point flow at face Mach 0.5.") },
             { Loc.T("设计马赫", "Design Mach"), Loc.T("标定点马赫。冲压升温、进气总压恢复、换算流量都按它算——不是飞行时的马赫。", "Mach at the calibration point. Ram rise, inlet pressure recovery and corrected flow all use it - not the flight Mach.") },
             { Loc.T("设计高度", "Design altitude"), Loc.T("标定点高度，ISA 温度压力从这里取。改它会把整台机器的标定点搬到天上。", "Calibration altitude; ISA pressure and temperature come from here. Moving it moves the engine's whole design point skyward.") },
-            { Loc.T("涵道比覆盖（0=自动）", "Bypass ratio override (0 = auto)"), Loc.T("0 = 由风扇与核心机流量比自动算。填了就强制用它，用于试「这台的涵道比再大一点会怎样」。", "0 = derived from the fan-to-core flow ratio. A number here forces it, handy for asking what a slightly higher bypass would do.") },
+            { Loc.T("涵道比覆盖（0=自动）", "BPR override (0 = auto)"), Loc.T("0 = 由风扇与核心机流量比自动算。填了就强制用它，用于试「这台的涵道比再大一点会怎样」。", "0 = derived from the fan-to-core flow ratio. A number here forces it, handy for asking what a slightly higher bypass would do.") },
             { Loc.T("风扇直径", "Fan diameter"), Loc.T("风扇叶尖直径。叶尖速度被马赫上限锁住，所以直径越大转速越低、流量越大。", "Fan tip diameter. Tip speed is capped by Mach, so a larger fan turns slower and moves more air.") },
             { Loc.T("叶片级数", "Blade stages"), Loc.T("风扇级数。多一级多一份压比，也多一份质量与阻力。", "Fan stage count. Each stage adds pressure ratio, mass and drag.") },
             { Loc.T("轮毂/叶尖比", "Hub/tip ratio"), Loc.T("轮毂半径/叶尖半径。越小叶片越长、涵道越薄；太大会让气流通道扁得没有流量。", "Hub radius over tip radius. Smaller means longer blades and a thinner annulus; too large and the annulus is too flat to pass flow.") },
             { Loc.T("叶片数（0=按直径自动）", "Blade count (0 = from diameter)"), Loc.T("只改外形，不改性能。自动档按每米半径 28 片估（CFM56-7B 1.55 m 是 22 片宽弦，PW4000 2.54 m 是 38 片薄弦）。", "Shape only, not performance. Auto assumes 28 blades per metre of radius (CFM56-7B: 22 wide-chord; PW4000: 38 thin).") },
             { Loc.T("装了自己的声音", "Own base sound"), Loc.T("默认让 RSE 放基础层（两套循环叠一起会打拍）。RSE 是按零件名打补丁的第三方模组，哪天它不认这台机器了，勾上这个就由我们三层全放。", "RSE usually owns the base layer, since two loops beat against each other. Tick only if RSE stops recognising this engine.") },
             { Loc.T("音效音量", "Sound volume"), Loc.T("三层声音（气流轰鸣/压气机啸叫/加力轰爆）的总音量。装了 RSE 时基础层让给 RSE，我们只补加力层。", "Master volume for our three layers. With RSE the base layer is theirs and we only add the afterburner.") },
-            { Loc.T("风扇压比（0=自动）", "Fan pressure ratio (0 = auto)"), Loc.T("0 = 按叶尖速度与载荷系数算。压比越高外涵射流越快，加力增益越小。", "0 = derived from tip speed and loading coefficient. A higher ratio means a faster bypass jet and less afterburner gain.") },
+            { Loc.T("风扇压比（0=自动）", "Fan PR (0 = auto)"), Loc.T("0 = 按叶尖速度与载荷系数算。压比越高外涵射流越快，加力增益越小。", "0 = derived from tip speed and loading coefficient. A higher ratio means a faster bypass jet and less afterburner gain.") },
             { Loc.T("  形式", "  Form"), Loc.T("轴流：级数多、单级压比小、效率高。离心：单级压比大但最多 2 级，效率低一点。", "Axial: many stages, small per-stage ratio, high efficiency. Centrifugal: a big single-stage ratio but at most 2 stages, a little less efficient.") },
             { Loc.T("  级数", "  Stages"), Loc.T("级数只约束「这台机器能不能吃掉这份压比/温降」，不直接给推力。0 级 = 不存在。", "Stages bound the pressure ratio this machine can take; they add no thrust on their own. 0 = absent.") },
             { Loc.T("  叶尖直径", "  Tip diameter"), Loc.T("转子叶尖直径。叶尖速度被马赫上限锁死，所以改直径改的是转速，不是功率。", "Rotor tip diameter. Tip speed is capped by Mach, so changing diameter changes speed, not power.") },
@@ -1321,25 +1321,25 @@ namespace JetForge.UI
             { Loc.T("  驱动第几轴", "  Drives shaft"), Loc.T("这台涡轮给哪根轴供功。和压气机对不上就会出现「轴带不动自己」。", "Which shaft this turbine powers. Mismatch it against the compressor and the shaft cannot drive itself.") },
             { Loc.T("长度", "Length"), Loc.T("火焰筒长度。太短油滴烧不完（效率掉、油耗涨），太长掺混压损涨。", "Liner length. Too short and the fuel does not burn out (efficiency drops, fuel flow climbs); too long and mixing losses climb.") },
             { Loc.T("出口温度 T4", "Exit temperature T4"), Loc.T("涡轮前温度。设计点锁住它，所以效率的代价落在油耗上而不是推力上。", "Turbine entry temperature. It is pinned at the design point, so the price of efficiency shows up in fuel burn rather than thrust.") },
-            { Loc.T("总压损失 ΔP/P（-1=按型查表）", "Total-pressure loss ΔP/P (-1 = from type)"), Loc.T("-1 = 按型式查表：罐式约 7.5%、罐环 6%、环形 4.5%、短环形 5.5%。", "-1 = look up by type: can about 7.5%, can-annular 6%, annular 4.5%, short annular 5.5%.") },
-            { Loc.T("燃烧效率（-1=按型查表）", "Combustion efficiency (-1 = from type)"), Loc.T("-1 = 按型式查表。火焰筒太短会在这个值上打折。", "-1 = look up by type. A short liner is discounted on this number.") },
+            { Loc.T("总压损失 ΔP/P（-1=按型查表）", "Pressure loss ΔP/P (-1=tbl)"), Loc.T("-1 = 按型式查表：罐式约 7.5%、罐环 6%、环形 4.5%、短环形 5.5%。", "-1 = look up by type: can about 7.5%, can-annular 6%, annular 4.5%, short annular 5.5%.") },
+            { Loc.T("燃烧效率（-1=按型查表）", "Combustion eff. (-1 = table)"), Loc.T("-1 = 按型式查表。火焰筒太短会在这个值上打折。", "-1 = look up by type. A short liner is discounted on this number.") },
             { Loc.T("火焰筒长径比 L/H（0=按型）", "Liner L/H (0 = from type)"), Loc.T("0 = 按型式。低于 1.6 油滴来不及烧完，超过 3.5 压损开始明显涨。", "0 = by type. Below 1.6 the droplets do not finish burning; above 3.5 pressure loss starts to climb.") },
             { Loc.T("罐数（0=按型，环形无罐）", "Cans (0 = from type; annular has none)"), Loc.T("罐式/罐环的火焰筒个数。0 = 按型式（罐式 8、罐环 10）。环形没有罐。", "Liner count for can and can-annular types. 0 = by type (can 8, can-annular 10). Annular has none.") },
-            { Loc.T("喷油量 far_ab（0=按温度）", "Fuel ratio far_ab (0 = from temperature)"), Loc.T("0 = 按加力出口温度反算。填了就强制用它，可以和出口温度对不上。", "0 = back-calculated from afterburner exit temperature. A number here forces it and may then disagree with the exit temperature.") },
-            { Loc.T("加力段长度（0=按核心机自适应）", "Afterburner length (0 = sized to the core)"), Loc.T("涡轮出口到喷管之间那一节独立筒体。0 = 按核心机半径自动给（约 3.4 倍半径）。它只改外形与质量，不改推力。", "Separate barrel between turbine exit and nozzle; 0 = about 3.4 core radii. Shape and mass only.") },
-            { Loc.T("加力出口温度 T7", "Afterburner exit temperature T7"), Loc.T("加力段出口温度。它同时决定尾焰分档（暖/中/热）与涡轮后的热负荷。", "Afterburner exit temperature. It sets both the plume tier (warm/mid/hot) and the heat load behind the turbine.") },
+            { Loc.T("喷油量 far_ab（0=按温度）", "far_ab (0 = from T)"), Loc.T("0 = 按加力出口温度反算。填了就强制用它，可以和出口温度对不上。", "0 = back-calculated from afterburner exit temperature. A number here forces it and may then disagree with the exit temperature.") },
+            { Loc.T("加力段长度（0=按核心机自适应）", "AB length (0 = fit core)"), Loc.T("涡轮出口到喷管之间那一节独立筒体。0 = 按核心机半径自动给（约 3.4 倍半径）。它只改外形与质量，不改推力。", "Separate barrel between turbine exit and nozzle; 0 = about 3.4 core radii. Shape and mass only.") },
+            { Loc.T("加力出口温度 T7", "AB exit temperature T7"), Loc.T("加力段出口温度。它同时决定尾焰分档（暖/中/热）与涡轮后的热负荷。", "Afterburner exit temperature. It sets both the plume tier (warm/mid/hot) and the heat load behind the turbine.") },
             { Loc.T("点亮油门", "Light throttle"), Loc.T("自动档下油门超过这个比例才开始点加力，之后按比例线性开到满——AJE 那种感觉。", "In automatic mode the afterburner lights once the throttle passes this fraction, then opens linearly to full - the AJE feel.") },
             { Loc.T("喷管", "Nozzle"), Loc.T("收敛：简单、干态够用，加力会被自己喉道憋住。可变：面积随油门放大。收扩：只有落压比够高才值。", "Converging chokes when the afterburner lights; variable opens with throttle; C-D only pays at high pressure ratio.") },
             { Loc.T("发动机直径", "Engine diameter"), Loc.T("简单模式的整机直径，用来估流量、外形与质量。", "Whole-engine diameter in simple mode, used to estimate flow, shape and mass.") },
             { Loc.T("涵道比 BPR", "Bypass ratio BPR"), Loc.T("外涵/内涵流量比。0 = 涡喷，5 以上是民航大涵道。", "Bypass-to-core flow ratio. 0 = turbojet; above 5 is a high-bypass airliner engine.") },
-            { Loc.T("风扇压比覆盖（0=自动）", "Fan pressure ratio override (0 = auto)"), Loc.T("0 = 由单级风扇的叶尖速度算。大涵道民航机的风扇压比通常在 1.5~1.7。", "0 = derived from a single-stage fan's tip speed. High-bypass airliner fans usually sit at 1.5-1.7.") },
+            { Loc.T("风扇压比覆盖（0=自动）", "Fan PR override (0 = auto)"), Loc.T("0 = 由单级风扇的叶尖速度算。大涵道民航机的风扇压比通常在 1.5~1.7。", "0 = derived from a single-stage fan's tip speed. High-bypass airliner fans usually sit at 1.5-1.7.") },
             { Loc.T("总增压比 OPR", "Overall pressure ratio OPR"), Loc.T("设计点总压比，决定核心机要做多少功、排多少热。现代战斗机发动机 25~35。", "Design-point overall pressure ratio; it sets how much work the core does and how much heat it rejects. Modern fighter engines run 25-35.") },
             { Loc.T("燃烧室出口温度 T4", "Burner exit temperature T4"), Loc.T("简单模式直接给涡轮前温度。它和 OPR 一起决定这台机器的推力上限。", "Simple mode takes turbine entry temperature directly. Together with OPR it sets the thrust ceiling.") },
             { Loc.T("慢车 T4（0=自动 55%）", "Idle T4 (0 = auto, 55%)"), Loc.T("0 = 满油门 T4 的 55%。慢车推力占满油门 5~8% 才算像真的。", "0 = 55% of full-throttle T4. A believable idle makes 5-8% of full thrust.") },
-            { Loc.T("排气温度 T7 / EGT 上限", "Exhaust temperature T7 / EGT limit"), Loc.T("排气温度上限，判据用它算超温与寿命。0 = 按技术年代算。", "Exhaust temperature limit; the checks use it for overtemperature and life. 0 = by technology era.") },
-            { Loc.T("加力喷油量 far_ab（0=不加力）", "Afterburner fuel ratio far_ab (0 = none)"), Loc.T("0 = 这台机器没有加力。填了就是加力段的油气比。", "0 = this engine has no afterburner. A number here is the afterburner fuel ratio.") },
+            { Loc.T("排气温度 T7 / EGT 上限", "EGT limit / T7"), Loc.T("排气温度上限，判据用它算超温与寿命。0 = 按技术年代算。", "Exhaust temperature limit; the checks use it for overtemperature and life. 0 = by technology era.") },
+            { Loc.T("加力喷油量 far_ab（0=不加力）", "far_ab (0 = none)"), Loc.T("0 = 这台机器没有加力。填了就是加力段的油气比。", "0 = this engine has no afterburner. A number here is the afterburner fuel ratio.") },
             { Loc.T("加力油门门槛", "Afterburner throttle gate"), Loc.T("简单模式的加力门槛：油门过这个值就点火，全开全关。", "Simple-mode afterburner threshold: light above this throttle, full on or full off.") },
-            { Loc.T("非设计点效率折减 k", "Off-design efficiency factor k"), Loc.T("偏离设计点后效率随转速掉多少。0 = 不掉（偏乐观），1 以上偏狠。", "How much efficiency falls with speed off design. 0 = not at all (optimistic); above 1 is harsh.") },
+            { Loc.T("非设计点效率折减 k", "Off-design eff. factor k"), Loc.T("偏离设计点后效率随转速掉多少。0 = 不掉（偏乐观），1 以上偏狠。", "How much efficiency falls with speed off design. 0 = not at all (optimistic); above 1 is harsh.") },
         };
 
         private static string HintOf(string label)
