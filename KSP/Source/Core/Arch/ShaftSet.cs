@@ -207,6 +207,11 @@ namespace JetForge.Core
                 // 响应比直驱慢，原因就在这里，不是参数没调好。
                 double fanGear = (d.HasFan && d.Fan.GearRatio > 1.0) ? d.Fan.GearRatio : 1.0;
                 if (d.HasFan && d.Fan.Shaft == id) { attach("FAN", rFan, 0.45 * fanGear); def.Rotors.Add(fanGear > 1.0001 ? "风扇（齿轮减速）" : "风扇"); }
+                // 齿轮箱自己也带惯量：太阳轮轴随低压轴转，行星架随风扇转。
+                // 行星架那部分折算到低压轴还要除以 r²，比主体小一个数量级，这里只算主体——
+                // 也就是说"齿轮让低压轴变钝"这件事，风扇转子的 r² 是主项，齿轮箱是次项。
+                if (d.HasFan && d.Fan.Shaft == id)
+                    j += GearboxInertia(d, m);
                 if (d.Lpc != null && d.Lpc.Stages > 0 && d.Lpc.Shaft == id) { attach("LPC", rLpc, 0.55); def.Rotors.Add("低压压气机"); }
                 if (d.Hpc != null && d.Hpc.Stages > 0 && d.Hpc.Shaft == id) { attach("HPC", rHpc, 0.55); def.Rotors.Add("高压压气机"); }
                 if (d.Hpt != null && d.Hpt.Stages > 0 && d.Hpt.Shaft == id) { attach("HPT", rHpt, 0.55); def.Turbines.Add("高压涡轮"); }
@@ -243,6 +248,25 @@ namespace JetForge.Core
         }
 
         private static double Sq(double v) { return v * v; }
+
+        /// <summary>
+        /// 风扇减速齿轮箱折算到低压轴的转动惯量（kg·m²）。
+        /// 直驱机型返回 0——老存档与直驱读数一个数都不会变。
+        ///
+        /// 口径说明：齿轮箱的质量来自 <see cref="MassCost"/>（吃传递扭矩，`40 + 0.0055·风扇kW·比值`），
+        /// 这里把它当成一个薄环，回转半径取 0.30 倍风扇半径——行星齿轮的太阳轮与行星架
+        /// 都在这个量级上。行星架按风扇转速转，折算到低压轴要除以 r²，所以只算主体；
+        /// 齿轮的**柔度**（扭振）仍然没建模，那需要弹簧-质量模型，不在本轮范围内。
+        /// </summary>
+        public static double GearboxInertia(EngineDesignData d, MassBreakdown m)
+        {
+            if (d == null || m == null) return 0.0;
+            if (!d.HasFan || d.Fan == null || d.Fan.GearRatio <= 1.0001) return 0.0;
+            if (m.Gearbox <= 0.0) return 0.0;
+            double rFan = Math.Max(d.Fan.Diameter * 0.5, 0.02);
+            double rMesh = Math.Max(0.30 * rFan, 0.02);
+            return 0.5 * m.Gearbox * Sq(rMesh);
+        }
 
         /// <summary>把设计点的功率灌进各轴（设计点转速 = 100%）。</summary>
         public void SyncDesignPoint(EngineDesignData d, CycleResult r)

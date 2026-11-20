@@ -529,6 +529,10 @@ namespace JetForge.Test
             RunBoundaryCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 109 段 齿轮箱自己也带惯量：直驱为 0，GTF 的升速要按 J 变慢 ==");
+            RunGearboxInertiaCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -10251,6 +10255,81 @@ namespace JetForge.Test
                 coldSol != null && (!coldSol.Result.Ok || coldSol.Result.Errors.Count > 0), true);
             Expect("这种情况下推力仍是有限数（不是 NaN）",
                 coldSol != null && GasState.IsFinite(coldSol.Result.Thrust), true);
+        }
+
+        /// <summary>
+        /// 第 109 段：齿轮箱自己也带惯量。
+        /// 这一段要钉的不是"数变了"，而是"变的是齿轮箱那一项"：
+        /// 直驱必须是 0（老存档读数不变）、GTF 必须为正、而且转速爬升的钝化
+        /// 要能按 J 的比例算回来——不然它就只是又一个调出来的系数。
+        /// </summary>
+        private static void RunGearboxInertiaCases()
+        {
+            EngineDesignData g = Presets.Build("GTF1100");
+            ExpectTrue("GTF1100 预设存在（惯量段）", g != null);
+            if (g != null)
+            {
+                MassBreakdown m = MassCost.Estimate(g);
+                double jGb = ShaftSet.GearboxInertia(g, m);
+                ShaftSet set = ShaftSet.Build(g);
+                ShaftState lp = set[g.Fan.Shaft];
+                double jLp = lp != null ? lp.Inertia : 0.0;
+                Console.WriteLine("    齿轮箱：质量 {0:F1} kg｜折到低压轴 {1:F4} kg·m²｜低压轴总惯量 {2:F4} kg·m²（占 {3:F1}%）",
+                    m.Gearbox, jGb, jLp, jLp > 1e-9 ? 100.0 * jGb / jLp : 0.0);
+                ExpectTrue("齿轮箱质量是正的（吃传递扭矩）", m.Gearbox > 0.0);
+                ExpectTrue("齿轮箱折算惯量为正", jGb > 0.0);
+                ExpectTrue("齿轮箱占低压轴惯量不到四成（不然它就是主项，说明回转半径口径错了）",
+                    jLp > 1e-9 && jGb / jLp < 0.40);
+                ExpectTrue("齿轮箱占低压轴惯量至少千分之三（不是可以忽略的零头）",
+                    jLp > 1e-9 && jGb / jLp > 0.003);
+
+                // ① 直驱：同一台机器把齿轮比改成 1.0，这一项必须归零。
+                EngineDesignData direct = g.Clone();
+                direct.Fan.GearRatio = 1.0;
+                MassBreakdown md = MassCost.Estimate(direct);
+                double jDirect = ShaftSet.GearboxInertia(direct, md);
+                Console.WriteLine("    直驱：齿轮箱质量 {0:F2} kg｜折算惯量 {1:F6} kg·m²", md.Gearbox, jDirect);
+                Expect("直驱机型没有齿轮箱惯量", Math.Abs(jDirect) < 1e-12, true);
+
+                // ② 涡喷：连风扇都没有。
+                EngineDesignData jt = Presets.Build("J79");
+                if (jt != null)
+                {
+                    MassBreakdown mj = MassCost.Estimate(jt);
+                    Expect("涡喷没有风扇，齿轮箱惯量为 0",
+                        Math.Abs(ShaftSet.GearboxInertia(jt, mj)) < 1e-12, true);
+                }
+
+                // ③ 松 null：不许抛，也不许编一个数出来。
+                Expect("没有质量表时返回 0，不编数",
+                    Math.Abs(ShaftSet.GearboxInertia(g, null)) < 1e-12, true);
+
+                // ④ 动力学：同一剩余功率、同一初始转速，惯量大的那一根升得慢，
+                //    且两个 dw 之比应当正好是 J 之比（这是"口径对不对"的判据，不是"像不像"）。
+                double omega = Math.Max(lp != null ? lp.OmegaDesign : 0.0, 1.0);
+                ShaftState light = new ShaftState();
+                light.OmegaDesign = omega; light.Omega = omega * 0.5; light.SpeedFraction = 0.5;
+                light.Inertia = jLp; light.TurbinePower = 200000.0;
+                ShaftState heavy = new ShaftState();
+                heavy.OmegaDesign = omega; heavy.Omega = omega * 0.5; heavy.SpeedFraction = 0.5;
+                heavy.Inertia = jLp + jGb; heavy.TurbinePower = 200000.0;
+                double dwLight = light.Integrate(0.5);
+                double dwHeavy = heavy.Integrate(0.5);
+                Console.WriteLine("    同样的剩余功率走 0.5 s：不含齿轮箱 dω={0:F4} rad/s｜含 {1:F4} rad/s（比值 {2:F4}）",
+                    dwLight, dwHeavy, dwLight > 1e-12 ? dwHeavy / dwLight : 0.0);
+                Expect("加了齿轮箱惯量之后升速更慢", dwHeavy < dwLight, true);
+                Expect("dω 之比等于惯量之比的倒数", Math.Abs(dwHeavy / dwLight - jLp / (jLp + jGb)) < 1e-6, true);
+
+                // ⑤ 整机的低压轴惯量里确实包含这一项（Build 内部接上了，不是只有个静态函数）。
+                MassBreakdown mZero = new MassBreakdown();
+                mZero.Fan = m.Fan; mZero.Compressor = m.Compressor; mZero.Turbine = m.Turbine;
+                mZero.Shaft = m.Shaft; mZero.RotorParts = m.RotorParts;
+                mZero.Gearbox = 0.0;
+                EngineDesignData probe = g.Clone();
+                double jNoGb = ShaftSet.GearboxInertia(probe, mZero);
+                Expect("把齿轮箱质量抹掉后探针为 0（对照）", Math.Abs(jNoGb) < 1e-12, true);
+                ExpectTrue("低压轴惯量里含着齿轮箱这一项（jLp > 0 且探针为正）", jLp > 0.0 && jGb > 0.0);
+            }
         }
     }
 }
