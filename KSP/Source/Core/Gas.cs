@@ -108,6 +108,10 @@ namespace JetForge.Core
             /// <summary>压力项 (Pe−Pa)·Ae（收扩喷管欠膨胀时才是正的，收敛喷管基本为 0）。</summary>
             public double Pressure;
             public bool Choked, Supersonic, Separated, BackPressure;
+            /// <summary>出口面积是几何给的（A9 = 面积比 × A8），不是从流量反解的。</summary>
+            public bool AeGeometric;
+            /// <summary>几何出口面积装不下这么多流量（或大得离谱）时的相对偏差。</summary>
+            public double AeMismatch;
         }
 
         /// <summary>由面积比反解马赫数（面积-马赫关系），branch: true=超声速支。</summary>
@@ -178,11 +182,40 @@ namespace JetForge.Core
                     s.Pe = pe; s.Te = te;
                     s.Ve = vIdeal * Math.Sqrt(Math.Max(etaN, 0.0));
                     double rhoE = pe / (R * te);
-                    if (rhoE > 0.0 && vIdeal > 0.0) s.Ae = mdot / (rhoE * vIdeal);
-                    s.Momentum = mdot * s.Ve;
-                    s.Pressure = (s.Pe - pAmb) * s.Ae;
-                    s.Thrust = s.Momentum + s.Pressure;
-                    return s;
+                    // 出口面积必须由**几何**决定：A9 = 面积比 · A8。喷管的扩张段是钢材，
+                    // 不会因为流量少了就自己变小。以前这里写 `s.Ae = mdot/(rhoE*vIdeal)`，
+                    // 等于让面积去迁就流量——于是推力永远像"恰好完全膨胀"，A8 动了 A9 也不动。
+                    // 现在几何面积优先，再把"流量要求的面积"记下来做一致性检查：
+                    // 两者差得多说明喉道实际没在壅塞（或上游限流），那时压力项必须按几何算。
+                    double aeMech = areaRatio > 0.0 ? areaRatio * aThroat : 0.0;
+                    double aeFlow = 0.0;
+                    if (rhoE > 0.0 && vIdeal > 0.0) aeFlow = mdot / (rhoE * vIdeal);
+                    // 还有一道物理门槛：这股气得撑得满扩张段。若按超声速解算下来，
+                    // 需要的出口面积明显小于几何出口面积，说明流量根本填不满喷管——
+                    // 真机那时会分离/出斜激波，不会凭空给出一个超声速出口速度。
+                    // 以前没有这道检查（反正 Ae 是从流量反解的，永远自洽），
+                    // 于是高空小流量工况会多算出一截推力。
+                    bool fills = aeMech <= 0.0 || aeFlow <= 0.0 || aeFlow >= aeMech * 0.98;
+                    if (fills)
+                    {
+                        if (aeMech > 0.0)
+                        {
+                            s.Ae = aeMech;
+                            s.AeGeometric = true;
+                            s.AeMismatch = aeFlow > 0.0 ? (aeFlow - aeMech) / aeMech : 0.0;
+                        }
+                        else
+                        {
+                            s.Ae = aeFlow;
+                        }
+                        s.Momentum = mdot * s.Ve;
+                        s.Pressure = (s.Pe - pAmb) * s.Ae;
+                        s.Thrust = s.Momentum + s.Pressure;
+                        return s;
+                    }
+                    // 撑不满：退回收敛解，出口面积按喉道算（见下方统一处理）
+                    s.Separated = true;
+                    s.AeMismatch = (aeFlow - aeMech) / aeMech;
                 }
                 // 过膨胀：真实喷流会分离，退回收敛解
                 s.Separated = true;
@@ -244,7 +277,21 @@ namespace JetForge.Core
             s.Pe = choked ? pt / NprCrit : pAmb;
             s.MachE = choked ? 1.0 : Math.Sqrt(Math.Max(2.0 / (g - 1.0) * (Math.Pow(npr, (g - 1.0) / g) - 1.0), 0.0));
             double rho = s.Pe / (R * s.Te);
-            if (rho > 0.0 && vExit > 0.0) s.Ae = mdot / (rho * vExit);
+            // 出口面积同样是几何的：收敛喷管出口就是喉道；收扩喷管一旦过膨胀分离，
+            // 实际排气截面也退到喉道附近（分离点之后的扩张段不再做功）。
+            // 以前这里一律按 `mdot/(rho*v)` 反解，等于让面积迁就流量——慢车时它会算出一个
+            // 比喉道还小的出口面积（RD-33 是 0.1168 对喉道 0.1482），物理上说不通。
+            if (aThroat > 1e-12)
+            {
+                s.Ae = aThroat;
+                s.AeGeometric = true;
+                if (rho > 0.0 && vExit > 0.0)
+                    s.AeMismatch = (mdot / (rho * vExit) - aThroat) / aThroat;
+            }
+            else if (rho > 0.0 && vExit > 0.0)
+            {
+                s.Ae = mdot / (rho * vExit);
+            }
             s.Momentum = mdot * s.Ve;
             s.Pressure = (s.Pe - pAmb) * s.Ae;
             s.Thrust = s.Momentum + s.Pressure;

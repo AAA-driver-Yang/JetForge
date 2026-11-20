@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace JetForge.Core
@@ -34,6 +34,9 @@ namespace JetForge.Core
         public bool ChokedTurbine, ChokedNozzle;
         public bool NozzleSeparated, NozzleBackPressure;
         public double NozzleAreaRatio = 1.0, NozzleExitArea, NozzleMachE;
+        /// <summary>出口面积用的是几何值（A9 = 面积比 × A8）时，与"流量要求的面积"的相对偏差。
+        /// 相差大说明喉道没壅塞或上游限流，此时压力项按几何面积算才是对的。</summary>
+        public double NozzleAeMismatch;
         /// <summary>这一遍真正用上的喉道面积与面积档位（排故障/台架读数用：面积比想象的小，
         /// 先看这里是不是被限流或设计反解改过）。</summary>
         public double A8Used, A8FracUsed;
@@ -1047,6 +1050,7 @@ namespace JetForge.Core
             res.NozzleAreaRatio = consts.NozzleAreaRatio;
             res.NozzleExitArea = nz.Ae;
             res.NozzleMachE = nz.MachE;
+            res.NozzleAeMismatch = nz.AeMismatch;
 
             // ---- 排气喷管的通过能力，也是一道限流 ----
             // 这里的顺序换过一次。原来是"只让涡轮导向器限流，喷管面积只决定排气速度"，

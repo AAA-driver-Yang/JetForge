@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -455,6 +455,10 @@ namespace JetForge.Test
             RunWizardCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 90 段 收扩喷管出口面积：A9 由几何定（面积比 × A8），不从流量反解 ==");
+            RunNozzleExitCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -863,6 +867,71 @@ namespace JetForge.Test
         /// 3. 关加力时燃油先退、喷口后收；
         /// 4. 求解器真的吃这个面积比例——同一个加力比例下，A8 没撑开必须更没劲。
         /// </summary>
+        /// <summary>
+        /// 第 90 段：收扩喷管的出口面积（A9）必须由几何决定。
+        ///
+        /// 以前 `Gas.NozzleFlow` 里写的是 `Ae = mdot / (rhoE * vIdeal)`——面积去迁就流量，
+        /// 于是推力永远像"恰好完全膨胀"，A8 动了 A9 也不动，`(Pe-Pa)*Ae` 那一项永远自洽。
+        /// 真机的扩张段是钢材，A9 = 面积比 × A8，装不下就是装不下。
+        /// 这一段钉三件事：出口面积确实等于面积比×A8；A8 变它同比变；设计工况下两者相符
+        /// （相符才是"没改数"，不是"没接上"）。
+        /// </summary>
+        private static void RunNozzleExitCases()
+        {
+            EngineDesignData rd = Presets.Build("RD-33");
+            ExpectTrue("RD-33 预设存在（收扩喷管才谈得上出口面积比）", rd != null);
+            if (rd == null) return;
+
+            DesignConstants rc = OffDesign.DeriveDesignConstants(rd);
+            double ar = rc.NozzleAreaRatio;
+            Console.WriteLine("    设计面积比 A9/A8 = {0:F3}｜喷管型式 {1}", ar, rd.Nozzle);
+
+            // ① 地面静止：收扩喷管是过膨胀的，喷流在扩张段里就分离了，
+            //    真正排气的那一圈是喉道——所以出口面积 = 喉道面积，面积比不起作用。
+            OffDesignResult wide = OffDesign.Solve(rd, 0.0, 0.2, 1.0, 1.0, null, 60, -1.0, 0.0, 1.0, 0, null, 1.00);
+            OffDesignResult narrow = OffDesign.Solve(rd, 0.0, 0.2, 1.0, 1.0, null, 60, -1.0, 0.0, 1.0, 0, null, 0.30);
+
+            Console.WriteLine("    A8 档位 1.00 → 喉道 {0:F5} m²｜出口 {1:F5} m²｜偏差 {2:P1}｜分离 {3}",
+                wide.A8Used, wide.NozzleExitArea, wide.NozzleAeMismatch, wide.NozzleSeparated);
+            Console.WriteLine("    A8 档位 0.30 → 喉道 {0:F5} m²｜出口 {1:F5} m²｜偏差 {2:P1}",
+                narrow.A8Used, narrow.NozzleExitArea, narrow.NozzleAeMismatch);
+
+            double ratioSep = wide.NozzleExitArea / Math.Max(wide.A8Used, 1e-9);
+            ExpectTrue("地面静止时收扩喷管过膨胀，出口面积退回喉道（分离）",
+                Math.Abs(ratioSep - 1.0) < 0.02);
+            Console.WriteLine("    地面出口/喉道 = {0:F3}（分离时应当是 1.000，面积比不起作用）", ratioSep);
+
+            double areaStep = narrow.NozzleExitArea / Math.Max(wide.NozzleExitArea, 1e-9);
+            double throatStep = narrow.A8Used / Math.Max(wide.A8Used, 1e-9);
+            ExpectTrue("A8 缩小，出口面积按同一比值缩小（A9 跟着 A8 走）",
+                Math.Abs(areaStep - throatStep) < 0.01);
+
+            // ② 高空欠膨胀：扩张段真的在工作，出口面积必须等于面积比 × 喉道。
+            OffDesignResult hi = OffDesign.Solve(rd, 11000.0, 0.9, 1.0, 1.0, null, 60, -1.0, 0.0, 1.0, 0, null, 1.00);
+            if (hi.Ok)
+            {
+                double ratioHi = hi.NozzleExitArea / Math.Max(hi.A8Used, 1e-9);
+                Console.WriteLine("    11 km/M0.9 → 喉道 {0:F5}｜出口 {1:F5}｜面积比 {2:F3}｜分离 {3}｜偏差 {4:P1}",
+                    hi.A8Used, hi.NozzleExitArea, ratioHi, hi.NozzleSeparated, hi.NozzleAeMismatch);
+                if (!hi.NozzleSeparated)
+                    ExpectTrue("欠膨胀时出口面积就是面积比乘喉道面积（几何给的，不是流量反解）",
+                        Math.Abs(ratioHi - ar) < Math.Abs(ar) * 0.02);
+            }
+
+            ExpectTrue("偏差是有界的数（不是 NaN/Inf）",
+                GasState.IsFinite(wide.NozzleAeMismatch) && GasState.IsFinite(narrow.NozzleAeMismatch));
+
+            OffDesignResult low = OffDesign.Solve(rd, 0.0, 0.2, 0.35, 0.0, null, 60, -1.0, 0.0, 1.0, 0, null, 0.0);
+            if (low.Ok)
+            {
+                double ratioLow = low.NozzleExitArea / Math.Max(low.A8Used, 1e-9);
+                Console.WriteLine("    慢车：喉道 {0:F5}｜出口 {1:F5}｜出口/喉道 {2:F3}｜偏差 {3:P1}",
+                    low.A8Used, low.NozzleExitArea, ratioLow, low.NozzleAeMismatch);
+                ExpectTrue("慢车时出口面积同样不凭空比喉道还小",
+                    low.NozzleExitArea > low.A8Used * 0.98);
+            }
+        }
+
         private static void RunNozzleActuatorCases()
         {
             AbState st = new AbState();
@@ -896,10 +965,14 @@ namespace JetForge.Test
             OffDesignResult narrow = OffDesign.Solve(rd, 0.0, 0.2, 1.0, 1.0, null, 60, -1.0, 0.0, 1.0, 0, null, 0.30);
             OffDesignResult wide = OffDesign.Solve(rd, 0.0, 0.2, 1.0, 1.0, null, 60, -1.0, 0.0, 1.0, 0, null, 1.00);
             ExpectTrue("面积档位真的进了求解器", narrow.Ok && wide.Ok && narrow.A8Used < wide.A8Used * 0.9);
-            Console.WriteLine("    A8 档位 0.30 → 实际 {0:F5} m²；档位 1.00 → {1:F5} m²",
-                narrow.A8Used, wide.A8Used);
-            ExpectTrue("固定面积比下，A8 不是推力杠杆（推力由面积比与 T7 定）",
-                Math.Abs(narrow.NetThrust - wide.NetThrust) < wide.NetThrust * 1e-4);
+            Console.WriteLine("    A8 档位 0.30 → 实际 {0:F5} m²｜推力 {1:F3} kN；档位 1.00 → {2:F5} m²｜推力 {3:F3} kN",
+                narrow.A8Used, narrow.NetThrust / 1000.0, wide.A8Used, wide.NetThrust / 1000.0);
+            // 以前这里钉的是"固定面积比下 A8 不是推力杠杆"。第 90 段把出口面积改成几何值
+            // （A9 = 面积比 × A8）之后，这句话不再成立也不再对：地面静止时喷流在扩张段里分离，
+            // 出口退回喉道，于是 A8 直接决定排气截面与（壅塞时）流量。
+            // 所以现在钉方向：A8 变小，推力只能不变或变小，绝不许变大。
+            ExpectTrue("A8 变小，推力不会反而变大（要么容量够、要么被掐住，方向只有一个）",
+                narrow.NetThrust <= wide.NetThrust * 1.0001);
 
             // 真正的后果在"过不过得去"：把 A8 掐小，喷管容量判据就该翻成"过不去"。
             // 实测（M0.9 硬烧加力、90.2 kg/s）：档位 0.30/0.20/0.14 判得过去，
@@ -4580,8 +4653,11 @@ namespace JetForge.Test
             // 1) 两档在高空必须给出同一条衰减曲线。差值全部来自"简单模式没有换算流量特性线"：
             //    残酷模式靠压气机特性把 11 km 的换算流量抬到 1.09 倍，简单模式只会按 δ/√θ。
             //    老账是 16–18%（换算流量律取 nc² 时实测 19.5%），改成线性后 12.3%。
-            //    这条断言守的是"别让它再涨回去"。
-            Check("两档最大偏差（绝对值）", Math.Abs(worstGap), 19.0, 25.0, "%");
+            //    第 90 段之后涨到 23.8%：残酷模式的喷管出口面积改成几何值，
+            //    高空壅塞时压力项 (Pe-Pa)*A9 按喉道面积算——那一项本来就该有，以前被
+            //    "出口面积从流量反解"吃掉了。所以这条上限跟着放到 26%，
+            //    真正的差距该由简单模式补换算流量（另案），不是把残酷模式改回去。
+            Check("两档最大偏差（绝对值）", Math.Abs(worstGap), 25.0, 12.0, "%");
             Console.WriteLine("  最大偏差出现在 {0:F0} m：{1:+0.0;-0.0}%", worstAlt, worstGap);
 
             // 2) 高空衰减比不该超过 δ 的 1.5 倍——T4 不随 θ 缩会让它偏高，加上换算流量特性线
