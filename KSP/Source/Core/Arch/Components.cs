@@ -422,10 +422,27 @@ namespace JetForge.Core
             if (si != null) r.Scale[_name] = si;
 
             double maxDT = 0.0;
+            bool prBound = false;
+            double tStage = inlet.TotalTemperature;
             for (int i = 0; i < _spec.Stages; i++)
             {
                 double ui = Cycle.TipSpeed(_spec.TipOf(i), rpm);
-                maxDT += Cycle.TurbineDT(ui, etaT, tech.TurbinePsi * _spec.PsiOf(i));
+                double dt = Cycle.TurbineDT(ui, etaT, tech.TurbinePsi * _spec.PsiOf(i));
+
+                // 单级落压比的物理上限：一级涡轮再能干，压比也就 tech.TurbStagePrMax（1970s 2.4、2010s 3.0）。
+                // 以前这个数只用来**事后报错**，容量却按 ΔT 一路算到底——于是出现"日志说超了单级极限、
+                // 功率却照给"的矛盾：一台一级涡轮在 Ma1.6 高转速下报落压比 3.54，还照样把那部分功交出去。
+                // 容量必须两头上限取小：叶尖速度能榨出的 ΔT，和这个压比对应的 ΔT。
+                double gStage = Gas.Gamma(tStage);
+                double trLim = Math.Pow(tech.TurbStagePrMax, -(gStage - 1.0) * etaT / gStage);
+                double dtPr = tStage * (1.0 - trLim);
+                if (dtPr < dt)
+                {
+                    dt = dtPr;
+                    prBound = true;
+                }
+                maxDT += dt;
+                tStage = Math.Max(0.25 * inlet.TotalTemperature, tStage - dt);
             }
 
             double wDem = ctx.ShaftDemand.ContainsKey(_spec.Shaft) ? ctx.ShaftDemand[_spec.Shaft] : 0.0;
@@ -435,14 +452,27 @@ namespace JetForge.Core
             r.Put("demand", wDem);
             r.Put("capacity", maxDT);
             r.Put("dT_need", dTNeed);
+            if (prBound)
+            {
+                // 把"为什么只能这么多"写清楚：不是叶尖速度不够，是单级压比顶到天花板了。
+                r.Put("pr_bound", 1.0);
+                r.Warn(string.Format(Loc.T(
+                    "{0} 的单级落压比顶到 {1:F2} 的极限：这一级的功被压比卡住，不是叶尖速度不够",
+                    "{0} hit the {1:F2} per-stage pressure limit: this stage is capped by pressure ratio, not by tip speed"),
+                    _name, tech.TurbStagePrMax));
+            }
 
             if (dTNeed > maxDT * 1.02)
             {
                 // 报错但**夹到容量上限继续算**：老 Cycle 就是这么干的，
                 // 设计器要显示"这台机器大概能到哪儿"，不是显示 NaN。
                 r.Fail(string.Format(
-                    "{0} 级数不足：需要 ΔT={1:F1}K，{2} 级只能提供 {3:F1}K",
-                    _name, dTNeed, _spec.Stages, maxDT));
+                    prBound
+                        ? Loc.T("{0} 级数不足（单级落压比已顶到 {2:F2} 的极限）：需要 ΔT={1:F1}K，{3} 级只能提供 {4:F1}K——要更多功得加级",
+                                "{0} has too few stages (a single stage is already at the {2:F2} pressure limit): needs dT={1:F1} K, {3} stage(s) give only {4:F1} K - add a stage for more work")
+                        : Loc.T("{0} 级数不足：需要 ΔT={1:F1}K，{2} 级只能提供 {3:F1}K",
+                                "{0} has too few stages: needs dT={1:F1} K, {2} stage(s) give only {3:F1} K"),
+                    _name, dTNeed, tech.TurbStagePrMax, _spec.Stages, maxDT));
                 dTNeed = maxDT;
                 r.Put("stage_short", 1.0);
             }

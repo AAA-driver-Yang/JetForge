@@ -513,6 +513,10 @@ namespace JetForge.Test
             RunLocaleCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 105 段 涡轮的功被两头上限卡住：叶尖速度，和单级落压比 ==");
+            RunTurbineBudgetCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -526,6 +530,43 @@ namespace JetForge.Test
         ///    否则英文界面会静默失去提示，不报错、不崩，只是鼠标悬上去什么都没有；
         /// 3. 英文参数空着必须回落到中文并记数。漏翻是"看不见的错"，得有个数。
         /// </summary>
+        /// <summary>
+        /// 第 105 段：涡轮能挤出的功有两条天花板。
+        ///
+        /// 一条是叶尖速度（TurbineDT 按圆周速度算 ΔT），另一条是**单级落压比**——
+        /// 一级涡轮再能干，压比也就 tech.TurbStagePrMax（1970s 2.4、1990s 2.7、2010s 3.0）。
+        /// 以前只有第一条在算容量，第二条仅在事后拿日志报一句错：于是地面 Ma1.6 高转速下
+        /// 出现过「日志写落压比 3.54 超了 2.40 的极限，那部分功却照给」——报的和算的不是一回事。
+        /// 现在容量两头上限取小，越限的症状会变成「级数不足」，而落压比不再越限。
+        /// </summary>
+        private static void RunTurbineBudgetCases()
+        {
+            EngineDesignData rd = Presets.Build("RD-33");
+            Expect("RD-33 预设存在", rd != null, true);
+            if (rd == null) return;
+
+            int stages = rd.Hpt != null && rd.Hpt.Stages > 0 ? rd.Hpt.Stages : 1;
+            double lim = Math.Pow(rd.Tech.TurbStagePrMax, stages);
+
+            // ① 越限的那个工况（地面 Ma1.6 满转速）：落压比必须落在单级极限之内。
+            CycleResult hot = EngineNetwork.SolveAt(rd, 0.0, 1.6, 1.0).Result;
+            Console.WriteLine("    地面 Ma1.6 满转速：HPT 落压比 {0:F2}｜{1} 级极限 {2:F2}",
+                hot.PiHpt, stages, lim);
+            Expect("单级落压比不越限（以前这里报 3.54 对 2.40）", hot.PiHpt <= lim * 1.02, true);
+
+            // ② 被压比卡住时必须**判不成立**，而不是默默少给一点功就算了。
+            //    加一级之后循环能不能成立，才是"级数不足"这句话值不值得听的证据。
+            EngineDesignData two = Presets.Build("RD-33");
+            if (two.Hpt != null && two.Hpt.Stages > 0) two.Hpt.Stages = two.Hpt.Stages + 1;
+            CycleResult hot2 = EngineNetwork.SolveAt(two, 0.0, 1.6, 1.0).Result;
+            Console.WriteLine("    同工况加一级：HPT 落压比 {0:F2}｜循环成立 {1}｜推力 {2:F2} kN（单级 {3:F2} kN）",
+                hot2.PiHpt, hot2.Ok, hot2.Thrust / 1000.0, hot.Thrust / 1000.0);
+            Expect("单级被落压比卡住时判不成立（不是默默少给功）", hot.Ok, false);
+            Expect("加一级之后循环成立", hot2.Ok, true);
+            Expect("两级的单级落压比同样不越限",
+                hot2.PiHpt <= Math.Pow(rd.Tech.TurbStagePrMax, stages + 1) * 1.02, true);
+        }
+
         private static void RunLocaleCases()
         {
             Lang prev = Loc.Current;
