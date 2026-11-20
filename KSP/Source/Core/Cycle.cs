@@ -54,6 +54,13 @@ namespace JetForge.Core
         public double InletAvailableMassFlow;
         /// <summary>被限流掉的那部分（kg/s）：需求 − 可用。</summary>
         public double InletMassFlowShortfall;
+        /// <summary>
+        /// 压气机吞不下这么多气（前排级壅塞）。与 <see cref="InletFlowLimited"/> 是两回事：
+        /// 那个是"进气道供不上"，这个是"进气道供上了，压气机吃不下"——转速越低越明显。
+        /// </summary>
+        public bool CompressorFlowLimited;
+        /// <summary>当前转速下压气机前排级能吞的流量上限（kg/s）。</summary>
+        public double CompressorSwallowLimit;
 
         /// <summary>
         /// 高压压气机特性图（由设计点反推，见 `Core/Arch/CompressorChart.cs`）。

@@ -207,6 +207,36 @@ namespace JetForge.Core
                             }
                         }
 
+                        // ── 压气机能吞多少 ────────────────────────────────────────────
+                        // 多级压气机的前排级在大部分工况下是壅塞的，所以换算流量基本正比于换算转速：
+                        // 转速掉到 80%，能吞的流量也大致只剩 80%，而不是进气道给多少就吃多少。
+                        // 以前这里不看转速，于是 70% 转速还想吃满设计点的流量，压气机照样算温升、
+                        // 涡轮照样按满流量做功，推力反着涨。
+                        //
+                        // 设计点（fracUse = 1）时这条上限恰好等于进气道那份数（同是 LegacyMassFlow 口径），
+                        // 所以设计点一个数都不动——这是"新机制只在新工况点上生效"的写法，
+                        // 与 `SolveAt(NaN, NaN, 1.0)` 逐位等于 `SolveDesign` 那条断言是同一件事。
+                        //
+                        // 一阶近似：真正的做法是让特性图给出工作点（修正流量 × 压比 × 效率三者联立），
+                        // 这里只用了"前排壅塞 ⇒ 流量 ∝ 转速"这一条，够把"转速不掉流量"掰过来。
+                        if (fracUse < 0.999 && sol.Intake != null
+                            && GasState.IsFinite(sol.Intake.LegacyMassFlow) && sol.Intake.LegacyMassFlow > 0.0)
+                        {
+                            double swallow = sol.Intake.LegacyMassFlow * fracUse;
+                            res.CompressorSwallowLimit = swallow;
+                            if (mdotAir > swallow * 1.001)
+                            {
+                                res.CompressorFlowLimited = true;
+                                double extra = mdotAir - swallow;
+                                sol.Warn(string.Format(
+                                    "压气机吞不下：转速 {0:F0}% 的前排级最多 {1:F3} kg/s，进气道给了 {2:F3}，多出来的 {3:F3} 只能憋在进气道里",
+                                    fracUse * 100.0, swallow, mdotAir, extra));
+                                cur.MassFlow = swallow;
+                                mdotAir = swallow;
+                                res.MdotAir = swallow;
+                            }
+                        }
+
                         if (!d.HasFan)
                         {
                             // 涡喷没有风扇：进气道出口就是压气机进口，测站 2 = 测站 1。

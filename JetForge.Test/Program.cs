@@ -608,14 +608,19 @@ namespace JetForge.Test
                 prevMdot = s.Result.MdotAir;
             }
             ExpectTrue("转速往下掉，总压比单调往下", oprFalls);
+            ExpectTrue("转速往下掉，吸的气单调变少", mdotFalls);
+            ExpectTrue("转速往下掉，推力单调往下", thrustFalls);
 
-            // 流量**不**随转速变：这条链路里流量是进气道喉道给的（LegacyMassFlow），
-            // 压气机转不轉都不影响它。这不是"很稳"，这是"还没接流量匹配"——
-            // 真机上转速一掉，压气机就前移工作点，流量也得跟着变。
-            // 断言在这里写成"记录现状"而不是"要求它掉"，否则就是拿一条会红的断言假装没这回事。
-            Console.WriteLine("    注：四个转速下流量都停在 {0:F1} kg/s——流量由进气道喉道定，没跟着压气机走（待接流量匹配）",
-                prevMdot);
-            if (mdotFalls) Console.WriteLine("    注：流量已随转速下降（流量匹配接上了）");
+            // 压气机前排级壅塞：换算流量正比于换算转速，所以流量该按转速比例掉。
+            NetworkSolution full = EngineNetwork.SolveAt(d, double.NaN, double.NaN, 1.0);
+            NetworkSolution eighty = EngineNetwork.SolveAt(d, double.NaN, double.NaN, 0.80);
+            ExpectTrue("80% 转速只吞得下 80% 的流量（前排级壅塞）",
+                Math.Abs(eighty.Result.MdotAir - full.Result.MdotAir * 0.80) < full.Result.MdotAir * 0.01);
+            ExpectTrue("80% 转速记下了「压气机吞不下」这层限制", eighty.Result.CompressorFlowLimited);
+
+            // 壅塞上限必须是设计点流量乘转速比例——这条守的是"公式没写反"。
+            ExpectTrue("壅塞上限 = 设计点流量 × 转速比例",
+                Math.Abs(eighty.Result.CompressorSwallowLimit - full.Result.MdotAir * 0.80) < full.Result.MdotAir * 0.01);
 
             // 推力**不**断言单调：这条链路里燃油仍按设计点那份烧，转速掉了 T4 却没掉，
             // 于是低转速反而可能给出更大推力（真机上油量会跟着收，那是 OffDesign 的活）。
