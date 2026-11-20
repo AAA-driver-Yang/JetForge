@@ -85,9 +85,10 @@ namespace JetForge.Core
         /// <paramref name="install"/> 是机上装的**独立进气道零件**的合计口径；没装就传 null，
         /// 整条链路照旧吃设计里那份 IntakeSpec（老存档/单件装机一字不动）。
         /// </summary>
-        public static NetworkSolution SolveDesign(EngineDesignData d, IntakeInstall install = null)
+        public static NetworkSolution SolveDesign(EngineDesignData d, IntakeInstall install = null,
+                                                  double flowScale = 1.0, int chokePass = 0)
         {
-            return SolveAt(d, double.NaN, double.NaN, 1.0, install);
+            return SolveAt(d, double.NaN, double.NaN, 1.0, install, flowScale, chokePass);
         }
 
         /// <summary>
@@ -103,7 +104,8 @@ namespace JetForge.Core
         /// 所以拿它做非设计点的正式读数之前，进气道/燃烧室还得接上真正的油量控制。
         /// </summary>
         public static NetworkSolution SolveAt(EngineDesignData d, double alt, double mach, double speedFrac,
-                                              IntakeInstall install = null)
+                                              IntakeInstall install = null,
+                                              double flowScale = 1.0, int chokePass = 0)
         {
             NetworkSolution sol = new NetworkSolution();
             CycleResult res = sol.Result;
@@ -205,6 +207,21 @@ namespace JetForge.Core
                                     "进气道限流：需求 {0:F3} kg/s > 可用 {1:F3} kg/s（缺 {2:F3}），下游按可用流量重算",
                                     avail + res.InletMassFlowShortfall, avail, res.InletMassFlowShortfall));
                             }
+                        }
+
+                        // ── 堵塞侧限流 ────────────────────────────────────────────────
+                        // 上面那道是按转速给的吞气上限，这一道是**特性图**给的：工作点跑到这条
+                        // 等转速线的堵塞点右边时，多塞进去的气过不去，只能溢流掉。§167.6 记的
+                        // 就是这件事——以前这里只报一句警告，然后照样按满流量算下去，于是
+                        // "过不去的气"也变成了推力。
+                        if (flowScale < 0.999 && cur.MassFlow > 0.0)
+                        {
+                            double scaled = cur.MassFlow * flowScale;
+                            res.CompressorFlowLimited = true;
+                            res.CompressorSwallowLimit = scaled;
+                            cur.MassFlow = scaled;
+                            mdotAir = scaled;
+                            res.MdotAir = scaled;
                         }
 
                         // ── 压气机能吞多少 ────────────────────────────────────────────
@@ -339,6 +356,40 @@ namespace JetForge.Core
                                             "{0}越过堵塞边界：换算流量 {1:F2} kg/s 超过 Nc {2:F2} 这条线能过的 {3:F2}（多 {4:F0}%），再挤只有流量没有压比",
                                             low ? "低压压气机" : "压气机", wc, nc,
                                             chart.ChokeAt(nc).Wc, -cm));
+
+                                        // 越界了就得真的把流量压回去。只报一句"挤不进去"、
+                                        // 然后照样按满流量算下去，等于把一台做不到这件事的机器
+                                        // 当成能做到的（§167.6 留的账）。
+                                        //
+                                        // 实话说清：这段现在**触发不了**。这台模型的压气机流量
+                                        // 是按换算转速给的（流量 ∝ Nc），于是换算流量 wc 与 Nc
+                                        // 同比例走，工作点在图上的位置恒在设计点附近——冲压把
+                                        // 物理流量顶到三倍，进口总压也涨了三倍，wc 一动不动。
+                                        // 留着它是因为：一旦流量改由特性图给（§162.4 那一档），
+                                        // 这里就直接接住了；不是留着好看，是留着不埋坑。
+                                        // 第 97 段回归把"碰不到"这件事钉住了，免得哪天有人
+                                        // 看见这条分支没被走过就以为漏测。
+                                        double capWc = chart.ChokeAt(nc).Wc;
+                                        if (chokePass < 2 && capWc > 0.0 && wc > capWc)
+                                        {
+                                            double need = capWc / Math.Max(wc, 1e-9);
+                                            // 同样带阻尼：容量又依赖解出来的流量，一把踩到底会来回跳。
+                                            double step = 1.0 + (need - 1.0) * 0.8;
+                                            if (step < 0.5) step = 0.5;
+                                            if (step < 0.995)
+                                            {
+                                                NetworkSolution clamped = SolveAt(d, altUse, machUse, fracUse,
+                                                                                 install, flowScale * step, chokePass + 1);
+                                                clamped.Result.CompressorFlowLimited = true;
+                                                clamped.Result.CompressorSwallowLimit = cur.MassFlow * need;
+                                                if (low) clamped.Result.LpcChoked = true; else clamped.Result.HpcChoked = true;
+                                                clamped.Warn(string.Format(
+                                                    "{0}按堵塞线限流：{1:F2} → {2:F2} kg/s（Nc {3:F2} 能过 {4:F2}），接不住的气溢流掉",
+                                                    low ? "低压压气机" : "压气机",
+                                                    cur.MassFlow, cur.MassFlow * need, nc, capWc));
+                                                return clamped;
+                                            }
+                                        }
                                     }
                                     // 判据只管"离喘振线够不够远"，负裕度是**已经越过**，
                                     // 那比"快到了"更该报。`-1` 是"读数不可用"的记号（图没建起来），
@@ -352,7 +403,15 @@ namespace JetForge.Core
                                     }
                                 }
                             }
-                            catch (Exception) { }
+                            catch (Exception ex)
+                            {
+                                // 以前这里是空的 catch：文案里少一个参数引发的 FormatException
+                                // 会被它吞掉，紧跟其后的喘振风险标记也不执行，日志一个字没有
+                                // （§167 踩过，排查方向被带偏一整轮）。现在把异常本身说出来。
+                                sol.Warn(string.Format(
+                                    "{0}特性图那一步没算成（{1}：{2}），这个工况的喘振/堵塞裕度是空的",
+                                    low ? "低压" : "高压", ex.GetType().Name, ex.Message));
+                            }
                         }
 
                         // ── 中间级放气：已经由压气机自己在级间扣掉了 ──────────────

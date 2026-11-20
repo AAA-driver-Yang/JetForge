@@ -482,6 +482,9 @@ namespace JetForge.Test
             Console.WriteLine("== 第 96 段 喷管花瓣：片数与长度是机构，不动喉道面积 ==");
             RunPetalCases();
 
+            Console.WriteLine("== 第 97 段 堵塞越界要真的截流：报出来还不够，气得压回去 ==");
+            RunChokeLimitCases();
+
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
@@ -956,6 +959,59 @@ namespace JetForge.Test
             Console.WriteLine("  皮托 + 可调开关：{0}", fp == null ? "（没有这一条）" : fp.Message);
             Expect("皮托/轴对称开了可调开关要说清楚它不起作用",
                 fp != null && fp.LevelValue == Level.Warn, true);
+        }
+
+/// <summary>
+        /// 第 97 段：堵塞越界要真的截流——以及一个**没能修成**的地方。
+        ///
+        /// §167.6 留的账是"越界了还在按满流量算"。这一轮把截流做进去了（越界就按堵塞线
+        /// 压流量重解一次），但跑起来发现**它永远不会被触发**：这条链路里压气机的流量是
+        /// 按换算转速给的（流量 ∝ Nc），所以换算流量 wc 与 Nc 同比变化，
+        /// 工作点在图上的位置 `phi = wc / (DesignWc·Nc)` 恒等于 1，永远落在堵塞线（1.18）左边。
+        /// 冲压再大也没用：M1.60 定转速下空气 260 kg/s，可进口总压也涨了 4 倍多，
+        /// 换算流量还是 72 kg/s，比设计点（75.5）还小。
+        ///
+        /// 所以这一段钉的不是"截流生效了"，而是三条**能证伪**的事实：
+        /// 1. 设计点不算堵塞、不被限流；
+        /// 2. 冲压把物理流量顶到设计点的三倍多，换算流量仍在设计值附近——这正是
+        ///    "图上的堵塞线碰不到"的原因，而不是"模型没问题"；
+        /// 3. 因此这条链路上任何工况都不该出现"认出来却没法截流"的半截状态。
+        /// 真要碰到堵塞线，得让压气机的流量由特性图给（而不是由转速比例给）——
+        /// 那是把设计闭式降级成初值那一档的活，见 §162.4。
+        /// </summary>
+        private static void RunChokeLimitCases()
+        {
+            EngineDesignData rd = Presets.Build("RD-33");
+
+            NetworkSolution design = EngineNetwork.SolveDesign(rd);
+            Console.WriteLine("  设计点：空气 {0:F2} kg/s｜堵塞余量 {1:F1}%｜越界 {2}｜限流 {3}",
+                design.Result.MdotAir, design.Result.HpcChokeMargin,
+                design.Result.HpcChoked, design.Result.CompressorFlowLimited);
+            Expect("设计点不许被当成堵塞", design.Result.HpcChoked, false);
+            Expect("设计点不许被限流", design.Result.CompressorFlowLimited, false);
+
+            // 冲压：定换算转速下物理流量会涨很多，但换算流量不该跟着涨（这就是 χ=1 的原因）。
+            NetworkSolution fast = EngineNetwork.SolveAt(rd, 0.0, 1.60, 1.0);
+            Console.WriteLine("  M1.60 定转速：空气 {0:F2} kg/s（设计点 {1:F2} 的 {2:F1} 倍）｜堵塞余量 {3:F1}%｜越界 {4}",
+                fast.Result.MdotAir, design.Result.MdotAir,
+                fast.Result.MdotAir / Math.Max(design.Result.MdotAir, 1e-9),
+                fast.Result.HpcChokeMargin, fast.Result.HpcChoked);
+            Expect("冲压后物理流量涨到设计点的两倍以上", fast.Result.MdotAir > design.Result.MdotAir * 2.0, true);
+            // 换算流量没涨 = 图上的位置没动 = 堵塞线碰不到。这不是"通过了"，是"测不到"。
+            Expect("换算流量仍在设计值附近（所以碰不到堵塞线）",
+                Math.Abs(fast.Result.HpcChokeMargin - design.Result.HpcChokeMargin) < 1.0, true);
+            Expect("这个工况没有越过堵塞线", fast.Result.HpcChoked, false);
+            Expect("没越界就不许留下限流标记", fast.Result.CompressorFlowLimited, false);
+
+            // 截流一旦真的发生，下游必须按截流后的流量算（现在触发不了，先钉住不变量：
+            // 只要带了限流标记，空气流量就不能超过它自报的吞气上限）。
+            if (fast.Result.CompressorFlowLimited)
+                Expect("截流后空气流量不超过自报上限",
+                    fast.Result.MdotAir <= fast.Result.CompressorSwallowLimit * 1.02, true);
+            else
+                Expect("没限流时吞气上限是 0（没算过），不许拿它当读数", fast.Result.CompressorSwallowLimit == 0.0, true);
+
+            Expect("压比是有限值", GasState.IsFinite(fast.Result.Opr) && fast.Result.Opr < 40.0, true);
         }
 
         /// <summary>
