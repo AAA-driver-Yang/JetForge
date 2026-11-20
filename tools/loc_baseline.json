@@ -17,7 +17,6 @@
   "KSP/Source/Core/CoastThrust.cs": 1,
   "KSP/Source/Core/CompressorMap.cs": 1,
   "KSP/Source/Core/ControlSystem.cs": 17,
-  "KSP/Source/Core/Criteria.cs": 105,
   "KSP/Source/Core/CycleSampler.cs": 6,
   "KSP/Source/Core/Defects.cs": 55,
   "KSP/Source/Core/Dependencies.cs": 10,
@@ -78,5 +77,5 @@
   "KSP/Source/UI/JetForgeSectionWindow.cs": 59,
   "KSP/Source/UI/JetForgeWizardWindow.cs": 40
  },
- "total": 1445
+ "total": 1340
 }
