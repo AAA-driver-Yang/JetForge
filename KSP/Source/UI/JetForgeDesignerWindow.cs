@@ -41,7 +41,7 @@ namespace JetForge.UI
 
         // 1020×700：残酷模式一页里有五到七个滑杆加两三行读数，
         // 760×560 的时候中栏只有 336 px 宽，"核心机进口直径（0=自动）"这种标签
-        // 会和滑杆挤在一起。宽度按Loc.T("标签 190 + 滑杆 150 + 读数 70", "190 label + 150 slider + 70 readout")给的。
+        // 会和滑杆挤在一起。宽度按"标签 190 + 滑杆 150 + 读数 70"给的。
         private Rect _rect = new Rect(200f, 70f, 1020f, 700f);
         private Vector2 _scroll;
         private int _tab;
@@ -157,9 +157,9 @@ namespace JetForge.UI
                 ResultView v = Criteria.ViewOf(_preview);
                 _report = Criteria.Evaluate(_edit, v, _edit.Tech, Gas.P0, 0.0);
 
-                // 设计点那行是按热力学算的，但喉道是按Loc.T("干态", "dry")定尺寸的。
+                // 设计点那行是按热力学算的，但喉道是按"干态"定尺寸的。
                 // 固定收敛喷管一开大加力就被自己的喉道憋住，玩家在这里看到的推力
-                // 会比飞行中实际拿到的高——这里补一句Loc.T("实际只有多少", "how much it really makes")。
+                // 会比飞行中实际拿到的高——这里补一句"实际只有多少"。
                 _cappedNote = "";
                 try
                 {
@@ -176,7 +176,7 @@ namespace JetForge.UI
             }
 
             // 设计评价（Phase3 §6.3）：先给结论，再给数。打开这一页最想知道的是
-            // Loc.T("这台机器能不能用、差在哪", "whether this engine works, and where it falls short")，逐条判据回答不了这个问题。
+            // "这台机器能不能用、差在哪"，逐条判据回答不了这个问题。
             try
             {
                 if (!_useSimple)
@@ -284,7 +284,7 @@ namespace JetForge.UI
             GUILayout.Label(_target != null ? Loc.T("零件：", "Part: ") + _target.part.partInfo.title : "", GUILayout.Width(90f));
             GUILayout.EndVertical();
 
-            // 剖视页占满Loc.T("参数 + 判据", "Parameters + checks")两栏：一张图看得清比多两行读数有用。
+            // 剖视页占满"参数 + 判据"两栏：一张图看得清比多两行读数有用。
             // 判据不显示是因为它一直显示在别的页上，而这里要的是面积。
             bool wideCutaway = !_useSimple && _tab == TabCutaway;
 
@@ -337,7 +337,7 @@ namespace JetForge.UI
         }
 
         /// <summary>底部按钮 + 状态 + 提示框 + 拖动区。剖视页与普通页共用这一份，
-        /// 否则Loc.T("两套底部", "two bottom bars")迟早一套有按钮一套没有。</summary>
+        /// 否则"两套底部"迟早一套有按钮一套没有。</summary>
         private void DrawBottomBar()
         {
             GUILayout.BeginHorizontal();
@@ -1219,7 +1219,7 @@ namespace JetForge.UI
             GUILayout.BeginHorizontal();
             if (GUILayout.Button(Loc.T("热力图（独立窗口）", "Heat map (separate window)"), GUILayout.Width(160f)))
             {
-                // 用草稿而不是已提交的设计：滑杆一动就能重算，不必先Loc.T("构建网格", "Build grid")。
+                // 用草稿而不是已提交的设计：滑杆一动就能重算，不必先"构建网格"。
                 // 图里每一格都是一次真实解算，所以它和飞行中看到的数是同一套口径。
                 if (_target != null && _edit != null) JetForgeHeatmapWindow.Open(_target, _edit.Clone());
             }
@@ -1292,62 +1292,61 @@ namespace JetForge.UI
         ///
         /// 说明文字集中在这一张表里而不是散在四十个调用点：改文案只改一处，
         /// 也顺手逼着每条说明都写成"玩家看得懂的一句话"，而不是代码注释的复述。
-        /// 匹配用"精确 → 包含"，所以带缩进的子项（Loc.T("  级数", "  Stages")）不用重复登记。
+        /// 匹配用"精确 → 包含"，所以带缩进的子项（"  级数"）不用重复登记。
         /// </summary>
         private static readonly Dictionary<string, string> Hints = new Dictionary<string, string>
-        {
-            { "技术年代", "决定一整组常数：材料耐温、压气机与涡轮效率、燃烧室压损、造价。同一份几何换个年代，性能会差一截。" },
-            { Loc.T("机匣进气口直径 a", "Casing inlet diameter a"), "发动机机匣自己的进气口径（唇口对接那一圈）。进气道零件的捕获面积由零件决定，不在这里。" },
-            { "整机长度", "唇口到喷口的总长。按各部件 axial 尺寸自动算出（不能直接设）：压气机/涡轮每级加长、燃烧室更长，机器就更长；长度进管道摩擦、质量与外形。" },
-            { Loc.T("核心机进口直径（0=自动）", "Core inlet diameter (0 = auto)"), "压气机进口直径。0 = 按设计点流量与面马赫 0.5 自动反算。" },
-            { Loc.T("设计马赫", "Design Mach"), "标定点马赫。冲压升温、进气总压恢复、换算流量都按它算——不是飞行时的马赫。" },
-            { Loc.T("设计高度", "Design altitude"), "标定点高度，ISA 温度压力从这里取。改它会把整台机器的标定点搬到天上。" },
-            { Loc.T("涵道比覆盖（0=自动）", "Bypass ratio override (0 = auto)"), "0 = 由风扇与核心机流量比自动算。填了就强制用它，用于试「这台的涵道比再大一点会怎样」。" },
-            { Loc.T("风扇直径", "Fan diameter"), "风扇叶尖直径。叶尖速度被马赫上限锁住，所以直径越大转速越低、流量越大。" },
-            { Loc.T("叶片级数", "Blade stages"), "风扇级数。多一级多一份压比，也多一份质量与阻力。" },
-            { "轮毂/叶尖比", "轮毂半径/叶尖半径。越小叶片越长、涵道越薄；太大会让气流通道扁得没有流量。" },
-            { Loc.T("叶片数（0=按直径自动）", "Blade count (0 = from diameter)"), "只改外形，不改性能。自动档按每米半径 28 片估（CFM56-7B 1.55 m 是 22 片宽弦，PW4000 2.54 m 是 38 片薄弦）。" },
-            { "装了自己的声音", "默认让 RSE 放基础层（两套循环叠一起会打拍）。RSE 是按零件名打补丁的第三方模组，哪天它不认这台机器了，勾上这个就由我们三层全放。" },
-            { Loc.T("音效音量", "Sound volume"), "三层声音（气流轰鸣/压气机啸叫/加力轰爆）的总音量。装了 RSE 时基础层让给 RSE，我们只补加力层。" },
-            { Loc.T("风扇压比（0=自动）", "Fan pressure ratio (0 = auto)"), "0 = 按叶尖速度与载荷系数算。压比越高外涵射流越快，加力增益越小。" },
-            { Loc.T("  形式", "  Form"), "轴流：级数多、单级压比小、效率高。离心：单级压比大但最多 2 级，效率低一点。" },
-            { Loc.T("  级数", "  Stages"), "级数只约束「这台机器能不能吃掉这份压比/温降」，不直接给推力。0 级 = 不存在。" },
-            { Loc.T("  叶尖直径", "  Tip diameter"), "转子叶尖直径。叶尖速度被马赫上限锁死，所以改直径改的是转速，不是功率。" },
-            { Loc.T("  轮毂/叶尖比", "  Hub/tip ratio"), "轮毂比越大，通流面积越小、轴向速度越高，流量系数 φ 跟着变。" },
-            { Loc.T("  载荷系数 ×", "  Loading factor ×"), "ψ，这一级的做功系数。温升 ∝ ψU²，所以调它等于加强或削弱这一级。" },
-            { Loc.T("  挂在第几轴", "  Shaft"), "这一级由哪根轴带着转。轴数在总体页改。" },
-            { Loc.T("  驱动第几轴", "  Drives shaft"), "这台涡轮给哪根轴供功。和压气机对不上就会出现「轴带不动自己」。" },
-            { Loc.T("长度", "Length"), "火焰筒长度。太短油滴烧不完（效率掉、油耗涨），太长掺混压损涨。" },
-            { Loc.T("出口温度 T4", "Exit temperature T4"), "涡轮前温度。设计点锁住它，所以效率的代价落在油耗上而不是推力上。" },
-            { Loc.T("总压损失 ΔP/P（-1=按型查表）", "Total-pressure loss ΔP/P (-1 = from type)"), "-1 = 按型式查表：罐式约 7.5%、罐环 6%、环形 4.5%、短环形 5.5%。" },
-            { Loc.T("燃烧效率（-1=按型查表）", "Combustion efficiency (-1 = from type)"), "-1 = 按型式查表。火焰筒太短会在这个值上打折。" },
-            { Loc.T("火焰筒长径比 L/H（0=按型）", "Liner L/H (0 = from type)"), "0 = 按型式。低于 1.6 油滴来不及烧完，超过 3.5 压损开始明显涨。" },
-            { Loc.T("罐数（0=按型，环形无罐）", "Cans (0 = from type; annular has none)"), "罐式/罐环的火焰筒个数。0 = 按型式（罐式 8、罐环 10）。环形没有罐。" },
-            { Loc.T("喷油量 far_ab（0=按温度）", "Fuel ratio far_ab (0 = from temperature)"), "0 = 按加力出口温度反算。填了就强制用它，可以和出口温度对不上。" },
-            { Loc.T("加力段长度（0=按核心机自适应）", "Afterburner length (0 = sized to the core)"), "涡轮出口到喷管之间那一节独立筒体。0 = 按核心机半径自动给（约 3.4 倍半径）。它只改外形与质量，不改推力。" },
-            { Loc.T("加力出口温度 T7", "Afterburner exit temperature T7"), "加力段出口温度。它同时决定尾焰分档（暖/中/热）与涡轮后的热负荷。" },
-            { Loc.T("点亮油门", "Light throttle"), "自动档下油门超过这个比例才开始点加力，之后按比例线性开到满——AJE 那种感觉。" },
-            { Loc.T("喷管", "Nozzle"), "收敛：简单、干态够用，加力会被自己喉道憋住。可变：面积随油门放大。收扩：只有落压比够高才值。" },
-            { Loc.T("发动机直径", "Engine diameter"), "简单模式的整机直径，用来估流量、外形与质量。" },
-            { Loc.T("涵道比 BPR", "Bypass ratio BPR"), "外涵/内涵流量比。0 = 涡喷，5 以上是民航大涵道。" },
-            { Loc.T("风扇压比覆盖（0=自动）", "Fan pressure ratio override (0 = auto)"), "0 = 由单级风扇的叶尖速度算。大涵道民航机的风扇压比通常在 1.5~1.7。" },
-            { Loc.T("总增压比 OPR", "Overall pressure ratio OPR"), "设计点总压比，决定核心机要做多少功、排多少热。现代战斗机发动机 25~35。" },
-            { Loc.T("燃烧室出口温度 T4", "Burner exit temperature T4"), "简单模式直接给涡轮前温度。它和 OPR 一起决定这台机器的推力上限。" },
-            { Loc.T("慢车 T4（0=自动 55%）", "Idle T4 (0 = auto, 55%)"), "0 = 满油门 T4 的 55%。慢车推力占满油门 5~8% 才算像真的。" },
-            { Loc.T("排气温度 T7 / EGT 上限", "Exhaust temperature T7 / EGT limit"), "排气温度上限，判据用它算超温与寿命。0 = 按技术年代算。" },
-            { Loc.T("加力喷油量 far_ab（0=不加力）", "Afterburner fuel ratio far_ab (0 = none)"), "0 = 这台机器没有加力。填了就是加力段的油气比。" },
-            { "加力油门门槛", "简单模式的加力门槛：油门过这个值就点火，全开全关。" },
-            { "非设计点效率折减 k", "偏离设计点后效率随转速掉多少。0 = 不掉（偏乐观），1 以上偏狠。" },
-            { "  捕获直径", "唇口内缘那个圆的直径。0 = 按风扇直径（没风扇就按核心机进气口径）。它是三块面积里唯一由玩家直接定的那块。" },
-            { "  喉道/捕获", "喉道面积 ÷ 捕获面积。小于 0.6 是憋气（流量上不去、唇口易分离），大于 1.05 是喇叭口（超声速时溢流、阻力大）。0 = 按型式。" },
-            { "  设计迎面马赫", "压气机面前想减到多慢。它只影响流量按多大面马赫算，不改总压恢复。别当成飞行马赫。" },
-            { "  抽气比例", "附面层抽吸/放气。抽掉的气不参与做功，等于进气量打折；本模型还不给喘振裕度好处。" },
-            { "  唇口半径", "唇口倒圆半径。0 = 按捕获直径的 4%。圆唇低速好、尖唇超声速阻力小：只进外形。" },
-            { "  管道弯曲", "捕获口到压气机面的拐弯角。每 10° 掉约 0.8% 总压，还会加畸变——隐身机把风扇藏起来的代价。" },
-            { "  迎角", "抬机头为正。机翼要升力就有迎角，进气道从此不再正对来流：压缩型式每度掉约 0.35% 总压，亚声速约 0.12%。" },
-            { "  侧滑角", "机头偏出航向。和迎角合成横向角（侧滑打七折），同样掉总压、加畸变。" },
-            { "管道弯曲角", "简单模式的弯管。每 10° 掉约 0.8% 总压。M0.9 下 60° 会让净推力掉一成半——推力是两个大数相减，别以为是算错。" },
-            { "喉道/捕获（0=不限流）", "给简单模式的机器加个喉道。0 = 不加，等于老行为；小于 0.6 会在高马赫下憋住流量并报壅塞。" },
+        { { "技术年代", Loc.T("决定一整组常数：材料耐温、压气机与涡轮效率、燃烧室压损、造价。同一份几何换个年代，性能会差一截。", "Sets a whole group of constants: material limits, compressor and turbine efficiency, burner pressure loss, cost. Same geometry in a different era performs measurably differently.") },
+            { Loc.T("机匣进气口直径 a", "Casing inlet diameter a"), Loc.T("发动机机匣自己的进气口径（唇口对接那一圈）。进气道零件的捕获面积由零件决定，不在这里。", "The engine casing's own inlet diameter (the lip ring). An intake part brings its own capture area and is not covered here.") },
+            { "整机长度", Loc.T("唇口到喷口的总长。按各部件 axial 尺寸自动算出（不能直接设）：压气机/涡轮每级加长、燃烧室更长，机器就更长；长度进管道摩擦、质量与外形。", "Lip to nozzle overall length, derived from the axial size of every part (it cannot be set directly): more stages and a longer burner make a longer engine, and length costs duct friction, mass and shape.") },
+            { Loc.T("核心机进口直径（0=自动）", "Core inlet diameter (0 = auto)"), Loc.T("压气机进口直径。0 = 按设计点流量与面马赫 0.5 自动反算。", "Compressor inlet diameter. 0 = back-calculated from design-point flow at face Mach 0.5.") },
+            { Loc.T("设计马赫", "Design Mach"), Loc.T("标定点马赫。冲压升温、进气总压恢复、换算流量都按它算——不是飞行时的马赫。", "Mach at the calibration point. Ram rise, inlet pressure recovery and corrected flow all use it - not the flight Mach.") },
+            { Loc.T("设计高度", "Design altitude"), Loc.T("标定点高度，ISA 温度压力从这里取。改它会把整台机器的标定点搬到天上。", "Calibration altitude; ISA pressure and temperature come from here. Moving it moves the engine's whole design point skyward.") },
+            { Loc.T("涵道比覆盖（0=自动）", "Bypass ratio override (0 = auto)"), Loc.T("0 = 由风扇与核心机流量比自动算。填了就强制用它，用于试「这台的涵道比再大一点会怎样」。", "0 = derived from the fan-to-core flow ratio. A number here forces it, handy for asking what a slightly higher bypass would do.") },
+            { Loc.T("风扇直径", "Fan diameter"), Loc.T("风扇叶尖直径。叶尖速度被马赫上限锁住，所以直径越大转速越低、流量越大。", "Fan tip diameter. Tip speed is capped by Mach, so a larger fan turns slower and moves more air.") },
+            { Loc.T("叶片级数", "Blade stages"), Loc.T("风扇级数。多一级多一份压比，也多一份质量与阻力。", "Fan stage count. Each stage adds pressure ratio, mass and drag.") },
+            { "轮毂/叶尖比", Loc.T("轮毂半径/叶尖半径。越小叶片越长、涵道越薄；太大会让气流通道扁得没有流量。", "Hub radius over tip radius. Smaller means longer blades and a thinner annulus; too large and the annulus is too flat to pass flow.") },
+            { Loc.T("叶片数（0=按直径自动）", "Blade count (0 = from diameter)"), Loc.T("只改外形，不改性能。自动档按每米半径 28 片估（CFM56-7B 1.55 m 是 22 片宽弦，PW4000 2.54 m 是 38 片薄弦）。", "Shape only, not performance. Automatic estimates 28 blades per metre of radius (CFM56-7B at 1.55 m has 22 wide-chord; PW4000 at 2.54 m has 38 thin).") },
+            { "装了自己的声音", Loc.T("默认让 RSE 放基础层（两套循环叠一起会打拍）。RSE 是按零件名打补丁的第三方模组，哪天它不认这台机器了，勾上这个就由我们三层全放。", "RSE normally plays the base layer, since two loops together beat against each other. RSE patches parts by name, so if it ever stops recognising this engine, tick this and all three of our layers play.") },
+            { Loc.T("音效音量", "Sound volume"), Loc.T("三层声音（气流轰鸣/压气机啸叫/加力轰爆）的总音量。装了 RSE 时基础层让给 RSE，我们只补加力层。", "Master volume for the three layers (airflow roar, compressor whine, afterburner boom). With RSE installed the base layer is theirs and we only add the afterburner.") },
+            { Loc.T("风扇压比（0=自动）", "Fan pressure ratio (0 = auto)"), Loc.T("0 = 按叶尖速度与载荷系数算。压比越高外涵射流越快，加力增益越小。", "0 = derived from tip speed and loading coefficient. A higher ratio means a faster bypass jet and less afterburner gain.") },
+            { Loc.T("  形式", "  Form"), Loc.T("轴流：级数多、单级压比小、效率高。离心：单级压比大但最多 2 级，效率低一点。", "Axial: many stages, small per-stage ratio, high efficiency. Centrifugal: a big single-stage ratio but at most 2 stages, a little less efficient.") },
+            { Loc.T("  级数", "  Stages"), Loc.T("级数只约束「这台机器能不能吃掉这份压比/温降」，不直接给推力。0 级 = 不存在。", "Stages only bound how much pressure ratio (or temperature drop) this machine can take; they add no thrust by themselves. 0 stages = it does not exist.") },
+            { Loc.T("  叶尖直径", "  Tip diameter"), Loc.T("转子叶尖直径。叶尖速度被马赫上限锁死，所以改直径改的是转速，不是功率。", "Rotor tip diameter. Tip speed is capped by Mach, so changing diameter changes speed, not power.") },
+            { Loc.T("  轮毂/叶尖比", "  Hub/tip ratio"), Loc.T("轮毂比越大，通流面积越小、轴向速度越高，流量系数 φ 跟着变。", "A larger hub-to-tip ratio narrows the annulus and raises axial velocity, and the flow coefficient follows.") },
+            { Loc.T("  载荷系数 ×", "  Loading factor ×"), Loc.T("ψ，这一级的做功系数。温升 ∝ ψU²，所以调它等于加强或削弱这一级。", "psi, the work coefficient of this stage. Temperature rise scales with psi times U squared, so this knob strengthens or weakens the stage.") },
+            { Loc.T("  挂在第几轴", "  Shaft"), Loc.T("这一级由哪根轴带着转。轴数在总体页改。", "Which shaft drives this stage. Shaft count is set on the general page.") },
+            { Loc.T("  驱动第几轴", "  Drives shaft"), Loc.T("这台涡轮给哪根轴供功。和压气机对不上就会出现「轴带不动自己」。", "Which shaft this turbine powers. Mismatch it against the compressor and the shaft cannot drive itself.") },
+            { Loc.T("长度", "Length"), Loc.T("火焰筒长度。太短油滴烧不完（效率掉、油耗涨），太长掺混压损涨。", "Liner length. Too short and the fuel does not burn out (efficiency drops, fuel flow climbs); too long and mixing losses climb.") },
+            { Loc.T("出口温度 T4", "Exit temperature T4"), Loc.T("涡轮前温度。设计点锁住它，所以效率的代价落在油耗上而不是推力上。", "Turbine entry temperature. It is pinned at the design point, so the price of efficiency shows up in fuel burn rather than thrust.") },
+            { Loc.T("总压损失 ΔP/P（-1=按型查表）", "Total-pressure loss ΔP/P (-1 = from type)"), Loc.T("-1 = 按型式查表：罐式约 7.5%、罐环 6%、环形 4.5%、短环形 5.5%。", "-1 = look up by type: can about 7.5%, can-annular 6%, annular 4.5%, short annular 5.5%.") },
+            { Loc.T("燃烧效率（-1=按型查表）", "Combustion efficiency (-1 = from type)"), Loc.T("-1 = 按型式查表。火焰筒太短会在这个值上打折。", "-1 = look up by type. A short liner is discounted on this number.") },
+            { Loc.T("火焰筒长径比 L/H（0=按型）", "Liner L/H (0 = from type)"), Loc.T("0 = 按型式。低于 1.6 油滴来不及烧完，超过 3.5 压损开始明显涨。", "0 = by type. Below 1.6 the droplets do not finish burning; above 3.5 pressure loss starts to climb.") },
+            { Loc.T("罐数（0=按型，环形无罐）", "Cans (0 = from type; annular has none)"), Loc.T("罐式/罐环的火焰筒个数。0 = 按型式（罐式 8、罐环 10）。环形没有罐。", "Liner count for can and can-annular types. 0 = by type (can 8, can-annular 10). Annular has none.") },
+            { Loc.T("喷油量 far_ab（0=按温度）", "Fuel ratio far_ab (0 = from temperature)"), Loc.T("0 = 按加力出口温度反算。填了就强制用它，可以和出口温度对不上。", "0 = back-calculated from afterburner exit temperature. A number here forces it and may then disagree with the exit temperature.") },
+            { Loc.T("加力段长度（0=按核心机自适应）", "Afterburner length (0 = sized to the core)"), Loc.T("涡轮出口到喷管之间那一节独立筒体。0 = 按核心机半径自动给（约 3.4 倍半径）。它只改外形与质量，不改推力。", "The separate barrel between turbine exit and nozzle. 0 = automatic from core radius (about 3.4 radii). It changes shape and mass only, not thrust.") },
+            { Loc.T("加力出口温度 T7", "Afterburner exit temperature T7"), Loc.T("加力段出口温度。它同时决定尾焰分档（暖/中/热）与涡轮后的热负荷。", "Afterburner exit temperature. It sets both the plume tier (warm/mid/hot) and the heat load behind the turbine.") },
+            { Loc.T("点亮油门", "Light throttle"), Loc.T("自动档下油门超过这个比例才开始点加力，之后按比例线性开到满——AJE 那种感觉。", "In automatic mode the afterburner lights once the throttle passes this fraction, then opens linearly to full - the AJE feel.") },
+            { Loc.T("喷管", "Nozzle"), Loc.T("收敛：简单、干态够用，加力会被自己喉道憋住。可变：面积随油门放大。收扩：只有落压比够高才值。", "Converging: simple and fine dry, but an afterburner is throttled by its own throat. Variable: area grows with throttle. C-D: only worth it at high pressure ratio.") },
+            { Loc.T("发动机直径", "Engine diameter"), Loc.T("简单模式的整机直径，用来估流量、外形与质量。", "Whole-engine diameter in simple mode, used to estimate flow, shape and mass.") },
+            { Loc.T("涵道比 BPR", "Bypass ratio BPR"), Loc.T("外涵/内涵流量比。0 = 涡喷，5 以上是民航大涵道。", "Bypass-to-core flow ratio. 0 = turbojet; above 5 is a high-bypass airliner engine.") },
+            { Loc.T("风扇压比覆盖（0=自动）", "Fan pressure ratio override (0 = auto)"), Loc.T("0 = 由单级风扇的叶尖速度算。大涵道民航机的风扇压比通常在 1.5~1.7。", "0 = derived from a single-stage fan's tip speed. High-bypass airliner fans usually sit at 1.5-1.7.") },
+            { Loc.T("总增压比 OPR", "Overall pressure ratio OPR"), Loc.T("设计点总压比，决定核心机要做多少功、排多少热。现代战斗机发动机 25~35。", "Design-point overall pressure ratio; it sets how much work the core does and how much heat it rejects. Modern fighter engines run 25-35.") },
+            { Loc.T("燃烧室出口温度 T4", "Burner exit temperature T4"), Loc.T("简单模式直接给涡轮前温度。它和 OPR 一起决定这台机器的推力上限。", "Simple mode takes turbine entry temperature directly. Together with OPR it sets the thrust ceiling.") },
+            { Loc.T("慢车 T4（0=自动 55%）", "Idle T4 (0 = auto, 55%)"), Loc.T("0 = 满油门 T4 的 55%。慢车推力占满油门 5~8% 才算像真的。", "0 = 55% of full-throttle T4. A believable idle makes 5-8% of full thrust.") },
+            { Loc.T("排气温度 T7 / EGT 上限", "Exhaust temperature T7 / EGT limit"), Loc.T("排气温度上限，判据用它算超温与寿命。0 = 按技术年代算。", "Exhaust temperature limit; the checks use it for overtemperature and life. 0 = by technology era.") },
+            { Loc.T("加力喷油量 far_ab（0=不加力）", "Afterburner fuel ratio far_ab (0 = none)"), Loc.T("0 = 这台机器没有加力。填了就是加力段的油气比。", "0 = this engine has no afterburner. A number here is the afterburner fuel ratio.") },
+            { "加力油门门槛", Loc.T("简单模式的加力门槛：油门过这个值就点火，全开全关。", "Simple-mode afterburner threshold: light above this throttle, full on or full off.") },
+            { "非设计点效率折减 k", Loc.T("偏离设计点后效率随转速掉多少。0 = 不掉（偏乐观），1 以上偏狠。", "How much efficiency falls with speed off design. 0 = not at all (optimistic); above 1 is harsh.") },
+            { "  捕获直径", Loc.T("唇口内缘那个圆的直径。0 = 按风扇直径（没风扇就按核心机进气口径）。它是三块面积里唯一由玩家直接定的那块。", "Diameter of the lip inner circle. 0 = fan diameter (core inlet diameter without a fan). Of the three areas, this is the only one you set directly.") },
+            { "  喉道/捕获", Loc.T("喉道面积 ÷ 捕获面积。小于 0.6 是憋气（流量上不去、唇口易分离），大于 1.05 是喇叭口（超声速时溢流、阻力大）。0 = 按型式。", "Throat area over capture area. Below 0.6 it chokes (flow stalls, the lip separates); above 1.05 it is a bell mouth (supersonic spillage and drag). 0 = by type.") },
+            { "  设计迎面马赫", Loc.T("压气机面前想减到多慢。它只影响流量按多大面马赫算，不改总压恢复。别当成飞行马赫。", "How slow you want the flow at the compressor face. It only sets the face Mach used for flow; recovery is unaffected. Not the flight Mach.") },
+            { "  抽气比例", Loc.T("附面层抽吸/放气。抽掉的气不参与做功，等于进气量打折；本模型还不给喘振裕度好处。", "Boundary-layer bleed. The air taken out does no work, so it discounts inlet flow; this model gives no surge-margin credit for it.") },
+            { "  唇口半径", Loc.T("唇口倒圆半径。0 = 按捕获直径的 4%。圆唇低速好、尖唇超声速阻力小：只进外形。", "Lip rounding radius. 0 = 4% of capture diameter. Round lips are good at low speed, sharp lips cut supersonic drag: shape only.") },
+            { "  管道弯曲", Loc.T("捕获口到压气机面的拐弯角。每 10° 掉约 0.8% 总压，还会加畸变——隐身机把风扇藏起来的代价。", "Bend from capture lip to compressor face. Each 10 degrees costs about 0.8% total pressure and adds distortion - the price of hiding the fan.") },
+            { "  迎角", Loc.T("抬机头为正。机翼要升力就有迎角，进气道从此不再正对来流：压缩型式每度掉约 0.35% 总压，亚声速约 0.12%。", "Positive is nose up. A wing needs lift, so the inlet no longer faces the flow: about 0.35% total pressure per degree on compression types, 0.12% subsonic.") },
+            { "  侧滑角", Loc.T("机头偏出航向。和迎角合成横向角（侧滑打七折），同样掉总压、加畸变。", "Nose off the flight path. It combines with angle of attack into a crossflow angle (yaw counts 70%), costing pressure and adding distortion.") },
+            { "管道弯曲角", Loc.T("简单模式的弯管。每 10° 掉约 0.8% 总压。M0.9 下 60° 会让净推力掉一成半——推力是两个大数相减，别以为是算错。", "Simple-mode duct bend. Each 10 degrees costs about 0.8% total pressure. At M0.9 a 60 degree bend costs about 15% net thrust - thrust is two large numbers subtracted.") },
+            { "喉道/捕获（0=不限流）", Loc.T("给简单模式的机器加个喉道。0 = 不加，等于老行为；小于 0.6 会在高马赫下憋住流量并报壅塞。", "Gives a simple-mode engine a throat. 0 = none, the old behaviour; below 0.6 it chokes at high Mach and says so.") },
         };
 
         private static string HintOf(string label)
@@ -1355,8 +1354,8 @@ namespace JetForge.UI
             if (string.IsNullOrEmpty(label)) return null;
             string s = label.Trim();
             if (s.Length == 0) return null;
-            // 先精确认：子项的键带缩进（Loc.T("  级数", "  Stages")），标签也带缩进，两边都 trim 才比得上。
-            // 精确优先是必须的——Loc.T("长度", "Length")（燃烧室）和"整机长度"都含Loc.T("长度", "Length")，先包含匹配会串。
+            // 先精确认：子项的键带缩进（"  级数"），标签也带缩进，两边都 trim 才比得上。
+            // 精确优先是必须的——"长度"（燃烧室）和"整机长度"都含"长度"，先包含匹配会串。
             foreach (KeyValuePair<string, string> kv in Hints)
                 if (kv.Key.Trim() == s) return kv.Value;
             foreach (KeyValuePair<string, string> kv in Hints)
@@ -1376,7 +1375,7 @@ namespace JetForge.UI
         /// <summary>
         /// 给自检用：提示表本身没法在命令行里测（这个类依赖 UnityEngine），
         /// 但"标签能不能对上提示"是个纯逻辑问题，可以在游戏里跑一遍再写进 selftest.log。
-        /// 特意把Loc.T("长度", "Length")和"整机长度"一起探——两者都含Loc.T("长度", "Length")，先包含匹配就会串。
+        /// 特意把"长度"和"整机长度"一起探——两者都含"长度"，先包含匹配就会串。
         /// </summary>
         public static string DescribeHints()
         {
