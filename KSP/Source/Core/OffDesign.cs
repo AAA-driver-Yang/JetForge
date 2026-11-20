@@ -99,6 +99,7 @@ namespace JetForge.Core
         public double AccessoryFrac = 0.0;
         public double ATurb;                // 涡轮导向器喉道面积（由设计点反解）
         public double A8 = 0.0;             // 核心喷管喉道面积（由设计点反解）
+        public double T7D = 1085.0;         // 干态设计点的涡轮后总温（喉道开度的基准，见 NozzleSchedule）
         public double NozzleAreaRatio = 1.0; // 收扩喷管 A9/A8（设计点完全膨胀）
         public double Bpr;
         public double FprD = 1.0;           // 设计点风扇压比（风扇流量函数要拿它做基准）
@@ -265,6 +266,10 @@ namespace JetForge.Core
                 double mExh = a8Mdot * (1.0 + a8Far);
                 double choke = ChokedMassFlow(1.0, a8P, a8T);
                 c.A8 = mExh / Math.Max(choke, 1e-9);
+                // 干态设计点的涡轮后总温。可变喷口的喉道该开多大，只能拿它当基准：
+                // 同样的落压比下能过的流量 ∝ 1/√T7，所以 A8 的加力那一份是 √(T7/T7D)。
+                // 存下来是让喷管调度去比，而不是"档位到 1 就按满加力的 1.36 撑开"（§157）。
+                c.T7D = a8T;
                 double p0d, t0d;
                 Gas.Isa(d.DesignAlt, out p0d, out t0d);
                 c.NozzleAreaRatio = Gas.DesignAreaRatio(a8P, p0d, a8T);
@@ -1038,7 +1043,7 @@ namespace JetForge.Core
             if (abFracArea <= 0.0 && farAbUsed > 0.0)
                 abFracArea = Math.Min(1.0,
                     farAbUsed / Math.Max(AfterburnerLight.EffectiveFar(d.Afterburner), 1e-9));
-            double a8 = NozzleSchedule.ThroatArea(d, consts, abFracArea, nc);
+            double a8 = NozzleSchedule.ThroatArea(d, consts, abFracArea, nc, t7);
             res.A8Used = a8; res.A8FracUsed = abFracArea;
             Gas.NozzleState nz = Gas.NozzleFlow(mCoreExh, p5, t7, p0, tech.NozzleEta,
                                                 d.Nozzle, a8, consts.NozzleAreaRatio);

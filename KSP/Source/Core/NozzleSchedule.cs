@@ -48,6 +48,36 @@ namespace JetForge.Core
             return c.A8 * DryFactor(nc, vary) * (1.0 + AbAreaGain * f);
         }
 
+        /// <summary>知道涡轮后总温时的喉道面积：加力那一份按温度给，不按档位硬撑。
+        ///
+        /// 原来的写法是"档位到 1 就把喉道撑到 1.36 倍"，那个 1.36 本身就是从
+        /// `√(2000/1085)` 抄来的——只不过它假设了"满档位 = 2000 K"。实际油气比
+        /// 0.030 时 T7 只从 1085 涨到 1111 K，喉道却按 1.36 撑开，容量凭空多三成，
+        /// 喷管落进亚声速，`(Pe-pAmb)·Ae` 那一项白丢（§157 就是这件事）。
+        /// 现在直接比温度：A8 = A8_干 · √(T7/T7干)，满加力仍回到 1.36，部分加力自动插值。
+        ///
+        /// 比干态还冷时不往回缩：干态那一份已经含了转速项，这里只负责"加热"那部分。
+        /// </summary>
+        public static double ThroatArea(EngineDesignData d, DesignConstants c, double abFrac, double nc, double t7)
+        {
+            if (d == null || c == null) return 0.0;
+            if (!CanVary(d.Nozzle) || c.T7D <= 0.0 || t7 <= 0.0
+                || double.IsNaN(t7) || double.IsInfinity(t7))
+                return ThroatArea(d, c, abFrac, nc);
+            double f = abFrac;
+            if (f < 0.0) f = 0.0;
+            if (f > 1.0) f = 1.0;
+            // 目标开度由温度定，作动筒位置 f 决定"走到哪了"：
+            // 加力点火时油先到（T7 立刻涨）、作动筒后到（f 还小），于是那一段是
+            // "热燃气 + 窄喉道"，正是真机上 EGT 冲高、推力先冲一下的来源。
+            double gainT = Math.Sqrt(t7 / c.T7D);
+            if (gainT < 1.0) gainT = 1.0;
+            double maxGain = 1.0 + AbAreaGain * 1.15;
+            if (gainT > maxGain) gainT = maxGain;
+            double gain = 1.0 + (gainT - 1.0) * f;
+            return c.A8 * DryFactor(nc, true) * gain;
+        }
+
         /// <summary>低转速时把喷口收一点（只对能动的喷管）。1.0 = 设计转速，0.94 = 慢车。
         /// 固定收敛喷管恒 1.0：它没有作动筒，收不了也放不了，这一点必须如实写出来，
         /// 否则视觉上"慢车时喷口变小"会被当成真的。</summary>

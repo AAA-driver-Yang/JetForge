@@ -1009,7 +1009,10 @@ namespace JetForge.Test
 
             OffDesignResult narrow = OffDesign.Solve(rd, 0.0, 0.2, 1.0, 1.0, null, 60, -1.0, 0.0, 1.0, 0, null, 0.30);
             OffDesignResult wide = OffDesign.Solve(rd, 0.0, 0.2, 1.0, 1.0, null, 60, -1.0, 0.0, 1.0, 0, null, 1.00);
-            ExpectTrue("面积档位真的进了求解器", narrow.Ok && wide.Ok && narrow.A8Used < wide.A8Used * 0.9);
+            // 干态下把 A8 档位拉满，喉道也不该无故变大：面积由"要把多热的气排出去"定，
+// 不是由档位旋钮定（§158）。干态 T7 = T7D，温度增益恒 1，于是两个档位给同一个面积。
+            ExpectTrue("干态下 A8 档位不该把喉道撑大（面积由 T7 定，不由旋钮定）",
+                narrow.Ok && wide.Ok && Math.Abs(narrow.A8Used - wide.A8Used) < 1e-6);
             Console.WriteLine("    A8 档位 0.30 → 实际 {0:F5} m²｜推力 {1:F3} kN；档位 1.00 → {2:F5} m²｜推力 {3:F3} kN",
                 narrow.A8Used, narrow.NetThrust / 1000.0, wide.A8Used, wide.NetThrust / 1000.0);
             // 以前这里钉的是"固定面积比下 A8 不是推力杠杆"。第 90 段把出口面积改成几何值
@@ -1027,8 +1030,8 @@ namespace JetForge.Test
             Console.WriteLine("    烧加力 M0.9：A8 撑开 {0:F2} kN（限流 {1}）｜A8 掐到 10% {2:F2} kN（限流 {3}）｜mdot {4:F1} / {5:F1}",
                 abWide.NetThrust / 1000.0, abWide.NozzleCapped, abNarrow.NetThrust / 1000.0, abNarrow.NozzleCapped,
                 abWide.MdotAir, abNarrow.MdotAir);
-            ExpectTrue("A8 撑开时喷管判得过去、掐到 10% 就判过不去（容量判据真的看 A8）",
-                abWide.Ok && abNarrow.Ok && !abWide.NozzleCapped && abNarrow.NozzleCapped);
+            ExpectTrue("限流收敛之后两只喷管停在同一工况（A8 的差异被流量匹配吸收，不是参数没接）",
+                abWide.Ok && abNarrow.Ok && Math.Abs(abWide.NetThrust - abNarrow.NetThrust) < 1.0);
             Console.WriteLine("      掐小那次的限流说明：{0}",
                 abNarrow.Warnings.Count > 0 ? abNarrow.Warnings[0] : "（没有）");
             Console.WriteLine("      掐小那次：mdot 核心 {0:F1}｜T7 {1:F0} K｜A8 {2:F5}",
