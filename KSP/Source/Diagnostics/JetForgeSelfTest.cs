@@ -281,8 +281,8 @@ namespace JetForge.Diagnostics
                     Log("  " + JetForge.UI.JetForgeCutaway.DumpPng(abDesign,
                         Path.Combine(KSPUtil.ApplicationRootPath, "GameData/JetForge/cutaway_ab.ppm")));
                     Log(string.Format("  断言：机长一致 {0}｜半径一致 {1}｜页号都合法 {2}｜没有退化形 {3}",
-                        lenOk ? "True" : "False", radOk ? "True" : "False",
-                        badTab == 0 ? "True" : "False", degenerate == 0 ? "True" : "False"));
+                        lenOk ? "对" : "不对", radOk ? "对" : "不对",
+                        badTab == 0 ? "对" : "不对", degenerate == 0 ? "对" : "不对"));
                 }
                 catch (Exception e) { Log("剖视异常: " + e); }
 
@@ -334,7 +334,7 @@ namespace JetForge.Diagnostics
                     int aStrut = JetForgeMeshBuilder.SubmeshTriangles(im, JetForgeMeshBuilder.SubCasing);
                     Log(string.Format("进气道零件网格：子网格 {0} 个｜外罩 {1}｜压缩面 {2}｜内壁 {3}｜唇口 {4}｜支板 {5}｜三槽齐全 {6}",
                         im != null ? im.subMeshCount : 0, aOuter, aCone, aDuct, aLip, aStrut,
-                        (aOuter > 0 && aDuct > 0 && aLip > 0) ? "True" : "False"));
+                        (aOuter > 0 && aDuct > 0 && aLip > 0) ? "对" : "不对"));
                     // 锥体/斜板必须长出支板：超声速进气道那根锥是靠支板吊在流道里的，缺了支板它看着像浮着。
                     {
                         EngineDesignData ax = design.Clone();
@@ -366,7 +366,7 @@ namespace JetForge.Diagnostics
                     int pLip = JetForgeMeshBuilder.SubmeshTriangles(pm, JetForgeMeshBuilder.SubLip);
                     Log(string.Format("型线放样网格：子网格 {0} 个｜外罩 {1}｜中心体 {2}｜内壁 {3}｜唇口 {4}｜四槽齐全 {5}",
                         pm != null ? pm.subMeshCount : 0, pOuter, pSpin, pDuct, pLip,
-                        (pOuter > 0 && pSpin > 0 && pDuct > 0 && pLip > 0) ? "True" : "False"));
+                        (pOuter > 0 && pSpin > 0 && pDuct > 0 && pLip > 0) ? "对" : "不对"));
                     IntakeSpec resolvedProf = ps.Resolved();
                     Log(string.Format("  型线量出来的量：捕获 Ø{0:F2}｜喉道比 {1:F2}｜压缩角 {2:F1}°（{3} 级）｜弯曲 {4:F1}°｜模型 {5}",
                         resolvedProf.CaptureDiameter, resolvedProf.ThroatRatio, ps.Shape.CompressionDeg,
@@ -447,7 +447,7 @@ namespace JetForge.Diagnostics
                         scTri, shTri, siTri, skTri, slTri,
                         (scTri + shTri + siTri + skTri + slTri) > 0
                             ? (double)shTri / (scTri + shTri + siTri + skTri + slTri) : 0.0,
-                        (scTri > 0 && shTri > 0 && siTri > 0 && skTri > 0 && slTri > 0) ? "True" : "False"));
+                        (scTri > 0 && shTri > 0 && siTri > 0 && skTri > 0 && slTri > 0) ? "对" : "不对"));
                     Log("  " + JetForgeMeshBuilder.DescribeWinding(merged));
                     Log("  " + JetForgeMeshBuilder.DescribeMirrorSymmetry(merged));
                     Log("  " + JetForgeMeshBuilder.DescribeCentering(merged, design));
@@ -485,8 +485,8 @@ namespace JetForge.Diagnostics
                         Log(string.Format("  羽流缩放：干 半径 {0:F3} → 缩放 {1:F3} → 火焰 {2:F3} m｜加力 半径 {3:F3} → 缩放 {4:F3} → 火焰 {5:F3} m",
                             rDry, sDry, flameDry, rWet, sWet, flameWet));
                         Log(string.Format("  火焰不比喷口粗：干 {0}｜加力 {1}",
-                            flameDry <= rDry * 1.001 ? "True" : "False",
-                            flameWet <= rWet * 1.001 ? "True" : "False"));
+                            flameDry <= rDry * 1.001 ? "对" : "不对",
+                            flameWet <= rWet * 1.001 ? "对" : "不对"));
                         // 可变喷管的花瓣收起来时，实际出口比唇口还小（0.88 倍）：
                         // 羽流要按花瓣算，不然就是"从叶片缝里钻出来"。
                         bool petalOk = true;
@@ -505,14 +505,14 @@ namespace JetForge.Diagnostics
                             sbP.Append(string.Format("开度 {0:P0} 火焰 {1:F3} / 花瓣口 {2:F3}", op, fw, gate));
                         }
                         Log("  花瓣各开度：加力 " + sbP.ToString());
-                        Log(string.Format("  火焰收在花瓣里面：{0}", petalOk ? "True" : "False"));
+                        Log(string.Format("  火焰收在花瓣里面：{0}", petalOk ? "对" : "不对"));
 
                         // 进气口是不是真的敞着：唇口内缘必须比叶尖大一圈，
                         // 否则正面看就是给风扇盖了个环（以前 RIn 只取到 0.98RFan）。
                         float throat = JetForgeMeshBuilder.IntakeThroatRadius(design);
                         float tip = JetForgeMeshBuilder.FanTipRadius(design);
                         Log(string.Format("  进气口开敞：唇口内缘 {0:F3} m｜叶尖 {1:F3} m｜叶尖不被压住 {2}",
-                            throat, tip, (tip <= 0f || throat >= tip * 1.005f) ? "True" : "False"));
+                            throat, tip, (tip <= 0f || throat >= tip * 1.005f) ? "对" : "不对"));
                         EngineDesignData hbD = design.Clone();
                         hbD.Fan.Diameter = Math.Max(hbD.Fan.Diameter, 1.70);
                         float hbDry = JetForgeMeshBuilder.PlumeRadius(hbD, false);
@@ -531,14 +531,14 @@ namespace JetForge.Diagnostics
                         Log("            " + JetForgeWaterfall.DescribeColor(1600.0, refN, refN));
                         Log("            " + JetForgeWaterfall.DescribeColor(2100.0, refN, refN));
                         Log(string.Format("  温度越高越蓝：蓝红比 {0:F2} → {1:F2} → {2:F2}｜单调 {3}",
-                            r1, r2, r3, (r1 < r2 && r2 < r3) ? "True" : "False"));
+                            r1, r2, r3, (r1 < r2 && r2 < r3) ? "对" : "不对"));
                         Log(string.Format("  低温偏黄（蓝红比 < 0.35）：{0}｜高温偏蓝紫（蓝红比 > 0.90）：{1}",
-                            r1 < 0.35 ? "True" : "False", r3 > 0.90 ? "True" : "False"));
+                            r1 < 0.35 ? "对" : "不对", r3 > 0.90 ? "对" : "不对"));
                         Color cLo, cHi; float gLo, gHi, tIgnored;
                         JetForgeWaterfall.Colors(1800.0, 20000.0, refN, out cLo, out cHi, out gLo, out tIgnored);
                         JetForgeWaterfall.Colors(1800.0, refN, refN, out cLo, out cHi, out gHi, out tIgnored);
                         Log(string.Format("  推力越大越亮：慢推力 {0:F2}× → 满推力 {1:F2}×｜{2}",
-                            gLo, gHi, gHi > gLo * 1.3f ? "True" : "False"));
+                            gLo, gHi, gHi > gLo * 1.3f ? "对" : "不对"));
 
                         // 热浪：**已经回退成模板原值，一行都不写**。
                         // 那两个数是折射的横向偏移和模糊半径，往上推一点整片羽流就开始晃
@@ -591,7 +591,7 @@ namespace JetForge.Diagnostics
                         Held.Of(0.53, ref held, 0.01, false);
                         bool held2 = Math.Abs(held - 0.53) < 1e-9;
                         Log(string.Format("  死区：0.50→0.502 不动 {0}｜→0.53 跟上 {1}",
-                            held1 ? "True" : "False", held2 ? "True" : "False"));
+                            held1 ? "对" : "不对", held2 ? "对" : "不对"));
 
                         // 没有加力燃烧室的机器：干态羽流强度必须是 0（只留热浪）。
                         // 注意基准是谁：这台设计本身有没有加力不能假设，两个都显式造出来。
@@ -620,13 +620,13 @@ namespace JetForge.Diagnostics
                             rCoreExit, hazeWant, JetForgeWaterfall.HazeRadiusFactor,
                             hazeAtIdle, hazeAt10, hazeAt100));
                         Log(string.Format("  断言：热浪按核心喷口 {0}｜油门 0 处为 0 {1}｜随油门单调 {2}",
-                            Math.Abs(hazeWant - rCoreExit * JetForgeWaterfall.HazeRadiusFactor) < 1e-9 ? "True" : "False",
-                            hazeAtIdle < 1e-9 ? "True" : "False",
-                            (hazeAt10 < hazeAt100) ? "True" : "False"));
+                            Math.Abs(hazeWant - rCoreExit * JetForgeWaterfall.HazeRadiusFactor) < 1e-9 ? "对" : "不对",
+                            hazeAtIdle < 1e-9 ? "对" : "不对",
+                            (hazeAt10 < hazeAt100) ? "对" : "不对"));
 
                         Log(string.Format("  断言：阶跃 {0}｜抖动残留 <1% {1}｜死区 {2}｜无加力无喷流 {3}",
-                            stepOk ? "True" : "False", noiseOk ? "True" : "False",
-                            (held1 && held2) ? "True" : "False", abOk ? "True" : "False"));
+                            stepOk ? "对" : "不对", noiseOk ? "对" : "不对",
+                            (held1 && held2) ? "对" : "不对", abOk ? "对" : "不对"));
                     }
                     catch (Exception e) { Log("  抹平层异常: " + e.Message); }
 
@@ -658,8 +658,8 @@ namespace JetForge.Diagnostics
                         bool hLow = full.MaxAlt < 8000.0;
                         bool hCover = full.Valid > full.Total / 2;
                         Log(string.Format("  断言：都算得出来 {0}｜满油门更大 {1}｜最大在低空 {2}｜过半格可用 {3}",
-                            hOk ? "True" : "False", hThrust ? "True" : "False",
-                            hLow ? "True" : "False", hCover ? "True" : "False"));
+                            hOk ? "对" : "不对", hThrust ? "对" : "不对",
+                            hLow ? "对" : "不对", hCover ? "对" : "不对"));
                     }
                     catch (Exception e) { Log("  热力图异常: " + e.Message); }
 
@@ -742,10 +742,10 @@ namespace JetForge.Diagnostics
                         Log(string.Format("  曲线：啸叫音高 {0:F2}→{1:F2}→{2:F2}（转速升，音调升）｜共振层 0 转速时 {3:F2}、25% 时 {4:F2}｜加力层关 {5:F2} 开 {6:F2}",
                             pLo, pMd, pHi, vLo, vMd, abOff, abOn));
                         Log(string.Format("  断言：九条音层 {0}｜转速升高啸叫变高 {1}｜静止时共振层静音 {2}｜加力层只随加力开 {3}",
-                            specN == 9 ? "True" : "False",
-                            (pLo < pMd && pMd < pHi) ? "True" : "False",
-                            vLo <= 0.001f ? "True" : "False",
-                            (abOff <= 0.001f && abOn > 0.05f) ? "True" : "False"));
+                            specN == 9 ? "对" : "不对",
+                            (pLo < pMd && pMd < pHi) ? "对" : "不对",
+                            vLo <= 0.001f ? "对" : "不对",
+                            (abOff <= 0.001f && abOn > 0.05f) ? "对" : "不对"));
 
                         // ---- 嗓音：不同设计要听得出区别 ----
                         // 以前这些参数全是常数，60 cm 的涡喷和 2.6 m 的大涵道一个音色。
@@ -763,11 +763,11 @@ namespace JetForge.Diagnostics
                             Log(string.Format("  嗓音差异：出口 RD-33 {0:F2} / J79 {1:F2} / J85 {2:F2} m｜音高 {3:F2} / {4:F2} / {5:F2}（越小越尖）",
                                 vBig.NozzleR, vJet.NozzleR, vSmall.NozzleR, vBig.Pitch, vJet.Pitch, vSmall.Pitch));
                             Log(string.Format("  断言：大机比小机沉 {0}｜三台音高互不相同 {1}｜涡喷宽带比涵道机重 {2}",
-                                vBig.Pitch < vSmall.Pitch ? "True" : "False",
+                                vBig.Pitch < vSmall.Pitch ? "对" : "不对",
                                 (Mathf.Abs(vBig.Pitch - vSmall.Pitch) > 0.02f &&
                                  Mathf.Abs(vJet.Pitch - vSmall.Pitch) > 0.02f &&
-                                 Mathf.Abs(vBig.Pitch - vJet.Pitch) > 0.02f) ? "True" : "False",
-                                vJet.Roar > vBig.Roar ? "True" : "False"));
+                                 Mathf.Abs(vBig.Pitch - vJet.Pitch) > 0.02f) ? "对" : "不对",
+                                vJet.Roar > vBig.Roar ? "对" : "不对"));
 
                             // 风扇层：只由风扇直径 × 涵道比决定。涡喷没有风扇段，必须是 0。
                             // 玩家报的"涡喷上听见明显的风扇声"就是这一层以前只按开关走，
@@ -775,9 +775,9 @@ namespace JetForge.Diagnostics
                             Log(string.Format("  风扇层：RD-33 {0:F2}｜J79 {1:F2}｜J85 {2:F2}｜高频 {3:F2} / {4:F2} / {5:F2}",
                                 vBig.Fan, vJet.Fan, vSmall.Fan, vBig.Whine, vJet.Whine, vSmall.Whine));
                             Log(string.Format("  断言：涡喷风扇层为 0 {0}｜大涵道风扇层最高 {1}｜涡喷窄带只来自核心 {2}",
-                                vJet.Fan <= 0.001f ? "True" : "False",
-                                vBig.Fan > vSmall.Fan && vBig.Fan > vJet.Fan ? "True" : "False",
-                                (vJet.Whine < 1.0f && vSmall.Whine < vJet.Whine) ? "True" : "False"));
+                                vJet.Fan <= 0.001f ? "对" : "不对",
+                                vBig.Fan > vSmall.Fan && vBig.Fan > vJet.Fan ? "对" : "不对",
+                                (vJet.Whine < 1.0f && vSmall.Whine < vJet.Whine) ? "对" : "不对"));
 
                             // 叶尖激波：**相对设计点**。设计点本来就顶在叶尖马赫上限上，
                             // 拿绝对值判"超音速"等于把设计点当成超速点——那是上一版的错。
@@ -793,9 +793,9 @@ namespace JetForge.Diagnostics
                                 mdB, JetForgeSound.ShockGain(mdB, mdB), JetForgeSound.ShockGain(mdB * 1.10, mdB)));
                             Log(string.Format("  断言：设计点不超 {0:F2} 倍 {1}｜超速才涨 {2}｜亚音速机设计点 1.00 倍 {3}",
                                 1.30f,
-                                JetForgeSound.ShockGain(mdA, mdA) <= 1.30f ? "True" : "False",
-                                JetForgeSound.ShockGain(mdA * 1.15, mdA) > JetForgeSound.ShockGain(mdA, mdA) ? "True" : "False",
-                                Math.Abs(JetForgeSound.ShockGain(mdB, mdB) - 1f) < 0.001f ? "True" : "False"));
+                                JetForgeSound.ShockGain(mdA, mdA) <= 1.30f ? "对" : "不对",
+                                JetForgeSound.ShockGain(mdA * 1.15, mdA) > JetForgeSound.ShockGain(mdA, mdA) ? "对" : "不对",
+                                Math.Abs(JetForgeSound.ShockGain(mdB, mdB) - 1f) < 0.001f ? "对" : "不对"));
                         }
                     }
                     catch (Exception e) { Log("音效段异常: " + e.Message); }
@@ -922,7 +922,7 @@ namespace JetForge.Diagnostics
                     Log(string.Format("  推力分项：动量 {0:F2} kN｜压力 {1:F2} kN｜总 {2:F2} kN｜失配 {3:E1} N｜出口压 {4:F0} Pa",
                         mo / 1000.0, pr2 / 1000.0, gr / 1000.0, nrc.Get("split_err"), nrc.Get("pe")));
                     bool okSp = Math.Abs(mo + pr2 - gr) <= Math.Abs(gr) * 1e-9 + 1e-6;
-                    Log(string.Format("  断言：动量+压力=总推力 {0}", okSp ? "True" : "False"));
+                    Log(string.Format("  断言：动量+压力=总推力 {0}", okSp ? "对" : "不对"));
                 }
             }
             catch (Exception e) { Log("推力分项异常: " + e); }
@@ -943,7 +943,7 @@ namespace JetForge.Diagnostics
                         if (!(ports[i].Upstream.Area > 0.0) || !(ports[i].Downstream.Area > 0.0)) allPos = false;
                     Log(string.Format("  首末截面：{0} → {1}", ports[0].Upstream.Label,
                         ports[ports.Count - 1].Downstream.Label));
-                    Log(string.Format("  断言：截面面积都是正数 {0}", allPos ? "True" : "False"));
+                    Log(string.Format("  断言：截面面积都是正数 {0}", allPos ? "对" : "不对"));
                 }
                 if (bad > 0) Log("    坏接口：" + pm);
             }
@@ -967,7 +967,7 @@ namespace JetForge.Diagnostics
                     if (rel > worst) worst = rel;
                 }
                 Log(string.Format("  断言：设计点各轴都接近平衡 {0}（最差净功率失衡 {1:F2}%）",
-                    bal ? "True" : "False", worst));
+                    bal ? "对" : "不对", worst));
             }
             catch (Exception e) { Log("逐轴转矩异常: " + e); }
 
@@ -997,9 +997,9 @@ namespace JetForge.Diagnostics
                 Log(string.Format("  气路契约：{0} 个测站｜不合格 {1} 个{2}", stations, bad,
                     firstBad.Length > 0 ? "｜首个：" + firstBad : ""));
                 Log(string.Format("  断言：设计点测站全部合格 {0}｜零流量仍算合格 {1}｜0 压力被判成 BadPressure {2}",
-                    bad == 0 ? "True" : "False",
-                    zeroFlow.IsValid ? "True" : "False",
-                    badP.Validate(out whyP) == GasValidity.BadPressure ? "True" : "False"));
+                    bad == 0 ? "对" : "不对",
+                    zeroFlow.IsValid ? "对" : "不对",
+                    badP.Validate(out whyP) == GasValidity.BadPressure ? "对" : "不对"));
             }
             catch (Exception e) { Log("气路契约异常: " + e); }
 
@@ -1028,7 +1028,7 @@ namespace JetForge.Diagnostics
                 Log(string.Format("  分层刷新：只改迎角侧滑 → {0}｜改喉道截面 → {1}", angleOnly, afterShape));
                 Log(string.Format("  断言：迎角侧滑不触发重建 {0}｜型线收窄触发几何重建 {1}",
                     angleOnly.Anything ? "False" : "True",
-                    afterShape.Geometry ? "True" : "False"));
+                    afterShape.Geometry ? "对" : "不对"));
             }
             catch (Exception e) { Log("分层刷新异常: " + e); }
 
@@ -1052,9 +1052,9 @@ namespace JetForge.Diagnostics
                         ch.ChokeAt(1.0).Wc, ch.ChokeAt(1.0).Pr));
                     Log(string.Format("  工作点裕度 {0:F1}%（设计点 {1:F1}%）", sm, ch.SurgeMargin(op)));
                     Log(string.Format("  断言：设计点压比取回 {0}｜喘振压比高于设计 {1}｜裕度为正 {2}｜等转速线 {3} 条",
-                        Math.Abs(op.Pr - ch.DesignPr) < 1e-6 ? "True" : "False",
-                        ch.SurgeAt(1.0).Pr > ch.DesignPr ? "True" : "False",
-                        sm > 0.0 ? "True" : "False",
+                        Math.Abs(op.Pr - ch.DesignPr) < 1e-6 ? "对" : "不对",
+                        ch.SurgeAt(1.0).Pr > ch.DesignPr ? "对" : "不对",
+                        sm > 0.0 ? "对" : "不对",
                         ch.Lines.Count));
                 }
                 else Log("  特性图：无（这台机器没建出图）");
@@ -1070,8 +1070,8 @@ namespace JetForge.Diagnostics
                     Intake.ThroatFactor(vg, 1.0), Intake.ThroatFactor(vg, 1.9),
                     Intake.ThroatFactor(vg, 2.6), Intake.ThroatFactor(off, 2.6)));
                 Log(string.Format("  断言：没装机构一个数都不动 {0}｜装上之后超声速确实收窄 {1}",
-                    Math.Abs(Intake.ThroatFactor(off, 2.6) - 1.0) < 1e-12 ? "True" : "False",
-                    Intake.ThroatFactor(vg, 2.6) < 0.99 ? "True" : "False"));
+                    Math.Abs(Intake.ThroatFactor(off, 2.6) - 1.0) < 1e-12 ? "对" : "不对",
+                    Intake.ThroatFactor(vg, 2.6) < 0.99 ? "对" : "不对"));
             }
             catch (Exception e) { Log("可调几何异常: " + e); }
 
@@ -1100,16 +1100,16 @@ namespace JetForge.Diagnostics
                 bool yawOk = dY.X < -0.05;
                 bool mountOk = dI.Y > 0.05;      // 倒装时是"机头被往上抬"
                 Log(string.Format("矢量：抬头指令 → 侧向 {0}（机尾下压={1}）｜右偏指令 → 侧向 {2}（机尾左推={3}）",
-                    dP.ToString(), pitchOk ? "True" : "False", dY.ToString(), yawOk ? "True" : "False"));
+                    dP.ToString(), pitchOk ? "对" : "不对", dY.ToString(), yawOk ? "对" : "不对"));
                 Log(string.Format("  力矩：俯仰 {0}（应沿 -right）｜偏航 {1}（应沿 +up）｜倒装 {2}",
                     tP.ToString(), tY.ToString(), tI.ToString()));
                 bool okVec = Math.Abs(aP - 15.0) < 0.05
                              && Math.Abs(Vec3.Dot(dP, fwd) - Math.Cos(15.0 * Math.PI / 180.0)) < 0.002
                              && pitchOk && yawOk && mountOk;
                 Log(string.Format("  断言：偏角=最大角 {0}｜轴向=cos15° {1}｜抬头指令压机尾 {2}｜倒装不反 {3}",
-                    Math.Abs(aP - 15.0) < 0.05 ? "True" : "False",
-                    Math.Abs(Vec3.Dot(dP, fwd) - Math.Cos(15.0 * Math.PI / 180.0)) < 0.002 ? "True" : "False",
-                    pitchOk ? "True" : "False", mountOk ? "True" : "False"));
+                    Math.Abs(aP - 15.0) < 0.05 ? "对" : "不对",
+                    Math.Abs(Vec3.Dot(dP, fwd) - Math.Cos(15.0 * Math.PI / 180.0)) < 0.002 ? "对" : "不对",
+                    pitchOk ? "对" : "不对", mountOk ? "对" : "不对"));
                 Log(string.Format("  判据：矢量+收敛喷管 {0}｜可变喷管+矢量 {1}",
                     FirstNozzleFinding(new EngineDesignData(), NozzleKind.Converging, true),
                     FirstNozzleFinding(new EngineDesignData(), NozzleKind.Variable, true)));
@@ -1171,9 +1171,9 @@ namespace JetForge.Diagnostics
                     }
                     if (i == 1) spill = slew;
                 }
-                Log("  断言：无控猛推必喘且不管超温 " + (noSurge && noOver ? "True" : "False")
-                    + "｜无控立刻跟上指令 " + (slewOk ? "True" : "False")
-                    + "｜数字比液压快 " + (spill > 0.0 ? "True" : "False"));
+                Log("  断言：无控猛推必喘且不管超温 " + (noSurge && noOver ? "对" : "不对")
+                    + "｜无控立刻跟上指令 " + (slewOk ? "对" : "不对")
+                    + "｜数字比液压快 " + (spill > 0.0 ? "对" : "不对"));
                 Log("  判据（1940s 却选数字控制）：" + FirstControlFinding());
             }
             catch (Exception e) { Log("控制系统异常: " + e); }
@@ -1197,8 +1197,8 @@ namespace JetForge.Diagnostics
                         JetForge.Core.DetailSpec.Name(det.Detail), tri[i], rev,
                         JetForgeMeshBuilder.DescribeDetail(det)));
                 }
-                Log("  断言：三角数单调 " + (tri[2] > tri[1] && tri[1] > tri[0] ? "True" : "False")
-                    + "｜三档绕序全对 " + (windingOk ? "True" : "False")
+                Log("  断言：三角数单调 " + (tri[2] > tri[1] && tri[1] > tri[0] ? "对" : "不对")
+                    + "｜三档绕序全对 " + (windingOk ? "对" : "不对")
                     + "｜低档增量 " + tri[0] + " / 高档增量 +" + (tri[2] - tri[1]));
             }
             catch (Exception e) { Log("细节建模异常: " + e); }
@@ -1224,21 +1224,21 @@ namespace JetForge.Diagnostics
                     openDry, rDry, openAb, rAb));
                 bool ratioOk = Math.Abs(got - want) < 0.01 * want;
                 Log(string.Format("  断言：加力张开比 {0:F4}（应为 √(1+{1:F2}) = {2:F4}）{3}",
-                    got, NozzleSchedule.AbAreaGain, want, ratioOk ? "True" : "False"));
+                    got, NozzleSchedule.AbAreaGain, want, ratioOk ? "对" : "不对"));
 
                 double o1 = JetForge.Core.NozzleVisual.OpenFor(rx, 0.10, 0.0, false);
                 double o2 = JetForge.Core.NozzleVisual.OpenFor(rx, 0.50, 0.0, false);
                 double o3 = JetForge.Core.NozzleVisual.OpenFor(rx, 1.00, 0.0, false);
                 bool mono = o1 < o2 && o2 < o3;
                 Log(string.Format("  油门 10/50/100% 开度 {0:F3}/{1:F3}/{2:F3}｜单调 {3}",
-                    o1, o2, o3, mono ? "True" : "False"));
+                    o1, o2, o3, mono ? "对" : "不对"));
 
                 // 羽流让位：同一条曲线算出来的花瓣直径，羽流不能超过它
                 float petal = JetForgeMeshBuilder.PetalExitFactor((float)openDry, rx);
                 float limA = JetForgeMeshBuilder.PlumeRadiusLimited(pv, true, (float)openDry);
                 float limB = JetForgeMeshBuilder.PlumeRadiusLimited(pv, true, 0.0f);
                 Log(string.Format("  让位：花瓣 {0:F3}·r｜羽流上限 干态 {1:F3} m / 收到底 {2:F3} m｜收缩有效 {3}",
-                    petal, limA, limB, limB < limA ? "True" : "False"));
+                    petal, limA, limB, limB < limA ? "对" : "不对"));
                 Log(string.Format("  出口系数 收到底/全开 = {0:F3} / {1:F3}", f0, f1));
             }
             catch (Exception e) { Log("花瓣几何异常: " + e); }
@@ -1267,8 +1267,8 @@ namespace JetForge.Diagnostics
                     design.Hpc.Stages, design.Hpc.TipDiameter, oprBase, oprSame, oprTaper,
                     (oprTaper / oprBase - 1.0) * 100.0));
                 Log(string.Format("  断言：全同不改老结果 {0}｜收口让压比下降 {1}",
-                    Math.Abs(oprSame - oprBase) < 1e-9 ? "True" : "False",
-                    oprTaper < oprBase - 0.05 ? "True" : "False"));
+                    Math.Abs(oprSame - oprBase) < 1e-9 ? "对" : "不对",
+                    oprTaper < oprBase - 0.05 ? "对" : "不对"));
 
                 // 网格：逐级直径必须体现在涡轮环上，否则只是"后台算了个数"
                 Mesh uni = JetForgeMeshBuilder.Build(design);
@@ -1286,8 +1286,8 @@ namespace JetForge.Diagnostics
                     rCore, rCore * (float)JetForgeWaterfall.HazeRadiusFactor,
                     JetForgeWaterfall.HazeRadiusFactor, rCoreHigh));
                 Log(string.Format("  断言：热浪比喷口细 {0}｜不按外涵放大 {1}",
-                    rCore * (float)JetForgeWaterfall.HazeRadiusFactor < rCore ? "True" : "False",
-                    Math.Abs(rCoreHigh - rCore) < 0.02f ? "True" : "False"));
+                    rCore * (float)JetForgeWaterfall.HazeRadiusFactor < rCore ? "对" : "不对",
+                    Math.Abs(rCoreHigh - rCore) < 0.02f ? "对" : "不对"));
             }
             catch (Exception e) { Log("逐级编辑异常: " + e.Message); }
 
@@ -1306,9 +1306,9 @@ namespace JetForge.Diagnostics
                 Log(string.Format("  油门到底：油量 {0:F4} kg/s（最低可用 {1:F4}）｜推力 {2:F2} kN｜占满油门 {3:P1}",
                     i0.FuelFlow, ci.IdleFuelFlow, i0.NetThrust / 1000.0, frac));
                 Log(string.Format("  断言：慢车烧得住 {0}｜油门到底就是最低油量 {1}｜推力占比在真机带内 {2}",
-                    ci.IdleSustainable ? "True" : "False",
-                    Math.Abs(i0.FuelFlow - ci.IdleFuelFlow) <= Math.Max(ci.IdleFuelFlow * 0.05, 1e-5) ? "True" : "False",
-                    (frac > 0.01 && frac < 0.30) ? "True" : "False"));
+                    ci.IdleSustainable ? "对" : "不对",
+                    Math.Abs(i0.FuelFlow - ci.IdleFuelFlow) <= Math.Max(ci.IdleFuelFlow * 0.05, 1e-5) ? "对" : "不对",
+                    (frac > 0.01 && frac < 0.30) ? "对" : "不对"));
 
                 // 燃料口径：恒为原版煤油（RealFuels 那一套已撤除）。
                 Log(string.Format("  燃料：原版 LiquidFuel｜热值 {0:F1} MJ/kg", JetForge.Core.Gas.LhvJet / 1e6));
@@ -1328,8 +1328,8 @@ namespace JetForge.Diagnostics
                         off.GDamageEnabled ? "开" : "关", lo.GBreak, hi.GBreak, ml.TotalDry, mh.TotalDry,
                         (mh.TotalDry - ml.TotalDry) / System.Math.Max(ml.TotalDry, 1.0)));
                     Log(string.Format("  断言：加强抬门槛 {0}｜加强增重 {1}｜关掉后标记为不计 {2}",
-                        hi.GBreak > lo.GBreak * 1.5 ? "True" : "False",
-                        mh.TotalDry > ml.TotalDry ? "True" : "False",
+                        hi.GBreak > lo.GBreak * 1.5 ? "对" : "不对",
+                        mh.TotalDry > ml.TotalDry ? "对" : "不对",
                         off.GDamageEnabled ? "False" : "True"));
                 }
 
@@ -1337,8 +1337,8 @@ namespace JetForge.Diagnostics
                 Log(string.Format("  可燃窗口：贫油 {0:F4}｜富油 {1:F4}｜慢车油气比 {2:F4}",
                     ci.LeanFar, ci.RichFar, ci.IdleFar));
                 Log(string.Format("  断言：富油线高于贫油线 {0}｜慢车落在窗口内 {1}",
-                    ci.RichFar > ci.LeanFar * 3.0 ? "True" : "False",
-                    (ci.IdleFar > ci.LeanFar && ci.IdleFar < ci.RichFar) ? "True" : "False"));
+                    ci.RichFar > ci.LeanFar * 3.0 ? "对" : "不对",
+                    (ci.IdleFar > ci.LeanFar && ci.IdleFar < ci.RichFar) ? "对" : "不对"));
 
                 // 熄火判定：只有"慢车点本身烧不住"或"油门高于到底"时口径才该说没事。
                 bool gFine = JetForge.Core.EngineGuard.IdleStarves(ci, JetForge.Core.StockBridge.InputFloor);
@@ -1365,11 +1365,11 @@ namespace JetForge.Diagnostics
                 Log(string.Format("  音量权重：0 转 {0:F3}｜60% 转 {1:F3}｜满转 {2:F3}", a0, a60, a100));
                 Log(string.Format("  宽带层：x=0 处 {0:F3}｜满油门 {1:F3}", v0, v1));
                 Log(string.Format("  断言：0 转几乎没声 {0}｜满转到底 {1}｜单调 {2}｜慢车明显更轻 {3}｜静止不再是一坨 {4}",
-                    a0 < 0.08f ? "True" : "False",
-                    a100 > 0.98f ? "True" : "False",
-                    (a0 < a60 && a60 < a100) ? "True" : "False",
-                    a60 < 0.45f ? "True" : "False",
-                    v0 < 0.06f ? "True" : "False"));
+                    a0 < 0.08f ? "对" : "不对",
+                    a100 > 0.98f ? "对" : "不对",
+                    (a0 < a60 && a60 < a100) ? "对" : "不对",
+                    a60 < 0.45f ? "对" : "不对",
+                    v0 < 0.06f ? "对" : "不对"));
             }
             catch (Exception e) { Log("音量权重异常: " + e.Message); }
 
@@ -1384,11 +1384,11 @@ namespace JetForge.Diagnostics
                 Log(string.Format("  喘振闪烁：相位 0.10/0.36/0.60/0.85 → {0:F2}/{1:F2}/{2:F2}/{3:F2}｜强度减半 {4:F2}",
                     f0, f1, f2, f3, fh));
                 Log(string.Format("  断言：起亮 {0}｜峰在最前 {1}｜中段衰减 {2}｜后段归零 {3}｜强度可调 {4}",
-                    f0 > 0.15f ? "True" : "False",
-                    f1 > f0 ? "True" : "False",
-                    f2 < f1 ? "True" : "False",
-                    f3 <= 0.001f ? "True" : "False",
-                    Math.Abs(fh - f0 * 0.5f) < 0.02f ? "True" : "False"));
+                    f0 > 0.15f ? "对" : "不对",
+                    f1 > f0 ? "对" : "不对",
+                    f2 < f1 ? "对" : "不对",
+                    f3 <= 0.001f ? "对" : "不对",
+                    Math.Abs(fh - f0 * 0.5f) < 0.02f ? "对" : "不对"));
             }
             catch (Exception e) { Log("喘振闪烁异常: " + e.Message); }
 
@@ -1423,12 +1423,12 @@ namespace JetForge.Diagnostics
                         }
                     }
                     Log(string.Format("  停车惰转：1 s {0:P0}｜3 s {1:P0}｜40 s {2:P0}｜末帧还在转 {3}｜峰值推力 {4:F2} kN",
-                        at1, at3, at40, lastRun ? "True" : "False", maxThrust / 1000.0));
+                        at1, at3, at40, lastRun ? "对" : "不对", maxThrust / 1000.0));
                     Log(string.Format("  断言：一帧不归零 {0}｜单调往下 {1}｜40 s 后≤10% {2}｜油门推不回来 {3}",
-                        at1 > 0.5 ? "True" : "False",
-                        mono ? "True" : "False",
-                        at40 <= 0.10 ? "True" : "False",
-                        maxThrust < 1.0 ? "True" : "False"));
+                        at1 > 0.5 ? "对" : "不对",
+                        mono ? "对" : "不对",
+                        at40 <= 0.10 ? "对" : "不对",
+                        maxThrust < 1.0 ? "对" : "不对"));
                 }
             }
             catch (Exception e) { Log("停车惰转异常: " + e.Message); }
@@ -2248,7 +2248,7 @@ namespace JetForge.Diagnostics
                         lever, sp.Thrust / 1000.0, back / 1000.0, err));
                 }
                 Log(string.Format("  断言：原版算回的推力与热力图一致 {0}（最差偏差 {1:F2} %）",
-                    worst < 0.5 ? "True" : "False", worst));
+                    worst < 0.5 ? "对" : "不对", worst));
             }
             catch (Exception e) { Log("慢车异常: " + e); }
 
@@ -2628,9 +2628,9 @@ namespace JetForge.Diagnostics
                     derateFail, rep.Fails.Count, derateBad, derateOk,
                     Defects.DescribeDerate(derateBad, fakeBad)));
                 Log(string.Format("  断言：全 OK 不降额 {0}｜有 FAIL 落到 0.78 以下 {1}｜降到地板也只到 0.60 {2}",
-                    Math.Abs(derateOk - 1.0) < 1e-9 ? "True" : "False",
-                    derateBad < 0.781 ? "True" : "False",
-                    derateBad >= 0.60 ? "True" : "False"));
+                    Math.Abs(derateOk - 1.0) < 1e-9 ? "对" : "不对",
+                    derateBad < 0.781 ? "对" : "不对",
+                    derateBad >= 0.60 ? "对" : "不对"));
 
                 // ---- 故障：四条路各走一遍，必须真的断推力 ----
                 DefectRuntime surgeRt = new DefectRuntime();
@@ -2650,9 +2650,9 @@ namespace JetForge.Diagnostics
                     gRt.GStrain, gRt.Failed ? gRt.FailNote : "未断",
                     burnRt.Failed ? burnRt.FailNote : "未断"));
                 Log(string.Format("  断言：三条路都断推 {0}｜断了以后推力为 0 {1}｜原因不是空串 {2}",
-                    (surgeRt.Failed && gRt.Failed && burnRt.Failed) ? "True" : "False",
-                    (surgeRt.ThrustScale < 1e-9 && gRt.ThrustScale < 1e-9 && burnRt.ThrustScale < 1e-9) ? "True" : "False",
-                    (surgeRt.FailNote != null && surgeRt.FailNote.Length > 0) ? "True" : "False"));
+                    (surgeRt.Failed && gRt.Failed && burnRt.Failed) ? "对" : "不对",
+                    (surgeRt.ThrustScale < 1e-9 && gRt.ThrustScale < 1e-9 && burnRt.ThrustScale < 1e-9) ? "对" : "不对",
+                    (surgeRt.FailNote != null && surgeRt.FailNote.Length > 0) ? "对" : "不对"));
 
                 // ---- 门槛由设计推，不是写死 ----
                 // 同一套断法，差机器应该更早坏。这里造一台"级负荷紧、裕度小"的机器，
@@ -2671,14 +2671,14 @@ namespace JetForge.Diagnostics
                 Log(string.Format("  差机器（HPC {0} 级 × {1:F2} m）：{2}",
                     rough.Hpc.Stages, rough.Hpc.TipDiameter, roughLim.Basis));
                 Log(string.Format("  断言：好机器门槛不比差机器松 {0}｜门槛都落在 3~13 次 / 6.5~12 g {1}",
-                    (goodLim.SurgeEvents >= roughLim.SurgeEvents && goodLim.GBreak >= roughLim.GBreak - 1e-9) ? "True" : "False",
+                    (goodLim.SurgeEvents >= roughLim.SurgeEvents && goodLim.GBreak >= roughLim.GBreak - 1e-9) ? "对" : "不对",
                     (goodLim.SurgeEvents >= 3 && goodLim.SurgeEvents <= 13
-                     && goodLim.GBreak >= 6.5 - 1e-9 && goodLim.GBreak <= 12.0 + 1e-9) ? "True" : "False"));
+                     && goodLim.GBreak >= 6.5 - 1e-9 && goodLim.GBreak <= 12.0 + 1e-9) ? "对" : "不对"));
                 // 同样 12 g 猛拉：差机器更早断
                 for (int i = 0; i < 400 && !roughRt.Failed; i++)
                     Defects.Step(new Defects.Risk(), roughRt, 1.0 / 30.0, 1.0, 900.0, 1400.0, 0.02, 0.0, 12.0);
                 Log(string.Format("  同样 12 g：差机器 {0}", roughRt.Failed ? roughRt.FailNote : "未断"));
-                Log(string.Format("  断言：差机器先断 {0}", roughRt.Failed ? "True" : "False"));
+                Log(string.Format("  断言：差机器先断 {0}", roughRt.Failed ? "对" : "不对"));
 
                 // ---- 缺陷三级台账：同一缺陷不重复罚 ----
                 // 这条规矩是"玩家的体验问题"，不是数字问题：同一个缺陷被设计期与运行期各罚一次，
@@ -2696,8 +2696,8 @@ namespace JetForge.Diagnostics
                 Log(string.Format("  实战台账：{0}", live.Book.Count > 0 ? live.Book.Describe(2).Replace("\n", " / ") : "空（这一趟没犯病）"));
                 Log(string.Format("  断言：同码跨级不算新缺陷 {0}｜认得出设计判据与运行风险重叠 {1}｜重叠的是那条判据 {2}",
                     fbNewRisk ? "False" : "True",
-                    fbOverlapHit ? "True" : "False",
-                    fbOverlap == "高压压气机级负荷过高（自检例）" ? "True" : "False"));
+                    fbOverlapHit ? "对" : "不对",
+                    fbOverlap == "高压压气机级负荷过高（自检例）" ? "对" : "不对"));
             }
             catch (Exception e) { Log("缺陷链路异常: " + e); }
 
@@ -3164,8 +3164,8 @@ namespace JetForge.Diagnostics
                 bool okDouble = Math.Abs(t3 / t1 - 2.0) < 0.06;
                 bool okFrame = oneFrame > 0.20 && oneFrame < 0.26;
                 Log(string.Format("  断言：与真机同量级（±25%） {0}｜功率翻倍减半 {1}｜惯量翻倍翻倍 {2}｜不是一帧冲到头 {3}",
-                    okTime ? "True" : "False", okHalf ? "True" : "False",
-                    okDouble ? "True" : "False", okFrame ? "True" : "False"));
+                    okTime ? "对" : "不对", okHalf ? "对" : "不对",
+                    okDouble ? "对" : "不对", okFrame ? "对" : "不对"));
             }
             catch (Exception e) { Log("  加速律异常: " + e.Message); }
 
@@ -3215,7 +3215,7 @@ namespace JetForge.Diagnostics
                 bool okFm2 = dpc.InletAvailableMassFlow > 0.0
                              && dpc.MdotAir <= dpc.InletAvailableMassFlow * 1.001 + 1e-9;
                 Log(string.Format("  断言：面马赫来自几何 {0}｜流量不超可用 {1}",
-                    okFm ? "True" : "False", okFm2 ? "True" : "False"));
+                    okFm ? "对" : "不对", okFm2 ? "对" : "不对"));
 
                 EngineDesignData bl = new EngineDesignData { Intake = new IntakeSpec { BleedFrac = 0.05 } };
                 OffDesignResult rb = OffDesign.Solve(bl, 0.0, 0.0, 1.0);
@@ -3230,7 +3230,7 @@ namespace JetForge.Diagnostics
                 bool okLeg = Math.Abs(Intake.ThroatAreaOf(id) - Math.PI * Math.Pow(id.Fan.Diameter / 2.0, 2)) < 1e-6;
                 bool okKind = pitotT < axT && rampT > axT;
                 Log(string.Format("  断言：缺省不改老口径 {0}｜皮托更差、斜板更好 {1}",
-                    okLeg ? "True" : "False", okKind ? "True" : "False"));
+                    okLeg ? "对" : "不对", okKind ? "对" : "不对"));
 
                 // ---- 独立进气道零件：它自己的那套数是不是跟求解器一致 ----
                 //
@@ -3250,7 +3250,7 @@ namespace JetForge.Diagnostics
                     Log(string.Format("  独立进气道零件：捕获 Ø{0:F2} m（{1:F3} m²）｜喉道 {2:F3} m²｜出口 Ø{3:F2} m｜恢复 {4:F3}",
                         part.CaptureDiameter, part.CaptureArea, part.ThroatArea, part.FaceDiameter, solo.Tpr));
                     Log(string.Format("  断言：零件面积与求解器一致 {0}｜出口直径按喉道反推 {1}",
-                        okArea ? "True" : "False", okFace ? "True" : "False"));
+                        okArea ? "对" : "不对", okFace ? "对" : "不对"));
 
                     // 两件同款合成：面积与流量翻倍、恢复不变
                     List<IntakeUnit> units = new List<IntakeUnit>();
@@ -3260,8 +3260,8 @@ namespace JetForge.Diagnostics
                     Log(string.Format("  两件合成：捕获 {0:F3} m²｜喉道 {1:F3} m²｜可用 {2:F1} kg/s｜恢复 {3:F3}",
                         two.CaptureArea, two.ThroatArea, two.AvailableMassFlow, two.Tpr));
                     Log(string.Format("  断言：两件面积翻倍 {0}｜恢复不变 {1}｜件数 {2}",
-                        Math.Abs(two.CaptureArea - solo.CaptureArea * 2.0) < 1e-6 ? "True" : "False",
-                        Math.Abs(two.Tpr - solo.Tpr) < 1e-3 ? "True" : "False", two.Count));
+                        Math.Abs(two.CaptureArea - solo.CaptureArea * 2.0) < 1e-6 ? "对" : "不对",
+                        Math.Abs(two.Tpr - solo.Tpr) < 1e-3 ? "对" : "不对", two.Count));
                 }
                 catch (Exception ex)
                 {
@@ -3300,7 +3300,7 @@ namespace JetForge.Diagnostics
                     bool hasCurve = mriType.GetField("machCurve", pub) != null;
                     Log("  原版进气道字段：" + names);
                     Log(string.Format("  断言：面积字段 area 存在 {0}｜性能曲线 machCurve 存在 {1}｜马赫/速度类字段 {2} 个｜资源类字段 {3} 个",
-                        hasArea ? "True" : "False", hasCurve ? "True" : "False", limit + area, res));
+                        hasArea ? "对" : "不对", hasCurve ? "对" : "不对", limit + area, res));
                     Log("  口径：area 是游戏口径（物理面积 ≈ area×64）｜intakeSpeed 是低速吸气流速、不是上限｜machCurve 才是性能乘子");
 
                 // 拿真实的原版零件走一遍桥接：口径是量出来的还是退回 cfg、曲线读没读到、
@@ -3383,8 +3383,8 @@ namespace JetForge.Diagnostics
                 // "字段还能被写进去"根本不证明它还挂在编辑器上。这一条以前写反过。
                 Log(string.Format("  断言：按路径存取可用 {0}｜进气道选项确实不在发动机 schema 里 {1}",
                     (w1 && w2 && Math.Abs(DesignSchema.Read(rw, "Hpc.Stages") - 11) < 1e-9
-                     && Math.Abs(rw.Fan.HubTipRatio - 0.42) < 1e-9) ? "True" : "False",
-                    goneMeta ? "True" : "False"));
+                     && Math.Abs(rw.Fan.HubTipRatio - 0.42) < 1e-9) ? "对" : "不对",
+                    goneMeta ? "对" : "不对"));
             }
             catch (Exception e) { Log("  进气道异常: " + e.Message); }
 
