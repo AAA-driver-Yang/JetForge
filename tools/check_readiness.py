@@ -77,6 +77,48 @@ def check_readme():
         fail("README.md 没指向 INSTALL.md：新玩家从 README 进来，找不到安装说明就走了")
 
 
+def check_pack_readme():
+    """随包发的玩家说明（`GameData/JetForge/README.md`）必须存在、成对、且页数属实。
+
+    为什么单独查这一个：它跟着 zip 走，是玩家解开包装之后**唯一会自己打开**的说明。
+    它曾经在 70 轮里没被碰过 —— 依赖表还对，但页签数写着 8（实际 9）、目录里
+    少了独立进气道零件、少了两处玩家会用到的功能。这类错没有任何东西会报。
+    """
+    base = os.path.join(ROOT, "GameData", "JetForge")
+    zh = os.path.join(base, "README.md")
+    en = os.path.join(base, "README.en.md")
+    if not os.path.exists(zh):
+        fail("缺 GameData/JetForge/README.md：随包说明没了，玩家解开 zip 也不知道这是什么")
+        return
+    if not os.path.exists(en):
+        fail("有随包 README.md 却没有 README.en.md（英文玩家照旧只看到中文）")
+    text = read(zh)
+    for need in ("Waterfall", "RocketSoundEnhancement", "INSTALL"):
+        if need not in text:
+            fail("随包 README 没提 %s：硬依赖与安装入口必须写在玩家会打开的那份里" % need)
+    check_page_count(text)
+
+
+def check_page_count(text):
+    """说明里写的页签数必须等于 `Core/DesignTabs.cs` 里的页数。
+
+    这是仓库里少数"文档里的数字有单一来源"的地方：页签是常量，数是数得出来的。
+    写死的数只在一个方向上有用——它能被比自己更准的东西验。
+    """
+    src = os.path.join(ROOT, "KSP", "Source", "Core", "DesignTabs.cs")
+    if not os.path.exists(src):
+        note("找不到 DesignTabs.cs，跳过页签数检查")
+        return
+    real = len(re.findall(r"public\s+const\s+int\s+\w+\s*=\s*\d+\s*;", read(src)))
+    m = re.search(r"共\s*(\d+)\s*页", text)
+    if not m:
+        note("随包 README 没写页签数（那就不用查）")
+        return
+    if int(m.group(1)) != real:
+        fail("随包 README 说设计器有 %s 页，DesignTabs 里是 %d 页（说明落后于代码）"
+             % (m.group(1), real))
+
+
 def check_changelog_entry(ver):
     """本轮版本必须在更新日志里有一条——发版时最容易忘的就是这个。
 
@@ -145,6 +187,7 @@ def main():
 
     check_license()
     check_readme()
+    check_pack_readme()
     check_changelog_entry(ver)
 
     if "--public" in sys.argv:
