@@ -71,5 +71,37 @@ with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             z.write(full, os.path.relpath(full, src))
 print("zip ok:", dst)
 EOF
-printf "\n== 完成\n   目录 %s（%s）\n   包   %s（%s）\n   文件数 %s\n" \
-  "$OUT" "$(du -sh "$OUT" | cut -f1)" "$ZIP" "$(du -h "$ZIP" | cut -f1)" "$(find "$OUT" -type f | wc -l)"
+
+# ---------- 6. CKAN 元数据 ----------
+# 包旁边放一份 .netkan：sha256 与文件名由脚本填，只剩 download 地址要人填。
+# 之所以在这里生成而不是手写一份固定文件：手写的那份一定会忘记改版本号，
+# 而忘记改版本号的元数据比没有元数据更糟——CKAN 会按它去找一个不存在的包。
+"$PY" - "$ZIP" "$REPO/_release/JetForge-$VERSION.netkan" "$VERSION" <<'EOF'
+import hashlib, json, os, sys
+zip_path, out, ver = sys.argv[1], sys.argv[2], sys.argv[3]
+h = hashlib.sha256()
+with open(zip_path, "rb") as f:
+    for chunk in iter(lambda: f.read(1 << 20), b""):
+        h.update(chunk)
+meta = {
+    "spec_version": "v1.4",
+    "identifier": "JetForge",
+    "name": "JetForge",
+    "abstract": "程序化生成的喷气发动机：从设计参数到气路、外形、剖视与飞行表现",
+    "author": "JetForge contributors",
+    "license": "MIT",
+    "version": ver,
+    "ksp_version_min": "1.8.0",
+    "ksp_version_max": "1.12.99",
+    "download": "https://example.invalid/JetForge-%s.zip" % ver,
+    "download_size": os.path.getsize(zip_path),
+    "download_hash": {"sha256": h.hexdigest()},
+    "install": [{"find": "GameData/JetForge", "install_to": "GameData"}],
+}
+with open(out, "w", encoding="utf-8") as f:
+    json.dump(meta, f, ensure_ascii=False, indent=2)
+print("netkan ok:", out)
+EOF
+printf "\n== 完成\n   目录 %s（%s）\n   包   %s（%s）\n   元数据 %s\n   文件数 %s\n" \
+  "$OUT" "$(du -sh "$OUT" | cut -f1)" "$ZIP" "$(du -h "$ZIP" | cut -f1)" \
+  "$REPO/_release/JetForge-$VERSION.netkan" "$(find "$OUT" -type f | wc -l)"

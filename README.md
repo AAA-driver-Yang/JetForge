@@ -62,6 +62,10 @@ tools/make_release.sh          # 产出 _release/JetForge-<version>.zip 与解�
 脚本会校验三处版本号一致（`Core/Version.cs`、`Properties/AssemblyInfo.cs`、`JetForge.version`），
 不一致直接退出，避免打出 CKAN 拒装的包。
 
+产出的 `.zip` 旁边还会生成一份 `JetForge-<version>.netkan`：里面已经填好包的 sha256 与文件名，
+只差一个 `download` 地址（填你上传后的直链，或删掉这一行改用 `$kref`）。
+这份元数据是给 CKAN 索引用的，字段都写在文件里，不需要再另写一份。
+
 ## 许可
 
 MIT，见 [LICENSE](LICENSE)。`GameData/JetForge/Sounds/` 下的音源由 RSE 的 JetsTurbines 派生，
