@@ -654,6 +654,13 @@ namespace JetForge.UI
                 Slider(Loc.T("齿轮效率（0=0.995）", "Gear efficiency (0 = 0.995)"), ref _edit.Fan.GearEta, 0.0f, 1.0f, "F3", "", true);
                 GUILayout.Label(string.Format(Loc.T("风扇转速 = 低压轴转速 / {0:F2}　｜　齿轮箱 {1:F0} kg", "Fan speed = LP shaft speed / {0:F2}　|　gearbox {1:F0} kg"),
                     _edit.Fan.GearRatio, MassCost.Estimate(_edit).Gearbox));
+                // 柔度跟在质量后面：同一个箱体，两个数说的是两件事（多重、多软）。
+                // 扭角只有设计点解出来才有；没解出来就明说没解，不给一个看着像 0 的数。
+                if (_preview != null && _preview.GearboxTorsionPresent)
+                    GUILayout.Label(string.Format(Loc.T("　扭 {0:F0} kN·m 下转 {1:F3}°　｜　本体扭振 {2:F0} Hz", "  twist {1:F3} deg at {0:F0} kN m　|　body torsion {2:F0} Hz"),
+                        _preview.GearboxTorque / 1000.0, _preview.GearboxTwistDeg, _preview.GearboxFreqHz));
+                else
+                    GUILayout.Label(Loc.T("　柔度要等设计点解出来才算（现在还没有解）", "  flexibility needs a solved design point (none yet)"));
             }
             int autoBlades = JetForgeMeshBuilder.BladesOf(_edit);
             GUILayout.Label(string.Format(Loc.T("实际叶片 {0} 片{1}", "{0} blades as built{1}"),

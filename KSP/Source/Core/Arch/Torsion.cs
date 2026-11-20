@@ -98,10 +98,6 @@ namespace JetForge.Core
             t.Torque = torque;
             t.TwistDeg = twist * 180.0 / Math.PI;
             t.FreqHz = freq;
-            t.Note = string.Format(
-                Loc.T("齿轮箱：筒 Ø{0:F2}×{1:F2} m｜壁厚 {2:F1} mm｜{3:F0} kN·m 下扭 {4:F3}°｜本体扭振 {5:F0} Hz",
-                      "Gearbox: ring {0:F2} m dia x {1:F2} m long | wall {2:F1} mm | twist {4:F3} deg at {3:F0} kN m | body torsion {5:F0} Hz"),
-                r * 2.0, len, wall * 1000.0, torque / 1000.0, t.TwistDeg, freq);
             return t;
         }
     }
