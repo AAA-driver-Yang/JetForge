@@ -23,6 +23,46 @@ namespace JetForge.Core
         /// 真机 F100 的 A8 从干态到满加力放大 25~40%，正落在这个值附近。</summary>
         public const double AbAreaGain = 0.36;
 
+        /// <summary>
+        /// 这一档控制系统的 A8 闭环权重：0 = 纯开环（杆到哪儿口到哪儿），1 = 纯闭环（按 T7 需求走）。
+        ///
+        /// 真机上这两件事差得很远：
+        /// - 机械/液压档：飞行员扳加力杆，杆通过钢索/液压直接拉作动筒，**没人管涡轮后温度**。
+        ///   所以喷口位置只认档位。点火失败、油气比没跟上，喷口照样张着——推力白丢，
+        ///   飞行员能从仪表上看出来（T7 不涨、落压比掉），但机器自己不会纠正。
+        /// - 数字 FADEC：A8 是**调度**出来的，控制律里就有"喉道能力要装得下这股气"，
+        ///   实际按 T7 走。点火失败时它会把喷口收回去。
+        /// - 模拟 FADEC：有温度补偿但没闭环，取一半。
+        ///
+        /// 这条权重决定了"喷口开得比需要的大"这个警告会不会频繁出现：
+        /// 开环档在高空/低油气比下确实该报，闭环档不该报。
+        /// </summary>
+        public static double ClosedLoopWeight(ControlKind control)
+        {
+            int rk = ControlSystem.Rank(control);
+            if (rk >= ControlSystem.Rank(ControlKind.Fadec)) return 1.0;
+            if (rk >= ControlSystem.Rank(ControlKind.Analog)) return 0.5;
+            return 0.0;
+        }
+
+        /// <summary>
+        /// 实际装上去的喉道面积：开环那一份（作动筒位置）与闭环那一份（T7 需求）按档次掺。
+        ///
+        /// 注意这是**面积**，不是需求。`ThroatAreaNeed` 仍然单独报出来供判据比较——
+        /// 掺过之后两者只差"控制器的偏差"，正好是 A8OpenRatio 该量的东西。
+        /// </summary>
+        public static double ThroatAreaInstalled(EngineDesignData d, DesignConstants c,
+            double abFrac, double nc, double t7, ControlKind control)
+        {
+            double pos = ThroatArea(d, c, abFrac, nc);
+            double w = ClosedLoopWeight(control);
+            if (w <= 0.0) return pos;
+            double need = ThroatAreaNeed(d, c, nc, t7);
+            if (need <= 0.0 || pos <= 0.0) return pos;
+            if (w >= 1.0) return need;
+            return pos * (1.0 - w) + need * w;
+        }
+
         public static bool CanVary(NozzleKind kind)
         {
             return kind == NozzleKind.Variable || kind == NozzleKind.ConvergingDiverging;

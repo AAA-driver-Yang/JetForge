@@ -501,6 +501,10 @@ namespace JetForge.Test
             RunAfterburnerTierCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 102 段 喷口调度分档：杆拉口开的是老机，温度说话的是数字机 ==");
+            RunNozzleScheduleTierCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -9631,6 +9635,84 @@ namespace JetForge.Test
                 pu = cu; pw = cw;
             }
             return Math.Abs(sum) * 0.5;
+        }
+
+        /// <summary>
+        /// 第 102 段：喷口调度按控制系统档次分家。
+        ///
+        /// 老机器（机械/液压）的 A8 是**杆拉口开**：飞行员扳加力杆，作动筒跟着杆走，
+        /// 没人看涡轮后温度，所以喷口位置只认档位；点火失败时喷口照样张着，推力白丢。
+        /// 数字 FADEC 的 A8 是**调度**出来的，控制律里就有"喉道得装得下这股气"，
+        /// 所以它跟着 T7 走；模拟 FADEC 只有温度补偿、没有闭环，取一半。
+        ///
+        /// 这一段钉三件事：开环档一个数都没动（老存档读数不变）、干态两档完全一样
+        /// （没有加力就没有分歧）、加热之后闭环档明显收得更小。
+        /// </summary>
+        private static void RunNozzleScheduleTierCases()
+        {
+            Expect("闭环权重：无控/机械/液压都是纯开环",
+                NozzleSchedule.ClosedLoopWeight(ControlKind.None) == 0.0
+                && NozzleSchedule.ClosedLoopWeight(ControlKind.Mechanical) == 0.0
+                && NozzleSchedule.ClosedLoopWeight(ControlKind.Hydro) == 0.0, true);
+            Expect("闭环权重：模拟半掺、数字全闭环",
+                Math.Abs(NozzleSchedule.ClosedLoopWeight(ControlKind.Analog) - 0.5) < 1e-12
+                && Math.Abs(NozzleSchedule.ClosedLoopWeight(ControlKind.Fadec) - 1.0) < 1e-12, true);
+
+            EngineDesignData rd = Presets.Build("RD-33");
+            ExpectTrue("RD-33 预设存在（可变喷口才谈得上调度）", rd != null && NozzleSchedule.CanVary(rd.Nozzle));
+            if (rd == null || !NozzleSchedule.CanVary(rd.Nozzle)) return;
+            rd.Afterburner.Enabled = true;
+            DesignConstants c = OffDesign.DeriveDesignConstants(rd);
+
+            // ① 干态（杆在零位、T7 = 设计 T7）：两档装上去的面积必须一模一样。
+            double dryOpen = NozzleSchedule.ThroatAreaInstalled(rd, c, 0.0, 1.0, c.T7D, ControlKind.Hydro);
+            double dryFad = NozzleSchedule.ThroatAreaInstalled(rd, c, 0.0, 1.0, c.T7D, ControlKind.Fadec);
+            Expect("干态：开环与闭环装上去的面积相同（没有加热就没有分歧）",
+                Math.Abs(dryOpen - dryFad) < 1e-12, true);
+
+            // ② 开环档与老口径逐位一致——老存档里液压机的读数不许因为这次改动而变。
+            double legacy = NozzleSchedule.ThroatArea(rd, c, 0.0, 1.0);
+            Expect("开环档：装上去的面积就是作动筒位置（与老口径逐位一致）",
+                Math.Abs(dryOpen - legacy) < 1e-12, true);
+            double openHot = NozzleSchedule.ThroatArea(rd, c, 1.0, 1.0);
+            Expect("开环档：完全不知道温度（T7 变了面积不变）",
+                Math.Abs(NozzleSchedule.ThroatAreaInstalled(rd, c, 1.0, 1.0, 1111.0, ControlKind.Hydro) - openHot) < 1e-12, true);
+
+            // ③ 加热到 1111 K（FAR 0.030 的实测温度）：闭环档收回去，而且正好落到需求上。
+            double t7Warm = 1111.0;
+            double pos = NozzleSchedule.ThroatArea(rd, c, 1.0, 1.0);
+            double need = NozzleSchedule.ThroatAreaNeed(rd, c, 1.0, t7Warm);
+            double warmHydro = NozzleSchedule.ThroatAreaInstalled(rd, c, 1.0, 1.0, t7Warm, ControlKind.Hydro);
+            double warmAnalog = NozzleSchedule.ThroatAreaInstalled(rd, c, 1.0, 1.0, t7Warm, ControlKind.Analog);
+            double warmFadec = NozzleSchedule.ThroatAreaInstalled(rd, c, 1.0, 1.0, t7Warm, ControlKind.Fadec);
+            Console.WriteLine("    T7 {0:F0} K：作动筒位置 {1:F5}｜温度需求 {2:F5}｜液压 {3:F5}｜模拟 {4:F5}｜数字 {5:F5} m²",
+                t7Warm, pos, need, warmHydro, warmAnalog, warmFadec);
+            Expect("闭环档装的就是温度需求", Math.Abs(warmFadec - need) < 1e-12, true);
+            Expect("数字档比液压档收得小（不再白撑着喷口）", warmFadec < warmHydro - 1e-6, true);
+            Expect("模拟档落在两者之间", warmAnalog < warmHydro - 1e-9 && warmAnalog > warmFadec + 1e-9, true);
+            Console.WriteLine("    数字/液压 = {0:P1}（差得越多，开环机在高空低油气比时越吃亏）",
+                warmFadec / Math.Max(warmHydro, 1e-9));
+
+            // ④ 端到端：同一台机、地面 Ma0.9 满加力 FAR 0.030，数字档的 A8 必须真的更小。
+            EngineDesignData hyd = Presets.Build("RD-33");
+            hyd.Afterburner.Enabled = true;
+            hyd.Afterburner.FuelRatio = 0.030;
+            hyd.Control = ControlKind.Hydro;
+            EngineDesignData fad = Presets.Build("RD-33");
+            fad.Afterburner.Enabled = true;
+            fad.Afterburner.FuelRatio = 0.030;
+            fad.Control = ControlKind.Fadec;
+            OffDesignResult rh = OffDesign.Solve(hyd, 0.0, 0.9, 1.0, 1.0, null, 61, 1.0, 1.0, 1.0, 0, null, 1.0);
+            OffDesignResult rf = OffDesign.Solve(fad, 0.0, 0.9, 1.0, 1.0, null, 61, 1.0, 1.0, 1.0, 0, null, 1.0);
+            Console.WriteLine("    端到端（Ma0.9 满加力 FAR 0.030）：液压 A8 {0:F5}｜数字 A8 {1:F5}｜T7 {2:F0}/{3:F0} K",
+                rh.A8Used, rf.A8Used, rh.T7, rf.T7);
+            // 注意这里只敢钉"数字档不更大"。满加力时 T7 真的烧到了 1900 K，
+            // 开环按杆撑到 1.36 倍、闭环按温度要 1.32 倍，两者本来就该差不多——
+            // 大偏差只出现在"杆拉了、气没热"的时候（点火失败、油气比没跟上），
+            // 那个工况在 ③ 里用 1111 K 直接量过了。
+            Expect("端到端：数字档的喷口不大于开环档", rf.A8Used <= rh.A8Used + 1e-9, true);
+            Console.WriteLine("    两者相差 {0:P1}（满加力时本来就该接近：杆撑 1.36 倍，温度要 1.32 倍）",
+                rf.A8Used / Math.Max(rh.A8Used, 1e-9) - 1.0);
         }
     }
 }

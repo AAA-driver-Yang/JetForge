@@ -1045,7 +1045,8 @@ namespace JetForge.Core
             if (abFracArea <= 0.0 && farAbUsed > 0.0)
                 abFracArea = Math.Min(1.0,
                     farAbUsed / Math.Max(AfterburnerLight.EffectiveFar(d.Afterburner), 1e-9));
-            double a8 = NozzleSchedule.ThroatArea(d, consts, abFracArea, nc);
+            double a8 = NozzleSchedule.ThroatAreaInstalled(d, consts, abFracArea, nc, t7,
+                ControlSystem.Effective(d));
             // 装上去的面积由作动筒位置定；这股气"需要"多大是另一件事（A8_干·√(T7/T7干)）。
             // 两者差得多就说明喷口开得不对——开大了落压比掉、压力推力白丢，
             // 开小了喉道过不去这股气。这里把比值报出来，飞行时能看见、审计也能查。
