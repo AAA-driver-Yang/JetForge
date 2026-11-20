@@ -112,6 +112,15 @@ else
   echo "$PAIR_OUT" | head -10
   bad "本地化配对有中文槽被英文占的句子"
 fi
+# 按钮文案长度：按钮不会折行，英文一长就挤掉兄弟按钮或被窗口边裁掉。
+# 中文能省就省不是问题（一个字才两格宽），英文 32 字符以上基本就会出画面。
+BTN_OUT=$(python tools/check_loc_btn.py 2>&1)
+if [ $? -eq 0 ]; then
+  ok "$(echo "$BTN_OUT" | head -1 | sed 's/^OK   //')"
+else
+  echo "$BTN_OUT" | head -10
+  bad "有按钮文案英文太长，会挤爆窗口"
+fi
 REG_OUT=$(dotnet run --project JetForge.Test/JetForge.Test.csproj -c Release --no-build 2>&1)
 REG_TAIL=$(echo "$REG_OUT" | tail -1)
 SECTIONS=$(echo "$REG_OUT" | grep -c "^== 第" || true)

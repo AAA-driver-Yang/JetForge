@@ -147,7 +147,7 @@ namespace JetForge.UI
                 // 于是往上拖与往左拖走的不是同一个换算，量程还随着手上的那个点在变——
                 // 玩家看到的"拖一下就乱跳"就是这么来的。窗口里横竖同一比例，问题从根上没有了。
                 GUILayout.BeginHorizontal();
-                if (GUILayout.Button(Loc.T("打开型线骨架窗口…（侧视 / 俯视拖动）", "Open profile skeleton window… (drag in side / top view)"), GUILayout.Width(280f)))
+                if (GUILayout.Button(Loc.T("打开型线骨架窗口…", "Open profile window…"), GUILayout.Width(280f)))
                 {
                     int openAt = Mathf.Clamp(_view.Selected, 0, prof.Sections.Count - 1);
                     IntakeProfile opened = prof;
@@ -220,7 +220,7 @@ namespace JetForge.UI
             // 可调几何是**机构**，不是状态：装不装由设计者定，装上了锥体位置由马赫自己走。
             bool vg = sp.VariableGeometry;
             GUILayout.BeginHorizontal();
-            bool vgNew = GUILayout.Toggle(vg, Loc.T(" 可调中心锥（超声速把锥往前推、收窄喉道）", " Variable centre cone (pushes the cone forward and narrows the throat at supersonic speed)"), GUILayout.Width(300f));
+            bool vgNew = GUILayout.Toggle(vg, Loc.T(" 可调中心锥", " Variable cone"), GUILayout.Width(300f));
             GUILayout.EndHorizontal();
             if (vgNew != vg)
             {
@@ -242,7 +242,7 @@ namespace JetForge.UI
                 live.AlphaDeg, live.BetaDeg, _target != null && _target.vessel != null ? Loc.T("飞行状态实时", "live from the flight state") : Loc.T("地面 0°", "0° on the ground")));
 
             GUILayout.BeginHorizontal();
-            _liveShape = GUILayout.Toggle(_liveShape, Loc.T(" 边调边看（拖动即重建外形）", " Live shape (rebuilds the part as you drag)"), GUILayout.Width(240f));
+            _liveShape = GUILayout.Toggle(_liveShape, Loc.T(" 边调边看", " Live shape"), GUILayout.Width(240f));
             GUILayout.EndHorizontal();
 
             GUILayout.Space(6f);

@@ -161,7 +161,7 @@ namespace JetForge.UI
             GUILayout.EndHorizontal();
 
             GUILayout.Space(6f);
-            if (GUILayout.Button(Loc.T("生成初稿（实算推力并对目标）", "Generate draft (solves thrust against the target)"), GUILayout.Height(26f))) Generate();
+            if (GUILayout.Button(Loc.T("生成初稿", "Generate draft"), GUILayout.Height(26f))) Generate();
             if (_status.Length > 0) Row(_status);
 
             if (_result != null)
@@ -195,7 +195,7 @@ namespace JetForge.UI
             {
                 if (GUILayout.Button(WizardUndo.Describe(), GUILayout.Height(24f))) Undo();
             }
-            else if (GUILayout.Button(Loc.T("撤销向导改动（还没有可撤销的）", "Undo wizard change (nothing to undo yet)"), GUILayout.Height(24f)))
+            else if (GUILayout.Button(Loc.T("撤销向导改动", "Undo wizard change"), GUILayout.Height(24f)))
             {
                 _status = Loc.T("向导还没改过任何设计", "the wizard has not changed any design yet");
             }

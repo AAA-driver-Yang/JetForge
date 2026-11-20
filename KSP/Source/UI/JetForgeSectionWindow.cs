@@ -182,7 +182,7 @@ namespace JetForge.UI
                     // 失败了开关还亮着，下一次任意拖动都会再拼一次，形状就一点点被抹平。
                     if (RefitQuarter(sec)) { _symmetry = true; Apply(Loc.T("已按第一象限生成四象限对称", "Four-quadrant symmetry generated from the first quadrant")); }
                 }
-                bool q = GUILayout.Toggle(_symmetry, Loc.T(" XY 轴对称（只编辑第一象限）", " XY symmetric (edit the first quadrant only)"), GUILayout.Width(186f));
+                bool q = GUILayout.Toggle(_symmetry, Loc.T(" XY 轴对称", " XY symmetric"), GUILayout.Width(186f));
                 if (q != _symmetry)
                 {
                     if (!q) { _symmetry = false; _status = Loc.T("已退出轴对称（形状保留）", "Symmetry off (shape kept)"); }

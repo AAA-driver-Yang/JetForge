@@ -683,14 +683,14 @@ namespace JetForge.UI
             Slider(Loc.T("  载荷系数 ×", "  Loading factor ×"), ref c.PsiScale, 0.3f, 1.6f, "F2", "", true);
             c.Shaft = (int)SliderI(Loc.T("  挂在第几轴", "  Shaft"), c.Shaft, 1, _edit.ShaftCount);
             bool vigvOn = c.Vigv && c.Stages >= 4 && c.Kind == CompressorKind.Axial;
-            c.Vigv = GUILayout.Toggle(c.Vigv, Loc.T("  可调静子（低转速把喘振线往左拽）", "  Variable IGVs (drag the surge line left at low speed)"), GUILayout.Width(300f));
+            c.Vigv = GUILayout.Toggle(c.Vigv, Loc.T("  可调静子", "  Variable IGVs"), GUILayout.Width(300f));
             if (!c.Vigv)
                 GUILayout.Label(Loc.T("    没有静子：低转速会诚实地报「已越过喘振线」，这是模型在说真话。", "    No IGVs: at low speed it honestly reports 'past the surge line' — the model is telling the truth."));
             else if (!vigvOn)
                 GUILayout.Label(Loc.T("    这台机器用不上它：离心级或级数 < 4，真机也没有这套作动机构。", "    This engine cannot use it: centrifugal stages, or fewer than 4 stages — real engines have no such actuator."));
 
             bool bleedOn = c.Bleed && c.Stages >= 4 && c.Kind == CompressorKind.Axial;
-            c.Bleed = GUILayout.Toggle(c.Bleed, Loc.T("  中间级放气（低转速从流道中段抽走一截）", "  Mid-stage bleed (draws air from the middle of the duct at low speed)"), GUILayout.Width(300f));
+            c.Bleed = GUILayout.Toggle(c.Bleed, Loc.T("  中间级放气", "  Mid-stage bleed"), GUILayout.Width(300f));
             if (!c.Bleed)
                 GUILayout.Label(Loc.T("    不放气：核心流量多一点、推力大一点。", "    No bleed: a little more core flow, a little more thrust."));
             else if (!bleedOn)
@@ -862,7 +862,7 @@ namespace JetForge.UI
 
             GUILayout.Space(3f);
             _edit.Afterburner.AutoLight = GUILayout.Toggle(_edit.Afterburner.AutoLight,
-                Loc.T("油门过线自动点亮（AJE 式）", "Light automatically above a throttle line (AJE style)"));
+                Loc.T("油门过线自动点亮", "Light above throttle line"));
             if (_edit.Afterburner.AutoLight)
             {
                 double lt = _edit.Afterburner.LightThrottle;
