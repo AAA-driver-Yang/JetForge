@@ -125,6 +125,7 @@ namespace JetForge.Diagnostics
 
             // 实时解算 vs 预解网格：同一台机器、同一点，两条路给出的数必须一样。
             // 不一样的唯一可能就是采样器填字段填错了（以前漏过 MdotCore）。
+            Section("性能：实时解算和预解网格是不是同一台机器");
             try
             {
                 PerformanceGrid rtg = GridFactory.BuildCoarse(design, c);
@@ -885,6 +886,7 @@ namespace JetForge.Diagnostics
             yield return null;
 
             // 喷管型式对照：同一台机器换喷管，看加力时的差别
+            Section("喷管：收敛 / 可调 / 收敛-扩张三种型式换着看");
             try
             {
                 foreach (NozzleKind k in new[] { NozzleKind.Converging, NozzleKind.Variable, NozzleKind.ConvergingDiverging })
@@ -1689,6 +1691,7 @@ namespace JetForge.Diagnostics
             // 第 31 段：加力瞬态。
             // 加力以前是个开关：按下就满推力、松开立刻没有。真机要一两秒才把推力推上去，
             // 关掉之后余焰还要烧一会儿。这段验的是"时间"本身，所以只能靠步进。
+            Section("瞬态：加力那一两秒里推力是怎么爬上去的");
             try
             {
                 EngineDesignData abD = design.Clone();
@@ -1982,6 +1985,7 @@ namespace JetForge.Diagnostics
 
             // 存档往返：命令行用的是我自己写的 ConfigNode 最小实现，这里是 KSP 真货。
             // 两边都能过，才说明"设计存得回来"不是我在自己的桩上自说自话。
+            Section("存档：存一次再读回来，每个字段还是原样吗");
             try
             {
                 if (design != null)
