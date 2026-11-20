@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -449,6 +449,10 @@ namespace JetForge.Test
             Console.WriteLine();
             Console.WriteLine("== 第 88 段 喷口作动筒：燃油先到、A8 后撑，两个速率不许合成一个 ==");
             RunNozzleActuatorCases();
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 89 段 设计向导：从目标反推初稿，每个数都要说得出来源 ==");
+            RunWizardCases();
 
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
@@ -963,6 +967,114 @@ namespace JetForge.Test
                 double radiusRatio = NozzleVisual.RadiusScale(nc, 0.0, true);
                 Check(string.Format("转速 {0:F0}%：网格半径与喉道面积同源", nc * 100),
                     radiusRatio, Math.Sqrt(areaRatio), 0.2);
+            }
+        }
+
+        /// <summary>
+        /// 第 89 段：设计向导。
+        ///
+        /// 验的不是"生成的设计好不好"，而是三条：**目标能对得上**（推力差 3% 以内）、
+        /// **同一个输入两次生成必须一模一样**（存档不能点一次变一次）、
+        /// **说不出来的情况要说不出来**（非法输入直接失败；先天的矛盾要列出来，不许装作没有）。
+        /// </summary>
+        private static void RunWizardCases()
+        {
+
+            WizardInput fighter = new WizardInput
+            {
+                Role = WizardRole.Fighter,
+                DesignMach = 2.0,
+                DesignAlt = 11000.0,
+                ThrustKN = 80.0,
+                Tech = "1980s"
+            };
+            WizardResult a = DesignWizard.Build(fighter);
+            Expect("战斗机向导能给出一台设计", a.Ok, true);
+            if (!a.Ok)
+            {
+                Console.WriteLine("    失败原因：" + a.Failure);
+                return;
+            }
+            Console.WriteLine("    起手 {0}｜实算 {1:F1} kN（目标 {2:F0} kN）｜风扇 Ø{3:F2} m｜载荷系数 {4:F2}｜机型 {5}",
+                a.Basis, a.ThrustKN, a.TargetKN, a.Design.Fan.Diameter, a.Design.Hpc.PsiScale, a.Design.DesignName);
+            Check("推力命中目标（±3%）", a.ThrustKN, 80.0, 3.0);
+
+            bool hasBasis = false, hasThrust = false;
+            for (int i = 0; i < a.Notes.Count; i++)
+            {
+                if (a.Notes[i].Contains("起手模板")) hasBasis = true;
+                if (a.Notes[i].Contains("实算推力")) hasThrust = true;
+            }
+            Expect("说明里写了从哪台机起手", hasBasis, true);
+            Expect("说明里写了实算推力与偏差", hasThrust, true);
+            Expect("说明至少四条（起手/为什么不用空白/设计点/缩放）", a.Notes.Count >= 4, true);
+
+            WizardResult b = DesignWizard.Build(fighter);
+            Expect("同一输入两次生成一致（确定性）", b.Ok, true);
+            if (b.Ok)
+                Check("两次生成的风扇直径一致", b.Design.Fan.Diameter, a.Design.Fan.Diameter, 1e-6);
+
+            WizardInput transport = new WizardInput
+            {
+                Role = WizardRole.Transport,
+                DesignMach = 0.8,
+                DesignAlt = 10000.0,
+                ThrustKN = 25.0,
+                Tech = "2010s"
+            };
+            WizardResult c = DesignWizard.Build(transport);
+            Expect("运输机向导能出一台设计", c.Ok, true);
+            if (!c.Ok) Console.WriteLine("    运输机失败：" + c.Failure);
+            if (c.Ok)
+            {
+                Expect("运输机默认不加力", c.Design.Afterburner.Enabled, false);
+                Expect("运输机有风扇（不是涡喷）", c.Design.HasFan, true);
+                Expect("运输机的风扇直径落在人话范围（1.2~3.2 m）",
+                    c.Design.Fan.Diameter > 1.2 && c.Design.Fan.Diameter < 3.2, true);
+                Console.WriteLine("    运输机：{0}｜实算 {1:F1} kN｜风扇 Ø{2:F2} m",
+                    c.Basis, c.ThrustKN, c.Design.Fan.Diameter);
+            }
+
+            WizardInput bad = new WizardInput { ThrustKN = 0.0, DesignMach = 1.0, DesignAlt = 1000.0, Tech = "1980s" };
+            WizardResult e = DesignWizard.Build(bad);
+            Expect("推力为零直接拒绝", e.Ok, false);
+            Expect("拒绝时说清楚了是超范围", e.Failure.Contains("超出范围"), true);
+
+            WizardInput badMach = new WizardInput { ThrustKN = 60.0, DesignMach = 4.5, DesignAlt = 1000.0, Tech = "1980s" };
+            Expect("马赫超范围也直接拒绝", DesignWizard.Build(badMach).Ok, false);
+
+            WizardInput hot = new WizardInput
+            {
+                Role = WizardRole.Interceptor,
+                DesignMach = 3.0,
+                DesignAlt = 18000.0,
+                ThrustKN = 70.0,
+                Tech = "1960s"
+            };
+            WizardResult h = DesignWizard.Build(hot);
+            // 六十年代材料在 Ma3 上真做不出来：要么生成并列出矛盾，要么直接失败并说清楚为什么。
+            // 不许发生的是"生成了却不提一句"。
+            Console.WriteLine("    M3 配六十年代：{0}", h.Ok ? "生成了" : "拒绝（" + h.Failure + "）");
+            if (h.Conflicts.Count > 0) Console.WriteLine("    年代矛盾：" + h.Conflicts[0]);
+            Expect("M3 配六十年代：不许默默生成", h.Ok ? h.Conflicts.Count > 0 : h.Failure.Length > 0, true);
+            if (!h.Ok)
+                Expect("拒绝的理由落在温度上（涡前温度上不去）",
+                    h.Failure.Contains("T4") || h.Failure.Contains("加热"), true);
+
+            WizardInput big = new WizardInput
+            {
+                Role = WizardRole.Fighter,
+                DesignMach = 2.0,
+                DesignAlt = 11000.0,
+                ThrustKN = 125.0,
+                Tech = "1980s"
+            };
+            WizardResult g = DesignWizard.Build(big);
+            Expect("要更大推力也能给（换台模板或放大）", g.Ok, true);
+            if (g.Ok)
+            {
+                Console.WriteLine("    125 kN：{0}｜风扇 Ø{1:F2} m｜实算 {2:F1} kN", g.Basis, g.Design.Fan.Diameter, g.ThrustKN);
+                Expect("推力目标更大时风扇不会更小", g.Design.Fan.Diameter > a.Design.Fan.Diameter * 0.95, true);
             }
         }
 
