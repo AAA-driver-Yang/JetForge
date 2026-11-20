@@ -94,20 +94,19 @@ namespace JetForge.Core
             // 加力段一起算出来（Core/Arch/EngineLength.cs）。这里只留一个逃生开关，不摆滑杆——
             // 摆出来就会有人去拧它，然后疑惑"为什么把级数改了推力没变"。
             o.Add(T("LengthAuto", Loc.T("外形", "External"), Loc.T("长度按部件自动算", "Length from parts"),
-                "缺省开。关掉之后长度改用存档里的手填值（Length）：那是给"
-                + "「真机多长我清楚」的老手留的口子。一般别关——手填的数字跟部件对不上，"
-                + Loc.T("就会出现凭空多出来的管道，推力莫名其妙地掉一截", "Off means you supply the length by hand; a wrong value leaves phantom ducting and quietly costs thrust.")));
+                Loc.T("缺省开。关掉之后长度改用存档里的手填值（Length）：那是给「真机多长我清楚」的老手留的口子。一般别关——手填的数字跟部件对不上，就会出现凭空多出来的管道，推力莫名其妙地掉一截",
+                    "On by default. Off means you supply the length by hand, kept for people who know the real engine to the centimetre. Normally leave it on: a hand-typed length that disagrees with the parts leaves phantom ducting and quietly costs thrust.")));
             o.Add(T("ForceOwnBaseSound", Loc.T("外形", "External"), Loc.T("强制自带基础声", "Force own base sound"),
                 Loc.T("RSE 在场时默认把基础声让给 RSE；打开它则两边都响（调试用，正常别开）", "With RSE present the base sound is normally handed over to it. Turn this on and both play (debug only; normally leave it off).")));
             o.Add(T("DesignName", Loc.T("整机", "Whole engine"), Loc.T("备注名", "Label"), Loc.T("只是名字，出现在存档与预设列表里", "A name only; it shows up in saves and the preset list.")));
 
             // ---- 结构强度 ----
             o.Add(T("GDamage", Loc.T("结构", "Structure"), Loc.T("过载损伤", "G damage"),
-                "关掉之后机动过载不再累积轴承应变（喘振/超温/超速照样会弄坏机器）。"
-                + Loc.T("缺省开——真机的转子确实怕持续高 g", "On by default - real rotors really do dislike sustained high g.")));
+                Loc.T("关掉之后机动过载不再累积轴承应变（喘振/超温/超速照样会弄坏机器）。缺省开——真机的转子确实怕持续高 g",
+                    "Off means manoeuvre g no longer accumulates bearing strain (surge, overtemperature and overspeed still break things). On by default - real rotors really do dislike sustained high g.")));
             o.Add(N("GReinforce", Loc.T("结构", "Structure"), Loc.T("加强系统", "Reinforcement"), 0.0, 1.0, 0.05, "",
-                "0 = 没有，1 = 满配。过载耐受 ×(1+r)，代价是结构重量 +12%×r："
-                + Loc.T("想拿高 g 机动就得付重量，想轻就得老实飞", "High-g manoeuvres cost weight; staying light means flying gently.")));
+                Loc.T("0 = 没有，1 = 满配。过载耐受 ×(1+r)，代价是结构重量 +12%×r：想拿高 g 机动就得付重量，想轻就得老实飞",
+                    "0 = none, 1 = full. G tolerance x(1+r) for +12%xr structural mass: high-g manoeuvres cost weight, staying light means flying gently.")));
 
             // ---- 进气道：不给选项 ----
             //

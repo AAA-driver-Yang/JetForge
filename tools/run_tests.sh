@@ -94,6 +94,15 @@ else
   echo "$FMT_OUT" | head -10
   bad "成对字面量的 {n} 对不上"
 fi
+# 半翻检查：「已翻的半句 + 裸中文的半句」拼在一起，编译过、中文界面正常，
+# 只有英文玩家会看到半中半英（Loc.T 成对保证拦不住拼接）。只许降不许升。
+MIX_OUT=$(python tools/check_mixed.py 2>&1)
+if [ $? -eq 0 ]; then
+  ok "$(echo "$MIX_OUT" | head -1 | sed 's/^OK   //')"
+else
+  echo "$MIX_OUT" | head -10
+  bad "有句子成了半中半英"
+fi
 REG_OUT=$(dotnet run --project JetForge.Test/JetForge.Test.csproj -c Release --no-build 2>&1)
 REG_TAIL=$(echo "$REG_OUT" | tail -1)
 SECTIONS=$(echo "$REG_OUT" | grep -c "^== 第" || true)
