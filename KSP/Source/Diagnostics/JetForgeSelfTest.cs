@@ -1354,7 +1354,9 @@ namespace JetForge.Diagnostics
                 Log("  断言：无控猛推必喘且不管超温 " + (noSurge && noOver ? "对" : "不对")
                     + "｜无控立刻跟上指令 " + (slewOk ? "对" : "不对")
                     + "｜数字比液压快 " + (spill > 0.0 ? "对" : "不对"));
-                Log("  判据（1940s 却选数字控制）：" + FirstControlFinding());
+                // 行首机构也跟着界面语言走：英文界面里这行是「Checks (1940s with digital control): …」。
+                // 只翻行首不改判据本体——判据文案由 Criteria 那边成对给出。
+                Log("  " + Loc.T("判据（1940s 却选数字控制）：", "Checks (1940s with digital control): ") + FirstControlFinding());
             }
             catch (Exception e) { Log("控制系统异常: " + e); }
 
