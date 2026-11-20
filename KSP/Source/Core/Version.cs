@@ -17,12 +17,10 @@ namespace JetForge.Core
         /// <summary>给界面标题用的短串。</summary>
         public const string Display = "v" + Number;
 
-        /// <summary>KSP 的目标版本区间（.version 文件里 KSP_VERSION 那一段）。</summary>
-        public const string KspVersion = "1.12.5";
-
-        public const string KspVersionMin = "1.8.0";
-        public const string KspVersionMax = "1.12.99";
-
-        public static readonly string[] Authors = { "JetForge" };
+        // 这里曾经还有 KspVersion / KspVersionMin / KspVersionMax 三个常量，外加一个 Authors 数组。
+        // 全仓没有一处读它们——兼容区间真正的唯一来源是仓库根的 `.version` 文件
+        // （netkan 从它同步，`tools/check_release.py` 拿它比对 INSTALL 与 netkan）。
+        // 那两个数还不只没人读，是**已经烂了**：代码写 MIN 1.8.0，发布元数据写 1.12.0。
+        // 一份没人读的兼容区间，比没有这份区间更坏：它总有一天会被当成依据（§235）。
     }
 }

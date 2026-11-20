@@ -92,7 +92,9 @@ namespace JetForge.Core
         public double EgtRatio = 0.68;
         public double FarLbo = 0.0045;
         public double FarRich = 0.070;
-        public double T4UncooledLimit = 1250.0;
+        // 这里曾经有一个 `T4UncooledLimit = 1250`——"没有冷却叶片的涡轮不能超过这个温度"。
+        // 全仓没有一处读它，所以 1960s 的机器照样按 T4Limit = 1390 算，那 1250 只是一行字。
+        // 删掉的道理见 §235：不参与计算的上限比没有上限更糟，它会让后来的人以为这道闸存在。
         public double NozzleNprFixedMax = 6.0;
 
         public static readonly string[] Names = { "1940s", "1960s", "1970s", "1990s", "2010s" };

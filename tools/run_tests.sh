@@ -121,6 +121,15 @@ else
   echo "$JOIN_OUT" | head -10
   bad "英文拼接处缺标点或空格（中文看不出来，只有英文会挤成一句）"
 fi
+# 只写不读的字段：不参与计算的常量/开关编译过、回归也过，它只是躺在那里，
+# 但会让后来的人以为"这道闸存在"（§235：T4UncooledLimit 写着 1250 K 而没人读）。
+DEAD_OUT=$(python tools/check_dead_fields.py 2>&1)
+if [ $? -eq 0 ]; then
+  ok "$(echo "$DEAD_OUT" | head -1 | sed 's/^OK   //')"
+else
+  echo "$DEAD_OUT" | head -10
+  bad "有只写不读的字段（要么用起来，要么删掉）"
+fi
 # 按钮文案长度：按钮不会折行，英文一长就挤掉兄弟按钮或被窗口边裁掉。
 # 中文能省就省不是问题（一个字才两格宽），英文 32 字符以上基本就会出画面。
 BTN_OUT=$(python tools/check_loc_btn.py 2>&1)

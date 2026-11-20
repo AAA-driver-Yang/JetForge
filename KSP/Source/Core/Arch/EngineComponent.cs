@@ -34,8 +34,9 @@ namespace JetForge.Core
         public FlowRole Flow = FlowRole.Core;
         public int Station = -1;
         public double Area = double.NaN;
-        /// <summary>这个口的流量是可选的（外涵可以没有）。</summary>
-        public bool Required = true;
+        // 曾经有个 `Required` 开关（"这个口的流量是可选的，外涵可以没有"），从没被读过：
+        // 接口表里列出来的口，`Ports` 一律当必需。留着一个不生效的开关，等于告诉后来的人
+        // "这里可以放宽"，而实际上放宽不了。真要做可选口，得让校验器认它，那是一次改接口的事。
 
         public ComponentPort() { }
         public ComponentPort(string id, PortRole role, FlowRole flow, int station, double area = double.NaN)
