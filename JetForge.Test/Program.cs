@@ -517,6 +517,10 @@ namespace JetForge.Test
             RunTurbineBudgetCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 106 段 老存档读得进来：缺键取缺省、未知键不理、存回去不丢数 ==");
+            RunSaveMigrationCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -594,6 +598,115 @@ namespace JetForge.Test
             Expect("飞行时逐轴功平衡真的跑了（以前双轴机整段被跳过）", off.WHpt > 0.0, true);
             Expect("这根轴的涡轮带不动：掉转因子小于 1", shortF < 0.99, true);
             Expect("掉的是高压轴（HPT 那根）", off.LimitSpool, rd.Hpt.Shaft);
+        }
+
+        /// <summary>
+        /// 第 106 段：老存档读得进来。
+        ///
+        /// 这一段不是在测"翻译"也不是在测性能，测的是**发布之后最容易被忽略的那条路**：
+        /// 玩家上个版本存下来的零件，装上新版还能不能开。
+        /// 三层要求，缺一层就会变成那种"能读、但读出来不是原来那台机器"的错：
+        ///
+        /// 1. 当时就有的键，一个字节都不许变（名字、直径、级数、年代）；
+        /// 2. 后来加的键必须取**当年那个行为的缺省值**——不是"新功能的缺省值"。典型例子是
+        ///    `lengthAuto`：老存档没有它，读进来就必须按部件算长度，那才是老机器当年做的事；
+        /// 3. 已经撤掉的键（`realfuel`）必须被无视，而不是被当成未知字段、更不许报错。
+        ///
+        /// 还有一条隐含要求：存回去要走新写法（多出新键），但老值仍然一个不变——
+        /// 否则玩家每存一次盘，机器就被悄悄改一次。
+        /// </summary>
+        private static void RunSaveMigrationCases()
+        {
+            // 手写一份 1960 年代版式的存档：只有当年那几个键。
+            // `designMach = 2`（整数）、`vectoring = True`（KSP 的 bool 写法）、
+            // `nozzle = Rocket`（不认识的枚举）——这三样都是真实老文件里会出现的脏东西。
+            string legacy =
+                "JETFORGE_DESIGN\n" +
+                "{\n" +
+                "    name = 老设计\n" +
+                "    kind = Turbojet\n" +
+                "    tech = 1960s\n" +
+                "    inletDiameter = 0.66\n" +
+                "    length = 5.05\n" +
+                "    designMach = 2\n" +
+                "    designAlt = 11000\n" +
+                "    vectoring = True\n" +
+                "    nozzle = Rocket\n" +
+                "    realfuel = 1\n" +
+                "    HPC\n" +
+                "    {\n" +
+                "        stages = 8\n" +
+                "        tipDiameter = 0.62\n" +
+                "        shaft = 1\n" +
+                "    }\n" +
+                "    BURNER\n" +
+                "    {\n" +
+                "        exitTemp = 1080\n" +
+                "    }\n" +
+                "}\n";
+
+            string path = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+                "jf_legacy_" + Guid.NewGuid().ToString("N") + ".cfg");
+            try
+            {
+                System.IO.File.WriteAllText(path, legacy, new System.Text.UTF8Encoding(false));
+                ConfigNode node = ConfigNode.Load(path);
+                Expect("老存档文件解析得出来", node != null, true);
+                if (node == null) return;
+
+                EngineDesignData d = EngineDesignData.Load(node);
+                Expect("读进来不抛异常、拿得到一个设计", d != null, true);
+                if (d == null) return;
+
+                // ---- 1. 老值原样 ----
+                ExpectEq("老存档：名字原样", d.DesignName, "老设计");
+                ExpectEq("老存档：型号原样（涡喷）", d.Kind, EngineKind.Turbojet);
+                ExpectEq("老存档：年代原样", d.TechName, "1960s");
+                ExpectEq("老存档：进气直径原样", d.InletDiameter, 0.66);
+                ExpectEq("老存档：压气机级数原样", d.Hpc.Stages, 8);
+                ExpectEq("老存档：燃烧室出口温度原样", d.Burner.ExitTemp, 1080.0);
+                ExpectEq("老存档：整数写法的马赫读成 2.0", d.DesignMach, 2.0);
+                ExpectTrue("老存档：True 这种写法认得", d.ThrustVectoring);
+                ExpectEq("老存档：认不出的枚举回缺省，不许抛异常", d.Nozzle, NozzleKind.Converging);
+
+                // ---- 2. 新键取"当年行为"的缺省 ----
+                ExpectTrue("缺 lengthAuto：老机器按部件算长度", d.LengthAuto);
+                ExpectEq("缺 control：1960 年代那台没有控制系统", d.Control, ControlKind.None);
+                ExpectEq("缺 gearRatio：风扇直驱", d.Fan.GearRatio, 1.0);
+                ExpectTrue("缺 gDamage：过载损伤默认开", d.GDamage);
+                ExpectEq("缺 gReinforce：没有加强", d.GReinforce, 0.0);
+
+                // ---- 3. 撤掉的键被无视 ----
+                ExpectTrue("撤掉的 realfuel 不许被带进新存档", !SaveHadKey(d, "realfuel"));
+
+                // ---- 4. 存回去：老值不变、新键补上 ----
+                ConfigNode again = new ConfigNode(EngineDesignData.NodeName);
+                d.Save(again);
+                ExpectTrue("重存补上了 lengthAuto 键", again.HasValue("lengthAuto"));
+                ExpectTrue("重存补上了 control 键", again.HasValue("control"));
+                EngineDesignData back = EngineDesignData.Load(again);
+                ExpectEq("重存：名字不变", back.DesignName, "老设计");
+                ExpectEq("重存：进气直径不变", back.InletDiameter, 0.66);
+                ExpectEq("重存：级数不变", back.Hpc.Stages, 8);
+                ExpectEq("重存：设计马赫不变", back.DesignMach, 2.0);
+
+                // ---- 5. 老存档还是台能算的机器 ----
+                CycleResult r = Cycle.SolveDesignPoint(back);
+                ExpectTrue("老存档仍算得出设计点", r != null);
+                if (r != null)
+                    ExpectTrue("老存档算出的推力是有限正数", GasState.IsFinite(r.Thrust) && r.Thrust > 0.0);
+            }
+            finally
+            {
+                try { if (System.IO.File.Exists(path)) System.IO.File.Delete(path); } catch { }
+            }
+        }
+
+        private static bool SaveHadKey(EngineDesignData d, string key)
+        {
+            ConfigNode n = new ConfigNode(EngineDesignData.NodeName);
+            d.Save(n);
+            return n.HasValue(key);
         }
 
         private static void RunLocaleCases()
