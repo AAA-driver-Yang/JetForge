@@ -149,6 +149,15 @@ else
   echo "$FIT_OUT" | head -10
   bad "有英文文案在固定宽度控件里放不下（会显示不全）"
 fi
+# 悬停提示的长度预算：盒子是自绘的（320 px 宽、自动折行、高度按行数算），横向不会裁字，
+# 但长到七行以上就会盖住它要解释的那个控件。最长的那批文案几乎都是提示（§251）。
+HINT_OUT=$(python tools/check_hint_fit.py 2>&1)
+if [ $? -eq 0 ]; then
+  ok "$(echo "$HINT_OUT" | head -1 | sed 's/^OK   //')"
+else
+  echo "$HINT_OUT" | head -10
+  bad "有英文成对文案长得像说明书（悬停提示会盖住控件）"
+fi
 # 随包文件里的开发笔记：`GameData/JetForge/**` 会被原样打包发出去，里面的 cfg 注释
 # 与随包 README 都是"货架上的东西"。开发期的"暂时用占位模型""下一步再生成外形"
 # 会跟着 zip 走，过几个月连自己都分不清哪句是现状（§242）。
