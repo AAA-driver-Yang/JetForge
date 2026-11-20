@@ -2,7 +2,7 @@
  "files": {
   "KSP/Source/Core/Afterburner.cs": 7,
   "KSP/Source/Core/AfterburnerTransient.cs": 7,
-  "KSP/Source/Core/Arch/Components.cs": 16,
+  "KSP/Source/Core/Arch/Components.cs": 15,
   "KSP/Source/Core/Arch/CompressorChart.cs": 7,
   "KSP/Source/Core/Arch/DuctLoss.cs": 1,
   "KSP/Source/Core/Arch/EngineComponent.cs": 2,
@@ -69,11 +69,11 @@
   "KSP/Source/UI/IntakeSectionView.cs": 7,
   "KSP/Source/UI/JetForgeBenchWindow.cs": 16,
   "KSP/Source/UI/JetForgeCutaway.cs": 6,
-  "KSP/Source/UI/JetForgeDesignerWindow.cs": 71,
+  "KSP/Source/UI/JetForgeDesignerWindow.cs": 6,
   "KSP/Source/UI/JetForgeHeatmapWindow.cs": 24,
   "KSP/Source/UI/JetForgeProfileWindow.cs": 23,
   "KSP/Source/UI/JetForgeSectionWindow.cs": 59,
   "KSP/Source/UI/JetForgeWizardWindow.cs": 40
  },
- "total": 1015
+ "total": 949
 }

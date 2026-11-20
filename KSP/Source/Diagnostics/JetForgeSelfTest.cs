@@ -606,9 +606,17 @@ namespace JetForge.Diagnostics
                                 }
                                 else hkHit++;
                             }
-                            Log(string.Format("  英文提示表：{0} 条｜找回英文标签 {1} 条｜挂上 {2} 条 / 挂不上 {3} 条{4}（对照表按渲染登记，没渲染过的标签这里量不到——机制本身钉在回归第 104 段）",
-                                hkTotal, hkTotal - hkNoEn, hkHit, hkMiss,
-                                hkSample.Length > 0 ? "（例如 " + hkSample + "）" : ""));
+                            // 三种情形要分开说，不然"0 条"会同时表示"没问题"和"没测到"：
+                            // 键全是 Loc.T 对子 → 没有裸中文键可试（该项不适用）；
+                            // 有裸中文键且都能找回英文标签 → 正常；
+                            // 有裸中文键但找不回 → 那是真的缺陷（英文界面提示会静默消失）。
+                            if (hkNoEn == hkTotal)
+                                Log(string.Format("  英文提示表：{0} 条｜键已全部走 Loc.T，没有裸中文键可试（这一项不适用；机制钉在回归第 104 段）",
+                                    hkTotal));
+                            else
+                                Log(string.Format("  英文提示表：{0} 条｜其中裸中文键 {1} 条｜找回英文标签 {2} 条｜挂上 {3} 条 / 挂不上 {4} 条{5}（对照表按渲染登记，没渲染过的标签这里量不到——机制本身钉在回归第 104 段）",
+                                    hkTotal, hkNoEn, hkTotal - hkNoEn, hkHit, hkMiss,
+                                    hkSample.Length > 0 ? "（例如 " + hkSample + "）" : ""));
                         }
                         finally { Loc.Current = prevLang; }
                     }

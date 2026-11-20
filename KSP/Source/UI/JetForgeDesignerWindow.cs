@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text;
 using JetForge.Core;
@@ -357,7 +357,7 @@ namespace JetForge.UI
                     _status = Loc.T("已还原到零件上的设计", "Reverted to the design on the part");
                 }
             }
-            if (GUILayout.Button("关闭", GUILayout.Height(28f))) _visible = false;
+            if (GUILayout.Button(Loc.T("关闭", "Close"), GUILayout.Height(28f))) _visible = false;
             GUILayout.EndHorizontal();
 
             if (!string.IsNullOrEmpty(_status)) GUILayout.Label(_status);
@@ -492,12 +492,12 @@ namespace JetForge.UI
 
         private void DrawGeneral()
         {
-            GUILayout.Label("<b>总体</b>");
+            GUILayout.Label(Loc.T("<b>总体</b>", "<b>General</b>"));
 
             // 从真机起步：空白页面前面先放四台真实发动机。
             // 参数是照真机抄几何 + 把涡轮 psi 拟合到真机 OPR 得出来的（见 Core/Presets.cs），
             // 不是随手调的近似值——玩家点一下就能看到一台 1955 年的涡喷长什么样。
-            GUILayout.Label("从真机起步（点一下换整套参数，之后随便改）");
+            GUILayout.Label(Loc.T("从真机起步（点一下换整套参数，之后随便改）", "Start from a real engine (one click swaps the whole set; edit freely afterwards)"));
             GUILayout.BeginHorizontal();
             IList<PresetInfo> presets = Presets.All;
             for (int i = 0; i < presets.Count; i++)
@@ -510,17 +510,17 @@ namespace JetForge.UI
             // 我的设计：把当前草稿存成文件，换飞船也能装同一台。
             if (_userEntries == null) RefreshUserList();
             GUILayout.Space(4f);
-            GUILayout.Label("我的设计（存文件，换飞船和重开存档都还在）");
+            GUILayout.Label(Loc.T("我的设计（存文件，换飞船和重开存档都还在）", "My designs (kept in files; survive other craft and reloads)"));
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("保存当前为「" + UserLibrary.Sanitize(_edit.DesignName) + Loc.T("」", "]"), GUILayout.Height(22f)))
+            if (GUILayout.Button(Loc.T("保存当前为「", "Save current as ") + UserLibrary.Sanitize(_edit.DesignName) + Loc.T("」", "]"), GUILayout.Height(22f)))
                 SaveCurrentAsUserDesign();
-            if (GUILayout.Button("刷新", GUILayout.Width(56f), GUILayout.Height(22f))) RefreshUserList();
+            if (GUILayout.Button(Loc.T("刷新", "Refresh"), GUILayout.Width(56f), GUILayout.Height(22f))) RefreshUserList();
             if (!string.IsNullOrEmpty(_userMessage)) GUILayout.Label(_userMessage);
             GUILayout.EndHorizontal();
 
             if (_userEntries.Count == 0)
             {
-                GUILayout.Label("（还没有。调好一台点上面的保存，之后在别的飞船上也能载入。）");
+                GUILayout.Label(Loc.T("（还没有。调好一台点上面的保存，之后在别的飞船上也能载入。）", "(None yet. Tune one and press save above; it loads on other craft too.)"));
             }
             else
             {
@@ -536,7 +536,7 @@ namespace JetForge.UI
                     if (GUILayout.Button(e.Name, GUILayout.Height(20f))) LoadUserDesign(e);
                     if (GUILayout.Button("×", GUILayout.Width(24f), GUILayout.Height(20f)))
                     {
-                        _userMessage = UserLibrary.Delete(e.Path) ? "已删除「" + e.Name + Loc.T("」", "]") : "删不掉「" + e.Name + Loc.T("」", "]");
+                        _userMessage = UserLibrary.Delete(e.Path) ? Loc.T("已删除「", "Deleted ") + e.Name + Loc.T("」", "]") : Loc.T("删不掉「", "Cannot delete ") + e.Name + Loc.T("」", "]");
                         RefreshUserList();
                         break;
                     }
@@ -570,44 +570,44 @@ namespace JetForge.UI
             if (ControlSelector()) Recompute();
             if (JetForge.Core.ControlSystem.Rank(_edit.Control) > JetForge.Core.ControlSystem.Rank(eraMax))
             {
-                GUILayout.Label("  ⚠ " + _edit.TechName + " 造不出「" + JetForge.Core.ControlSystem.KindName(_edit.Control)
-                    + "」，实际按「" + JetForge.Core.ControlSystem.KindName(eraMax) + "」跑。");
+                GUILayout.Label("  ⚠ " + _edit.TechName + Loc.T(" 造不出「", " cannot build ") + JetForge.Core.ControlSystem.KindName(_edit.Control)
+                    + Loc.T("」，实际按「", "; running as ") + JetForge.Core.ControlSystem.KindName(eraMax) + Loc.T("」跑。", "."));
             }
-            GUILayout.Label("  无控：油门给多少油就烧多少，超温、超转、喘振要飞行员自己看着躲。");
-            GUILayout.Label("  有控：限温、限转、加减速限幅；数字式的还会在喘振裕度见底时替你压油门。");
+            GUILayout.Label(Loc.T("  无控：油门给多少油就烧多少，超温、超转、喘振要飞行员自己看着躲。", "  No control: fuel follows the throttle; watch overtemp, overspeed and surge yourself."));
+            GUILayout.Label(Loc.T("  有控：限温、限转、加减速限幅；数字式的还会在喘振裕度见底时替你压油门。", "  With FADEC: T4 and speed limits plus spool-rate limits; digital types also back off the throttle when surge margin runs out."));
 
             // 细节等级：只影响外形，不参与气动。低档一台叶片都不加（省三角），
             // 高档连静子、法兰、附件机匣都画出来——同一台机器摆二十个时，这笔三角数是要算的。
             GUILayout.Space(4f);
-            if (Selector("细节等级", ref _edit.Detail, DetailNames)) Recompute();
+            if (Selector(Loc.T("细节等级", "Detail level"), ref _edit.Detail, DetailNames)) Recompute();
             GUILayout.Label("  " + JetForge.Core.DetailSpec.Describe(_edit.Detail)
-                            + "（只影响外形，不参与气动）");
+                            + Loc.T("（只影响外形，不参与气动）", " (visual only, no effect on aerodynamics)"));
 
             if (Slider(Loc.T("机匣进气口直径 a", "Casing inlet diameter a"), ref _edit.InletDiameter, 0.2f, 3.0f, "F2", " m", true)) { }
-            GUILayout.Label("  这是发动机自己的进气口尺寸（机匣口径），决定唇口对接多大。"
-                            + "进气道是独立零件：捕获面积、喉道、型式、迎角都在零件面板里改。");
+            GUILayout.Label(Loc.T("  这是发动机自己的进气口尺寸（机匣口径），决定唇口对接多大。", "  The engine casing's own inlet size; it sets the lip diameter the intake docks to.")
+                            + Loc.T("进气道是独立零件：捕获面积、喉道、型式、迎角都在零件面板里改。", "The intake is a separate part: capture area, throat, type and incidence live in its own panel."));
             // 整机长度不再是滑杆：它是从各部件（风扇/压气机几级、涡轮几级、燃烧室多长、有没有加力）
 // 加出来的，改任何一件都会让它跟着变。想让它变长，去改那件——不是改这个数。
-            GUILayout.Label(string.Format("整机长度 {0:F2} m（按部件算出，不能直接设）",
+            GUILayout.Label(string.Format(Loc.T("整机长度 {0:F2} m（按部件算出，不能直接设）", "Overall length {0:F2} m (summed from the parts; not settable directly)"),
                 _edit.EffectiveLength));
             GUILayout.Label("  " + JetForge.Core.EngineLength.Breakdown(_edit));
-            GUILayout.Label("  长度进物理：管道摩擦（L/D → 总压损失）、质量、造价、外形。"
-                            + "把压气机从 17 级改成 9 级，机器会真的短两米、管道损失跟着小。");
+            GUILayout.Label(Loc.T("  长度进物理：管道摩擦（L/D → 总压损失）、质量、造价、外形。", "  Length is physical: duct friction (L/D to pressure loss), mass, cost, silhouette.")
+                            + Loc.T("把压气机从 17 级改成 9 级，机器会真的短两米、管道损失跟着小。", "Take the compressor from 17 stages to 9 and the engine really gets two metres shorter, with less duct loss."));
             if (Slider(Loc.T("核心机进口直径（0=自动）", "Core inlet diameter (0 = auto)"), ref _edit.CoreInletDiameter, 0.0f, 2.0f, "F2", " m", true)) { }
             if (Slider(Loc.T("设计马赫", "Design Mach"), ref _edit.DesignMach, 0.0f, 2.5f, "F2", "", true)) { }
             if (Slider(Loc.T("设计高度", "Design altitude"), ref _edit.DesignAlt, 0.0f, 20000.0f, "F0", " m", true)) { }
-            GUILayout.Label("设计点是整台机器的标定点：冲压升温、进气总压恢复、流量都按它算。");
+            GUILayout.Label(Loc.T("设计点是整台机器的标定点：冲压升温、进气总压恢复、流量都按它算。", "The design point calibrates the whole engine: ram rise, intake recovery and mass flow all follow it."));
 
             GUILayout.Space(4f);
-            GUILayout.Label(string.Format("轴数：{0}", _edit.ShaftCount));
+            GUILayout.Label(string.Format(Loc.T("轴数：{0}", "Shafts: {0}"), _edit.ShaftCount));
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("1 轴")) { _edit.ShaftCount = 1; Recompute(); }
-            if (GUILayout.Button("2 轴")) { _edit.ShaftCount = 2; Recompute(); }
-            if (GUILayout.Button("3 轴")) { _edit.ShaftCount = 3; Recompute(); }
+            if (GUILayout.Button(Loc.T("1 轴", "1 shaft"))) { _edit.ShaftCount = 1; Recompute(); }
+            if (GUILayout.Button(Loc.T("2 轴", "2 shafts"))) { _edit.ShaftCount = 2; Recompute(); }
+            if (GUILayout.Button(Loc.T("3 轴", "3 shafts"))) { _edit.ShaftCount = 3; Recompute(); }
             GUILayout.EndHorizontal();
 
             GUILayout.Space(2f);
-            GUILayout.Label(string.Format("涵道比（由几何推出）：{0:F2}", _edit.BypassRatio()));
+            GUILayout.Label(string.Format(Loc.T("涵道比（由几何推出）：{0:F2}", "Bypass ratio (from geometry): {0:F2}"), _edit.BypassRatio()));
             if (Slider(Loc.T("涵道比覆盖（0=自动）", "Bypass ratio override (0 = auto)"), ref _edit.OverrideBpr, 0.0f, 12.0f, "F2", "", true)) { }
 
             // 慢车不再是一个旋钮。它是"这台机器自己转着、火还留得住"的最低那一档，
@@ -615,19 +615,19 @@ namespace JetForge.UI
             // 以前这里让人填"慢车推力占满油门几成"，等于把结果当输入：填小一点是诈，
             // 填大一点就把慢车变成"喘振/超温前的高功率档"。
             GUILayout.Space(4f);
-            GUILayout.Label("<b>慢车（自动）</b>");
+            GUILayout.Label(Loc.T("<b>慢车（自动）</b>", "<b>Idle (auto)</b>"));
             if (_idleFuel > 1e-6)
             {
-                GUILayout.Label(string.Format("  慢车 T4 {0:F0} K｜油气比 {1:F4}（贫油下限 {2:F4}）",
+                GUILayout.Label(string.Format(Loc.T("  慢车 T4 {0:F0} K｜油气比 {1:F4}（贫油下限 {2:F4}）", "  Idle T4 {0:F0} K | FAR {1:F4} (lean limit {2:F4})"),
                     _idleT4, _idleFar, 0.0050));
-                GUILayout.Label(string.Format("  最低可用喷油量 {0:F3} kg/s（{1:F0} kg/h）——油门到底就是这一档",
+                GUILayout.Label(string.Format(Loc.T("  最低可用喷油量 {0:F3} kg/s（{1:F0} kg/h）——油门到底就是这一档", "  Minimum usable fuel flow {0:F3} kg/s ({1:F0} kg/h) - this is throttle zero"),
                     _idleFuel, _idleFuel * 3600.0));
-                GUILayout.Label(string.Format("  折算推力占满油门 {0:P1}（真机 6~8%，这个数由上面的几何与循环算出来）",
+                GUILayout.Label(string.Format(Loc.T("  折算推力占满油门 {0:P1}（真机 6~8%，这个数由上面的几何与循环算出来）", "  Idle thrust is {0:P1} of full throttle (real engines 6-8%; computed from the geometry and cycle above)"),
                     _idleFrac));
             }
             else
             {
-                GUILayout.Label("  反解失败：先看看判据页有没有 FAIL。慢车点算不出来时不会给你一个假数。");
+                GUILayout.Label(Loc.T("  反解失败：先看看判据页有没有 FAIL。慢车点算不出来时不会给你一个假数。", "  Idle solve failed: check the Criteria page for FAILs. No fake number appears when the idle point cannot be solved."));
             }
         }
 
@@ -641,9 +641,9 @@ namespace JetForge.UI
             }
             Slider(Loc.T("风扇直径", "Fan diameter"), ref _edit.Fan.Diameter, 0.2f, 3.0f, "F2", " m", true);
             _edit.Fan.Stages = (int)SliderI(Loc.T("叶片级数", "Blade stages"), _edit.Fan.Stages, 1, 4);
-            Slider("轮毂/叶尖比", ref _edit.Fan.HubTipRatio, 0.2f, 0.75f, "F2", "", true);
+            Slider(Loc.T("轮毂/叶尖比", "Hub/tip ratio"), ref _edit.Fan.HubTipRatio, 0.2f, 0.75f, "F2", "", true);
             Slider(Loc.T("风扇压比（0=自动）", "Fan pressure ratio (0 = auto)"), ref _edit.Fan.PressureRatio, 0.0f, 3.0f, "F2", "", true);
-            _edit.Fan.Shaft = (int)SliderI("挂在第几轴", _edit.Fan.Shaft, 1, _edit.ShaftCount);
+            _edit.Fan.Shaft = (int)SliderI(Loc.T("挂在第几轴", "Shaft"), _edit.Fan.Shaft, 1, _edit.ShaftCount);
             _edit.Fan.BladeCount = (int)SliderI(Loc.T("叶片数（0=按直径自动）", "Blade count (0 = from diameter)"), _edit.Fan.BladeCount, 0, 48);
 
             // ---- 齿轮传动（GTF）----
@@ -900,7 +900,7 @@ namespace JetForge.UI
                 JetForge.Core.ControlKind.Fadec
             };
             GUILayout.BeginHorizontal();
-            GUILayout.Label(H("控制系统"), GUILayout.Width(130f));
+            GUILayout.Label(H(Loc.T("控制系统", "Control system")), GUILayout.Width(130f));
             bool changed = false;
             for (int i = 0; i < order.Length; i++)
             {
@@ -919,11 +919,11 @@ namespace JetForge.UI
         {
             switch (k)
             {
-                case JetForge.Core.ControlKind.Mechanical: return "机械调速";
-                case JetForge.Core.ControlKind.Hydro: return "液压";
-                case JetForge.Core.ControlKind.Analog: return "模拟 FADEC";
-                case JetForge.Core.ControlKind.Fadec: return "数字 FADEC";
-                default: return "无控";
+                case JetForge.Core.ControlKind.Mechanical: return Loc.T("机械调速", "Mechanical governor");
+                case JetForge.Core.ControlKind.Hydro: return Loc.T("液压", "Hydraulic");
+                case JetForge.Core.ControlKind.Analog: return Loc.T("模拟 FADEC", "Analog FADEC");
+                case JetForge.Core.ControlKind.Fadec: return Loc.T("数字 FADEC", "Digital FADEC");
+                default: return Loc.T("无控", "No control");
             }
         }
 
@@ -1098,14 +1098,14 @@ namespace JetForge.UI
             GUILayout.Label(Loc.T("　不配加力时它是 EGT 上限；配了加力它就是 T7。", "　Without an afterburner this is the EGT limit; with one it is T7."));
             Slider(Loc.T("加力喷油量 far_ab（0=不加力）", "Afterburner fuel ratio far_ab (0 = none)"), ref _simpleEdit.AbFuelRatio, 0.0f, 0.045f, "F4", "", true);
             if (_simpleEdit.AbFuelRatio > 0.0)
-                Slider("加力油门门槛", ref _simpleEdit.AbThrottle, 0.5f, 1.0f, "F2", "", true);
+                Slider(Loc.T("加力油门门槛", "Afterburner throttle gate"), ref _simpleEdit.AbThrottle, 0.5f, 1.0f, "F2", "", true);
 
             GUILayout.Space(6f);
-            GUILayout.Label("<b>设计点与环境</b>");
+            GUILayout.Label(Loc.T("<b>设计点与环境</b>", "<b>Design point & environment</b>"));
             Slider(Loc.T("设计马赫", "Design Mach"), ref _simpleEdit.DesignMach, 0.0f, 2.5f, "F2", "", true);
             Slider(Loc.T("设计高度", "Design altitude"), ref _simpleEdit.DesignAlt, 0.0f, 20000.0f, "F0", " m", true);
             if (Selector(Loc.T("喷管", "Nozzle"), ref _simpleEdit.Nozzle, NozzleNames)) { }
-            Slider("非设计点效率折减 k", ref _simpleEdit.EtaOffdesignK, 0.0f, 1.5f, "F2", "", true);
+            Slider(Loc.T("非设计点效率折减 k", "Off-design efficiency factor k"), ref _simpleEdit.EtaOffdesignK, 0.0f, 1.5f, "F2", "", true);
         }
 
         private void DrawSimpleReadout()
@@ -1143,11 +1143,11 @@ namespace JetForge.UI
             GUILayout.Space(3f);
             Row("N1", _simplePreview.N1Pct, "%", "F1");
             Row("N2", _simplePreview.N2Pct, "%", "F1");
-            Row("N1 转速", _simplePreview.N1Rpm, "rpm", "F0");
-            Row("N2 转速", _simplePreview.N2Rpm, "rpm", "F0");
+            Row(Loc.T("N1 转速", "N1 speed"), _simplePreview.N1Rpm, "rpm", "F0");
+            Row(Loc.T("N2 转速", "N2 speed"), _simplePreview.N2Rpm, "rpm", "F0");
             GUILayout.Label(_simplePreview.SelfSustaining ? Loc.T("自持：是", "Self-sustaining: yes") : Loc.T("<color=#ff6666>自持：否</color>", "<color=#ff6666>Self-sustaining: no</color>"));
             if (_simplePreview.TurbineLimited)
-                GUILayout.Label("<color=#ffcc44>涡轮落压比已到可用上限，涡轮少抽了功。</color>");
+                GUILayout.Label(Loc.T("<color=#ffcc44>涡轮落压比已到可用上限，涡轮少抽了功。</color>", "<color=#ffcc44>Turbine pressure ratio hit its usable limit; less work is drawn than needed.</color>"));
             DrawMassBlock();
             GUILayout.Label(string.Format(Loc.T("设计点求解 {0:F1} ms", "Design-point solve {0:F1} ms"), _previewSeconds));
         }
@@ -1157,7 +1157,7 @@ namespace JetForge.UI
             string[] techs = { "1940s", "1960s", "1970s", "1990s", "2010s" };
             string cur = _simpleEdit.Tech != null ? _simpleEdit.Tech.Name : "1970s";
             GUILayout.BeginHorizontal();
-            GUILayout.Label(H("技术年代"), GUILayout.Width(130f));
+            GUILayout.Label(H(Loc.T("技术年代", "Technology era")), GUILayout.Width(130f));
             foreach (string t in techs)
                 if (OptionButton(cur == t, t, GUILayout.Width(54f)) && cur != t)
                 {
@@ -1295,18 +1295,18 @@ namespace JetForge.UI
         /// 匹配用"精确 → 包含"，所以带缩进的子项（"  级数"）不用重复登记。
         /// </summary>
         private static readonly Dictionary<string, string> Hints = new Dictionary<string, string>
-        { { "技术年代", Loc.T("决定一整组常数：材料耐温、压气机与涡轮效率、燃烧室压损、造价。同一份几何换个年代，性能会差一截。", "Sets a whole group of constants: material limits, compressor and turbine efficiency, burner pressure loss, cost. Same geometry in a different era performs measurably differently.") },
+        { { Loc.T("技术年代", "Technology era"), Loc.T("决定一整组常数：材料耐温、压气机与涡轮效率、燃烧室压损、造价。同一份几何换个年代，性能会差一截。", "Sets a whole group of constants: material limits, compressor and turbine efficiency, burner pressure loss, cost. Same geometry in a different era performs measurably differently.") },
             { Loc.T("机匣进气口直径 a", "Casing inlet diameter a"), Loc.T("发动机机匣自己的进气口径（唇口对接那一圈）。进气道零件的捕获面积由零件决定，不在这里。", "The engine casing's own inlet diameter (the lip ring). An intake part brings its own capture area and is not covered here.") },
-            { "整机长度", Loc.T("唇口到喷口的总长。按各部件 axial 尺寸自动算出（不能直接设）：压气机/涡轮每级加长、燃烧室更长，机器就更长；长度进管道摩擦、质量与外形。", "Lip to nozzle overall length, derived from the axial size of every part (it cannot be set directly): more stages and a longer burner make a longer engine, and length costs duct friction, mass and shape.") },
+            { Loc.T("整机长度", "Overall length"), Loc.T("唇口到喷口的总长。按各部件 axial 尺寸自动算出（不能直接设）：压气机/涡轮每级加长、燃烧室更长，机器就更长；长度进管道摩擦、质量与外形。", "Lip to nozzle overall length, derived from the axial size of every part (it cannot be set directly): more stages and a longer burner make a longer engine, and length costs duct friction, mass and shape.") },
             { Loc.T("核心机进口直径（0=自动）", "Core inlet diameter (0 = auto)"), Loc.T("压气机进口直径。0 = 按设计点流量与面马赫 0.5 自动反算。", "Compressor inlet diameter. 0 = back-calculated from design-point flow at face Mach 0.5.") },
             { Loc.T("设计马赫", "Design Mach"), Loc.T("标定点马赫。冲压升温、进气总压恢复、换算流量都按它算——不是飞行时的马赫。", "Mach at the calibration point. Ram rise, inlet pressure recovery and corrected flow all use it - not the flight Mach.") },
             { Loc.T("设计高度", "Design altitude"), Loc.T("标定点高度，ISA 温度压力从这里取。改它会把整台机器的标定点搬到天上。", "Calibration altitude; ISA pressure and temperature come from here. Moving it moves the engine's whole design point skyward.") },
             { Loc.T("涵道比覆盖（0=自动）", "Bypass ratio override (0 = auto)"), Loc.T("0 = 由风扇与核心机流量比自动算。填了就强制用它，用于试「这台的涵道比再大一点会怎样」。", "0 = derived from the fan-to-core flow ratio. A number here forces it, handy for asking what a slightly higher bypass would do.") },
             { Loc.T("风扇直径", "Fan diameter"), Loc.T("风扇叶尖直径。叶尖速度被马赫上限锁住，所以直径越大转速越低、流量越大。", "Fan tip diameter. Tip speed is capped by Mach, so a larger fan turns slower and moves more air.") },
             { Loc.T("叶片级数", "Blade stages"), Loc.T("风扇级数。多一级多一份压比，也多一份质量与阻力。", "Fan stage count. Each stage adds pressure ratio, mass and drag.") },
-            { "轮毂/叶尖比", Loc.T("轮毂半径/叶尖半径。越小叶片越长、涵道越薄；太大会让气流通道扁得没有流量。", "Hub radius over tip radius. Smaller means longer blades and a thinner annulus; too large and the annulus is too flat to pass flow.") },
+            { Loc.T("轮毂/叶尖比", "Hub/tip ratio"), Loc.T("轮毂半径/叶尖半径。越小叶片越长、涵道越薄；太大会让气流通道扁得没有流量。", "Hub radius over tip radius. Smaller means longer blades and a thinner annulus; too large and the annulus is too flat to pass flow.") },
             { Loc.T("叶片数（0=按直径自动）", "Blade count (0 = from diameter)"), Loc.T("只改外形，不改性能。自动档按每米半径 28 片估（CFM56-7B 1.55 m 是 22 片宽弦，PW4000 2.54 m 是 38 片薄弦）。", "Shape only, not performance. Automatic estimates 28 blades per metre of radius (CFM56-7B at 1.55 m has 22 wide-chord; PW4000 at 2.54 m has 38 thin).") },
-            { "装了自己的声音", Loc.T("默认让 RSE 放基础层（两套循环叠一起会打拍）。RSE 是按零件名打补丁的第三方模组，哪天它不认这台机器了，勾上这个就由我们三层全放。", "RSE normally plays the base layer, since two loops together beat against each other. RSE patches parts by name, so if it ever stops recognising this engine, tick this and all three of our layers play.") },
+            { Loc.T("装了自己的声音", "Own base sound"), Loc.T("默认让 RSE 放基础层（两套循环叠一起会打拍）。RSE 是按零件名打补丁的第三方模组，哪天它不认这台机器了，勾上这个就由我们三层全放。", "RSE normally plays the base layer, since two loops together beat against each other. RSE patches parts by name, so if it ever stops recognising this engine, tick this and all three of our layers play.") },
             { Loc.T("音效音量", "Sound volume"), Loc.T("三层声音（气流轰鸣/压气机啸叫/加力轰爆）的总音量。装了 RSE 时基础层让给 RSE，我们只补加力层。", "Master volume for the three layers (airflow roar, compressor whine, afterburner boom). With RSE installed the base layer is theirs and we only add the afterburner.") },
             { Loc.T("风扇压比（0=自动）", "Fan pressure ratio (0 = auto)"), Loc.T("0 = 按叶尖速度与载荷系数算。压比越高外涵射流越快，加力增益越小。", "0 = derived from tip speed and loading coefficient. A higher ratio means a faster bypass jet and less afterburner gain.") },
             { Loc.T("  形式", "  Form"), Loc.T("轴流：级数多、单级压比小、效率高。离心：单级压比大但最多 2 级，效率低一点。", "Axial: many stages, small per-stage ratio, high efficiency. Centrifugal: a big single-stage ratio but at most 2 stages, a little less efficient.") },
@@ -1335,18 +1335,8 @@ namespace JetForge.UI
             { Loc.T("慢车 T4（0=自动 55%）", "Idle T4 (0 = auto, 55%)"), Loc.T("0 = 满油门 T4 的 55%。慢车推力占满油门 5~8% 才算像真的。", "0 = 55% of full-throttle T4. A believable idle makes 5-8% of full thrust.") },
             { Loc.T("排气温度 T7 / EGT 上限", "Exhaust temperature T7 / EGT limit"), Loc.T("排气温度上限，判据用它算超温与寿命。0 = 按技术年代算。", "Exhaust temperature limit; the checks use it for overtemperature and life. 0 = by technology era.") },
             { Loc.T("加力喷油量 far_ab（0=不加力）", "Afterburner fuel ratio far_ab (0 = none)"), Loc.T("0 = 这台机器没有加力。填了就是加力段的油气比。", "0 = this engine has no afterburner. A number here is the afterburner fuel ratio.") },
-            { "加力油门门槛", Loc.T("简单模式的加力门槛：油门过这个值就点火，全开全关。", "Simple-mode afterburner threshold: light above this throttle, full on or full off.") },
-            { "非设计点效率折减 k", Loc.T("偏离设计点后效率随转速掉多少。0 = 不掉（偏乐观），1 以上偏狠。", "How much efficiency falls with speed off design. 0 = not at all (optimistic); above 1 is harsh.") },
-            { "  捕获直径", Loc.T("唇口内缘那个圆的直径。0 = 按风扇直径（没风扇就按核心机进气口径）。它是三块面积里唯一由玩家直接定的那块。", "Diameter of the lip inner circle. 0 = fan diameter (core inlet diameter without a fan). Of the three areas, this is the only one you set directly.") },
-            { "  喉道/捕获", Loc.T("喉道面积 ÷ 捕获面积。小于 0.6 是憋气（流量上不去、唇口易分离），大于 1.05 是喇叭口（超声速时溢流、阻力大）。0 = 按型式。", "Throat area over capture area. Below 0.6 it chokes (flow stalls, the lip separates); above 1.05 it is a bell mouth (supersonic spillage and drag). 0 = by type.") },
-            { "  设计迎面马赫", Loc.T("压气机面前想减到多慢。它只影响流量按多大面马赫算，不改总压恢复。别当成飞行马赫。", "How slow you want the flow at the compressor face. It only sets the face Mach used for flow; recovery is unaffected. Not the flight Mach.") },
-            { "  抽气比例", Loc.T("附面层抽吸/放气。抽掉的气不参与做功，等于进气量打折；本模型还不给喘振裕度好处。", "Boundary-layer bleed. The air taken out does no work, so it discounts inlet flow; this model gives no surge-margin credit for it.") },
-            { "  唇口半径", Loc.T("唇口倒圆半径。0 = 按捕获直径的 4%。圆唇低速好、尖唇超声速阻力小：只进外形。", "Lip rounding radius. 0 = 4% of capture diameter. Round lips are good at low speed, sharp lips cut supersonic drag: shape only.") },
-            { "  管道弯曲", Loc.T("捕获口到压气机面的拐弯角。每 10° 掉约 0.8% 总压，还会加畸变——隐身机把风扇藏起来的代价。", "Bend from capture lip to compressor face. Each 10 degrees costs about 0.8% total pressure and adds distortion - the price of hiding the fan.") },
-            { "  迎角", Loc.T("抬机头为正。机翼要升力就有迎角，进气道从此不再正对来流：压缩型式每度掉约 0.35% 总压，亚声速约 0.12%。", "Positive is nose up. A wing needs lift, so the inlet no longer faces the flow: about 0.35% total pressure per degree on compression types, 0.12% subsonic.") },
-            { "  侧滑角", Loc.T("机头偏出航向。和迎角合成横向角（侧滑打七折），同样掉总压、加畸变。", "Nose off the flight path. It combines with angle of attack into a crossflow angle (yaw counts 70%), costing pressure and adding distortion.") },
-            { "管道弯曲角", Loc.T("简单模式的弯管。每 10° 掉约 0.8% 总压。M0.9 下 60° 会让净推力掉一成半——推力是两个大数相减，别以为是算错。", "Simple-mode duct bend. Each 10 degrees costs about 0.8% total pressure. At M0.9 a 60 degree bend costs about 15% net thrust - thrust is two large numbers subtracted.") },
-            { "喉道/捕获（0=不限流）", Loc.T("给简单模式的机器加个喉道。0 = 不加，等于老行为；小于 0.6 会在高马赫下憋住流量并报壅塞。", "Gives a simple-mode engine a throat. 0 = none, the old behaviour; below 0.6 it chokes at high Mach and says so.") },
+            { Loc.T("加力油门门槛", "Afterburner throttle gate"), Loc.T("简单模式的加力门槛：油门过这个值就点火，全开全关。", "Simple-mode afterburner threshold: light above this throttle, full on or full off.") },
+            { Loc.T("非设计点效率折减 k", "Off-design efficiency factor k"), Loc.T("偏离设计点后效率随转速掉多少。0 = 不掉（偏乐观），1 以上偏狠。", "How much efficiency falls with speed off design. 0 = not at all (optimistic); above 1 is harsh.") },
         };
 
         private static string HintOf(string label)
@@ -1382,7 +1372,7 @@ namespace JetForge.UI
         /// </summary>
         public static string DescribeHints()
         {
-            string[] probe = { "进气道直径 a", Loc.T("  级数", "  Stages"), Loc.T("长度", "Length"), "整机长度", Loc.T("点亮油门", "Light throttle"), Loc.T("喷管", "Nozzle"), "完全没登记的项" };
+            string[] probe = { "进气道直径 a", Loc.T("  级数", "  Stages"), Loc.T("长度", "Length"), Loc.T("整机长度", "Overall length"), Loc.T("点亮油门", "Light throttle"), Loc.T("喷管", "Nozzle"), "完全没登记的项" };
             StringBuilder sb = new StringBuilder();
             sb.Append("提示表 ").Append(Hints.Count).Append(" 条｜抽样 ");
             for (int i = 0; i < probe.Length; i++)
@@ -1417,7 +1407,7 @@ namespace JetForge.UI
         {
             string[] techs = { "1940s", "1960s", "1970s", "1990s", "2010s" };
             GUILayout.BeginHorizontal();
-            GUILayout.Label(H("技术年代"), GUILayout.Width(130f));
+            GUILayout.Label(H(Loc.T("技术年代", "Technology era")), GUILayout.Width(130f));
             string cur = _edit.TechName;
             foreach (string t in techs)
                 if (OptionButton(cur == t, t, GUILayout.Width(54f)) && cur != t)
