@@ -1370,8 +1370,10 @@ namespace JetForge.KSP
                 }
                 if (_fuelSched != null && _fuelSched.Valid && _fuelSched.FullThrust > 1.0)
                 {
-                    _fuelLoop.Fadec = JetForge.Core.ControlSystem.Effective(Design)
-                                      == JetForge.Core.ControlKind.Fadec;
+                    // 闭环（按目标推力给油）从模拟式 FADEC 起才有：模拟电路也读得出推力偏差。
+                    // 机械调速器只认"转速到了没有"，给它闭环等于给它一个它没有的传感器。
+                    _fuelLoop.Fadec = JetForge.Core.ControlSystem.Rank(JetForge.Core.ControlSystem.Effective(Design))
+                                      >= JetForge.Core.ControlSystem.Rank(JetForge.Core.ControlKind.Analog);
                     _fuelLoop.IdleFuel = Consts != null ? Consts.IdleFuelFlow : 0.0;
                     _fuelLoop.MaxFuel = _fuelSched.MaxFuel;
                     // 重置的时机：换设计/换表重建时别把 FADEC 的积分带过去，

@@ -551,8 +551,8 @@ namespace JetForge.UI
             // 运行时按年代上限生效（Effective），免得"设计里写着数字控制"却跑不出数字控制的手感。
             GUILayout.Space(4f);
             ControlKind eraMax = JetForge.Core.ControlSystem.Allowed(_edit.Tech);
-            if (Selector("控制系统", ref _edit.Control, ControlNames)) Recompute();
-            if (_edit.Control > eraMax)
+            if (ControlSelector()) Recompute();
+            if (JetForge.Core.ControlSystem.Rank(_edit.Control) > JetForge.Core.ControlSystem.Rank(eraMax))
             {
                 GUILayout.Label("  ⚠ " + _edit.TechName + " 造不出「" + JetForge.Core.ControlSystem.KindName(_edit.Control)
                     + "」，实际按「" + JetForge.Core.ControlSystem.KindName(eraMax) + "」跑。");
@@ -867,7 +867,50 @@ namespace JetForge.UI
         }
 
         private static readonly string[] NozzleNames = { "固定收敛", "可变面积", "收扩 C-D" };
-        private static readonly string[] ControlNames = { "无控", "机械液压", "全权限数字" };
+        /// <summary>
+        /// 控制系统选择器。`Selector` 是按下标映射枚举值的，而 `ControlKind` 的数值顺序
+        /// （None 0、Hydro 1、Fadec 2、Mechanical 3、Analog 4）是为了存档兼容才长成这样，
+        /// 跟能力高低不是一回事——照值摆按钮会把"纯机械调速器"排在"全权限数字"右边。
+        /// 所以这里按能力顺序自己摆，按钮上写的是人话。
+        /// </summary>
+        private bool ControlSelector()
+        {
+            JetForge.Core.ControlKind[] order =
+            {
+                JetForge.Core.ControlKind.None,
+                JetForge.Core.ControlKind.Mechanical,
+                JetForge.Core.ControlKind.Hydro,
+                JetForge.Core.ControlKind.Analog,
+                JetForge.Core.ControlKind.Fadec
+            };
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(H("控制系统"), GUILayout.Width(130f));
+            bool changed = false;
+            for (int i = 0; i < order.Length; i++)
+            {
+                bool on = _edit.Control == order[i];
+                if (OptionButton(on, ControlBtnName(order[i]), GUILayout.Width(72f)) && !on)
+                {
+                    _edit.Control = order[i];
+                    changed = true;
+                }
+            }
+            GUILayout.EndHorizontal();
+            return changed;
+        }
+
+        private static string ControlBtnName(JetForge.Core.ControlKind k)
+        {
+            switch (k)
+            {
+                case JetForge.Core.ControlKind.Mechanical: return "机械调速";
+                case JetForge.Core.ControlKind.Hydro: return "液压";
+                case JetForge.Core.ControlKind.Analog: return "模拟 FADEC";
+                case JetForge.Core.ControlKind.Fadec: return "数字 FADEC";
+                default: return "无控";
+            }
+        }
+
         private static readonly string[] DetailNames = { "低", "中", "高" };
 
         private void DrawReadout()

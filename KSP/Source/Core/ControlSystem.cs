@@ -2,15 +2,25 @@ using System;
 
 namespace JetForge.Core
 {
-    /// <summary>发动机控制系统档次。按年代解锁：1940s 只有"无控"，1990s 之后才有全权限数字。</summary>
+    /// <summary>
+    /// 发动机控制系统档次。按年代解锁：1940s 只有"无控"，1990s 之后才有全权限数字。
+    ///
+    /// **数值不许动 0/1/2**：存档里 `control` 存的就是这个整数，改一下老飞机的控制律就换了。
+    /// 后来补的两档（`Mechanical = 3`、`Analog = 4`）排在后面，靠 `Rank` 表达能力高低——
+    /// 枚举数值顺序与能力顺序**不一致**，凡是要比"谁更强"的地方都必须走 `Rank`。
+    /// </summary>
     public enum ControlKind
     {
-        None = 0,     // 无控：油门直接给燃油，飞行员/玩家推多少就是多少
-        Hydro = 1,    // 机械液压：有转速/温度限制与加速度限幅，但慢、且不认喘振
-        Fadec = 2     // 全权限数字：闭环限温限转、加速度调度、主动抑制喘振
+        None = 0,        // 无控：油门直接给燃油，飞行员/玩家推多少就是多少
+        Hydro = 1,       // 机械液压：限转、限温、加速度限幅；不认识喘振裕度
+        Fadec = 2,       // 全权限数字：闭环限温限转、加速度调度、主动抑制喘振
+        Mechanical = 3,  // 纯机械调速器：只有离心配重压转速，没有热电偶反馈（更早的年代）
+        Analog = 4       // 模拟式 FADEC：限温限转接近数字机，但没有喘振抑制与超转切油
     }
 
-    /// <summary>控制系统的运行状态（跨帧保存的只有 Command 与一个 Primed 标记）。</summary>
+    /// <summary>
+    /// 控制系统档次的能力排序见 <see cref="ControlSystem.Rank"/>。
+    /// </summary>
     public sealed class ControlRuntime
     {
         /// <summary>上一帧真正送进解算器的油门。限幅要从"上一次到过哪里"算，不是从指令算。</summary>
@@ -79,23 +89,83 @@ namespace JetForge.Core
         public const double SurgeHoldRisk = 0.80;
         public const double SurgeCutRisk = 1.05;   // 已经喘起来了：直接收 15%
 
+        // 纯机械调速器的速率：离心配重直接带动油量杆，没有放大器，只能慢给。
+        public const double MechanicalSlewPerSec = 0.40;
+        public const double MechanicalDecelPerSec = 0.70;
+        // 模拟式 FADEC：分立元件时代，比液压快，但没有数字机的总线调度。
+        public const double AnalogSlewPerSec = 2.20;
+        public const double AnalogDecelPerSec = 3.00;
+
+        /// <summary>
+        /// 能力排序：0 无控 → 1 机械 → 2 液压 → 3 模拟 FADEC → 4 数字 FADEC。
+        /// 判"设计里选的档位够不够年代"、判某道闸该不该有，一律用它——**不许拿枚举数值比大小**。
+        /// </summary>
+        public static int Rank(ControlKind k)
+        {
+            switch (k)
+            {
+                case ControlKind.Mechanical: return 1;
+                case ControlKind.Hydro: return 2;
+                case ControlKind.Analog: return 3;
+                case ControlKind.Fadec: return 4;
+                default: return 0;
+            }
+        }
+
+        /// <summary>推油速率（每秒）。机械最慢、数字最快。</summary>
+        public static double SlewOf(ControlKind k)
+        {
+            switch (k)
+            {
+                case ControlKind.Mechanical: return MechanicalSlewPerSec;
+                case ControlKind.Hydro: return HydroSlewPerSec;
+                case ControlKind.Analog: return AnalogSlewPerSec;
+                case ControlKind.Fadec: return FadecSlewPerSec;
+                default: return HydroSlewPerSec;
+            }
+        }
+
+        /// <summary>收油速率（每秒）。收油永远比推油快，但都不能一帧到底。</summary>
+        public static double DecelOf(ControlKind k)
+        {
+            switch (k)
+            {
+                case ControlKind.Mechanical: return MechanicalDecelPerSec;
+                case ControlKind.Hydro: return HydroDecelPerSec;
+                case ControlKind.Analog: return AnalogDecelPerSec;
+                case ControlKind.Fadec: return FadecDecelPerSec;
+                default: return HydroDecelPerSec;
+            }
+        }
+
         public static string KindName(ControlKind k)
         {
             switch (k)
             {
+                case ControlKind.Mechanical: return "纯机械调速器";
                 case ControlKind.Hydro: return "机械液压";
+                case ControlKind.Analog: return "模拟式 FADEC";
                 case ControlKind.Fadec: return "全权限数字";
                 default: return "无控";
             }
         }
 
-        /// <summary>这个年代最多能做出来什么。1940s 的机器没有液压调节器，1970s 有液压没数字。</summary>
+        /// <summary>
+        /// 这个年代最多能做出来什么。
+        ///
+        /// `TechLevel.Names` 只有 1940s/1960s/1970s/1990s/2010s 五档，所以年代上限也只落在这五档上；
+        /// 「纯机械调速器」不设年代上限（1940s 之后都能做），它是**手动降级**才有的选项——
+        /// 玩家想让一台 2010s 的机器过 1950s 的日子，就得自己选它。
+        /// 模拟式 FADEC 对应 1970s：那代机器（F100、JT9D 后期）已经有电子式燃油/涡轮温度调节器，
+        /// 但还是分立元件、没有全权限数字总线；真正"全权限数字"是 1990s 以后的事。
+        /// </summary>
         public static ControlKind Allowed(TechLevel tech)
         {
             string n = tech != null && tech.Name != null ? tech.Name : "1970s";
             if (n.StartsWith("1940")) return ControlKind.None;
             if (n.StartsWith("1960")) return ControlKind.Hydro;
-            if (n.StartsWith("1970")) return ControlKind.Hydro;
+            if (n.StartsWith("1970")) return ControlKind.Analog;
+            if (n.StartsWith("1990")) return ControlKind.Fadec;
             return ControlKind.Fadec;
         }
 
@@ -105,7 +175,7 @@ namespace JetForge.Core
             if (d == null) return ControlKind.None;
             ControlKind want = d.Control;
             ControlKind max = Allowed(d.Tech);
-            return want > max ? max : want;
+            return Rank(want) > Rank(max) ? max : want;
         }
 
         // 这儿曾有个 `OutOfEra(d)`：`d.Control > Allowed(d.Tech)`。判据里 `Criteria.CheckControl`
@@ -140,21 +210,25 @@ namespace JetForge.Core
             double prev = rt.Primed ? rt.Command : cmd;
             double c = cmd;
 
+            // 这一档到底有几道闸。按 Rank 判，不按枚举数值——数值顺序是存档兼容的产物。
+            int rk = Rank(kind);
+            bool canTemp = rk >= 2;    // 机械调速器没有热电偶反馈：它只认转速
+            bool canSurge = rk >= 4;   // 喘振抑制要数字机：读裕度、算工作点、主动压油门
+            bool hardTrip = rk >= 4;   // 超转切油要数字机：模拟电路不会"砍油再放开"
+
             // ① 加速度限幅：从"上一次到过的地方"往指令走，一帧不超过 rate·dt
             // 加速与减速用两个不同的速率：推油要看喘振裕度与 T4，所以慢；收油只是关阀。
             double want = cmd - prev;
-            double rate = want >= 0.0
-                ? (kind == ControlKind.Fadec ? FadecSlewPerSec : HydroSlewPerSec)
-                : (kind == ControlKind.Fadec ? FadecDecelPerSec : HydroDecelPerSec);
+            double rate = want >= 0.0 ? SlewOf(kind) : DecelOf(kind);
             double maxStep = rate * dtSafe;
 
             // ①b 软限：**在真正碰到限值之前就先把加速度收掉**。
             // 只靠下面那两条"超过了再减"的比例闸，稳态误差是跑不掉的：
             // 一帧加多少、一帧减多少会停在 TempGain·(t4/limit − band) = rate·dt 的地方，
             // 实测就停在限值上方 12 K、连着 9 秒——数字控制顶着红线飞，那还不如没有。
-            double tempBand = kind == ControlKind.Fadec ? 0.995 : 0.98;
-            double nLimit = kind == ControlKind.Fadec ? 100.0 : 98.5;
-            if (t4Limit > 1.0)
+            double tempBand = rk >= 3 ? 0.995 : 0.98;
+            double nLimit = rk >= 4 ? 100.0 : (rk >= 3 ? 99.5 : 98.5);
+            if (canTemp && t4Limit > 1.0)
             {
                 double softT = (t4Limit * tempBand - t4) / Math.Max(1.0, t4Limit * 0.06);
                 if (softT < 1.0) maxStep *= softT > 0.0 ? softT : 0.0;
@@ -170,8 +244,9 @@ namespace JetForge.Core
                 rt.RateLimited = true;
             }
             // ② 喘振抑制：只剩数字控制会做。
-            // 液压系统靠机械放气阀与"飞行员别猛推"来避免失速，它自己不知道喘振裕度。
-            if (kind == ControlKind.Fadec)
+            // 液压系统靠机械放气阀与"飞行员别猛推"来避免失速，它自己不知道喘振裕度；
+            // 模拟式 FADEC 能读转速与温度，但算不出裕度——那需要一个在线工作点模型。
+            if (canSurge)
             {
                 if (risk > SurgeCutRisk)
                 {
@@ -197,7 +272,7 @@ namespace JetForge.Core
             // 上面那条比例限转是"贴着红线慢慢挪"，它挡不住突然的超转——
             // 高空高速、来流总温很高时换算转速不高而物理转速能冲到 110%，
             // 比例闸每帧只减一点点，转子照样往前冲。真机这道闸是硬的：切油，别讲道理。
-            if (kind == ControlKind.Fadec)
+            if (hardTrip)
             {
                 if (nPct > OverspeedTripPct)
                 {
@@ -223,9 +298,10 @@ namespace JetForge.Core
             }
 
             // ④ 限温：涡轮前温度逼近限值就收油。
+            // 机械调速器没有这道闸：它没有热电偶反馈，"别超温"全靠飞行员看表和记性。
             // 液压系统的限温是"热电偶+机械放大"的粗活，所以给它留 2% 的余地；
-            // 数字系统会真的把 T4 闭环顶在限值上（0.5% 余地）。
-            if (t4Limit > 1.0 && t4 > t4Limit * tempBand)
+            // 模拟/数字系统会真的把 T4 闭环顶在限值上（0.5% 余地）。
+            if (canTemp && t4Limit > 1.0 && t4 > t4Limit * tempBand)
             {
                 c -= TempGain * (t4 / t4Limit - tempBand);
                 rt.LimitingTemp = true;
@@ -241,8 +317,7 @@ namespace JetForge.Core
             else if (rt.LimitingTemp) rt.Note = "限温：收到 T4 上限";
             else if (rt.LimitingSpeed) rt.Note = "限转：收到 " + nLimit.ToString("F1") + "%";
             else if (rt.RateLimited) rt.Note = string.Format("加速度限幅（{0:F2}/s 加／{1:F2}/s 减）",
-                kind == ControlKind.Fadec ? FadecSlewPerSec : HydroSlewPerSec,
-                kind == ControlKind.Fadec ? FadecDecelPerSec : HydroDecelPerSec);
+                rate, DecelOf(kind));
             else rt.Note = KindName(kind) + "：跟随油门";
 
             return c;

@@ -493,6 +493,10 @@ namespace JetForge.Test
             RunChartQueryCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 100 段 控制系统分档：年代给的闸，一道都不能多也不能少 ==");
+            RunControlTierCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -9389,6 +9393,121 @@ namespace JetForge.Test
             for (int i = 0; i < s.Polygon.Count; i++)
                 if (Math.Abs(s.Polygon[i].U - u) < 1e-6 && Math.Abs(s.Polygon[i].W - w) < 1e-6) return true;
             return false;
+        }
+
+        /// <summary>
+        /// 第 100 段：控制系统分档（Phase3 文档 3.4 的"机械/液压/模拟/数字的能力差异"）。
+        ///
+        /// 钉的不是"限到多少度"，而是**每一档多一道闸、少一道闸**：
+        ///   ①能力排序单调（无控 < 机械 < 液压 < 模拟 < 数字）——排序写错，
+        ///     年代封顶就会把高档次压成低档次，或者反过来给低年代发高档次；
+        ///   ②年代上限落在真年代上（1970s 做不出数字，1990s 做不出全数字）；
+        ///   ③机械调速器没有热电偶，所以**不限温**；这道闸不能凭空给它；
+        ///   ④模拟式 FADEC 有温度与转速保护，但**没有喘振抑制、没有超转切油**；
+        ///   ⑤加减速速率分档，机械必须最慢。
+        /// 为什么这些差异值得钉：玩家选年代时，唯一看得见的就是这几道闸。
+        /// 四档跑起来一模一样，那年代选择就只是四个字。
+        /// </summary>
+        private static void RunControlTierCases()
+        {
+            int rn = ControlSystem.Rank(ControlKind.None);
+            int rm = ControlSystem.Rank(ControlKind.Mechanical);
+            int rh = ControlSystem.Rank(ControlKind.Hydro);
+            int ra = ControlSystem.Rank(ControlKind.Analog);
+            int rf = ControlSystem.Rank(ControlKind.Fadec);
+            Console.WriteLine("    能力排序：无控 {0}｜机械 {1}｜液压 {2}｜模拟 {3}｜数字 {4}", rn, rm, rh, ra, rf);
+            Expect("能力排序单调：无控 < 机械 < 液压 < 模拟 < 数字", rn < rm && rm < rh && rh < ra && ra < rf, true);
+
+            // ② 年代上限：落在 TechLevel 真有的那五个年代上
+            Expect("1940s 最多做得出无控",
+                ControlSystem.Allowed(TechLevel.Get("1940s")) == ControlKind.None, true);
+            Expect("1960s 最多做得出机械液压",
+                ControlSystem.Allowed(TechLevel.Get("1960s")) == ControlKind.Hydro, true);
+            Expect("1970s 最多做得出模拟式 FADEC（电子调节，分立元件）",
+                ControlSystem.Allowed(TechLevel.Get("1970s")) == ControlKind.Analog, true);
+            Expect("1990s 才有全权限数字",
+                ControlSystem.Allowed(TechLevel.Get("1990s")) == ControlKind.Fadec, true);
+            Expect("2010s 也是全权限数字",
+                ControlSystem.Allowed(TechLevel.Get("2010s")) == ControlKind.Fadec, true);
+
+            EngineDesignData d = Presets.Build("RD-33");
+            Expect("RD-33 预设存在（1970s 机身）", d != null, true);
+            if (d == null) return;
+            d.Control = ControlKind.Fadec;
+            Expect("1970s 选了数字 FADEC，运行时压回模拟式 FADEC",
+                ControlSystem.KindName(ControlSystem.Effective(d)) == "模拟式 FADEC", true);
+            d.Control = ControlKind.Mechanical;
+            Expect("机械调速器不算高档，年代上限压不掉它（这是降级不是超年代）",
+                ControlSystem.Effective(d) == ControlKind.Mechanical, true);
+            d.TechName = "2010s";
+            d.Control = ControlKind.Fadec;
+            Expect("2010s 选数字 FADEC 原样生效",
+                ControlSystem.Effective(d) == ControlKind.Fadec, true);
+
+            // 三、四：闸的有无。喂一个"超温 + 喘振风险爆表 + 超转"的极端读数，
+            // 看每档到底合上了几道闸——档位差异就体现在这里。
+            double dt = 1.0 / 60.0;
+            double t4Lim = 1500.0;
+
+            ControlRuntime mech = new ControlRuntime();
+            ControlSystem.Step(mech, ControlKind.Mechanical, 1.0, 0.6, 60.0, 1600.0, t4Lim, 2.0, dt);
+            Expect("机械调速器不限温（没有热电偶，这道闸它不该有）", mech.LimitingTemp == false, true);
+
+            ControlRuntime hyd = new ControlRuntime();
+            ControlSystem.Step(hyd, ControlKind.Hydro, 1.0, 0.6, 60.0, 1600.0, t4Lim, 2.0, dt);
+            Expect("机械液压超温会收油", hyd.LimitingTemp == true, true);
+            Expect("机械液压不认识喘振裕度", hyd.LimitingSurge == false, true);
+
+            ControlRuntime ana = new ControlRuntime();
+            ControlSystem.Step(ana, ControlKind.Analog, 1.0, 0.6, 60.0, 1600.0, t4Lim, 2.0, dt);
+            Expect("模拟式 FADEC 也限温", ana.LimitingTemp == true, true);
+            Expect("模拟式 FADEC 没有喘振抑制（算不出裕度）", ana.LimitingSurge == false, true);
+
+            ControlRuntime fad = new ControlRuntime();
+            ControlSystem.Step(fad, ControlKind.Fadec, 1.0, 0.6, 60.0, 1600.0, t4Lim, 2.0, dt);
+            Expect("数字式 FADEC 喘振风险爆表时压油门", fad.LimitingSurge == true, true);
+
+            ControlRuntime anaOs = new ControlRuntime();
+            ControlSystem.Step(anaOs, ControlKind.Analog, 1.0, 1.0, 110.0, 1200.0, t4Lim, 0.0, dt);
+            Expect("模拟式 FADEC 没有超转切油", anaOs.OverspeedTripped == false, true);
+            Expect("模拟式 FADEC 仍会比例限转", anaOs.LimitingSpeed == true, true);
+
+            ControlRuntime fadOs = new ControlRuntime();
+            ControlSystem.Step(fadOs, ControlKind.Fadec, 1.0, 1.0, 110.0, 1200.0, t4Lim, 0.0, dt);
+            Expect("数字式 FADEC 转速过 102% 直接切油", fadOs.OverspeedTripped == true, true);
+
+            // ⑤ 速率分档
+            double sM = ControlFirstStep(ControlKind.Mechanical);
+            double sH = ControlFirstStep(ControlKind.Hydro);
+            double sA = ControlFirstStep(ControlKind.Analog);
+            double sF = ControlFirstStep(ControlKind.Fadec);
+            Console.WriteLine("    一帧能加多少（1/60 s）：机械 {0:F4}｜液压 {1:F4}｜模拟 {2:F4}｜数字 {3:F4}",
+                sM, sH, sA, sF);
+            Expect("机械调速器推油最慢、数字最快", sM < sH && sH < sF, true);
+            Expect("模拟与数字的推油速率一样（同一个 2.20/s 上限）", Math.Abs(sA - sF) < 1e-9, true);
+
+            string[] names =
+            {
+                ControlSystem.KindName(ControlKind.None), ControlSystem.KindName(ControlKind.Mechanical),
+                ControlSystem.KindName(ControlKind.Hydro), ControlSystem.KindName(ControlKind.Analog),
+                ControlSystem.KindName(ControlKind.Fadec)
+            };
+            bool distinct = true;
+            for (int i = 0; i < names.Length; i++)
+                for (int j = i + 1; j < names.Length; j++)
+                    if (names[i] == names[j]) distinct = false;
+            Expect("五档的名字互不相同（面板上分得出来）", distinct, true);
+        }
+
+        /// <summary>从 0.20 推到 1.00 的一帧里，指令实际前进了多少——用来比各档的加速度限幅。</summary>
+        private static double ControlFirstStep(ControlKind k)
+        {
+            ControlRuntime rt = new ControlRuntime();
+            double dt = 1.0 / 60.0;
+            ControlSystem.Step(rt, k, 0.20, 0.5, 60.0, 1000.0, 1500.0, 0.0, dt);
+            double before = rt.Command;
+            ControlSystem.Step(rt, k, 1.00, 0.5, 60.0, 1000.0, 1500.0, 0.0, dt);
+            return rt.Command - before;
         }
 
         private static bool NoDuplicatePoints(IntakeSection s)

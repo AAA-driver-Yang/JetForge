@@ -558,7 +558,10 @@ namespace JetForge.Core
             if (d == null) return o;
 
             ControlKind max = ControlSystem.Allowed(d.Tech);
-            if (d.Control > max)
+            // 比的是"能力高低"不是枚举数值：Mechanical=3、Analog=4 是后加的成员，
+            // 数值顺序（3 > 1）与能力顺序（机械 < 液压）不一致，直接比大小会把 1950s 的
+            // 机械调速器判成"超出年代上限"。
+            if (ControlSystem.Rank(d.Control) > ControlSystem.Rank(max))
             {
                 o.Add(new Finding("control.era", Level.Warn, string.Format(
                     "{0} 造不出「{1}」，只能做「{2}」：设计里选高的也不会报错，运行时按年代上限生效",
@@ -571,6 +574,11 @@ namespace JetForge.Core
                 o.Add(new Finding("control.none", Level.Ok,
                     "无控：油门直接给油，没有限温/限转/加速度限幅。猛推就喘、超温就烧，这是年代特征不是 bug"));
             }
+            else if (d.Control == ControlKind.Mechanical)
+            {
+                o.Add(new Finding("control.mech", Level.Ok,
+                    "纯机械调速器：离心配重压转速（98.5%），0.40/s 加速度限幅；没有热电偶反馈，所以不限温——超温只反映在涡轮寿命上"));
+            }
             else if (d.Control == ControlKind.Hydro)
             {
                 if (d.Afterburner != null && d.Afterburner.Enabled && !d.Afterburner.AutoLight)
@@ -578,6 +586,11 @@ namespace JetForge.Core
                         "机械液压 + 手动加力：液压系统不认加力段的温度，靠飞行员记着别在低空长时间开加力"));
                 o.Add(new Finding("control.hydro", Level.Ok,
                     "机械液压：有限温、限转与 0.90/s 的加速度限幅；不认识喘振裕度，猛推仍会喘"));
+            }
+            else if (d.Control == ControlKind.Analog)
+            {
+                o.Add(new Finding("control.analog", Level.Ok,
+                    "模拟式 FADEC：限温（0.5% 余地）、限转（99.5%）、2.20/s 加速度限幅；算不出喘振裕度，也不会超转切油"));
             }
             else
             {
