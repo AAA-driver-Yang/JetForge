@@ -71,7 +71,7 @@ namespace JetForge.UI
         {
             if (!_visible || _target == null) return;
             if (!HighLogic.LoadedSceneIsEditor && !HighLogic.LoadedSceneIsFlight) return;
-            _rect = GUILayout.Window(WindowId, _rect, Draw, "JetForge · 进气道设计器",
+            _rect = GUILayout.Window(WindowId, _rect, Draw, Loc.T("JetForge · 进气道设计器", "JetForge · Intake Designer"),
                                      HighLogic.Skin != null ? HighLogic.Skin.window : GUI.skin.window,
                                      GUILayout.MinWidth(520f));
             _rect.x = Mathf.Clamp(_rect.x, 0f, Mathf.Max(0f, Screen.width - _rect.width));
@@ -86,7 +86,7 @@ namespace JetForge.UI
             GUILayout.BeginVertical();
             _scroll = GUILayout.BeginScrollView(_scroll, false, false, GUILayout.ExpandHeight(true));
 
-            Row(string.Format("零件：{0}｜技术代 {1}｜出口 Ø{2:F2} m", _target.DisplayName,
+            Row(string.Format(Loc.T("零件：{0}｜技术代 {1}｜出口 Ø{2:F2} m", "Part: {0} | era {1} | exit Ø{2:F2} m"), _target.DisplayName,
                 _target.techName, _target.FaceDiameter));
 
             // ---- 型式：自定义件没有型式可选 ----
@@ -97,15 +97,15 @@ namespace JetForge.UI
             sp.Model = RecoveryModel.Shock;
             if (_edit.Shape != null && _edit.Shape.Sections.Count >= IntakeProfile.MinSections)
             {
-                Row(string.Format("  几何来自型线（压缩角 {0:F1}°、{1} 级、弯曲 {2:F1}°），不选型式",
+                Row(string.Format(Loc.T("  几何来自型线（压缩角 {0:F1}°、{1} 级、弯曲 {2:F1}°），不选型式", "  Geometry comes from the profile (compression {0:F1}°, {1} stages, bend {2:F1}°) — no type to choose"),
                     _edit.Shape.CompressionDeg, _edit.Shape.CompressionStages, _edit.Shape.BendDeg));
             }
             else
             {
-                Row("  还没有型线：下面按老口径兜底，建了型线之后这几项全部由型线量出来");
+                Row(Loc.T("  还没有型线：下面按老口径兜底，建了型线之后这几项全部由型线量出来", "  No profile yet: the numbers below use the legacy formula; once you build a profile every one of them is measured from it"));
             }
             double dm = Intake.DesignMachOf(sp, double.NaN);
-            Row(string.Format("  真激波（设计 M{0:F2}）：M2 的 θmax {1:F1}°、M1.5 只有 {2:F1}°，超过压缩角就脱体（恢复按正激波算）",
+            Row(string.Format(Loc.T("  真激波（设计 M{0:F2}）：M2 的 θmax {1:F1}°、M1.5 只有 {2:F1}°，超过压缩角就脱体（恢复按正激波算）", "  Real shocks (design M{0:F2}): θmax is {1:F1}° at M2 but only {2:F1}° at M1.5; past that ramp angle the shock detaches and recovery falls back to a normal shock"),
                 dm, Shock.MaxDeflectionDeg(2.0), Shock.MaxDeflectionDeg(1.5)));
 
             // ---- 型线：拖点改几何（多自由度，不再是滑杆） ----
@@ -115,30 +115,30 @@ namespace JetForge.UI
             // 现在换成一条截面序列：拖边缘改粗细、拖中心改上下、横向拖改位置，
             // 捕获面积、喉道比、压缩角、弯曲角全部由这条型线**量**出来（IntakeProfile）。
             GUILayout.Space(6f);
-            Row("—— 型线：截面摆在哪儿 ——");
-            Row("拖中心改偏移｜横向拖改轴向｜Shift 微调；截面长什么样，在「编辑截面轮廓」窗口里改");
+            Row(Loc.T("—— 型线：截面摆在哪儿 ——", "— Profile: where the sections sit —"));
+            Row(Loc.T("拖中心改偏移｜横向拖改轴向｜Shift 微调；截面长什么样，在「编辑截面轮廓」窗口里改", "Drag the centre to offset it | drag sideways to move it axially | hold Shift for fine steps. The shape of a section is edited in its own section-outline window"));
             EnsureProfile();
             IntakeProfile prof = _edit.Shape;
             if (prof != null)
             {
                 GUILayout.BeginHorizontal();
-                if (GUILayout.Button(_view.TopView ? "看侧视" : "看俯视", GUILayout.Width(78f)))
+                if (GUILayout.Button(_view.TopView ? Loc.T("看侧视", "Side view") : Loc.T("看俯视", "Top view"), GUILayout.Width(78f)))
                     _view.TopView = !_view.TopView;
-                if (GUILayout.Button("加截面", GUILayout.Width(66f))) AddSection(prof);
+                if (GUILayout.Button(Loc.T("加截面", "Add section"), GUILayout.Width(66f))) AddSection(prof);
                 bool canDelete = prof.Sections.Count > IntakeProfile.MinSections;
-                if (GUILayout.Button("删截面", GUILayout.Width(66f)) && canDelete)
+                if (GUILayout.Button(Loc.T("删截面", "Delete section"), GUILayout.Width(66f)) && canDelete)
                 {
                     DeleteSection(prof);
                     SyncProfile(prof);
                 }
-                if (GUILayout.Button("重置型线", GUILayout.Width(76f)))
+                if (GUILayout.Button(Loc.T("重置型线", "Reset profile"), GUILayout.Width(76f)))
                 {
                     _edit.Shape = IntakeProfile.Default(Math.Max(_editLength, 0.4), CaptureBase());
                     prof = _edit.Shape;
                     _view.Selected = 0;
                     SyncProfile(prof);
                 }
-                GUILayout.Label("选中哪段就编辑哪段", GUILayout.ExpandWidth(true));
+                GUILayout.Label(Loc.T("选中哪段就编辑哪段", "Whichever section is selected is the one you edit"), GUILayout.ExpandWidth(true));
                 GUILayout.EndHorizontal();
 
                 // 骨架拖动搬去自己的窗口了（见 JetForgeProfileWindow）。
@@ -147,7 +147,7 @@ namespace JetForge.UI
                 // 于是往上拖与往左拖走的不是同一个换算，量程还随着手上的那个点在变——
                 // 玩家看到的"拖一下就乱跳"就是这么来的。窗口里横竖同一比例，问题从根上没有了。
                 GUILayout.BeginHorizontal();
-                if (GUILayout.Button("打开型线骨架窗口…（侧视 / 俯视拖动）", GUILayout.Width(280f)))
+                if (GUILayout.Button(Loc.T("打开型线骨架窗口…（侧视 / 俯视拖动）", "Open profile skeleton window… (drag in side / top view)"), GUILayout.Width(280f)))
                 {
                     int openAt = Mathf.Clamp(_view.Selected, 0, prof.Sections.Count - 1);
                     IntakeProfile opened = prof;
@@ -156,7 +156,7 @@ namespace JetForge.UI
                         delegate { return _edit.Shape == opened; },
                         delegate (int i) { _view.Selected = i; });
                 }
-                GUILayout.Label(JetForgeProfileWindow.IsOpenFor(prof) ? "（窗口已开，拖完回来看读数）" : "（还没开）",
+                GUILayout.Label(JetForgeProfileWindow.IsOpenFor(prof) ? Loc.T("（窗口已开，拖完回来看读数）", "(window open — come back here for the readouts when you are done)") : Loc.T("（还没开）", "(not open)"),
                     GUILayout.ExpandWidth(true));
                 GUILayout.EndHorizontal();
 
@@ -168,17 +168,17 @@ namespace JetForge.UI
                 // 放进滚动区会被连文字一起压扁，圆截面画成椭圆、珠子还拖不动。
                 GUILayout.Space(6f);
                 GUILayout.BeginHorizontal();
-                if (GUILayout.Button("‹ 上一段", GUILayout.Width(70f)))
+                if (GUILayout.Button(Loc.T("‹ 上一段", "‹ Prev"), GUILayout.Width(70f)))
                 {
                     _view.Selected = Mathf.Clamp(_view.Selected - 1, 0, prof.Sections.Count - 1);
                     _view.MarkDirty();
                 }
-                if (GUILayout.Button("下一段 ›", GUILayout.Width(70f)))
+                if (GUILayout.Button(Loc.T("下一段 ›", "Next ›"), GUILayout.Width(70f)))
                 {
                     _view.Selected = Mathf.Clamp(_view.Selected + 1, 0, prof.Sections.Count - 1);
                     _view.MarkDirty();
                 }
-                if (GUILayout.Button(string.Format("编辑截面 {0}/{1} 的轮廓…", sel + 1, prof.Sections.Count),
+                if (GUILayout.Button(string.Format(Loc.T("编辑截面 {0}/{1} 的轮廓…", "Edit outline of section {0}/{1}…"), sel + 1, prof.Sections.Count),
                         GUILayout.Width(170f)))
                 {
                     int openAt = sel;
@@ -189,30 +189,30 @@ namespace JetForge.UI
                     },
                     delegate { return _edit.Shape == opened; });
                 }
-                GUILayout.Label(string.Format("（宽 {0:F3} × 高 {1:F3} m，中心 {2:F3}, {3:F3}）",
+                GUILayout.Label(string.Format(Loc.T("（宽 {0:F3} × 高 {1:F3} m，中心 {2:F3}, {3:F3}）", "(w {0:F3} × h {1:F3} m, centre {2:F3}, {3:F3})"),
                     sec.Width, sec.Height, sec.OffsetZ, sec.OffsetY));
                 GUILayout.EndHorizontal();
 
-                Row(string.Format("  量出来：捕获 Ø{0:F2} → 喉道 Ø{1:F2}（比 {2:F2}）→ 出口 Ø{3:F2}｜轴长 {4:F2} m",
+                Row(string.Format(Loc.T("  量出来：捕获 Ø{0:F2} → 喉道 Ø{1:F2}（比 {2:F2}）→ 出口 Ø{3:F2}｜轴长 {4:F2} m", "  Measured: capture Ø{0:F2} → throat Ø{1:F2} (ratio {2:F2}) → exit Ø{3:F2} | length {4:F2} m"),
                     prof.EquivalentCaptureDiameter,
                     2.0 * Math.Sqrt(Math.Max(prof.ThroatArea, 1e-9) / Math.PI), prof.ThroatRatio,
                     2.0 * Math.Sqrt(Math.Max(prof.ExitArea, 1e-9) / Math.PI), prof.Length));
-                Row(string.Format("  压缩角 {0:F1}°（{1} 级）｜弯曲 {2:F1}°｜湿面积 {3:F2} m²\n{4}",
+                Row(string.Format(Loc.T("  压缩角 {0:F1}°（{1} 级）｜弯曲 {2:F1}°｜湿面积 {3:F2} m²\n{4}", "  Compression {0:F1}° ({1} stages) | bend {2:F1}° | wetted area {3:F2} m²\n{4}"),
                     prof.CompressionDeg, prof.CompressionStages, prof.BendDeg, prof.WettedArea,
-                    prof.HasSpinner ? string.Format("中心体 L{0:F2} m、半锥 {1:F1}°", prof.SpinnerLength, prof.SpinnerHalfAngleDeg)
-                                    : "无中心体"));
+                    prof.HasSpinner ? string.Format(Loc.T("中心体 L{0:F2} m、半锥 {1:F1}°", "centre body L{0:F2} m, half-cone {1:F1}°"), prof.SpinnerLength, prof.SpinnerHalfAngleDeg)
+                                    : Loc.T("无中心体", "no centre body")));
 
                 GUILayout.BeginHorizontal();
-                Slider("中心体长度 m", 0.0, 3.0, ref prof.SpinnerLength, "F2", "（0 = 没有中心体）");
-                Slider("中心体半锥 °", 2.0, 30.0, ref prof.SpinnerHalfAngleDeg, "F1", "（锥面压缩角，进激波模型）");
+                Slider(Loc.T("中心体长度 m", "Centre body length m"), 0.0, 3.0, ref prof.SpinnerLength, "F2", Loc.T("（0 = 没有中心体）", "(0 = no centre body)"));
+                Slider(Loc.T("中心体半锥 °", "Centre body half-cone °"), 2.0, 30.0, ref prof.SpinnerHalfAngleDeg, "F1", Loc.T("（锥面压缩角，进激波模型）", "(the cone ramp angle the shock model uses)"));
                 GUILayout.EndHorizontal();
                 SyncProfile(prof);
             }
 
             // ---- 独立于几何的几项 ----
             GUILayout.Space(6f);
-            Slider("抽气比例", 0.0, 0.15, ref sp.BleedFrac, "F3", "（送给座舱/冷却，直接少这些流量）");
-            Slider("唇口半径 m", 0.0, 0.20, ref sp.LipRadius, "F3", "（0 = 按捕获口径自动；只影响外形与超声速钝唇）");
+            Slider(Loc.T("抽气比例", "Bleed fraction"), 0.0, 0.15, ref sp.BleedFrac, "F3", Loc.T("（送给座舱/冷却，直接少这些流量）", "(bled to cabin or cooling — that much less air through the engine)"));
+            Slider(Loc.T("唇口半径 m", "Lip radius m"), 0.0, 0.20, ref sp.LipRadius, "F3", Loc.T("（0 = 按捕获口径自动；只影响外形与超声速钝唇）", "(0 = automatic from the capture diameter; changes the outline and the blunt supersonic lip only)"));
             // 迎面马赫、迎角、侧滑角不在这里设：
             //  迎面马赫由**喉道/发动机面的面积比**反解（扩压器关系），是几何与求解器的结果；
             //  迎角侧滑由**飞行状态**给出（零件按自己轴线与来流的夹角算），地面上就是 0。
@@ -220,7 +220,7 @@ namespace JetForge.UI
             // 可调几何是**机构**，不是状态：装不装由设计者定，装上了锥体位置由马赫自己走。
             bool vg = sp.VariableGeometry;
             GUILayout.BeginHorizontal();
-            bool vgNew = GUILayout.Toggle(vg, " 可调中心锥（超声速把锥往前推、收窄喉道）", GUILayout.Width(300f));
+            bool vgNew = GUILayout.Toggle(vg, Loc.T(" 可调中心锥（超声速把锥往前推、收窄喉道）", " Variable centre cone (pushes the cone forward and narrows the throat at supersonic speed)"), GUILayout.Width(300f));
             GUILayout.EndHorizontal();
             if (vgNew != vg)
             {
@@ -232,46 +232,46 @@ namespace JetForge.UI
                 double machNow = _target != null && _target.vessel != null
                     ? _target.vessel.mach : 0.0;
                 double f = Intake.ThroatFactor(sp, machNow);
-                Row(string.Format("  当前 M{0:F2}：喉道收到 {1:P0}（M{2:F1} 开始作动、M{3:F1} 走完全行程）",
+                Row(string.Format(Loc.T("  当前 M{0:F2}：喉道收到 {1:P0}（M{2:F1} 开始作动、M{3:F1} 走完全行程）", "  At M{0:F2}: throat narrowed to {1:P0} (starts moving at M{2:F1}, full travel at M{3:F1})"),
                     machNow, f, Intake.VariableGeometryOn, Intake.VariableGeometryFull));
             }
-            Row("  —— 这三项不设，由求解器与飞行状态给 ——");
-            Row("  迎面马赫：按喉道/发动机面面积比反解（见下方读数）");
+            Row(Loc.T("  —— 这三项不设，由求解器与飞行状态给 ——", "  — these three are not set here: the solver and the flight state provide them —"));
+            Row(Loc.T("  迎面马赫：按喉道/发动机面面积比反解（见下方读数）", "  Face Mach: back-solved from the throat / engine-face area ratio (see the readouts below)"));
             IntakeSpec live = _target != null ? _target.ResolvedSpec : sp;
-            Row(string.Format("  迎角 {0:F1}°｜侧滑 {1:F1}°（{2}）",
-                live.AlphaDeg, live.BetaDeg, _target != null && _target.vessel != null ? "飞行状态实时" : "地面 0°"));
+            Row(string.Format(Loc.T("  迎角 {0:F1}°｜侧滑 {1:F1}°（{2}）", "  AoA {0:F1}° | sideslip {1:F1}° ({2})"),
+                live.AlphaDeg, live.BetaDeg, _target != null && _target.vessel != null ? Loc.T("飞行状态实时", "live from the flight state") : Loc.T("地面 0°", "0° on the ground")));
 
             GUILayout.BeginHorizontal();
-            _liveShape = GUILayout.Toggle(_liveShape, " 边调边看（拖动即重建外形）", GUILayout.Width(240f));
+            _liveShape = GUILayout.Toggle(_liveShape, Loc.T(" 边调边看（拖动即重建外形）", " Live shape (rebuilds the part as you drag)"), GUILayout.Width(240f));
             GUILayout.EndHorizontal();
 
             GUILayout.Space(6f);
-            Row("出口（发动机面）");
-            Slider("出口直径 m", 0.0, 3.0, ref _target.exitDiameter, "F2", "（0 = 按自己的喉道）");
+            Row(Loc.T("出口（发动机面）", "Exit (engine face)"));
+            Slider(Loc.T("出口直径 m", "Exit diameter m"), 0.0, 3.0, ref _target.exitDiameter, "F2", Loc.T("（0 = 按自己的喉道）", "(0 = derived from its own throat)"));
 
             // ---- 实时读数：按机库里的设计高度/马赫算 ----
             GUILayout.Space(6f);
-            Row("—— 这件进气道现在是什么样 ——");
+            Row(Loc.T("—— 这件进气道现在是什么样 ——", "— What this intake looks like right now —"));
             IntakeSolution s = IntakeSolver.SolvePart(_edit, FaceDiameterOf(0.0), tech, 0.0, 0.0, 0.0, double.NaN, _editLength);
-            Row(string.Format("  捕获 Ø{0:F2} m（{1:F3} m²）｜喉道 {2:F3} m²｜出口 {3:F3} m²",
+            Row(string.Format(Loc.T("  捕获 Ø{0:F2} m（{1:F3} m²）｜喉道 {2:F3} m²｜出口 {3:F3} m²", "  Capture Ø{0:F2} m ({1:F3} m²) | throat {2:F3} m² | exit {3:F3} m²"),
                 s.CaptureArea > 1e-9 ? Math.Sqrt(4.0 * s.CaptureArea / Math.PI) : 0.0,
                 s.CaptureArea, s.ThroatArea, s.FaceArea));
-            Row(string.Format("  总压恢复 {0:F3}｜面马赫 {1:F2}｜畸变 {2:F3}", s.Tpr, s.FaceMach, s.DistortionIndex));
-            Row(string.Format("  需求 {0:F1} kg/s｜可用 {1:F1} kg/s｜溢流 {2:F1} kg/s",
+            Row(string.Format(Loc.T("  总压恢复 {0:F3}｜面马赫 {1:F2}｜畸变 {2:F3}", "  Recovery {0:F3} | face Mach {1:F2} | distortion {2:F3}"), s.Tpr, s.FaceMach, s.DistortionIndex));
+            Row(string.Format(Loc.T("  需求 {0:F1} kg/s｜可用 {1:F1} kg/s｜溢流 {2:F1} kg/s", "  Demand {0:F1} kg/s | available {1:F1} kg/s | spillage {2:F1} kg/s"),
                 s.RequiredMassFlow, s.AvailableMassFlow, s.SpillageMassFlow));
             // 这三个数以前算完就扔掉：喉道余量（负 = 喉道跟不上需求）、
             // 喉道/出口面积比（面马赫是被它卡住的）、进气道阻力（溢流按动量估的）。
             // 玩家看到"推力掉了"，答案多半在这三行里。
-            Row(string.Format("  喉道余量 {0:P1}（{1}）｜喉道/出口 {2:F2}｜溢流阻力 {3:F0} N",
-                s.ThroatMargin, s.ThroatChoked ? "壅塞" : "不壅塞",
+            Row(string.Format(Loc.T("  喉道余量 {0:P1}（{1}）｜喉道/出口 {2:F2}｜溢流阻力 {3:F0} N", "  Throat margin {0:P1} ({1}) | throat/exit {2:F2} | spillage drag {3:F0} N"),
+                s.ThroatMargin, s.ThroatChoked ? Loc.T("壅塞", "choked") : Loc.T("不壅塞", "not choked"),
                 s.AreaRatioThroatFace, s.InletDrag));
-            Row("  状态：" + StateText(s));
+            Row(Loc.T("  状态：", "  State: ") + StateText(s));
             for (int i = 0; i < s.Warnings.Count; i++) Row("  · " + s.Warnings[i]);
 
             // ---- 全包线 ----
             GUILayout.Space(6f);
-            Row("—— 海平面全包线（静态）——");
-            Row("  马赫   总压恢复   可用流量   面马赫   状态");
+            Row(Loc.T("—— 海平面全包线（静态）——", "— Sea-level envelope (static) —"));
+            Row(Loc.T("  马赫   总压恢复   可用流量   面马赫   状态", "  Mach   Recovery   Available   Face Mach   State"));
             for (int i = 0; i < ProbeMachs.Length; i++)
             {
                 double m = ProbeMachs[i];
@@ -282,7 +282,7 @@ namespace JetForge.UI
 
             // ---- 与发动机的联系 ----
             GUILayout.Space(6f);
-            Row("—— 装在机上之后 ——");
+            Row(Loc.T("—— 装在机上之后 ——", "— Once it is on the craft —"));
             int fed = IntakeLink.EnginesFedBy(_target.part);
             if (HighLogic.LoadedSceneIsFlight && _target.vessel != null)
             {
@@ -292,12 +292,12 @@ namespace JetForge.UI
                 IntakeSolution cur = IntakeSolver.SolvePart(_edit, FaceDiameterOf(0.0), tech,
                                                             (double)_target.vessel.altitude, mach,
                                                             0.0, double.NaN, _editLength);
-                Row(string.Format("  当前 {0:F0} m / M{1:F2}：恢复 {2:F3}｜可用 {3:F1} kg/s\n{4}",
+                Row(string.Format(Loc.T("  当前 {0:F0} m / M{1:F2}：恢复 {2:F3}｜可用 {3:F1} kg/s\n{4}", "  Now {0:F0} m / M{1:F2}: recovery {2:F3} | available {3:F1} kg/s\n{4}"),
                     _target.vessel.altitude, mach, cur.Tpr, cur.AvailableMassFlow, StateText(cur)));
             }
             Row(fed > 0
-                ? string.Format("  正在给 {0} 台发动机供气（{1:F0} m 以内算接上）", fed, IntakeLink.MaxDistance)
-                : string.Format("  附近没有发动机：它现在只是一根管子（{0:F0} m 以内才算接上）", IntakeLink.MaxDistance));
+                ? string.Format(Loc.T("  正在给 {0} 台发动机供气（{1:F0} m 以内算接上）", "  Feeding {0} engine(s) ({1:F0} m or closer counts as connected)"), fed, IntakeLink.MaxDistance)
+                : string.Format(Loc.T("  附近没有发动机：它现在只是一根管子（{0:F0} m 以内才算接上）", "  No engine nearby: right now it is just a duct ({0:F0} m or closer counts as connected)"), IntakeLink.MaxDistance));
 
             SyncLiveShape();
 
@@ -305,22 +305,22 @@ namespace JetForge.UI
 
             // ---- 底部按钮 ----
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(_liveShape ? "应用（外形已同步）" : "应用", GUILayout.Width(_liveShape ? 180f : 100f)))
+            if (GUILayout.Button(_liveShape ? Loc.T("应用（外形已同步）", "Apply (shape already synced)") : Loc.T("应用", "Apply"), GUILayout.Width(_liveShape ? 180f : 100f)))
             {
                 ApplyToTarget();
-                _status = "已应用到这件进气道";
+                _status = Loc.T("已应用到这件进气道", "Applied to this intake");
             }
-            if (GUILayout.Button("还原", GUILayout.Width(80f)))
+            if (GUILayout.Button(Loc.T("还原", "Revert"), GUILayout.Width(80f)))
             {
                 _edit = _target.Spec != null ? _target.Spec.Clone() : new IntakeSpec();
-                _status = "已还原";
+                _status = Loc.T("已还原", "Reverted");
             }
-            if (GUILayout.Button("同款一起改", GUILayout.Width(110f)))
+            if (GUILayout.Button(Loc.T("同款一起改", "Change the whole model"), GUILayout.Width(110f)))
             {
                 ApplyToSameModel();
-                _status = "同款进气道已一起改";
+                _status = Loc.T("同款进气道已一起改", "Every intake of this model was changed too");
             }
-            if (GUILayout.Button("关闭", GUILayout.Width(70f))) _visible = false;
+            if (GUILayout.Button(Loc.T("关闭", "Close"), GUILayout.Width(70f))) _visible = false;
             GUILayout.Label(_status, GUILayout.ExpandWidth(true));
             GUILayout.EndHorizontal();
 
@@ -376,7 +376,7 @@ namespace JetForge.UI
             {
                 // 型线在中间状态下可能短暂非法（比如刚加了一段、位置还没调），
                 // 这时候不要把垃圾写进草稿的性能参数，等它合法再说。
-                _status = "型线还不能用：" + why;
+                _status = Loc.T("型线还不能用：", "Profile not usable yet: ") + why;
                 return;
             }
             _edit.Shape = prof;
@@ -456,21 +456,21 @@ namespace JetForge.UI
 
         private static string StateText(IntakeSolution s)
         {
-            if (s == null || !s.Valid) return "解不出来";
-            if (s.Unstarted) return "不起动";
-            if (s.ThroatChoked) return "喉道壅塞";
-            if (s.Spilling) return "有溢流";
-            return "正常";
+            if (s == null || !s.Valid) return Loc.T("解不出来", "no solution");
+            if (s.Unstarted) return Loc.T("不起动", "unstarted");
+            if (s.ThroatChoked) return Loc.T("喉道壅塞", "throat choked");
+            if (s.Spilling) return Loc.T("有溢流", "spilling");
+            return Loc.T("正常", "normal");
         }
 
         private static string HintOf(IntakeKind k)
         {
             switch (k)
             {
-                case IntakeKind.Pitot: return "皮托：亚声速最省事，超声速靠正激波，M1.6 以上明显吃亏。";
-                case IntakeKind.Ramp: return "斜板：二维外压缩，M1.2 以上开始回血，迎角敏感。";
-                case IntakeKind.Cone: return "锥体：轴对称外压缩，外形干净，激波损失略大于斜板。";
-                default: return "轴对称：什么都不靠，恢复系数按年代给，最容易配平。";
+                case IntakeKind.Pitot: return Loc.T("皮托：亚声速最省事，超声速靠正激波，M1.6 以上明显吃亏。", "Pitot: the simplest at subsonic speed, only a normal shock at supersonic, and clearly worse above M1.6.");
+                case IntakeKind.Ramp: return Loc.T("斜板：二维外压缩，M1.2 以上开始回血，迎角敏感。", "Ramp: two-dimensional external compression, pays off above M1.2, sensitive to angle of attack.");
+                case IntakeKind.Cone: return Loc.T("锥体：轴对称外压缩，外形干净，激波损失略大于斜板。", "Cone: axisymmetric external compression, clean outline, slightly more shock loss than a ramp.");
+                default: return Loc.T("轴对称：什么都不靠，恢复系数按年代给，最容易配平。", "Axial: nothing clever, recovery comes from the era, easiest to balance.");
             }
         }
 

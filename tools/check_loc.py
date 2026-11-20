@@ -73,6 +73,10 @@ def count_file(path):
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         text = f.read()
     body = strip_comments(text)
+    # 已经翻过的句子长这样：Loc.T("中文", "English")——中文那一半是**原文**，
+    # 不是"还没翻"。所以先把成对的 Loc.T 整段挖掉，剩下还带汉字的字面量才算没翻。
+    # 挖不干净的（比如英文那一半是空串）会留下来，正好该留下来。
+    body = re.sub(r'Loc\.T\(\s*"(?:[^"\\]|\\.)*"\s*,\s*"(?:[^"\\]|\\.)*"\s*\)', "", body)
     n = 0
     for m in re.finditer(r'"((?:[^"\\]|\\.)*)"', body):
         if HAN.search(m.group(1)):

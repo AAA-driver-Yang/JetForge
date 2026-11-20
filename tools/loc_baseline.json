@@ -75,10 +75,9 @@
   "KSP/Source/UI/JetForgeCutaway.cs": 6,
   "KSP/Source/UI/JetForgeDesignerWindow.cs": 385,
   "KSP/Source/UI/JetForgeHeatmapWindow.cs": 24,
-  "KSP/Source/UI/JetForgeIntakeWindow.cs": 75,
   "KSP/Source/UI/JetForgeProfileWindow.cs": 23,
   "KSP/Source/UI/JetForgeSectionWindow.cs": 59,
   "KSP/Source/UI/JetForgeWizardWindow.cs": 40
  },
- "total": 2012
+ "total": 1937
 }
