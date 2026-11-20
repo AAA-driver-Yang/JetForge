@@ -777,7 +777,7 @@ namespace JetForge.FX
         public static string DescribePlan(float x, float ab)
         {
             var sb = new StringBuilder();
-            sb.AppendFormat("分层表 x={0:F2} 加力={1:F2}：", x, ab);
+            sb.AppendFormat("分层表（油门输入 {0:F2}、加力 {1:F2}）——每项是「音量@音高」，音量 0~1、音高 1.0 为原调：", x, ab);
             for (int i = 0; i < Specs.Length; i++)
             {
                 float v, p;

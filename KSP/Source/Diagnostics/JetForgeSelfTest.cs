@@ -888,9 +888,11 @@ namespace JetForge.Diagnostics
                     DesignConstants ck = OffDesign.DeriveDesignConstants(dkDry);
                     OffDesignResult ab = OffDesign.Solve(dk, 0.0, 0.0, 1.0, 0.0, ck, 40, -1.0, 0.03);
                     OffDesignResult dr = OffDesign.Solve(dkDry, 0.0, 0.0, 1.0, 0.0, ck);
-                    Log(string.Format("喷管 {0,-20} 面积比 {1:F2} 出口Ma {2:F2} 干态 {3:F2} kN 加力 {4:F2} kN SFC {5:F4} 憋住={6} 限流={7} 分离={8}",
+                    Log(string.Format("喷管 {0,-20} 出口/喉道面积比 {1:F2}，出口马赫 {2:F2}：干态 {3:F2} kN，加力 {4:F2} kN，加力耗油率 {5:F4} kg/(N·h)；{6}，{7}，{8}",
                         k, ck.NozzleAreaRatio, ab.NozzleMachE, dr.NetThrust / 1000.0, ab.NetThrust / 1000.0, ab.Sfc,
-                        ab.NozzleBackPressure, ab.NozzleCapped, ab.NozzleSeparated));
+                        ab.NozzleBackPressure ? "喷口前憋着背压" : "喷口不憋",
+                        ab.NozzleCapped ? "出口被压住（流量受限）" : "出口不压",
+                        ab.NozzleSeparated ? "气流在喷管里就分离了" : "气流贴壁不分离"));
                 }
             }
             catch (Exception e) { Log("喷管对照异常: " + e); }
