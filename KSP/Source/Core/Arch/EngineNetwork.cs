@@ -341,19 +341,19 @@ namespace JetForge.Core
                             catch (Exception) { }
                         }
 
-                        // ── 中间级放气：抽走的那股不进核心 ────────────────────────
+                        // ── 中间级放气：已经由压气机自己在级间扣掉了 ──────────────
                         // 位置很关键：特性图那一步用的是**放气前**的流量——前排级看到的就是
-                        // 进气道送进来的全部空气，φ 因此变大、工作点离喘振线更远。放气之后
-                        // 减掉的才是核心流量，燃烧室、涡轮、喷管都按这个数算。
+                        // 进气道送进来的全部空气，φ 因此变大、工作点离喘振线更远。
+                        // 抽气发生在级间（`CompressorComponent` 的第 bleedStage 级之后），
+                        // 所以后面几级的压缩功是按剩下的流量算的，这里**不能再扣一次质量**：
+                        // 以前两头都扣，等于把那份空气的压缩功算了又白拿走一份流量。
                         if (!low)
                         {
-                            double bleed = CompressorComponent.BleedOf(spec, fracUse);
-                            if (bleed > 1e-9 && cur != null)
+                            double bf = r.Get("bleed_frac");
+                            if (bf > 1e-9)
                             {
-                                double dumped = cur.MassFlow * bleed;
-                                res.HpcBleedFraction = bleed;
-                                res.HpcBleedFlow = dumped;
-                                cur = cur.WithFlow(cur.MassFlow - dumped, cur.Role);
+                                res.HpcBleedFraction = bf;
+                                res.HpcBleedFlow = r.Get("bleed_flow");
                             }
                         }
                         break;

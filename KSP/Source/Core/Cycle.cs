@@ -11,6 +11,9 @@ namespace JetForge.Core
         public double TIn;
         public double TOut;
         public double PIn;
+        /// <summary>这一级的流量（kg/s）。中间级放气之后，后面几级看到的比进口少——
+        /// 功 ∝ 流量，所以放气的位置决定了省下多少功，不能等压气机算完再从总量里扣。</summary>
+        public double MassFlow;
     }
 
     /// <summary>设计点结果。字段与 Python 原型 CycleResult 一一对应。</summary>

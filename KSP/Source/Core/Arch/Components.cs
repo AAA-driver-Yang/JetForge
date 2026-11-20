@@ -182,8 +182,10 @@ namespace JetForge.Core
             ComponentResult r = new ComponentResult();
             double pt = inlet.TotalPressure, tt = inlet.TotalTemperature;
             double tIn = tt;
+            double mdot = inlet.MassFlow;
             double etaPol = (_lowPressure ? tech.LpcEtaPol : tech.HpcEtaPol)
                             + CompressorPhysics.EtaDelta(_spec.Kind);
+            double bleed = 0.0;
 
             if (_spec.Stages > 0)
             {
@@ -203,9 +205,16 @@ namespace JetForge.Core
 
                 // 中间级放气带来的那点代价（级间腔抽气扰流）。
                 // 大头不在压气机自己身上，而在下游：核心只剩 (1 − b) 的流量。
-                double bleed = BleedOf(_spec, frac);
+                bleed = BleedOf(_spec, frac);
                 if (bleed > 0.0) etaPol *= 1.0 - 0.01 * bleed;
             }
+
+            // 从第几级后面抽：真机多在四五级之后（前几级要尽力吞气，后几级才需要放）。
+            // 级数少的时候至少留一级在后面，否则等于在进口抽气。
+            // 只给高压压气机抽：低压级抽气的孔在真机上也存在，但这五台预设是拿
+            // "只从高压抽" 标定出来的，一改整批推力就要重标（这里不是物理问题，是校准问题）。
+            int bleedStage = bleed > 0.0 && !_lowPressure && _spec.Stages >= 2 ? _spec.Stages / 2 : 0;
+            double wSum = 0.0;
 
             for (int i = 0; i < _spec.Stages; i++)
             {
@@ -215,18 +224,33 @@ namespace JetForge.Core
                 double piS = Cycle.StagePi(u, tt, etaPol, psi);
                 double tPrev = tt;
                 tt = tPrev + Cycle.StageDTComp(u, tPrev, psi);
+                // 功 = ∫ mdot·Cp(T)·dT。按级取进口/出口温度的中点比热（中点法），
+                // 而不是拿压气机出口那一级的高温比热去乘总温升——后者等于把每一级
+                // 的功都按最热的那一级算，整台机虚高百分之几。
+                wSum += mdot * 0.5 * (Gas.Cp(tPrev) + Gas.Cp(tt)) * (tt - tPrev) / tech.MechEfficiency;
                 r.Stages.Add(new StageRow
                 {
-                    Part = _name, Index = i + 1, Pi = piS, TIn = tPrev, TOut = tt, PIn = pt
+                    Part = _name, Index = i + 1, Pi = piS, TIn = tPrev, TOut = tt, PIn = pt, MassFlow = mdot
                 });
                 pt *= piS;
+                // 抽气在**这一级之后**发生：这一级的功用的是抽气前的流量，
+                // 后面每一级都少这一份。以前是先按全流量压完再扣质量，
+                // 于是被抽走的那份空气也被算了一份压缩功。
+                if (bleedStage > 0 && i + 1 == bleedStage)
+                {
+                    double dumped = mdot * bleed;
+                    mdot -= dumped;
+                    r.Put("bleed_flow", dumped);
+                    r.Put("bleed_stage", bleedStage);
+                    r.Put("bleed_frac", bleed);
+                }
             }
 
-            GasState o = GasState.FromTotal(_outStation, pt, tt, inlet.MassFlow, inlet.Role);
+            GasState o = GasState.FromTotal(_outStation, pt, tt, mdot, inlet.Role);
             r.Outlets.Add(o);
             r.PressureRatio = inlet.TotalPressure > 1e-9 ? pt / inlet.TotalPressure : 1.0;
             r.TemperatureRise = tt - tIn;
-            r.PowerRequired = inlet.MassFlow * Gas.Cp(tt) * (tt - tIn) / tech.MechEfficiency;
+            r.PowerRequired = wSum;
             r.Put("opr", r.PressureRatio);
             r.Put("work", r.PowerRequired);
             return r;
