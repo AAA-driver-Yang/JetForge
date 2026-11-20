@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -407,6 +407,10 @@ namespace JetForge.Core
             v.Set("hpc_choke", r.HpcChokeMargin); v.Set("lpc_choke", r.LpcChokeMargin);
             v.Set("hpc_choked", r.HpcChoked ? 1.0 : 0.0);
             v.Set("lpc_choked", r.LpcChoked ? 1.0 : 0.0);
+            v.Set("hpc_stage_sm", r.HpcStageSurgeMargin);
+            v.Set("hpc_stage_idx", r.HpcStageSurgeStage);
+            v.Set("lpc_stage_sm", r.LpcStageSurgeMargin);
+            v.Set("lpc_stage_idx", r.LpcStageSurgeStage);
             return v;
         }
 
@@ -787,6 +791,43 @@ namespace JetForge.Core
             return true;
         }
 
+        /// <summary>
+        /// 逐级喘振余量：整机余量是平均数，真机先喘的是前级。
+        /// 口径只按流量系数，与整机口径不同，所以只在"最差那一级"低于门槛时说话，
+        /// 不拿它去替代整机裕度。
+        /// </summary>
+        public static List<Finding> CheckStageMargin(ResultView v)
+        {
+            List<Finding> o = new List<Finding>();
+            bool any = false;
+            any |= StageOne(o, v, "hpc", Loc.T("高压压气机", "high-pressure compressor"));
+            any |= StageOne(o, v, "lpc", Loc.T("低压压气机", "low-pressure compressor"));
+            if (!any) return o;
+            return o;
+        }
+
+        private static bool StageOne(List<Finding> o, ResultView v, string pre, string name)
+        {
+            if (!v.Num.ContainsKey(pre + "_stage_sm")) return false;
+            double sm = v.Get(pre + "_stage_sm");
+            int idx = (int)Math.Round(v.Get(pre + "_stage_idx"));
+            if (Math.Abs(sm + 1.0) < 1e-9 || idx <= 0) return false;
+            double whole = v.Num.ContainsKey(pre + "_surge") ? v.Get(pre + "_surge") : -1.0;
+            if (sm < 0.0)
+                o.Add(new Finding("comp.stage." + pre, Level.Warn,
+                    string.Format(Loc.T("{0}第 {1} 级已经越过单级喘振边界（{2:F1}%）：整机还报 {3:F0}%，但前级先喘，这时候该动可调静子或级间放气", "{0} stage {1} is past its own surge boundary ({2:F1}%): the whole compressor still reads {3:F0}%, but front stages stall first, which is what variable stators and interstage bleed are for"),
+                        name, idx, sm, whole), sm, 0.0, "%", name));
+            else if (sm < 3.0)
+                o.Add(new Finding("comp.stage." + pre, Level.Warn,
+                    string.Format(Loc.T("{0}第 {1} 级只剩 {2:F1}% 单级喘振余量（整机 {3:F0}%）：级间负荷不均，前级在前、后级偏堵塞", "{0} stage {1} has only {2:F1}% margin of its own (whole compressor {3:F0}%): the load is uneven, front stages lead and rear stages run near choke"),
+                        name, idx, sm, whole), sm, 3.0, "%", name));
+            else
+                o.Add(new Finding("comp.stage." + pre, Level.Ok,
+                    string.Format(Loc.T("{0}最差的一级是第 {1} 级，单级余量 {2:F0}%", "{0} worst stage is stage {1} at {2:F0}% margin"),
+                        name, idx, sm), sm, 3.0, "%", name));
+            return true;
+        }
+
         /// <summary>风车：停车状态下只报整流阻力量级。</summary>
         public static List<Finding> CheckWindmill(ResultView v)
         {
@@ -1082,6 +1123,7 @@ namespace JetForge.Core
             rep.AddRange(CheckFlowPath(design, v, tech));
             rep.AddRange(CheckStageLoad(v));
             rep.AddRange(CheckChoke(v));
+            rep.AddRange(CheckStageMargin(v));
 
             double thrust = v.Get("thrust");
             if (thrust <= 0.0)

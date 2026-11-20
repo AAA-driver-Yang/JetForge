@@ -450,6 +450,57 @@ namespace JetForge.Core
             return cm < -1e-6;
         }
 
+        /// <summary>
+        /// 逐级喘振余量（近似，口径只按流量系数，不含压比）。
+        ///
+        /// 为什么需要它：整机余量 33% 说的是"这台压气机整体离喘振多远"，
+        /// 但真机喘振不是整体一起喘——**前级先喘**。同样的总流量系数下，
+        /// 前几级处在低流量系数（进气密度大、单级做功不够），后几级反过来偏高（近堵塞）。
+        /// 这就是为什么真机要装可调静子与级间放气：它们都是在把这条"级间负荷斜面"掰平。
+        ///
+        /// 模型：整机流量系数 phi 按级线性摊开，前级 −spread、后级 +spread，
+        /// 均值保持 phi（所以整机口径不受影响）；spread 随转速下降增大，
+        /// 可调静子把它压掉约 2/3。单级的喘振边界在低转速时会往下放宽
+        /// （激波损失随相对马赫下降，这条线不是常数）——这条放宽写在这里，
+        /// 否则 50% 转速会算出"前级早就喘了"，那是本模型常数 phi 喘振线的假象。
+        /// </summary>
+        public double[] StageSurgeMargins(MapPoint op, int stages, bool vigv)
+        {
+            if (stages <= 0 || op.Wc <= 0.0 || DesignWc <= 0.0) return new double[0];
+            double phi = op.Wc / Math.Max(DesignWc * Math.Max(op.Nc, 1e-3), 1e-9);
+            double spread = 0.30 * Math.Max(0.0, 1.0 - op.Nc);
+            if (spread > 0.30) spread = 0.30;
+            if (vigv) spread *= 0.35;
+            // 低转速时单级喘振边界放宽：50% 转速放宽 0.05，设计转速不放宽。
+            double stall = PhiStall - 0.10 * Math.Max(0.0, 1.0 - op.Nc);
+            double[] m = new double[stages];
+            for (int i = 0; i < stages; i++)
+            {
+                double u = stages == 1 ? 0.0 : 2.0 * i / (stages - 1) - 1.0;   // 前级 −1，后级 +1
+                double phiI = phi + spread * u;
+                m[i] = phiI > 1e-6 ? (phiI / stall - 1.0) * 100.0 : -100.0;
+            }
+            return m;
+        }
+
+        /// <summary>逐级堵塞余量（与逐级喘振同一套级间负荷摊分，方向相反）。</summary>
+        public double[] StageChokeMargins(MapPoint op, int stages, bool vigv)
+        {
+            if (stages <= 0 || op.Wc <= 0.0 || DesignWc <= 0.0) return new double[0];
+            double phi = op.Wc / Math.Max(DesignWc * Math.Max(op.Nc, 1e-3), 1e-9);
+            double spread = 0.30 * Math.Max(0.0, 1.0 - op.Nc);
+            if (spread > 0.30) spread = 0.30;
+            if (vigv) spread *= 0.35;
+            double[] m = new double[stages];
+            for (int i = 0; i < stages; i++)
+            {
+                double u = stages == 1 ? 0.0 : 2.0 * i / (stages - 1) - 1.0;
+                double phiI = phi + spread * u;
+                m[i] = phiI > 1e-6 ? (PhiChoke / phiI - 1.0) * 100.0 : 999.0;
+            }
+            return m;
+        }
+
         /// <summary>这张图是不是自洽（设计点能原样取回、边界单调）。给回归与自检用。</summary>
         public bool SelfCheck(out string why)
         {

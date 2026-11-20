@@ -388,6 +388,29 @@ namespace JetForge.Core
                                     // 那样算出来的压比不是这台机器能给的，是这条线撑不住了。
                                     double cm = chart.ChokeMargin(op);
                                     if (low) res.LpcChokeMargin = cm; else res.HpcChokeMargin = cm;
+
+                                    // 逐级：整机余量说的是"这台压气机离喘振多远"，
+                                    // 但真机先喘的是前级。级间负荷斜面（前级 φ 低、后级 φ 高）
+                                    // 随转速下降变陡，可调静子把它压掉约 2/3（§212）。
+                                    double[] stageSm = chart.StageSurgeMargins(op, spec.Stages, spec.Vigv);
+                                    if (stageSm.Length > 0)
+                                    {
+                                        int worst = 0;
+                                        for (int si = 1; si < stageSm.Length; si++)
+                                            if (stageSm[si] < stageSm[worst]) worst = si;
+                                        if (low) { res.LpcStageSurgeMargin = stageSm[worst]; res.LpcStageSurgeStage = worst + 1; }
+                                        else { res.HpcStageSurgeMargin = stageSm[worst]; res.HpcStageSurgeStage = worst + 1; }
+
+                                        // 会进判据栏（Criteria 把 sol.Warnings 逐条转成 solver.warn 结论），
+                                        // 所以这句话必须双语；纯日志才留中文。
+                                        if (stageSm[worst] < 3.0 && !sol.Warnings.Exists(delegate (string w) { return w.StartsWith(Loc.T("级间负荷不均", "Uneven stage loading")); }))
+                                            sol.Warn(string.Format(
+                                                Loc.T("级间负荷不均：{0}第 {1} 级只剩 {2:F1}% 喘振余量（整机 {3:F0}%）。前级在前、后级偏堵塞，这是可调静子与级间放气要解决的问题",
+                                                    "Uneven stage loading: {0} stage {1} has only {2:F1}% surge margin of its own (whole compressor {3:F0}%). Front stages lead and rear stages run near choke, which is what variable stators and interstage bleed are for"),
+                                                low ? Loc.T("低压压气机", "low-pressure compressor") : Loc.T("高压压气机", "high-pressure compressor"),
+                                                worst + 1, stageSm[worst],
+                                                low ? res.LpcSurgeMargin : res.HpcSurgeMargin));
+                                    }
                                     if (chart.Choked(op))
                                     {
                                         if (low) res.LpcChoked = true; else res.HpcChoked = true;

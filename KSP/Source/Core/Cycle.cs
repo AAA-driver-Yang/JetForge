@@ -90,6 +90,20 @@ namespace JetForge.Core
         public bool LpcChoked;
 
         /// <summary>
+        /// 逐级喘振余量里最差的那一级（%）：整机 33% 不代表每一级都还有 33%，
+        /// 真机先喘的总是前级。口径只按流量系数（不含压比），因此不能与
+        /// `HpcSurgeMargin` 直接比大小，只能用来找"哪一级最危险"。
+        /// -1 = 读数不可用（没有图、或者级数为 0）。
+        /// </summary>
+        public double HpcStageSurgeMargin = -1.0;
+        /// <summary>上面那一级是第几级（1 起，0 = 不可用）。</summary>
+        public int HpcStageSurgeStage;
+        /// <summary>低压压气机逐级喘振余量里最差的那一级，口径同 <see cref="HpcStageSurgeMargin"/>。</summary>
+        public double LpcStageSurgeMargin = -1.0;
+        /// <summary>低压压气机最差的那一级（1 起，0 = 不可用）。</summary>
+        public int LpcStageSurgeStage;
+
+        /// <summary>
         /// 图在这个工作点上说的压比（`CompressorChart.Query`）。与实测压比一起看才有意义：
         /// 两个数差得远，说明这台机器此刻的状态不在这张图上，别把裕度当真（§175）。
         /// 0 = 没有图。

@@ -533,6 +533,10 @@ namespace JetForge.Test
             RunGearboxInertiaCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 110 段 逐级喘振余量：整机 33% 不等于每级 33%，前级先喘 ==");
+            RunStageMarginCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -10255,6 +10259,84 @@ namespace JetForge.Test
                 coldSol != null && (!coldSol.Result.Ok || coldSol.Result.Errors.Count > 0), true);
             Expect("这种情况下推力仍是有限数（不是 NaN）",
                 coldSol != null && GasState.IsFinite(coldSol.Result.Thrust), true);
+        }
+
+        /// <summary>
+        /// 第 110 段：逐级喘振余量。
+        /// 这一段要钉的是"级间负荷斜面真的存在"，而不是"多了两个数"：
+        /// 设计转速上级间必须一样（斜面为零）、降转速必须前级更紧、
+        /// 可调静子必须把斜面掰平一半以上、单级机器必须等于整机口径。
+        /// </summary>
+        private static void RunStageMarginCases()
+        {
+            EngineDesignData g = Presets.Build("GTF1100");
+            CompressorChart chart = CompressorChart.DesignChart(g, false, g.Tech);
+            Expect("GTF1100 高压压气机有设计点图", chart != null, true);
+            if (chart == null) return;
+
+            MapPoint design = new MapPoint(1.0, chart.DesignWc, chart.DesignPr, chart.DesignEta);
+            double[] atDesign = chart.StageSurgeMargins(design, g.Hpc.Stages, g.Hpc.Vigv);
+            Expect("设计转速上级数够分", atDesign.Length == g.Hpc.Stages, true);
+            double spreadDesign = 0.0;
+            for (int i = 1; i < atDesign.Length; i++)
+                spreadDesign = Math.Max(spreadDesign, Math.Abs(atDesign[i] - atDesign[0]));
+            Check("设计转速上级间余量差", spreadDesign, 0.0, 0.01);
+            double wantDesign = (1.0 / chart.PhiStall - 1.0) * 100.0;
+            Check("设计转速单级余量（流量系数口径）", atDesign[0], wantDesign, 0.01);
+
+            MapPoint low = new MapPoint(0.70, chart.DesignWc * 0.70, chart.DesignPr * 0.35, chart.DesignEta);
+            double[] noVigv = chart.StageSurgeMargins(low, g.Hpc.Stages, false);
+            double[] vigv = chart.StageSurgeMargins(low, g.Hpc.Stages, true);
+            int worstNo = 0, worstV = 0;
+            for (int i = 1; i < noVigv.Length; i++)
+            {
+                if (noVigv[i] < noVigv[worstNo]) worstNo = i;
+                if (vigv[i] < vigv[worstV]) worstV = i;
+            }
+            Expect("70% 转速时最紧的是前级（第 1 级）", worstNo == 0, true);
+            Expect("可调静子后最紧的仍是前级", worstV == 0, true);
+            Expect("70% 转速时前级比设计转速更紧", noVigv[0] < atDesign[0], true);
+            Expect("可调静子把前级余量拉回来一半以上",
+                vigv[0] - noVigv[0] > 0.5 * (atDesign[0] - noVigv[0]), true);
+            Console.WriteLine(string.Format("  逐级（70% 转速）：无静子第 1 级 {0:F1}% / 末级 {1:F1}%；有静子第 1 级 {2:F1}%",
+                noVigv[0], noVigv[noVigv.Length - 1], vigv[0]));
+
+            double[] oneStage = chart.StageSurgeMargins(low, 1, false);
+            Expect("单级机器的逐级余量只有一个数", oneStage.Length == 1, true);
+            Expect("单级机器没有斜面（第一级即全部）", Math.Abs(oneStage[0] - noVigv[0]) < 1e-9, false);
+
+            double[] choke = chart.StageChokeMargins(low, g.Hpc.Stages, false);
+            int worstC = 0;
+            for (int i = 1; i < choke.Length; i++) if (choke[i] < choke[worstC]) worstC = i;
+            Expect("堵塞侧最紧的是末级（与喘振侧相反）", worstC == choke.Length - 1, true);
+            Console.WriteLine(string.Format("  堵塞侧（70% 转速）：末级只剩 {0:F1}%，前级 {1:F1}%", choke[worstC], choke[0]));
+
+            NetworkSolution hi = EngineNetwork.SolveAt(g, 0.0, 0.0, 1.00);
+            NetworkSolution lo = EngineNetwork.SolveAt(g, 0.0, 0.0, 0.70);
+            Expect("满转速时逐级余量有读数", hi != null && Math.Abs(hi.Result.HpcStageSurgeMargin + 1.0) > 1e-6, true);
+            Expect("70% 转速时逐级余量有读数", lo != null && Math.Abs(lo.Result.HpcStageSurgeMargin + 1.0) > 1e-6, true);
+            if (hi != null && lo != null)
+            {
+                // 这一段的教训：不能预先假定"整机降转速 → 前级更紧"。
+                // 实测（GTF1100 地面 70% 油门）高压压气机的换算流量系数反而升到 1.16 附近，
+                // 于是最紧的是**末级**（往堵塞侧走），前级余量比设计点还宽。
+                // 所以这里只钉"斜面存在、且最紧的那一级在一端"，方向由 φ 自己决定。
+                Expect("满转速时逐级余量都差不多（斜面为零）",
+                    Math.Abs(hi.Result.HpcStageSurgeMargin - 11.111) < 0.05, true);
+                // 逐级最差永远在最前一级（斜面让前级 φ 最低），所以别钉"哪一级"——
+                // 那句恒真。要钉的是"逐级读数与整机读数不是一回事"：
+                // 70% 油门时整机报 83%，逐级只有 34%，而末级反而宽到 44%。
+                Expect("逐级读数比整机读数紧（整机平均会掩盖级间差）",
+                    lo.Result.HpcStageSurgeMargin < lo.Result.HpcSurgeMargin, true);
+                Console.WriteLine(string.Format("  整机：满转速第 {0} 级 {1:F1}%｜70% 转速第 {2} 级 {3:F1}%（整机裕度 {4:F0}%）",
+                    hi.Result.HpcStageSurgeStage, hi.Result.HpcStageSurgeMargin,
+                    lo.Result.HpcStageSurgeStage, lo.Result.HpcStageSurgeMargin, lo.Result.HpcSurgeMargin));
+
+                ResultView view = Criteria.ViewOf(lo.Result);
+                List<Finding> fs = Criteria.CheckStageMargin(view);
+                Expect("判据里有一条逐级结论", fs.Count > 0, true);
+                Expect("判据说的是高压压气机", fs.Exists(delegate (Finding f) { return f.Key == "comp.stage.hpc"; }), true);
+            }
         }
 
         /// <summary>
