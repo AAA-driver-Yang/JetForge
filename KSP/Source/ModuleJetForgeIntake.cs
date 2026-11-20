@@ -320,7 +320,7 @@ namespace JetForge.KSP
 
         // ---------- 面板 ----------
 
-        [KSPEvent(guiName = "进气道设计器", guiActiveEditor = true, guiActive = false,
+        [KSPEvent(guiName = "#autoLOC_JF_e_intake_designer", guiActiveEditor = true, guiActive = false,
                   guiActiveUnfocused = true, unfocusedRange = 8f)]
         public void OpenDesigner()
         {

@@ -1302,66 +1302,66 @@ namespace JetForge
             Dims m = Measure(d);
             List<Piece> list = new List<Piece>();
 
-            list.Add(Single("短舱", NacelleProfile(m), SubCold, false, flip));
+            list.Add(Single(Loc.T("短舱", "nacelle"), NacelleProfile(m), SubCold, false, flip));
             // 风扇盘撤了：它从轮毂一直盖到叶尖，正对进气口就是一块实心圆盘。
-            if (m.HasFan) list.Add(Single("整流罩", SpinnerProfile(m, d), SubCold, false, flip));
+            if (m.HasFan) list.Add(Single(Loc.T("整流罩", "cowling"), SpinnerProfile(m, d), SubCold, false, flip));
             {
                 Profile coreF, coreR;
                 SplitProfile(CoreProfile(m, d), CoreSplitY(m), out coreF, out coreR);
-                list.Add(Single("核心机", coreF, SubCold, false, flip));
-                if (coreR != null) list.Add(Single("核心机后段", coreR, SubHot, false, flip));
-                list.Add(Single("机匣对接箍", CasingJointProfile(m, d), SubCasing, false, flip));
+                list.Add(Single(Loc.T("核心机", "core"), coreF, SubCold, false, flip));
+                if (coreR != null) list.Add(Single(Loc.T("核心机后段", "core aft section"), coreR, SubHot, false, flip));
+                list.Add(Single(Loc.T("机匣对接箍", "casing joint ring"), CasingJointProfile(m, d), SubCasing, false, flip));
             }
-            list.Add(Single("机匣箍", NacelleBandProfile(m), SubCasing, false, flip));
-            list.Add(Single("进气唇口", IntakeLipProfile(m, d), SubLip, false, flip));
+            list.Add(Single(Loc.T("机匣箍", "casing band"), NacelleBandProfile(m), SubCasing, false, flip));
+            list.Add(Single(Loc.T("进气唇口", "intake lip"), IntakeLipProfile(m, d), SubLip, false, flip));
             // 中心锥/斜板：锥体与斜板才有，独立成件（玩家拆开看能看到它）
             if (IntakeCenterBodyProfile(m, d).Points.Count >= 2)
-                list.Add(Single("进气中心锥", IntakeCenterBodyProfile(m, d), SubHot, false, flip));
+                list.Add(Single(Loc.T("进气中心锥", "intake centre cone"), IntakeCenterBodyProfile(m, d), SubHot, false, flip));
             // 气道内壁撤掉了：有叶片之后，那层内壁挡在进气口前面，等于给风扇盖个罩子。
             // 真机从进气口看进去看到的就是叶片本身，不是一圈管子。
-            if (m.HasFan) list.Add(SingleQuads("风扇叶片", delegate (MeshAcc a) { AddFanBlades(a, m, d, flip); }, SubCold));
+            if (m.HasFan) list.Add(SingleQuads(Loc.T("风扇叶片", "fan blades"), delegate (MeshAcc a) { AddFanBlades(a, m, d, flip); }, SubCold));
             // 外涵出口导叶（OGV）也撤了：玩家说的是"发动机中部叶片不要"，
             // 那圈叶片在短舱和核心机之间的缝里，远看就是一排多余的板子。
-            list.Add(Single("燃油总管", FuelManifoldProfile(m, d), SubCold, false, flip));
-            list.Add(SingleQuads("燃油喷嘴", delegate (MeshAcc a) { AddFuelNozzles(a, m, d, flip); }, SubCold));
+            list.Add(Single(Loc.T("燃油总管", "fuel manifold"), FuelManifoldProfile(m, d), SubCold, false, flip));
+            list.Add(SingleQuads(Loc.T("燃油喷嘴", "fuel injectors"), delegate (MeshAcc a) { AddFuelNozzles(a, m, d, flip); }, SubCold));
             List<Profile> disks = new List<Profile>();
             AddCompressorDisks(disks, m, d);
-            foreach (Profile dp in disks) list.Add(Single("离心盘", dp, SubCold, false, flip));
+            foreach (Profile dp in disks) list.Add(Single(Loc.T("离心盘", "centrifugal impeller"), dp, SubCold, false, flip));
             List<Profile> turb = new List<Profile>();
             AddTurbineRings(turb, m, d);
-            foreach (Profile tp in turb) list.Add(Single("涡轮", tp, SubHot, false, flip));
+            foreach (Profile tp in turb) list.Add(Single(Loc.T("涡轮", "turbine"), tp, SubHot, false, flip));
             // 加力段：独立筒体 + 筒里的火焰稳定器（只在装了加力时存在）
             if (m.HasAb && m.AbLen > 0f)
             {
-                list.Add(Single("加力筒体", AbDuctProfile(m, d), SubHot, false, flip));
+                list.Add(Single(Loc.T("加力筒体", "afterburner barrel"), AbDuctProfile(m, d), SubHot, false, flip));
                 List<Profile> holders = new List<Profile>();
                 AddAbFlameHolders(holders, m, d);
-                foreach (Profile hp in holders) list.Add(Single("稳焰环", hp, SubHot, false, flip));
+                foreach (Profile hp in holders) list.Add(Single(Loc.T("稳焰环", "flame holder ring"), hp, SubHot, false, flip));
             }
-            list.Add(Single("喷口外套", NozzleShroudProfile(m, d), SubHot, false, flip));
-            list.Add(Single("尾喷管", NozzleProfile(m, d), SubHot, false, flip));
-            list.Add(Single("喷管内壁", NozzleInnerProfile(m, d), SubInner, true, flip));
-            list.Add(Single("排气锥", TailConeProfile(m, d), SubHot, false, flip));
-            if (m.HighBypass) list.Add(Single("外涵出口", BypassDuctRing(m), SubCold, false, flip));
+            list.Add(Single(Loc.T("喷口外套", "nozzle shell"), NozzleShroudProfile(m, d), SubHot, false, flip));
+            list.Add(Single(Loc.T("尾喷管", "exhaust nozzle"), NozzleProfile(m, d), SubHot, false, flip));
+            list.Add(Single(Loc.T("喷管内壁", "nozzle inner wall"), NozzleInnerProfile(m, d), SubInner, true, flip));
+            list.Add(Single(Loc.T("排气锥", "exhaust cone"), TailConeProfile(m, d), SubHot, false, flip));
+            if (m.HighBypass) list.Add(Single(Loc.T("外涵出口", "bypass outlet"), BypassDuctRing(m), SubCold, false, flip));
             // 细节件单独成件：玩家拆开看的时候，"叶片""法兰""附件"各是一坨，而不是糊在核心机上
             List<Profile> flanges = DetailFlangeProfiles(m, d);
-            if (flanges.Count > 0) { foreach (Profile fp in flanges) list.Add(Single("机匣法兰", fp, SubCasing, false, flip)); }
+            if (flanges.Count > 0) { foreach (Profile fp in flanges) list.Add(Single(Loc.T("机匣法兰", "casing flange"), fp, SubCasing, false, flip)); }
             if (JetForge.Core.DetailSpec.RotorBlades(d.Detail) > 0
                 || JetForge.Core.DetailSpec.TurbineBlades(d.Detail) > 0)
             {
-                list.Add(SingleQuads("叶片", delegate (MeshAcc a) { AddBladeDetail(a, m, d, flip); }, SubCold));
+                list.Add(SingleQuads(Loc.T("叶片", "blades"), delegate (MeshAcc a) { AddBladeDetail(a, m, d, flip); }, SubCold));
             }
             if (JetForge.Core.DetailSpec.Accessories(d.Detail))
             {
-                list.Add(SingleQuads("附件", delegate (MeshAcc a) { AddAccessoryDetail(a, m, d, flip); }, SubCold));
+                list.Add(SingleQuads(Loc.T("附件", "accessories"), delegate (MeshAcc a) { AddAccessoryDetail(a, m, d, flip); }, SubCold));
             }
             if (JetForge.Core.DetailSpec.Igniters(d.Detail))
             {
-                list.Add(SingleQuads("点火器", delegate (MeshAcc a) { AddIgniterDetail(a, m, d, flip); }, SubHot));
+                list.Add(SingleQuads(Loc.T("点火器", "igniter"), delegate (MeshAcc a) { AddIgniterDetail(a, m, d, flip); }, SubHot));
             }
             if (ActuatorCount(d) > 0)
             {
-                list.Add(SingleQuads("喷口作动筒", delegate (MeshAcc a) { AddNozzleActuators(a, m, d, flip); }, SubHot));
+                list.Add(SingleQuads(Loc.T("喷口作动筒", "nozzle actuator"), delegate (MeshAcc a) { AddNozzleActuators(a, m, d, flip); }, SubHot));
             }
             return list;
         }
@@ -1441,37 +1441,37 @@ namespace JetForge
             List<string> names = new List<string>();
             List<int> subs = new List<int>();
 
-            AddGroup(groups, names, subs, "短舱", SubCold, NacelleProfile(m));
-            AddGroup(groups, names, subs, "机匣箍", SubCasing, NacelleBandProfile(m));
+            AddGroup(groups, names, subs, Loc.T("短舱", "nacelle"), SubCold, NacelleProfile(m));
+            AddGroup(groups, names, subs, Loc.T("机匣箍", "casing band"), SubCasing, NacelleBandProfile(m));
             // 唇口留着，内壁撤了——有叶片之后内壁只会挡住叶片
-            AddGroup(groups, names, subs, "进气唇口", SubLip, IntakeLipProfile(m, d));
+            AddGroup(groups, names, subs, Loc.T("进气唇口", "intake lip"), SubLip, IntakeLipProfile(m, d));
             if (IntakeCenterBodyProfile(m, d).Points.Count >= 2)
-                AddGroup(groups, names, subs, "进气中心锥", SubHot, IntakeCenterBodyProfile(m, d));
+                AddGroup(groups, names, subs, Loc.T("进气中心锥", "intake centre cone"), SubHot, IntakeCenterBodyProfile(m, d));
             if (m.HasFan)
             {
-                AddGroup(groups, names, subs, "整流罩", SubCold, SpinnerProfile(m, d));
+                AddGroup(groups, names, subs, Loc.T("整流罩", "cowling"), SubCold, SpinnerProfile(m, d));
             }
             {
                 Profile coreF, coreR;
                 SplitProfile(CoreProfile(m, d), CoreSplitY(m), out coreF, out coreR);
-                AddGroup(groups, names, subs, "核心机", SubCold, coreF);
+                AddGroup(groups, names, subs, Loc.T("核心机", "core"), SubCold, coreF);
                 // 燃烧室与涡轮外面的机匣会烧出回火色，走热端贴图
-                if (coreR != null) AddGroup(groups, names, subs, "核心机后段", SubHot, coreR);
-                AddGroup(groups, names, subs, "机匣对接箍", SubCasing, CasingJointProfile(m, d));
+                if (coreR != null) AddGroup(groups, names, subs, Loc.T("核心机后段", "core aft section"), SubHot, coreR);
+                AddGroup(groups, names, subs, Loc.T("机匣对接箍", "casing joint ring"), SubCasing, CasingJointProfile(m, d));
             }
             // 每级之间一道箍（只有高档才有）：真机压气机机匣就是一级一段、靠法兰连起来
             List<Profile> flanges = DetailFlangeProfiles(m, d);
             if (flanges.Count > 0)
             {
-                AddGroup(groups, names, subs, "机匣法兰", SubCasing, flanges.ToArray());
+                AddGroup(groups, names, subs, Loc.T("机匣法兰", "casing flange"), SubCasing, flanges.ToArray());
             }
-            AddGroup(groups, names, subs, "燃油总管", SubCold, FuelManifoldProfile(m, d));
+            AddGroup(groups, names, subs, Loc.T("燃油总管", "fuel manifold"), SubCold, FuelManifoldProfile(m, d));
             List<Profile> disks = new List<Profile>();
             AddCompressorDisks(disks, m, d);
             if (disks.Count > 0)
             {
                 List<Profile> dg = new List<Profile>(disks);
-                AddGroup(groups, names, subs, "离心盘", SubCold, dg.ToArray());
+                AddGroup(groups, names, subs, Loc.T("离心盘", "centrifugal impeller"), SubCold, dg.ToArray());
             }
             // 涡轮段接着燃烧室往后，它自己也是热的：环箍用热端贴图
             List<Profile> turb = new List<Profile>();
@@ -1479,32 +1479,32 @@ namespace JetForge
             if (turb.Count > 0)
             {
                 List<Profile> tg = new List<Profile>(turb);
-                AddGroup(groups, names, subs, "涡轮", SubHot, tg.ToArray());
+                AddGroup(groups, names, subs, Loc.T("涡轮", "turbine"), SubHot, tg.ToArray());
             }
             // 加力段：独立筒体 + 火焰稳定器。它比核心机粗一圈，也是热的
             if (m.HasAb && m.AbLen > 0f)
             {
-                AddGroup(groups, names, subs, "加力筒体", SubHot, AbDuctProfile(m, d));
+                AddGroup(groups, names, subs, Loc.T("加力筒体", "afterburner barrel"), SubHot, AbDuctProfile(m, d));
                 List<Profile> holders = new List<Profile>();
                 AddAbFlameHolders(holders, m, d);
                 if (holders.Count > 0)
                 {
                     List<Profile> hg = new List<Profile>(holders);
-                    AddGroup(groups, names, subs, "稳焰环", SubHot, hg.ToArray());
+                    AddGroup(groups, names, subs, Loc.T("稳焰环", "flame holder ring"), SubHot, hg.ToArray());
                 }
             }
             // 喷管外壁、内壁、排气锥都算热端——它们直接看着燃气
-            AddGroup(groups, names, subs, "喷口外套", SubHot, NozzleShroudProfile(m, d));
-            AddGroup(groups, names, subs, "尾喷管", SubHot, NozzleProfile(m, d));
-            AddGroup(groups, names, subs, "喷管内壁", SubInner, NozzleInnerProfile(m, d));
-            AddGroup(groups, names, subs, "排气锥", SubHot, TailConeProfile(m, d));
+            AddGroup(groups, names, subs, Loc.T("喷口外套", "nozzle shell"), SubHot, NozzleShroudProfile(m, d));
+            AddGroup(groups, names, subs, Loc.T("尾喷管", "exhaust nozzle"), SubHot, NozzleProfile(m, d));
+            AddGroup(groups, names, subs, Loc.T("喷管内壁", "nozzle inner wall"), SubInner, NozzleInnerProfile(m, d));
+            AddGroup(groups, names, subs, Loc.T("排气锥", "exhaust cone"), SubHot, TailConeProfile(m, d));
             // 高涵道才有外涵出口那圈环形封板
-            if (m.HighBypass) AddGroup(groups, names, subs, "外涵出口", SubCold, BypassDuctRing(m));
+            if (m.HighBypass) AddGroup(groups, names, subs, Loc.T("外涵出口", "bypass outlet"), SubCold, BypassDuctRing(m));
 
             MeshAcc acc = new MeshAcc();
             for (int i = 0; i < groups.Count; i++)
             {
-                bool inward = names[i] == "喷管内壁";
+                bool inward = names[i] == Loc.T("喷管内壁", "nozzle inner wall");
                 foreach (Profile p in groups[i])
                     acc.Revolve(p, Segments, subs[i], inward, flip);
             }

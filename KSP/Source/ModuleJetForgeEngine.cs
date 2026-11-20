@@ -298,7 +298,7 @@ namespace JetForge.KSP
         /// 以前这个字段兼任Loc.T("加力开关", "afterburner switch")，于是"自动"和"强制"挤在同一个布尔里——
         /// 玩家点了自动，实际只是把开关关上，火永远不亮。三态必须拆成两个布尔。
         /// </summary>
-        [KSPField(isPersistant = true, guiActive = false, guiActiveEditor = false, guiName = "加力")]
+        [KSPField(isPersistant = true, guiActive = false, guiActiveEditor = false, guiName = "#autoLOC_JF_a_afterburner")]
         public bool afterburnerLit;
 
         /// <summary>「自动」：油门越过 <c>LightThrottle</c> 以后按比例注入，100% 油门才是满加力。</summary>
@@ -388,7 +388,7 @@ namespace JetForge.KSP
 
         // 矢量喷口的当前偏转角。没装矢量喷口时这里写"固定"，别写 0°——0 和Loc.T("没有这个功能", "no such feature")是两件事。
         [KSPField(isPersistant = false, guiActive = true, guiActiveEditor = false, guiName = "#autoLOC_JF_f_vectoring")]
-        public string readVector = "固定";
+        public string readVector = Loc.T("固定", "fixed");
 
         // 羽流火色读回：T7 落在哪一档、乘了几倍亮度、真写到几个渲染体。
         // 写材质是静默的——Loc.T("写了但没生效", "written but not taking effect")和Loc.T("没写", "not written")在屏幕上一样。
@@ -556,7 +556,7 @@ namespace JetForge.KSP
                 double derate = Defects.DesignDerate(LastReport);
                 SetState(!string.IsNullOrEmpty(why)
                         ? string.Format(Loc.T("设计不成立：{0}（推力 ×{1:F2}，仍可点火试飞）", "Design does not hold up: {0} (thrust x{1:F2}, you can still light it and fly)"), why, derate)
-                        : (DesignOk() ? "正常" : Loc.T("此状态烧不出推力（风车/停车）", "No thrust in this state (windmilling or shut down)")));
+                        : (DesignOk() ? Loc.T("正常", "OK") : Loc.T("此状态烧不出推力（风车/停车）", "No thrust in this state (windmilling or shut down)")));
             }
         }
 
@@ -1123,12 +1123,12 @@ namespace JetForge.KSP
         {
             if (UseSimple)
             {
-                if (SimplePoint == null) return "设计点没算出来";
+                if (SimplePoint == null) return Loc.T("设计点没算出来", "design point not solved");
                 if (SimplePoint.Errors.Count > 0) return SimplePoint.Errors[0];
             }
             else
             {
-                if (DesignPoint == null) return "设计点没算出来";
+                if (DesignPoint == null) return Loc.T("设计点没算出来", "design point not solved");
                 if (DesignPoint.Errors.Count > 0) return DesignPoint.Errors[0];
             }
 
@@ -1235,7 +1235,7 @@ namespace JetForge.KSP
                 _abFrac = 0.0;
                 _surge.Reset();
                 _lastThrottleSurge = -1.0;
-                readSurge = "没有解算器";
+                readSurge = Loc.T("没有解算器", "no solver");
 
                 // 桥接也必须归零。原版 ThrustUpdate 是
                 //   requestedMassFlow = maxFuelFlow × 油门，推力 = requestedMassFlow × Isp × g，
@@ -1248,7 +1248,7 @@ namespace JetForge.KSP
                 ResetLags();
                 if (_sound != null) _sound.Update(0.0, 0.0, 0.0, false, 0.0);
                 string why = FirstError();
-                SetState(string.IsNullOrEmpty(why) ? "没有性能表（设计未生效）" : "设计不成立：" + why);
+                SetState(string.IsNullOrEmpty(why) ? Loc.T("没有性能表（设计未生效）", "no performance table (design not applied)") : Loc.T("设计不成立：", "design does not close: ") + why);
                 return;
             }
 
@@ -1370,7 +1370,7 @@ namespace JetForge.KSP
                     {
                         _relightBlocked = true;
                         _relightReason = rel.Reason;
-                        SetState("点不着：" + rel.Reason);
+                        SetState(Loc.T("点不着：", "will not light: ") + rel.Reason);
                     }
                     flameout = true;
                     flameoutNow = true;
@@ -1379,7 +1379,7 @@ namespace JetForge.KSP
                 {
                     _relightBlocked = false;
                     _relightReason = "";
-                    SetState("转速与进气回到再点火窗口里，可以重新点火");
+                    SetState(Loc.T("转速与进气回到再点火窗口里，可以重新点火", "spool and inlet are back inside the relight window"));
                 }
 
                 if (JetForge.Core.Relight.AutoRelight(ctlNow) && rel.CanLight && flameout)
@@ -1390,8 +1390,8 @@ namespace JetForge.KSP
                         _relightFrame = 0;
                         flameout = false;
                         flameoutNow = false;
-                        SetState("数字控制自动再点火：转速 " + (rel.Spool * 100.0).ToString("F0")
-                                 + "%、进气 " + rel.FacePressureKPa.ToString("F1") + " kPa 都在窗口里");
+                        SetState(Loc.T("数字控制自动再点火：转速 ", "FADEC auto-relight: spool ") + (rel.Spool * 100.0).ToString("F0")
+                                 + Loc.T("%、进气 ", "%, inlet ") + rel.FacePressureKPa.ToString("F1") + Loc.T(" kPa 都在窗口里", " kPa both inside the window"));
                     }
                 }
                 else _relightFrame = 0;
@@ -1472,7 +1472,7 @@ namespace JetForge.KSP
             _lastThrustN = double.IsNaN(r.ThrustN) ? 0.0 : r.ThrustN;
 
             // 状态栏那一行：现在这位玩家能不能看见"我们在现算"以及算得多快。
-            readSolver = Sampler != null ? Sampler.Describe() : "没有解算器";
+            readSolver = Sampler != null ? Sampler.Describe() : Loc.T("没有解算器", "no solver");
 
             // 原版拿 currentThrottle 乘我们喂的 maxFuelFlow。把它对齐到抬底后的命令值，
             // 桥接的分母与分子才是同一个数（飞行中两者本来就相等，这里只是把话说明白）。
@@ -1498,9 +1498,9 @@ namespace JetForge.KSP
             if (idleStarvedNow && r.Coasting)
             {
                 _idleNote = Consts != null && Consts.IdleClamped
-                    ? string.Format("慢车熄火：设定 {0:P0} 这一档这台机器烧不住（能稳住的最低档比它高）",
+                    ? string.Format(Loc.T("慢车熄火：设定 {0:P0} 这一档这台机器烧不住（能稳住的最低档比它高）", "idle flameout: this engine cannot hold {0:P0} (the lowest stable notch is higher)"),
                                     Design.IdleThrustFrac)
-                    : string.Format("慢车熄火：慢车油气比 {0:F4} 低于贫油下限 {1:F4}｜把慢车推力占比调高",
+                    : string.Format(Loc.T("慢车熄火：慢车油气比 {0:F4} 低于贫油下限 {1:F4}｜把慢车推力占比调高", "idle flameout: idle FAR {0:F4} is below the lean limit {1:F4} | raise the idle thrust fraction"),
                                     Consts != null ? Consts.IdleFar : 0.0,
                                     Consts != null ? Consts.LeanFar : 0.0);
             }
@@ -1522,7 +1522,7 @@ namespace JetForge.KSP
                     ApplyWindmillDrag();
                     _surge.Reset();
                     _lastThrottleSurge = -1.0;
-                    readSurge = "已停车";
+                    readSurge = Loc.T("已停车", "shut down");
 
                     // 残余推力：进惰转的第一帧记住"熄火前那一帧"的推力、油耗与转速，
                     // 之后按 (当前转速 / 熄火转速)² 折下去——推力不再是"啪一下没了"，
@@ -1553,14 +1553,14 @@ namespace JetForge.KSP
                     readFuelFlow = (float)(_coastFuelTps * 1000.0);
                     readSfc = 0f;
                     readWindmill = r.Windmill.Valid && r.Windmill.DragN > 1.0
-                        ? string.Format("{0:F2} kN（风车 N2 {1:F0}%）", r.Windmill.DragN / 1000.0, r.Windmill.N2Pct)
+                        ? string.Format(Loc.T("{0:F2} kN（风车 N2 {1:F0}%）", "{0:F2} kN (windmilling, N2 {1:F0}%)"), r.Windmill.DragN / 1000.0, r.Windmill.N2Pct)
                         : "";
                     ApplyStockBridge(_coastThrustKN, _coastFuelTps, r.Command);
                     // 声音跟着转子走：音量随转速往下掉，而不是切掉。
                     UpdateSound(r.Spool, r.Spool, 0.0, false, alt);
                     UpdatePlume(0.0, _coastThrustKN * 1000.0, r.Sample, 0.0);
-                    SetState(string.Format("{0}转速 {1:F0}%（在掉，掉到风车才停）｜油门推不回来了，要重新点火",
-                        string.IsNullOrEmpty(_idleNote) ? "停车惯性：" : _idleNote + "｜",
+                    SetState(string.Format(Loc.T("{0}转速 {1:F0}%（在掉，掉到风车才停）｜油门推不回来了，要重新点火", "{0}spool {1:F0}% (decaying, stops at windmill) | throttle will not bring it back, relight required"),
+                        string.IsNullOrEmpty(_idleNote) ? Loc.T("停车惯性：", "coasting down: ") : _idleNote + "｜",
                         Math.Max(readN2, readN1)));
                     return;
                 }
@@ -1573,18 +1573,18 @@ namespace JetForge.KSP
                     // 停车了就别留着上一秒的喘振读数：状态栏写"喘振中"而推力是 0，玩家会以为卡了。
                     _surge.Reset();
                     _lastThrottleSurge = -1.0;
-                    readSurge = "已停车";
+                    readSurge = Loc.T("已停车", "shut down");
                     if (r.Windmill.Valid && r.Windmill.DragN > 1.0)
                     {
-                        readWindmill = string.Format("{0:F2} kN（N2 {1:F0}%）",
+                        readWindmill = string.Format(Loc.T("{0:F2} kN（N2 {1:F0}%）", "{0:F2} kN (N2 {1:F0}%)"),
                             r.Windmill.DragN / 1000.0, r.Windmill.N2Pct);
-                        SetState(r.Mode == FlightMode.NotIgnited ? "未点火（风车）" : "熄火（风车）");
+                        SetState(r.Mode == FlightMode.NotIgnited ? Loc.T("未点火（风车）", "not lit (windmilling)") : Loc.T("熄火（风车）", "flameout (windmilling)"));
                     }
                     else
                     {
                         readWindmill = "";
-                        if (noIntakeNow) SetState("缺进气道（不吸气，点不着）");
-                        else SetState(r.Mode == FlightMode.NotIgnited ? "未点火" : "熄火");
+                        if (noIntakeNow) SetState(Loc.T("缺进气道（不吸气，点不着）", "no intake (no airflow, will not light)"));
+                        else SetState(r.Mode == FlightMode.NotIgnited ? Loc.T("未点火", "not lit") : Loc.T("熄火", "flameout"));
                     }
                     ApplyStockBridge(0.0, 0.0, r.Command);
                     // 关车必须让声音跟着停。以前这个分支直接 return，出声那一行在下面，
@@ -1598,7 +1598,7 @@ namespace JetForge.KSP
                 // 玩家看到的都是推力 0，但该改的东西完全不同。
                 readWindmill = "";
                 string why = FirstError();
-                if (!string.IsNullOrEmpty(why)) SetState("设计不成立：" + why);
+                if (!string.IsNullOrEmpty(why)) SetState(Loc.T("设计不成立：", "design does not close: ") + why);
                 else SetState(Loc.T("此状态烧不出推力（风车/停车）", "No thrust in this state (windmilling or shut down)"));
                 ApplyStockBridge(0.0, 0.0, r.Command);
                 UpdateSound(0.0, 0.0, 0.0, false, alt);
@@ -1607,10 +1607,10 @@ namespace JetForge.KSP
             {
                 readWindmill = "";
                 string abTxt = AfterburnerTransient.Describe(_abState);
-                if (abBurning && _abState.Phase == AbPhase.Lighting) SetState("正常（" + abTxt + "）");
-                else SetState(abBurning ? "正常（加力）"
-                    : (abWanted && abNow.Status != AbLightStatus.Off ? "加力点不着：" + abNow.Note
-                       : (_abState.Phase == AbPhase.Extinguishing ? "正常（" + abTxt + "）" : "正常")));
+                if (abBurning && _abState.Phase == AbPhase.Lighting) SetState(Loc.T("正常（", "OK (") + abTxt + "）");
+                else SetState(abBurning ? Loc.T("正常（加力）", "OK (afterburner)")
+                    : (abWanted && abNow.Status != AbLightStatus.Off ? Loc.T("加力点不着：", "afterburner will not light: ") + abNow.Note
+                       : (_abState.Phase == AbPhase.Extinguishing ? Loc.T("正常（", "OK (") + abTxt + "）" : Loc.T("正常", "OK"))));
             }
 
             PerformanceGrid.Sample s = r.Sample;
@@ -1642,7 +1642,7 @@ namespace JetForge.KSP
                 if (_designDerate < 1.0 && _defect.Book.DesignOverlapsRuntime(LastReport, out overlap))
                 {
                     _designDerate = 1.0;
-                    readDefectDedup = "同一缺陷已按运行风险罚过：" + overlap;
+                    readDefectDedup = Loc.T("同一缺陷已按运行风险罚过：", "same defect already counted as a runtime risk: ") + overlap;
                 }
                 else readDefectDedup = "";
             }
@@ -1651,7 +1651,7 @@ namespace JetForge.KSP
             // 低了吹熄（火焰站不住），高了富油（烧不完、冒黑烟、涡轮挨烤）。
             if (Consts != null && s.MassFlow > 1e-6)
             {
-                readMix = string.Format("{0:F4}｜贫油 {1:F4} 富油 {2:F3}",
+                readMix = string.Format(Loc.T("{0:F4}｜贫油 {1:F4} 富油 {2:F3}", "{0:F4} | lean {1:F4} rich {2:F3}"),
                                         far, Consts.LeanFar, Consts.RichFar);
                 bool idleBand = currentThrottle < 0.05f;
                 if (!_defect.Failed && !flameout && EngineIgnited
@@ -1660,7 +1660,7 @@ namespace JetForge.KSP
                     // 空中贫油熄火：不是慢车那一档的"设定太低"，是这一手油门配这点进气量
                     // 根本留不住火。给玩家留一句能照着改的话。
                     flameout = true;
-                    SetState(string.Format("贫油熄火：油气比 {0:F4} 低于下限 {1:F4}（进气 {2:F1} kg/s，喷油 {3:F4} kg/s）",
+                    SetState(string.Format(Loc.T("贫油熄火：油气比 {0:F4} 低于下限 {1:F4}（进气 {2:F1} kg/s，喷油 {3:F4} kg/s）", "lean flameout: FAR {0:F4} is below the limit {1:F4} (air {2:F1} kg/s, fuel {3:F4} kg/s)"),
                         far, Consts.LeanFar, s.MassFlow, r.FuelTps));
                 }
                 else if (!_defect.Failed && !flameout && EngineIgnited && far > Consts.RichFar)
@@ -1697,7 +1697,7 @@ namespace JetForge.KSP
                 // 故障与熄火不是一回事：熄火能重点，故障这一趟到头了。
                 // 仍然走 flameout 字段——原版据此把推力清零，这是唯一该清零的场合。
                 flameout = true;
-                SetState("故障：" + _defect.FailNote);
+                SetState(Loc.T("故障：", "fault: ") + _defect.FailNote);
             }
             readDefect = Defects.Describe(_risk, _defect);
             if (_defect.Book != null && _defect.Book.Count > 0)
@@ -1707,7 +1707,7 @@ namespace JetForge.KSP
             }
             else readFaultBook = "";
             readDamage = (float)(_defect.Damage * 100.0);
-            if (_defect.State != "正常") SetState(_defect.State);
+            if (_defect.State != Loc.T("正常", "OK")) SetState(_defect.State);
 
             // 喘振：与上面那层分工不同——上面是"设计里带着的病"，这里是"这一手油门逼出来的"。
             // 猛推油门时命令跑在转速前面（thr - _spoolThr），压比先上去流量没跟上，就是喘振的入口；
@@ -1727,7 +1727,7 @@ namespace JetForge.KSP
             }
             if (_surge.EgtKick > 0.0) s.Egt += _surge.EgtKick;
             readSurge = Surge.Short(_surge);
-            if (_surge.Active) SetState("喘振（压气机失速）");
+            if (_surge.Active) SetState(Loc.T("喘振（压气机失速）", "surge (compressor stall)"));
 
             // 把这一帧的温度与转速留给下一帧的控制器。传感器的读数永远比指令慢一拍，
             // 所以控制律读到的必须是"上一帧解出来的结果"，不能拿这一帧的去控制这一帧——那是作弊。
@@ -1905,10 +1905,10 @@ namespace JetForge.KSP
 
             JetForgeMeshBuilder.UpdatePetals(part, d, _petalOpen, _vecPitch, _vecYaw);
 
-            if (!d.ThrustVectoring) readVector = "固定";
-            else if (d.Nozzle == NozzleKind.Converging) readVector = "收敛喷管不可偏";
-            else if (!d.VectorPitch && !d.VectorYaw && !d.VectorRoll) readVector = "三轴都关";
-            else if (!canVector) readVector = "待机";
+            if (!d.ThrustVectoring) readVector = Loc.T("固定", "fixed");
+            else if (d.Nozzle == NozzleKind.Converging) readVector = Loc.T("收敛喷管不可偏", "converging nozzle cannot vector");
+            else if (!d.VectorPitch && !d.VectorYaw && !d.VectorRoll) readVector = Loc.T("三轴都关", "all three axes off");
+            else if (!canVector) readVector = Loc.T("待机", "idle");
             else
             {
                 // 滚转这一轴要单独说一句：喷口在质心轴线上时它就没力臂，
@@ -1916,8 +1916,8 @@ namespace JetForge.KSP
                 bool rollLive = d.VectorRoll && (r - axis * Vec3.Dot(r, axis)).Length > 0.02;
                 readVector = string.Format("{0:F1}° / {1:F1}°{2}{3}",
                     _vecPitch, _vecYaw,
-                    d.VectorRoll ? (rollLive ? "｜滚转" : "｜滚转无力臂") : "",
-                    _vecAngleDeg < 0.05 ? "（指令在死区内）" : "");
+                    d.VectorRoll ? (rollLive ? Loc.T("｜滚转", " | roll") : Loc.T("｜滚转无力臂", " | roll has no lever arm")) : "",
+                    _vecAngleDeg < 0.05 ? Loc.T("（指令在死区内）", " (command inside deadband)") : "");
             }
         }
 
@@ -1938,10 +1938,10 @@ namespace JetForge.KSP
             StringBuilder sb = new StringBuilder();
             // 进气道是硬件，不是设计参数：没接上就不吸气，说清楚比让玩家去猜推力为什么是 0 好。
             if (IntakeMissingNow())
-                sb.AppendLine("<color=#ffb347>· 没接进气道：这台发动机不吸气，点不着。同一艘船上装一个 JetForge 进气道或原版进气道即可。</color>");
+                sb.AppendLine(Loc.T("<color=#ffb347>· 没接进气道：这台发动机不吸气，点不着。同一艘船上装一个 JetForge 进气道或原版进气道即可。</color>", "<color=#ffb347>· No intake connected: this engine gets no air and cannot light. Add a JetForge intake or a stock intake on the same vessel.</color>"));
             if (!DesignOk())
             {
-                sb.AppendLine("<b>JetForge</b>：设计无法闭合");
+                sb.AppendLine(Loc.T("<b>JetForge</b>：设计无法闭合", "<b>JetForge</b>: design does not close"));
                 if (UseSimple)
                 {
                     if (SimplePoint != null)
@@ -1957,24 +1957,24 @@ namespace JetForge.KSP
             if (UseSimple)
             {
                 sb.AppendLine("<b>" + SimpleCfg.Name + "</b>  "
-                    + (SimpleCfg.Kind == EngineKind.Turbofan ? "涡扇" : "涡喷")
-                    + " · 简单模式 · " + (SimpleCfg.Tech != null ? SimpleCfg.Tech.Name : "1970s"));
+                    + (SimpleCfg.Kind == EngineKind.Turbofan ? Loc.T("涡扇", "turbofan") : Loc.T("涡喷", "turbojet"))
+                    + Loc.T(" · 简单模式 · ", " · simple mode · ") + (SimpleCfg.Tech != null ? SimpleCfg.Tech.Name : "1970s"));
             }
             else
             {
                 sb.AppendLine("<b>" + Design.DesignName + "</b>  "
-                    + (Design.Kind == EngineKind.Turbofan ? "涡扇" : "涡喷")
+                    + (Design.Kind == EngineKind.Turbofan ? Loc.T("涡扇", "turbofan") : Loc.T("涡喷", "turbojet"))
                     + " · " + Design.TechName);
             }
-            sb.AppendFormat("干推力 {0:F1} kN　SFC {1:F4} kg/(N·h)\n", DpThrust() / 1000.0, DpSfc());
-            sb.AppendFormat("增压比 {0:F2}　涵道比 {1:F2}　进气 {2:F1} kg/s\n", DpOpr(), DpBpr(), DpMdot());
+            sb.AppendFormat(Loc.T("干推力 {0:F1} kN　SFC {1:F4} kg/(N·h)\n", "Dry {0:F1} kN　SFC {1:F4} kg/(N·h)\n"), DpThrust() / 1000.0, DpSfc());
+            sb.AppendFormat(Loc.T("增压比 {0:F2}　涵道比 {1:F2}　进气 {2:F1} kg/s\n", "OPR {0:F2}　BPR {1:F2}　air {2:F1} kg/s\n"), DpOpr(), DpBpr(), DpMdot());
             sb.AppendFormat("N1 {0:F0}%　N2 {1:F0}%　EGT {2:F0} K\n", DpN1(), DpN2(), DpT5());
             if (HasAfterburner())
-                sb.AppendFormat("加力 T7 {0:F0} K\n", DpT7());
+                sb.AppendFormat(Loc.T("加力 T7 {0:F0} K\n", "afterburner T7 {0:F0} K\n"), DpT7());
             // 最低可用喷油量：低于它涡轮功就带不动压气机，转速会一路掉到风车。
             // 这个数由非设计点反解算出（OffDesign.DeriveDesignConstants），不是拍脑袋的下限。
             if (Consts != null && Consts.IdleFuelFlow > 0.0)
-                sb.AppendFormat("慢车最低喷油量 {0:F3} kg/s（{1:F0} kg/h）\n",
+                sb.AppendFormat(Loc.T("慢车最低喷油量 {0:F3} kg/s（{1:F0} kg/h）\n", "min idle fuel {0:F3} kg/s ({1:F0} kg/h)\n"),
                     Consts.IdleFuelFlow, Consts.IdleFuelFlow * 3600.0);
             // 逐轴转矩：设计点是稳态，这里应当接近 0。玩家看不见"功率"，
             // 但看得懂"这根轴还在加速还是已经定住了"——它也是"油门推到底为什么还不走"的答案。
@@ -1987,12 +1987,12 @@ namespace JetForge.KSP
                     {
                         ShaftTorque t = shafts[i];
                         // 一行只放三个数：零件信息栏很窄，塞进惯量只会把"轴上还剩多少转矩"挤没。
-                        sb.AppendFormat("{0} 净转矩 {1:F0} N·m（涡轮 {2:F0} / 负载 {3:F0} kW）\n",
+                        sb.AppendFormat(Loc.T("{0} 净转矩 {1:F0} N·m（涡轮 {2:F0} / 负载 {3:F0} kW）\n", "{0} net torque {1:F0} N·m (turbine {2:F0} / load {3:F0} kW)\n"),
                             t.Name, t.NetTorque, t.TurbinePower / 1000.0, t.LoadPower / 1000.0);
                     }
                 }
                 // 读数缺一段要留痕：以前这里静默吞，结果"零件信息栏少一行"被当成没实现。
-                catch (Exception e) { sb.AppendFormat("（逐轴转矩没算成：{0}）\n", e.GetType().Name); }
+                catch (Exception e) { sb.AppendFormat(Loc.T("（逐轴转矩没算成：{0}）\n", "(per-shaft torque failed: {0})\n"), e.GetType().Name); }
             }
             // 压气机特性图：判据说的"喘振裕度"是个比值代理，这里给的是图上的真数。
             // 两个数不一致时先看图——图上算的是"工作点到喘振线多远"，
@@ -2003,17 +2003,17 @@ namespace JetForge.KSP
                 {
                     CompressorChart cht = DesignPoint.Chart;
                     MapPoint op = cht.WorkingPoint(1.0);
-                    sb.AppendFormat("压气机图 {0} 条转速线｜喘振裕度 {1:F1}%\n", cht.Lines.Count, cht.SurgeMargin(op));
+                    sb.AppendFormat(Loc.T("压气机图 {0} 条转速线｜喘振裕度 {1:F1}%\n", "chart {0} speed lines | surge margin {1:F1}%\n"), cht.Lines.Count, cht.SurgeMargin(op));
                     // 堵塞侧也要看：喘振是"再收油门就转不动"，堵塞是"再加油门只有流量没有压比"。
                     // 两条墙方向相反，只看一边等于只报告一半的边界。
-                    sb.AppendFormat("堵塞余量 {0:F1}%{1}\n", cht.ChokeMargin(op),
-                        cht.Choked(op) ? "（已越界）" : "");
-                    sb.AppendFormat("工作点 Wc {0:F1} kg/s｜π {1:F2}｜η {2:F2}\n", op.Wc, op.Pr, op.Eta);
+                    sb.AppendFormat(Loc.T("堵塞余量 {0:F1}%{1}\n", "choke margin {0:F1}%{1}\n"), cht.ChokeMargin(op),
+                        cht.Choked(op) ? Loc.T("（已越界）", " (past the line)") : "");
+                    sb.AppendFormat(Loc.T("工作点 Wc {0:F1} kg/s｜π {1:F2}｜η {2:F2}\n", "operating point Wc {0:F1} kg/s | pi {1:F2} | eta {2:F2}\n"), op.Wc, op.Pr, op.Eta);
                 }
-                catch (Exception e) { sb.AppendFormat("（特性图读数没取到：{0}）\n", e.GetType().Name); }
+                catch (Exception e) { sb.AppendFormat(Loc.T("（特性图读数没取到：{0}）\n", "(chart readout unavailable: {0})\n"), e.GetType().Name); }
             }
             if (LastReport != null && LastReport.Worst != Level.Ok)
-                sb.AppendFormat("<color=#ffcc44>判据 {0}（{1} 条警告 / {2} 条不合格）</color>\n",
+                sb.AppendFormat(Loc.T("<color=#ffcc44>判据 {0}（{1} 条警告 / {2} 条不合格）</color>\n", "<color=#ffcc44>checks {0} ({1} warnings / {2} failed)</color>\n"),
                     LastReport.Worst, LastReport.Warns.Count, LastReport.Fails.Count);
             return sb.ToString();
         }
@@ -2058,21 +2058,21 @@ namespace JetForge.KSP
 
         // ---------- 交互 ----------
 
-        [KSPEvent(guiName = "发动机设计器", guiActive = true, guiActiveEditor = true, guiActiveUnfocused = true, unfocusedRange = 8f)]
+        [KSPEvent(guiName = "#autoLOC_JF_e_open_designer", guiActive = true, guiActiveEditor = true, guiActiveUnfocused = true, unfocusedRange = 8f)]
         public void OpenDesigner()
         {
             // 飞行中改设计是没有意义的：外形要重建、性能网格要重跑，而这时飞机已经在天上，
             // 玩家改完看到的是"读数变了但飞机还在按旧参数飞"。编辑器里改才是设计，飞行中改是作弊。
             if (!HighLogic.LoadedSceneIsEditor)
             {
-                ScreenMessages.PostScreenMessage("发动机设计器只能在机库里用。飞行中改设计不会重建外形，先回机库。",
+                ScreenMessages.PostScreenMessage(Loc.T("发动机设计器只能在机库里用。飞行中改设计不会重建外形，先回机库。", "The designer only works in the VAB/SPH. Changing a design in flight does not rebuild the mesh; go back to the hangar first."),
                                                  4f, ScreenMessageStyle.UPPER_CENTER);
                 return;
             }
             JetForgeDesignerWindow.Open(this);
         }
 
-        [KSPEvent(guiName = "重建性能网格", guiActive = true, guiActiveEditor = true)]
+        [KSPEvent(guiName = "#autoLOC_JF_e_rebuild_grid", guiActive = true, guiActiveEditor = true)]
         public void RebuildGridEvent()
         {
             GridDirty = true;
