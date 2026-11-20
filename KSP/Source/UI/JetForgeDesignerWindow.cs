@@ -66,16 +66,32 @@ namespace JetForge.UI
         private MassBreakdown _mass;
         private DesignVerdict _verdict;   // 设计评价（能不能用、差在哪），与 _preview 同一拍重算
 
-        private static readonly string[] TabNames = JetForge.Core.DesignTabs.Names;
+        private static string[] TabNames { get { return JetForge.Core.DesignTabs.Names; } }
 
         /// <summary>"剖视"那一页的编号。页号统一定义在 Core/DesignTabs.cs，
         /// 别在这里再写一遍数字——剖视图靠页号跳转，漏改一处就跳错页。</summary>
         private const int TabCutaway = JetForge.Core.DesignTabs.Cutaway;
 
-        private static readonly string[] TabNamesSimple =
+        private static string[] _tabNamesSimple;
+        private static JetForge.Core.Lang _tabSimpleLang;
+
+        private static string[] TabNamesSimple
         {
-            "简单参数", "读数", "性能网格"
-        };
+            get
+            {
+                if (_tabNamesSimple == null || _tabSimpleLang != Loc.Current)
+                {
+                    _tabNamesSimple = new[]
+                    {
+                        Loc.T("简单参数", "Simple params"),
+                        Loc.T("读数", "Readout"),
+                        Loc.T("性能网格", "Performance grid")
+                    };
+                    _tabSimpleLang = Loc.Current;
+                }
+                return _tabNamesSimple;
+            }
+        }
 
         private string[] CurrentTabs { get { return _useSimple ? TabNamesSimple : TabNames; } }
 
@@ -496,7 +512,7 @@ namespace JetForge.UI
             GUILayout.Space(4f);
             GUILayout.Label("我的设计（存文件，换飞船和重开存档都还在）");
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("保存当前为「" + UserLibrary.Sanitize(_edit.DesignName) + "」", GUILayout.Height(22f)))
+            if (GUILayout.Button("保存当前为「" + UserLibrary.Sanitize(_edit.DesignName) + Loc.T("」", "]"), GUILayout.Height(22f)))
                 SaveCurrentAsUserDesign();
             if (GUILayout.Button("刷新", GUILayout.Width(56f), GUILayout.Height(22f))) RefreshUserList();
             if (!string.IsNullOrEmpty(_userMessage)) GUILayout.Label(_userMessage);
@@ -520,7 +536,7 @@ namespace JetForge.UI
                     if (GUILayout.Button(e.Name, GUILayout.Height(20f))) LoadUserDesign(e);
                     if (GUILayout.Button("×", GUILayout.Width(24f), GUILayout.Height(20f)))
                     {
-                        _userMessage = UserLibrary.Delete(e.Path) ? "已删除「" + e.Name + "」" : "删不掉「" + e.Name + "」";
+                        _userMessage = UserLibrary.Delete(e.Path) ? "已删除「" + e.Name + Loc.T("」", "]") : "删不掉「" + e.Name + Loc.T("」", "]");
                         RefreshUserList();
                         break;
                     }
@@ -528,16 +544,16 @@ namespace JetForge.UI
                 GUILayout.EndHorizontal();
             }
 
-            _edit.DesignName = Text("名称", _edit.DesignName);
+            _edit.DesignName = Text(Loc.T("名称", "Name"), _edit.DesignName);
             _edit.TechName = TechSelector();
             bool turbofan = _edit.Kind == EngineKind.Turbofan;
             GUILayout.BeginHorizontal();
-            if (OptionButton(turbofan, "涡扇（含风扇与涵道）") && !turbofan)
+            if (OptionButton(turbofan, Loc.T("涡扇（含风扇与涵道）", "Turbofan (fan + bypass)")) && !turbofan)
             {
                 _edit.Kind = EngineKind.Turbofan;
                 Recompute();
             }
-            if (OptionButton(!turbofan, "涡喷（无风扇）") && turbofan)
+            if (OptionButton(!turbofan, Loc.T("涡喷（无风扇）", "Turbojet (no fan)")) && turbofan)
             {
                 _edit.Kind = EngineKind.Turbojet;
                 Recompute();
@@ -567,7 +583,7 @@ namespace JetForge.UI
             GUILayout.Label("  " + JetForge.Core.DetailSpec.Describe(_edit.Detail)
                             + "（只影响外形，不参与气动）");
 
-            if (Slider("机匣进气口直径 a", ref _edit.InletDiameter, 0.2f, 3.0f, "F2", " m", true)) { }
+            if (Slider(Loc.T("机匣进气口直径 a", "Casing inlet diameter a"), ref _edit.InletDiameter, 0.2f, 3.0f, "F2", " m", true)) { }
             GUILayout.Label("  这是发动机自己的进气口尺寸（机匣口径），决定唇口对接多大。"
                             + "进气道是独立零件：捕获面积、喉道、型式、迎角都在零件面板里改。");
             // 整机长度不再是滑杆：它是从各部件（风扇/压气机几级、涡轮几级、燃烧室多长、有没有加力）
@@ -577,9 +593,9 @@ namespace JetForge.UI
             GUILayout.Label("  " + JetForge.Core.EngineLength.Breakdown(_edit));
             GUILayout.Label("  长度进物理：管道摩擦（L/D → 总压损失）、质量、造价、外形。"
                             + "把压气机从 17 级改成 9 级，机器会真的短两米、管道损失跟着小。");
-            if (Slider("核心机进口直径（0=自动）", ref _edit.CoreInletDiameter, 0.0f, 2.0f, "F2", " m", true)) { }
-            if (Slider("设计马赫", ref _edit.DesignMach, 0.0f, 2.5f, "F2", "", true)) { }
-            if (Slider("设计高度", ref _edit.DesignAlt, 0.0f, 20000.0f, "F0", " m", true)) { }
+            if (Slider(Loc.T("核心机进口直径（0=自动）", "Core inlet diameter (0 = auto)"), ref _edit.CoreInletDiameter, 0.0f, 2.0f, "F2", " m", true)) { }
+            if (Slider(Loc.T("设计马赫", "Design Mach"), ref _edit.DesignMach, 0.0f, 2.5f, "F2", "", true)) { }
+            if (Slider(Loc.T("设计高度", "Design altitude"), ref _edit.DesignAlt, 0.0f, 20000.0f, "F0", " m", true)) { }
             GUILayout.Label("设计点是整台机器的标定点：冲压升温、进气总压恢复、流量都按它算。");
 
             GUILayout.Space(4f);
@@ -592,7 +608,7 @@ namespace JetForge.UI
 
             GUILayout.Space(2f);
             GUILayout.Label(string.Format("涵道比（由几何推出）：{0:F2}", _edit.BypassRatio()));
-            if (Slider("涵道比覆盖（0=自动）", ref _edit.OverrideBpr, 0.0f, 12.0f, "F2", "", true)) { }
+            if (Slider(Loc.T("涵道比覆盖（0=自动）", "Bypass ratio override (0 = auto)"), ref _edit.OverrideBpr, 0.0f, 12.0f, "F2", "", true)) { }
 
             // 慢车不再是一个旋钮。它是"这台机器自己转着、火还留得住"的最低那一档，
             // 由求解器反解 T4（见 `OffDesign.CalibrateIdleAuto`），飞行里油门到底就是它。
@@ -911,7 +927,21 @@ namespace JetForge.UI
             }
         }
 
-        private static readonly string[] DetailNames = { "低", "中", "高" };
+        private static string[] DetailNames
+        {
+            get
+            {
+                if (_detailNames == null || _detailLang != Loc.Current)
+                {
+                    _detailNames = new[] { Loc.T("低", "Low"), Loc.T("中", "Medium"), Loc.T("高", "High") };
+                    _detailLang = Loc.Current;
+                }
+                return _detailNames;
+            }
+        }
+
+        private static string[] _detailNames;
+        private static JetForge.Core.Lang _detailLang;
 
         private void DrawReadout()
         {
@@ -1027,18 +1057,18 @@ namespace JetForge.UI
             GUILayout.Label("<b>简单模式参数</b>");
             GUILayout.Label("只给目标，不给几何。适合快速试一台机器能不能跑。");
 
-            _simpleEdit.Name = Text("名称", _simpleEdit.Name);
+            _simpleEdit.Name = Text(Loc.T("名称", "Name"), _simpleEdit.Name);
             SimpleTechSelector();
 
             bool turbofan = _simpleEdit.Kind == EngineKind.Turbofan;
             GUILayout.BeginHorizontal();
-            if (OptionButton(turbofan, "涡扇（含风扇与涵道）") && !turbofan)
+            if (OptionButton(turbofan, Loc.T("涡扇（含风扇与涵道）", "Turbofan (fan + bypass)")) && !turbofan)
             {
                 _simpleEdit.Kind = EngineKind.Turbofan;
                 _simpleEdit.Normalize();
                 Recompute();
             }
-            if (OptionButton(!turbofan, "涡喷（无风扇）") && turbofan)
+            if (OptionButton(!turbofan, Loc.T("涡喷（无风扇）", "Turbojet (no fan)")) && turbofan)
             {
                 _simpleEdit.Kind = EngineKind.Turbojet;
                 _simpleEdit.Normalize();
@@ -1072,8 +1102,8 @@ namespace JetForge.UI
 
             GUILayout.Space(6f);
             GUILayout.Label("<b>设计点与环境</b>");
-            Slider("设计马赫", ref _simpleEdit.DesignMach, 0.0f, 2.5f, "F2", "", true);
-            Slider("设计高度", ref _simpleEdit.DesignAlt, 0.0f, 20000.0f, "F0", " m", true);
+            Slider(Loc.T("设计马赫", "Design Mach"), ref _simpleEdit.DesignMach, 0.0f, 2.5f, "F2", "", true);
+            Slider(Loc.T("设计高度", "Design altitude"), ref _simpleEdit.DesignAlt, 0.0f, 20000.0f, "F0", " m", true);
             if (Selector("喷管", ref _simpleEdit.Nozzle, NozzleNames)) { }
             Slider("非设计点效率折减 k", ref _simpleEdit.EtaOffdesignK, 0.0f, 1.5f, "F2", "", true);
         }
@@ -1265,12 +1295,12 @@ namespace JetForge.UI
         private static readonly Dictionary<string, string> Hints = new Dictionary<string, string>
         {
             { "技术年代", "决定一整组常数：材料耐温、压气机与涡轮效率、燃烧室压损、造价。同一份几何换个年代，性能会差一截。" },
-            { "机匣进气口直径 a", "发动机机匣自己的进气口径（唇口对接那一圈）。进气道零件的捕获面积由零件决定，不在这里。" },
+            { Loc.T("机匣进气口直径 a", "Casing inlet diameter a"), "发动机机匣自己的进气口径（唇口对接那一圈）。进气道零件的捕获面积由零件决定，不在这里。" },
             { "整机长度", "唇口到喷口的总长。按各部件 axial 尺寸自动算出（不能直接设）：压气机/涡轮每级加长、燃烧室更长，机器就更长；长度进管道摩擦、质量与外形。" },
-            { "核心机进口直径（0=自动）", "压气机进口直径。0 = 按设计点流量与面马赫 0.5 自动反算。" },
-            { "设计马赫", "标定点马赫。冲压升温、进气总压恢复、换算流量都按它算——不是飞行时的马赫。" },
-            { "设计高度", "标定点高度，ISA 温度压力从这里取。改它会把整台机器的标定点搬到天上。" },
-            { "涵道比覆盖（0=自动）", "0 = 由风扇与核心机流量比自动算。填了就强制用它，用于试「这台的涵道比再大一点会怎样」。" },
+            { Loc.T("核心机进口直径（0=自动）", "Core inlet diameter (0 = auto)"), "压气机进口直径。0 = 按设计点流量与面马赫 0.5 自动反算。" },
+            { Loc.T("设计马赫", "Design Mach"), "标定点马赫。冲压升温、进气总压恢复、换算流量都按它算——不是飞行时的马赫。" },
+            { Loc.T("设计高度", "Design altitude"), "标定点高度，ISA 温度压力从这里取。改它会把整台机器的标定点搬到天上。" },
+            { Loc.T("涵道比覆盖（0=自动）", "Bypass ratio override (0 = auto)"), "0 = 由风扇与核心机流量比自动算。填了就强制用它，用于试「这台的涵道比再大一点会怎样」。" },
             { "风扇直径", "风扇叶尖直径。叶尖速度被马赫上限锁住，所以直径越大转速越低、流量越大。" },
             { "叶片级数", "风扇级数。多一级多一份压比，也多一份质量与阻力。" },
             { "轮毂/叶尖比", "轮毂半径/叶尖半径。越小叶片越长、涵道越薄；太大会让气流通道扁得没有流量。" },

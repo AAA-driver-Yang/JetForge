@@ -1,4 +1,4 @@
-﻿namespace JetForge.Core
+namespace JetForge.Core
 {
     /// <summary>
     /// 设计器页号。
@@ -25,11 +25,34 @@
         public const int Grid = 7;
         public const int Cutaway = 8;
 
-        /// <summary>页名（与设计器左侧标签顺序一致）。</summary>
-        public static readonly string[] Names =
+        private static string[] _names;
+        private static Lang _namesLang;
+
+        /// <summary>页名（与设计器左侧标签顺序一致）。
+        /// 按当前语言缓存一份：每帧画一遍标签，不能每帧重新拼两次字符串。</summary>
+        public static string[] Names
         {
-            "总体", "风扇", "压气机", "涡轮", "燃烧室", "加力", "读数", "性能网格", "剖视"
-        };
+            get
+            {
+                if (_names == null || _namesLang != Loc.Current)
+                {
+                    _names = new[]
+                    {
+                        Loc.T("总体", "General"),
+                        Loc.T("风扇", "Fan"),
+                        Loc.T("压气机", "Compressor"),
+                        Loc.T("涡轮", "Turbine"),
+                        Loc.T("燃烧室", "Burner"),
+                        Loc.T("加力", "Afterburner"),
+                        Loc.T("读数", "Readout"),
+                        Loc.T("性能网格", "Performance grid"),
+                        Loc.T("剖视", "Cutaway")
+                    };
+                    _namesLang = Loc.Current;
+                }
+                return _names;
+            }
+        }
 
     }
 }

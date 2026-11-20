@@ -22,7 +22,6 @@
   "KSP/Source/Core/Defects.cs": 55,
   "KSP/Source/Core/Dependencies.cs": 10,
   "KSP/Source/Core/DesignSchema.cs": 192,
-  "KSP/Source/Core/DesignTabs.cs": 9,
   "KSP/Source/Core/DesignVerdict.cs": 21,
   "KSP/Source/Core/DesignWizard.cs": 36,
   "KSP/Source/Core/DetailSpec.cs": 6,
@@ -73,11 +72,11 @@
   "KSP/Source/UI/IntakeSectionView.cs": 7,
   "KSP/Source/UI/JetForgeBenchWindow.cs": 16,
   "KSP/Source/UI/JetForgeCutaway.cs": 6,
-  "KSP/Source/UI/JetForgeDesignerWindow.cs": 385,
+  "KSP/Source/UI/JetForgeDesignerWindow.cs": 361,
   "KSP/Source/UI/JetForgeHeatmapWindow.cs": 24,
   "KSP/Source/UI/JetForgeProfileWindow.cs": 23,
   "KSP/Source/UI/JetForgeSectionWindow.cs": 59,
   "KSP/Source/UI/JetForgeWizardWindow.cs": 40
  },
- "total": 1937
+ "total": 1904
 }
