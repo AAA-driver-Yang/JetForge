@@ -138,6 +138,28 @@ def check_parts():
                 fail("%s 引用的贴图不存在：%s" % (name, rel))
 
 
+def check_engine_limits():
+    """发动机 cfg 里那些「原版会当判据用」的字段。
+
+    `machLimit` 原版是熄火上限，我们的飞行循环读的是同一个 `flameout` 字段，
+    所以它填小了就等于给整台机器钉了个不是我们算出来的马赫天花板。
+    原版喷气件取 0.75~2.5（正好是它们各自的速度包线），本模组的预设能飞到
+    Ma 2.2~2.5 —— 这条要求它远高于任何设计包线，让限制由我们自己的模型给。
+    """
+    path = os.path.join(GAMEDATA, "Parts", "JetForgeEngine.cfg")
+    if not os.path.exists(path):
+        fail("GameData/JetForge/Parts/JetForgeEngine.cfg 不存在")
+        return
+    m = re.search(r'^\s*machLimit\s*=\s*([0-9.]+)', read(path), re.M)
+    if not m:
+        fail("JetForgeEngine.cfg 没写 machLimit（原版缺省行为未定义，别靠猜）")
+        return
+    v = float(m.group(1))
+    if v < 3.0:
+        fail("JetForgeEngine.cfg 的 machLimit = %g：原版拿它当熄火上限，"
+             "低于预设能飞的 Ma 2.2~2.5 就会先把火车判灭（要求 >= 3.0）" % v)
+
+
 def check_sources():
     for dp, dn, fn in os.walk(SOURCE):
         for f in fn:
@@ -176,6 +198,7 @@ def check_zip():
 def main():
     ver = check_version()
     check_parts()
+    check_engine_limits()
     check_dependencies()
     check_sources()
     if "--zip" in sys.argv:
@@ -187,7 +210,7 @@ def main():
         for f in FAILS:
             print("  - " + f)
         return 1
-    print("OK   发布闸门：版本 %s｜零件引用齐｜无调试残留" % (ver or "?"))
+    print("OK   发布闸门：版本 %s｜零件引用齐｜马赫门限及格｜无调试残留" % (ver or "?"))
     return 0
 
 
