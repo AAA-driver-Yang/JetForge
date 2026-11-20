@@ -493,8 +493,21 @@ namespace JetForge.Test
             if (gtf != null)
             {
                 CycleResult g = EngineNetwork.SolveDesign(gtf).Result;
-                Console.WriteLine("    GTF1100：喘振裕度 {0:F1} %", g.HpcSurgeMargin);
+                Console.WriteLine("    GTF1100：喘振裕度 高压 {0:F1} %｜低压 {1:F1} %", g.HpcSurgeMargin, g.LpcSurgeMargin);
                 Expect("GTF1100 的喘振裕度也不是 -1", g.HpcSurgeMargin > 0.0, true);
+                // 低压压气机自己一张图：涡扇上两个数都得有，不能拿高压那张替低压说话。
+                Expect("涡扇的低压压气机也有自己的裕度读数", g.LpcSurgeMargin > 0.0, true);
+                // 设计点上两张图各自归一化，读数必然一样（都落在"设计点"那个位置）——
+// 所以拿设计点比大小是错的问题。要比就在偏离设计的点上比：两台机器爬出裕度不同。
+                NetworkSolution g70 = EngineNetwork.SolveAt(gtf, double.NaN, double.NaN, 0.70);
+                Console.WriteLine("    GTF1100 70% 转速：高压 {0:F1} %｜低压 {1:F1} %", g70.Result.HpcSurgeMargin, g70.Result.LpcSurgeMargin);
+                Expect("70% 转速下高压与低压各自给出不同的裕度（不是同一张图算两遍）",
+                    Math.Abs(g70.Result.LpcSurgeMargin - g70.Result.HpcSurgeMargin) > 1e-3, true);
+
+                EngineDesignData noLpc = Presets.Build("J79");
+                CycleResult jl = EngineNetwork.SolveDesign(noLpc).Result;
+                Console.WriteLine("    J79（没有低压压气机）：低压裕度 {0:F1}", jl.LpcSurgeMargin);
+                Expect("没有低压压气机的机器读数是 -1（不假装有）", jl.LpcSurgeMargin < 0.0, true);
             }
         }
 

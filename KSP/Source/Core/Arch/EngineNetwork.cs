@@ -303,13 +303,16 @@ namespace JetForge.Core
                         // 这里把算出来的流量与压比放回这张压气机自己的图上，读出喘振裕度——
                         // 图上的工作点与喘振线的距离才是判据该看的数，不是某个经验阈值。
                         //
-                        // 只对高压压气机做（`ForHighPressureCompressor` 的口径就是它）：
-                        // 低压压气机与风扇各有一张图，现在还没有，不假装有。
-                        if (!low && before != null && cur != null && before.TotalPressure > 0.0)
+                        // 高压、低压各有一张自己的图（`ForHighPressureCompressor` /
+                        // `ForLowPressureCompressor`）。风扇那张还没做——涡扇的风扇压比
+                        // 只有 1.1~1.6，用它来判喘振的意义不大，先不假装有。
+                        if (before != null && cur != null && before.TotalPressure > 0.0)
                         {
                             try
                             {
-                                CompressorChart chart = CompressorChart.ForHighPressureCompressor(d, before, cur, ctx.Tech);
+                                CompressorChart chart = low
+                                    ? CompressorChart.ForLowPressureCompressor(d, before, cur, ctx.Tech)
+                                    : CompressorChart.ForHighPressureCompressor(d, before, cur, ctx.Tech);
                                 if (chart != null && chart.DesignWc > 0.0 && cur.MassFlow > 0.0)
                                 {
                                     double th = before.TotalTemperature / CompressorChart.T0Ref;
@@ -320,18 +323,18 @@ namespace JetForge.Core
                                     double prAct = cur.TotalPressure / before.TotalPressure;
                                     // 用实测压比定位，而不是用图上按 ψ 算回来的压比：
                                     // 图是我们自己造的，实测点才是这台机器这一刻的真身。
-                                    MapPoint op = new MapPoint(nc, wc, prAct, ctx.Tech != null ? ctx.Tech.HpcEtaPol : 0.90);
+                                    MapPoint op = new MapPoint(nc, wc, prAct, chart.DesignEta);
                                     double sm = chart.SurgeMargin(op);
-                                    res.HpcSurgeMargin = sm;
+                                    if (low) res.LpcSurgeMargin = sm; else res.HpcSurgeMargin = sm;
                                     // 判据只管"离喘振线够不够远"，负裕度是**已经越过**，
                                     // 那比"快到了"更该报。`-1` 是"读数不可用"的记号（图没建起来），
                                     // 用它当"越过喘振线"会把没读数说成有读数，所以先把它排掉。
                                     if (Math.Abs(sm + 1.0) > 1e-6 && sm < 15.0)
                                     {
-                                        res.HpcSurgeRisk = true;
+                                        if (low) res.LpcSurgeRisk = true; else res.HpcSurgeRisk = true;
                                         sol.Warn(string.Format(
-                                            "压气机贴近喘振：换算转速 {0:F2} 的工作点离喘振线只剩 {1:F0}% 裕度（换算流量 {2:F2} kg/s）",
-                                            nc, sm, wc));
+                                            "{0}贴近喘振：换算转速 {1:F2} 的工作点离喘振线只剩 {2:F0}% 裕度（换算流量 {3:F2} kg/s）",
+                                            low ? "低压压气机" : "压气机", nc, sm, wc));
                                     }
                                 }
                             }

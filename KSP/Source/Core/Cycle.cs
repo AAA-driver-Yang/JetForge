@@ -65,6 +65,15 @@ namespace JetForge.Core
         public bool HpcSurgeRisk;
 
         /// <summary>
+        /// 低压压气机的喘振裕度，口径与 <see cref="HpcSurgeMargin"/> 相同（-1 = 读数不可用、
+        /// 一般就是这台机器没有低压压气机）。涡扇的 LPC 压比不高，但低转速下它比高压那边
+        /// 更容易先到边界——两轴机两个数都要看，不能拿高压那张图替低压说话。
+        /// </summary>
+        public double LpcSurgeMargin = -1.0;
+        /// <summary>低压压气机喘振裕度低于 15% 时置真。</summary>
+        public bool LpcSurgeRisk;
+
+        /// <summary>
         /// 中间级放气抽走了核心流量的多少（0~0.12）。抽走的那股从旁路排掉、不做功，
         /// 所以它是"拿推力换喘振裕度"的那笔账：设计点恒为 0，低转速才开。
         /// </summary>

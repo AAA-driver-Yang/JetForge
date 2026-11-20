@@ -117,6 +117,11 @@ namespace JetForge.Diagnostics
                     ? string.Format("【喘振裕度】高压压气机的工作点离喘振线还有 {0:F0}% 余量{1}",
                         dp.HpcSurgeMargin, dp.HpcSurgeRisk ? "（已经在警戒线以内，再收油门就要喘）" : "")
                     : "【喘振裕度】这张特性图没建起来，裕度读不到");
+            if (dp != null)
+                Log(dp.LpcSurgeMargin > 0.0
+                    ? string.Format("【喘振裕度】低压压气机 {0:F0}% 余量{1}（它有自己的图，不是把高压那张的数抄一遍）",
+                        dp.LpcSurgeMargin, dp.LpcSurgeRisk ? "——已在警戒线以内" : "")
+                    : "【喘振裕度】这台机器没有低压压气机（或它的图没建起来），低压那一侧不报数");
             }
             catch (Exception e) { Log("设计点异常: " + e); }
 

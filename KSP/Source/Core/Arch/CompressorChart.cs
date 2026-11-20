@@ -393,15 +393,36 @@ namespace JetForge.Core
                                                                 GasState inlet, GasState outlet,
                                                                 TechLevel tech)
         {
-            if (d == null || d.Hpc == null || inlet == null || outlet == null) return null;
-            if (d.Hpc.Stages <= 0 || inlet.TotalPressure <= 0.0) return null;
+            if (d == null || d.Hpc == null) return null;
+            return BuildFor(d, d.Hpc, inlet, outlet, tech, tech != null ? tech.HpcEtaPol : 0.90);
+        }
+
+        /// <summary>
+        /// 低压压气机的图。口径与高压那张一样，只有三处必须分开：
+        /// 级组用 `d.Lpc`、效率取 `LpcEtaPol`、设计流量是**压气机进口那一小股**
+        /// （涡扇上它等于核心流量，不是总流量——拿总流量建图会把整张图右移一倍）。
+        /// </summary>
+        public static CompressorChart ForLowPressureCompressor(EngineDesignData d,
+                                                               GasState inlet, GasState outlet,
+                                                               TechLevel tech)
+        {
+            if (d == null || d.Lpc == null) return null;
+            return BuildFor(d, d.Lpc, inlet, outlet, tech, tech != null ? tech.LpcEtaPol : 0.88);
+        }
+
+        private static CompressorChart BuildFor(EngineDesignData d, CompressorSpec spec,
+                                                GasState inlet, GasState outlet, TechLevel tech,
+                                                double etaPol)
+        {
+            if (spec == null || inlet == null || outlet == null) return null;
+            if (spec.Stages <= 0 || inlet.TotalPressure <= 0.0) return null;
             if (outlet.TotalPressure <= inlet.TotalPressure || inlet.MassFlow <= 0.0) return null;
 
             CompressorChart m = new CompressorChart();
-            m.TipDiameter = d.Hpc.TipOf(0);
-            m.HubTipRatio = d.Hpc.HubTipRatio;
+            m.TipDiameter = spec.TipOf(0);
+            m.HubTipRatio = spec.HubTipRatio;
             m.DesignPr = outlet.TotalPressure / inlet.TotalPressure;
-            m.DesignEta = tech != null ? tech.HpcEtaPol : 0.90;
+            m.DesignEta = etaPol;
             m.DesignTt = inlet.TotalTemperature;
             double omega = SpoolDynamics.DesignOmega(d);
             m.DesignN = omega * 60.0 / (2.0 * Math.PI);
@@ -425,7 +446,7 @@ namespace JetForge.Core
             m.Slope = m.SlopeForSurgePrRatio();
             // 可调静子：只有轴流、级数 ≥ 4 的机器才算数。离心级与两级小压气机没有这套作动机构，
             // 给它们开这个口子等于凭空多出喘振裕度，比不给更糟。
-            m.Vigv = d.Hpc.Vigv && d.Hpc.Stages >= 4 && d.Hpc.Kind == CompressorKind.Axial;
+            m.Vigv = spec.Vigv && spec.Stages >= 4 && spec.Kind == CompressorKind.Axial;
 
             m.BuildLines();
             return m;
