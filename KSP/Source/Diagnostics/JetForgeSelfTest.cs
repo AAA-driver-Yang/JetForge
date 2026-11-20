@@ -1984,8 +1984,10 @@ namespace JetForge.Diagnostics
 
                     List<string> diffs = new List<string>();
                     CmpFields(src, back, "design", diffs);
-                    Log(string.Format("存档往返（KSP 真 ConfigNode）：{0} 个字段不一致{1}",
-                        diffs.Count, diffs.Count > 0 ? "：" + string.Join("；", diffs.ToArray()) : ""));
+                    Log(diffs.Count == 0
+                        ? "存档往返：读取值与保存值逐字段一致"
+                        : string.Format("存档往返：{0} 个字段读回来对不上——{1}",
+                            diffs.Count, string.Join("；", diffs.ToArray())));
 
                     // 同一份节点连存两次，节点数不该涨——模块 OnSave 里就是先删再写。
                     n.RemoveNodes(EngineDesignData.NodeName);
@@ -3454,6 +3456,24 @@ namespace JetForge.Diagnostics
                 {
                     if (va == null || vb == null) { if (va != vb) diffs.Add(p); continue; }
                     CmpFields(va, vb, p, diffs);
+                }
+                else if (va is System.Collections.IList)
+                {
+                    // 逐元素比。以前走到下面那条 Equals 上，List 是引用相等，
+                    // 内容一模一样的两份也会全报"不一致"——自检里那条
+                    // "存档往返：10 个字段不一致：design.Lpc.StageTip…"就是这么来的假警报。
+                    System.Collections.IList la = va as System.Collections.IList;
+                    System.Collections.IList lb = vb as System.Collections.IList;
+                    if (lb == null) { diffs.Add(p); continue; }
+                    if (la.Count != lb.Count) { diffs.Add(p); continue; }
+                    for (int i = 0; i < la.Count; i++)
+                    {
+                        if (la[i] is double && lb[i] is double)
+                        {
+                            if (Math.Abs((double)la[i] - (double)lb[i]) > 2e-6) { diffs.Add(p + "[" + i + "]"); break; }
+                        }
+                        else if (!object.Equals(la[i], lb[i])) { diffs.Add(p + "[" + i + "]"); break; }
+                    }
                 }
                 else if (!object.Equals(va, vb))
                 {
