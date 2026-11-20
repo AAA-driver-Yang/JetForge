@@ -8366,6 +8366,36 @@ namespace JetForge.Test
             if (choiceNoType > 0)
                 Console.WriteLine("    有 {0} 个选项字段没登记枚举类型", choiceNoType);
             Expect("每个选项字段都登记了枚举类型", choiceNoType, 0);
+
+            // ---- 「表里没有」必须分清两种：漏登记（要红）与有意不给入口（要有一句话） ----
+            // 以前 `Uncovered()` 把两种一起报，自检打"3 个没元数据：Length、IdleThrustFrac、IdleN2Pct"，
+            // 读起来像三处失职。实际上那三个都是故意的：Length 是手填兜底、后两个是反解读数。
+            // 分开之后，新加一个字段忘了登记 → Uncovered() 立刻非空 → 这条红。
+            List<string> missing = DesignSchema.Uncovered();
+            if (missing.Count > 0)
+                Console.WriteLine("    没元数据：{0}", string.Join("、", missing.ToArray()));
+            Expect("设计对象里没有漏登记元数据的字段", missing.Count, 0);
+            // 每条"不给入口"都得有理由：空理由等于没登记（§233：缺省值冒充实测）。
+            int blankReason = 0;
+            foreach (KeyValuePair<string, string> kv in DesignSchema.NotInEditor)
+                if (kv.Value == null || kv.Value.Trim().Length < 12) blankReason++;
+            Expect("每个「不给入口」的字段都写了理由", blankReason, 0);
+            // 理由表也会烂：字段改名/删掉之后，这里的键就成了幽灵，而它不会编译报错。
+            int ghost = 0;
+            foreach (string path in DesignSchema.NotInEditor.Keys)
+            {
+                System.Reflection.FieldInfo fi = typeof(EngineDesignData).GetField(path,
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                if (fi == null) ghost++;
+            }
+            if (ghost > 0)
+                Console.WriteLine("    理由表里有 {0} 个路径在设计对象上找不到（字段改名或删了）", ghost);
+            Expect("理由表里没有幽灵路径", ghost, 0);
+            // 反过来：某个字段既在表里、也在"不给入口"表里，说明有人没想清楚要哪一个。
+            int both = 0;
+            foreach (string path in DesignSchema.NotInEditor.Keys)
+                if (DesignSchema.Find(path) != null) both++;
+            Expect("同一个字段不会既在表里又在「不给入口」里", both, 0);
         }
 
         /// <summary>

@@ -224,11 +224,14 @@ namespace JetForge.Core
         }
 
         /// <summary>
-        /// 反射扫一遍设计对象，把**表里没有**的公有字段列出来。
+        /// 反射扫一遍设计对象，把**表里没有、也没写明理由**的公有字段列出来。
         ///
         /// 这是这层存在的第二个理由：可视化编辑器按表铺控件，表漏了字段没人会报错，
         /// 只有玩家发现"这个选项不见了"。所以必须有地方能把差值算出来、打出来。
-        /// `EngineDesignData` 里已知不打算给入口的（`Name`、`Tech`、判据参数）在 `Skipped` 里登记。
+        ///
+        /// 以前这个函数把"按设计不给入口"的字段也一起报（自检里那句"3 个没元数据：…"），
+        /// 读起来像三处失职。真正需要区分的是两种：**没人想起要登记**（该红）与
+        /// **有意不给入口**（该有一句话）。前者进这个返回值，后者进 `NotInEditor`。
         /// </summary>
         public static List<string> Uncovered()
         {
@@ -236,6 +239,28 @@ namespace JetForge.Core
             Walk(typeof(EngineDesignData), "", 0, miss);
             return miss;
         }
+
+        /// <summary>
+        /// 有意不给编辑器入口的字段，以及为什么。键是路径。
+        /// 每一条都要写理由——理由是这条记录存在的全部意义，空着就等于没登记。
+        /// </summary>
+        public static readonly Dictionary<string, string> NotInEditor = new Dictionary<string, string>
+        {
+            {
+                "Length",
+                "手填长度的兜底值。只在「长度按部件自动算」关掉时才有意义，摆成滑杆会被拧，" +
+                "然后有人问「为什么改级数推力没变」——长度的账在 EngineLength 里（§94）。"
+            },
+            {
+                "IdleThrustFrac",
+                "慢车推力占比是**读数**，不是输入：设计器按 T4 与贫油线自动反解（CalibrateIdleAuto），" +
+                "给入口就等于允许两个互相矛盾的真值。"
+            },
+            {
+                "IdleN2Pct",
+                "同上，慢车转速也是反解出来的读数。"
+            },
+        };
 
         private static readonly string[] Skipped =
         {
@@ -249,6 +274,7 @@ namespace JetForge.Core
             {
                 string path = prefix.Length == 0 ? fi.Name : prefix + "." + fi.Name;
                 if (prefix.Length == 0 && Array.IndexOf(Skipped, fi.Name) >= 0) continue;
+                if (NotInEditor.ContainsKey(path)) continue;
                 Type ft = fi.FieldType;
                 if (ft.IsPrimitive || ft == typeof(string) || ft.IsEnum)
                 {
@@ -273,7 +299,11 @@ namespace JetForge.Core
                 else if (f.Kind == FieldKind.Choice) ch++;
                 else if (f.Kind == FieldKind.Toggle) tg++;
             }
-            string m = miss.Count == 0 ? "全部有元数据" : miss.Count + " 个没元数据：" + string.Join("、", miss.ToArray());
+            string m = miss.Count == 0
+                ? (NotInEditor.Count == 0
+                    ? "全部有元数据"
+                    : string.Format("全部有元数据（另有 {0} 个按设计不给入口）", NotInEditor.Count))
+                : miss.Count + " 个没元数据：" + string.Join("、", miss.ToArray());
             return string.Format("字段元数据 {0} 条（数 {1} / 选 {2} / 开关 {3}）｜分组 {4} 个｜{5}",
                 all.Count, num, ch, tg, Groups().Count, m);
         }
