@@ -192,7 +192,7 @@ namespace JetForge.UI
                 _view.LockQuarter = _symmetry;
             }
             GUILayout.EndHorizontal();
-            GUILayout.Label("X 轴镜像 = W 取反（上下翻）｜Y 轴镜像 = U 取反（左右翻）——两个开关各自独立，同时打开等于转 180°｜XY 轴对称 = 只编辑第一象限，四份镜像生成（不对称的形状会被拒绝并说明原因）。");
+            GUILayout.Label("X 轴镜像＝上下翻，Y 轴镜像＝左右翻（可同时开）｜XY 轴对称＝只画第一象限，四象限自动补齐");
 
             // ---- 自由多边形 ----
             GUILayout.Space(2f);

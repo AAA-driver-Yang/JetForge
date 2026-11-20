@@ -389,8 +389,7 @@ namespace JetForge.UI
             GUILayout.EndHorizontal();
             GUILayout.Label("机匣 / 外形 → 总体页｜风扇 → 风扇页｜压气机 → 压气机页｜"
                 + "燃烧室 → 燃烧室页｜涡轮 → 涡轮页｜加力 → 加力页｜喷管与排气锥 → 读数页（喷管型式在那儿）");
-            GUILayout.Label("  进气道是独立零件：装在发动机前面，用零件自己的面板改（捕获/喉道/型式/迎角）。"
-                            + "没装进气道时按机匣口径走一个兜底外形。");
+            GUILayout.Label("  进气道是独立零件：装在发动机前面，用零件自己的面板改。没装就按机匣口径兜底。");
         }
 
         private void Apply(bool rebuildGrid)
@@ -856,7 +855,7 @@ namespace JetForge.UI
                 bool vr = GUILayout.Toggle(_edit.VectorRoll, " 滚转", GUILayout.Width(70f));
                 if (vr != _edit.VectorRoll) _edit.VectorRoll = vr;
                 GUILayout.EndHorizontal();
-                GUILayout.Label("指令带 4% 死区与限速率：SAS 的微抖不会再让花瓣颤。滚转只有喷口偏离质心轴线时才有力矩。");
+                GUILayout.Label("指令带 4% 死区与限速率：SAS 的微抖不会让花瓣颤。滚转要有偏心力矩才生效。");
                 GUILayout.Label(string.Format(
                     "偏满时轴向推力 {0:P1}、侧向 {1:P1}——偏转只换方向，不增加推力。",
                     System.Math.Cos(_edit.GimbalMaxDeg * System.Math.PI / 180.0),
