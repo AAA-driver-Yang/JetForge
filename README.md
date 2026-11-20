@@ -3,23 +3,28 @@
 参数化喷气发动机与进气道的 KSP 插件。**画几何 → 算热力**：先定尺寸、级数、截面与流道，
 再由部件网络算出推力、耗油率、各轴转速与工作点，而不是"填性能反推曲线"。
 
-玩家文档在 [`GameData/JetForge/README.md`](GameData/JetForge/README.md)（随发布包一起走）。
-逐项技术记录在 `docs/phase2-mod.md`（不在仓库里，只随开发进行）。
+玩家文档在 [`INSTALL.md`](INSTALL.md)（安装与首次使用，英文版 [`INSTALL.en.md`](INSTALL.en.md)）
+与 `GameData/JetForge/README.md`（随发布包一起走）。逐项技术记录在 `docs/phase2-mod.md`（不在仓库里，只随开发进行）。
+
+要发布？照 [`RELEASE.md`](RELEASE.md) 的清单走：A 段一条命令自动查（`python tools/check_readiness.py`），
+B 段只能人做（截图、英文审校、真地址与 stable、CKAN 提交）。
 
 ## 目录
 
 | 路径 | 内容 |
 | --- | --- |
 | `KSP/Source/Core/` | 热力与气动内核。**不依赖 KSP**，可单独编译与回归 |
-| `KSP/Source/Arch/` | 部件网络、逐轴转矩、几何接口表、长度/损失 |
-| `KSP/Source/Intake/` | 进气道求解器、激波、型线、多件合成、原版件桥接 |
+| `KSP/Source/Core/Arch/` | 部件网络、逐轴转矩、几何接口表、长度/损失、特性图 |
+| `KSP/Source/Core/Intake/` | 进气道求解器、激波、型线、多件合成、原版件桥接 |
+| `KSP/Source/Core/Diagnostics/` | 状态审计、故障台账、模型档案（纯 .NET，可测） |
 | `KSP/Source/Mesh/` | 程序化网格（机身、进气道放样、花瓣、剖视） |
-| `KSP/Source/UI/` | 设计器、进气道窗口、热力图、剖视 |
-| `KSP/Source/Diagnostics/` | 实机自检、状态审计 |
+| `KSP/Source/UI/` | 设计器、进气道窗口、型线编辑器、向导、测试台、剖视 |
+| `KSP/Source/FX/` | Waterfall 羽流与 RSE 干态声音（全部走反射） |
+| `KSP/Source/Diagnostics/` | 实机自检（真启动游戏跑一遍） |
 | `KSP/Source/Properties/` | 程序集元数据（版本号与 `Core/Version.cs` 同步） |
-| `GameData/JetForge/` | 随包发布的内容：零件 cfg、贴图、声音、Waterfall/RSE 配置、`.version` |
-| `JetForge.Test/` | 回归工程（78 段、900+ 断言），不引用 UnityEngine |
-| `tools/` | 贴图/音效生成器、备份与发布打包脚本 |
+| `GameData/JetForge/` | 随包发布的内容：零件 cfg、贴图、声音、Waterfall/RSE 配置、`.version`、词条 |
+| `JetForge.Test/` | 回归工程（75 段、1500+ 断言），不引用 UnityEngine |
+| `tools/` | 贴图/音效生成器、六道闸门、备份与发布打包脚本 |
 
 ## 构建
 
@@ -40,8 +45,9 @@ dotnet build KSP/JetForge.csproj -c Release -p:KspDir="C:\Program Files (x86)\St
 
 构建要求：.NET SDK 8+（`net472` 目标）、KSP 1.8~1.12 的 `Managed` 目录下的四个引用
 （`Assembly-CSharp` / `UnityEngine` / `UnityEngine.CoreModule` / `UnityEngine.AudioModule`）。
-Waterfall 与 RocketSoundEnhancement 是**软依赖**：`KSP/Source/FX/` 里全部走反射，
-缺了不报错，只是没有羽流与那套声音处理。
+Waterfall 与 RocketSoundEnhancement 是**硬依赖**：羽流只剩 Waterfall 一条路（自绘加法锥已删），
+干态声音交给 RSE。少一样不会崩，但玩家会看到「发动机在转却不出火」或「一点声都没有」——
+所以 `Core/Dependencies.cs` 在启动时就报一次缺什么，`netkan` 里也写成了 `depends`。
 
 ## 回归与自检
 

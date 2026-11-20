@@ -185,7 +185,7 @@ else
 fi
 
 # ---------- 5. 发布闸门 ----------
-step "5/6 发布闸门（版本 / 贴图引用 / 调试残留 / 包内容）"
+step "5/6 发布闸门（版本 / 贴图引用 / 调试残留 / 包内容 / 发布就绪）"
 REL_OUT=$(python tools/check_release.py --zip 2>&1)
 if [ $? -eq 0 ]; then
   ok "$(echo "$REL_OUT" | grep '^OK' | sed 's/^OK   //')"
@@ -193,6 +193,15 @@ if [ $? -eq 0 ]; then
 else
   echo "$REL_OUT" | head -10
   bad "发布闸门没过"
+fi
+# 发布就绪（A 段）：许可/README/更新日志/元数据口径。--public 的上线项不在这里查，
+# 那些（真地址、stable、截图）开发期必然不满足，归 RELEASE.md 的 B 段人工清单。
+RDY_OUT=$(python tools/check_readiness.py 2>&1)
+if [ $? -eq 0 ]; then
+  ok "$(echo "$RDY_OUT" | grep '^OK' | sed 's/^OK   //')"
+else
+  echo "$RDY_OUT" | head -10
+  bad "发布就绪（A 段）没过"
 fi
 
 # ---------- 结论 ----------
