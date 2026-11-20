@@ -29,8 +29,8 @@ GameData/JetForge/
   Localization/{zh-cn,en-us}.cfg  零件名与描述的两种语言
   Waterfall.cfg / WaterfallTemplates.cfg   羽流（9 个 FX，干/加力 × 冷/中/热）
   RSE.cfg                         RSE 声音组（组名 = engineID = JetForge）
-  Sounds/                         九层循环音源（由 RSE 的 JetsTurbines 派生，GPL-3.0）
-  Textures/                       七套贴图（冷/热/内壁/机匣/唇口/进气道内外）+ 法线
+  Sounds/                         9 层循环音源（由 RSE 的 JetsTurbines 派生，GPL-3.0）
+  Textures/                       7 套贴图（冷/热/内壁/机匣/唇口/进气道内外）+ 法线
   UserDesigns/                    你自己存的设计（进游戏后才会出现）
   Plugins/JetForge.dll            插件本体
 ```

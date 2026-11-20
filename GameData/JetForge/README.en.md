@@ -31,8 +31,8 @@ GameData/JetForge/
   Localization/{zh-cn,en-us}.cfg  part names and descriptions in two languages
   Waterfall.cfg / WaterfallTemplates.cfg   plume (9 FX: dry/afterburner × cold/mid/hot)
   RSE.cfg                         RSE sound group (group name = engineID = JetForge)
-  Sounds/                         nine looping layers (derived from RSE's JetsTurbines, GPL-3.0)
-  Textures/                       seven texture sets (cold/hot/inner/casing/lip/intake in+out) + normals
+  Sounds/                         9 looping layers (derived from RSE's JetsTurbines, GPL-3.0)
+  Textures/                       7 texture sets (cold/hot/inner/casing/lip/intake in+out) + normals
   UserDesigns/                    your saved designs (appears once you run the game)
   Plugins/JetForge.dll            the plugin itself
 ```

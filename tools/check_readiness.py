@@ -97,6 +97,43 @@ def check_pack_readme():
         if need not in text:
             fail("随包 README 没提 %s：硬依赖与安装入口必须写在玩家会打开的那份里" % need)
     check_page_count(text)
+    check_pack_counts(text)
+
+
+def check_pack_counts(text):
+    """随包 README 里几个"数得出来"的数，必须等于盘上的真相。
+
+    这些数以前用中文数字写（"九层""七套"），读着顺但验不了 —— 而验不了的数字
+    正是最容易腐烂的那一类（§225.5）。改成阿拉伯数字之后，它们就各自有了裁判：
+    羽流的 FX 条数在 Waterfall.cfg 里，音源层数在 Sounds/ 里，贴图套数在 Textures/ 里。
+    """
+    base = os.path.join(ROOT, "GameData", "JetForge")
+    pairs = [
+        (r"(\d+)\s*个\s*FX", os.path.join(base, "Waterfall.cfg"), "ModuleWaterfallFX", "羽流 FX 条数", False),
+        (r"(\d+)\s*层", os.path.join(base, "Sounds"), ".wav", "循环音源层数", False),
+        (r"(\d+)\s*套贴图", os.path.join(base, "Textures"), ".png", "贴图套数", True),
+    ]
+    for pat, target, marker, what, base_only in pairs:
+        m = re.search(pat, text)
+        if not m:
+            note("随包 README 没写%s（那就不用查）" % what)
+            continue
+        if not os.path.exists(target):
+            note("找不到 %s，跳过%s检查" % (os.path.basename(target), what))
+            continue
+        real = count_in(target, marker, base_only)
+        if int(m.group(1)) != real:
+            fail("随包 README 说%s是 %s，盘上是 %d（说明落后于文件）" % (what, m.group(1), real))
+
+
+def count_in(target, marker, base_names_only):
+    if os.path.isdir(target):
+        names = [n for n in os.listdir(target) if n.lower().endswith(marker)]
+        if base_names_only:
+            # 每套两张：一张本色 + 一张 _N 法线，所以套数是本色那张的张数。
+            return len([n for n in names if not n[: -len(marker)].endswith("_N")])
+        return len(names)
+    return read(target).count(marker)
 
 
 def check_page_count(text):
