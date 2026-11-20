@@ -467,6 +467,10 @@ namespace JetForge.Test
             RunDesignConsistencyCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 93 段 可调压缩面：能调节不等于免费，机构要重量、要年代 ==");
+            RunVariableIntakeCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -899,6 +903,57 @@ namespace JetForge.Test
         /// ①差距有界；②**差 5% 以上必须有明说的原因**（喷管限流或风扇被转速限），
         /// 不许出现"说不清为什么少了 8%"的机器——那种数最容易被当成手感调。
         /// </summary>
+        /// <summary>
+        /// 第 93 段：可调压缩面不是免费的。
+        ///
+        /// 这个开关以前只改行程：喉道能收 18%，重量与造价一分不涨——等于"飞行中免费调喉道"。
+        /// 现在作动系统的公式搬到 `Intake` 里（Core 不依赖 UnityEngine，回归能直接断言），
+        /// 年代门槛也进判据。两条都要：**没代价的调节是编数，没门槛的年代是穿越**。
+        /// </summary>
+        private static void RunVariableIntakeCases()
+        {
+            double kg = Intake.VariableGeometryMassKg(0.45);
+            double funds = Intake.VariableGeometryCost(0.45);
+            Console.WriteLine("  0.45 m² 捕获面：作动系统 {0:F1} kg / {1:F0} funds", kg, funds);
+            Expect("0.45 m² 的作动系统落在 30~50 kg（一台摩托车的量级）", kg > 30.0 && kg < 50.0, true);
+            Expect("捕获面积越大作动筒越重", Intake.VariableGeometryMassKg(0.90) > kg, true);
+            Expect("面积非法时给底数而不是负数", Intake.VariableGeometryMassKg(double.NaN) >= 18.0, true);
+            Expect("造价随捕获面积涨", Intake.VariableGeometryCost(0.90) > funds, true);
+
+            // 年代门槛：1940 年代没有液压作动与精密滑轨。
+            EngineDesignData d40 = Presets.Build("J57");
+            d40.TechName = "1940s";
+            d40.Intake.Kind = IntakeKind.Ramp;
+            d40.Intake.VariableGeometry = true;
+            Finding f40 = FindKey(Criteria.CheckIntake(d40), "intake.vg");
+            Console.WriteLine("  1940s + 可调斜板：{0}", f40 == null ? "（没有这一条）" : f40.Message);
+            Expect("1940s 的可调压缩面要被点出来", f40 != null, true);
+            Expect("1940s 那条是警告", f40 != null && f40.LevelValue == Level.Warn, true);
+
+            EngineDesignData d70 = Presets.Build("J57");
+            d70.TechName = "1970s";
+            d70.Intake.Kind = IntakeKind.Ramp;
+            d70.Intake.VariableGeometry = true;
+            Finding f70 = FindKey(Criteria.CheckIntake(d70), "intake.vg");
+            Expect("1970s 的可调压缩面只是说明，不是警告", f70 != null && f70.LevelValue == Level.Ok, true);
+
+            EngineDesignData pitot = Presets.Build("J57");
+            pitot.Intake.Kind = IntakeKind.Pitot;
+            pitot.Intake.VariableGeometry = true;
+            Finding fp = FindKey(Criteria.CheckIntake(pitot), "intake.vg");
+            Console.WriteLine("  皮托 + 可调开关：{0}", fp == null ? "（没有这一条）" : fp.Message);
+            Expect("皮托/轴对称开了可调开关要说清楚它不起作用",
+                fp != null && fp.LevelValue == Level.Warn, true);
+        }
+
+        private static Finding FindKey(List<Finding> list, string key)
+        {
+            if (list == null) return null;
+            for (int i = 0; i < list.Count; i++)
+                if (list[i] != null && list[i].Key == key) return list[i];
+            return null;
+        }
+
         private static void RunDesignConsistencyCases()
         {
             string[] keys = new string[] { "J79", "J57", "J85", "RD-33", "GTF1100" };

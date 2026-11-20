@@ -268,7 +268,19 @@ namespace JetForge.KSP
             if (kind == IntakeKind.Ramp || kind == IntakeKind.Cone)
                 kg += 6.0 * CaptureArea;                             // 压缩斜面/锥体
             kg += 6.0;                                               // 作动器底座
+            // 可调压缩面不是白调的（§165）：作动筒、滑轨、铰链、液压管路都要钱要重量，
+            // 而且作动筒的推力随捕获面积涨——0.45 m² 的进气道大约 38 kg，
+            // 一台摩托车的量级。此前这个开关只改行程、重量一分不涨，等于免费调节。
+            if (CanVary() && ResolvedSpec.VariableGeometry)
+                kg += Intake.VariableGeometryMassKg(CaptureArea);
             return Math.Max(kg, 12.0);
+        }
+
+        /// <summary>这个型式能不能做可调压缩面（皮托与轴对称没有可动面）。</summary>
+        public bool CanVary()
+        {
+            IntakeKind k = ResolvedSpec.Kind;
+            return k == IntakeKind.Ramp || k == IntakeKind.Cone;
         }
 
         /// <summary>造价（funds）。薄壁件贵在成形与检测，按湿面积与尺寸给，不按质量。</summary>
@@ -277,7 +289,11 @@ namespace JetForge.KSP
             double dCap = CaptureDiameter;
             double dExit = Math.Max(FaceDiameter, 0.05);
             double wetted = Math.PI * 0.5 * (dCap + dExit) * Math.Max(length, 0.1);
-            return 420.0 + 900.0 * wetted + 600.0 * CaptureArea;
+            double funds = 420.0 + 900.0 * wetted + 600.0 * CaptureArea;
+            // 可调几何的作动系统按零件算：液压缸、滑轨、铰链、传感器，贵在精度不在材料。
+            if (CanVary() && ResolvedSpec.VariableGeometry)
+                funds += Intake.VariableGeometryCost(CaptureArea);
+            return funds;
         }
 
         /// <summary>

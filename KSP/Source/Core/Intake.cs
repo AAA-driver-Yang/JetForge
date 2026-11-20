@@ -382,6 +382,27 @@ namespace JetForge.Core
         }
 
         /// <summary>
+        /// 可调压缩面的作动系统质量（kg）：作动筒 + 滑轨 + 铰链 + 液压管路。
+        ///
+        /// 公式放在 Core 而不是零件模块里，是为了让回归能直接断言它——
+        /// 零件模块引用 UnityEngine，测试工程编不进去（§104.3 踩过）。
+        /// 系数 18 kg 是两套作动筒与安装座的底数，45 kg/m² 是"作动筒推力随捕获面积涨"。
+        /// 0.45 m² 的进气道落在 38 kg 左右，一台摩托车的量级。
+        /// </summary>
+        public static double VariableGeometryMassKg(double captureArea)
+        {
+            double a = GasState.IsFinite(captureArea) && captureArea > 0.0 ? captureArea : 0.0;
+            return 18.0 + 45.0 * a;
+        }
+
+        /// <summary>可调压缩面的作动系统造价（funds）：贵在精度与检测，不在材料。</summary>
+        public static double VariableGeometryCost(double captureArea)
+        {
+            double a = GasState.IsFinite(captureArea) && captureArea > 0.0 ? captureArea : 0.0;
+            return 250.0 + 700.0 * a;
+        }
+
+        /// <summary>
         /// 这台机器该按哪个马赫定压缩角。整机用 `DesignMach`；**独立零件没有设计马赫**，
         /// 就只能拿它自己的设计迎面马赫反推一个（`1 + FaceMach`）——这样画的锥角和算的锥角
         /// 是同一个数，不会出现"图上 12°、性能里当 15°"。

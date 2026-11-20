@@ -809,6 +809,30 @@ namespace JetForge.Core
                     "抽气 {0:P0}：这部分气不参与做功，进气道喘振裕度会好一些（本模型只折流量、不给裕度好处）",
                     sp.BleedFrac)));
             }
+
+            // 可调压缩面：这是"多了一个能在飞行中动的机构"，两头都要说清楚——
+            // 一头是它真能收窄喉道（性能收益），一头是它要付作动系统的重量与钱，
+            // 而这两样在任何按年代配的技术门槛下都不是免费的（§165）。
+            if (sp.VariableGeometry)
+            {
+                int kindOk = sp.Kind == IntakeKind.Ramp || sp.Kind == IntakeKind.Cone ? 1 : 0;
+                bool eraOk = d != null && d.Tech != null && d.Tech.Year >= 1960.0;
+                if (kindOk == 0)
+                {
+                    o.Add(new Finding("intake.vg", Level.Warn,
+                        "可调几何只对二维斜板与锥体有意义：皮托与轴对称没有可动压缩面，这个开关现在不起作用"));
+                }
+                else
+                {
+                    o.Add(new Finding("intake.vg", eraOk ? Level.Ok : Level.Warn, eraOk
+                        ? string.Format(
+                            "可调压缩面：Ma {0:F2} 起收窄喉道，全行程收 {1:P0}；作动系统按捕获面积计入重量与造价",
+                            Intake.VariableGeometryOn, Intake.VariableGeometryThroatLoss)
+                        : string.Format(
+                            "{0} 造不出可调压缩面：这个年头只有固定式进气口，飞行中动的机构要液压与作动筒，重量与工艺都不到。设计里留着它不会报错，但别指望那个年代真有这本事",
+                            d != null && d.Tech != null ? d.Tech.Name : "这个年代")));
+                }
+            }
             return o;
         }
 
