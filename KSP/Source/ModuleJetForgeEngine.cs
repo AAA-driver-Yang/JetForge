@@ -1739,16 +1739,46 @@ namespace JetForge.KSP
         /// 偏转只改方向不改大小：偏 15° 轴向推力少 3.4%、侧向多 26%，
         /// 这部分由原版施力自己产生（它施的是 -forward × finalThrust）。
         /// </summary>
+        /// <summary>最近一次算出的换算转速（N/√θ，0~1 量级）。喷管花瓣与求解器共用它。</summary>
+        public double ConvertedSpeedNow
+        {
+            get { return _ncVis > 0.0 ? _ncVis : 1.0; }
+        }
+
+        private double _ncVis = 1.0;
+
+        /// <summary>
+        /// 物理转速 → 换算转速。θ 取当地 ISA 静温比，下限 0.6（再冷也不是这个模型的世界）。
+        /// 求解器限的是换算转速，网格要是拿物理转速去查同一个函数，
+        /// 高空高速时两边就各说各话——那正是"花瓣开度与喉道面积对不上"的来源。
+        /// </summary>
+        private void RefreshConvertedSpeed()
+        {
+            if (vessel == null) { _ncVis = 1.0; return; }
+            double p, t;
+            try { JetForge.Core.Gas.Isa(vessel.altitude, out p, out t); }
+            catch (Exception) { _ncVis = 1.0; return; }
+            double theta = t > 0.0 ? Math.Max(t / 288.15, 0.6) : 1.0;
+            double n = (_lastNPct / 100.0) / Math.Sqrt(theta);
+            if (double.IsNaN(n) || double.IsInfinity(n) || n < 0.0) n = 1.0;
+            _ncVis = n;
+        }
+
         private void UpdateVectoring(double dt, double throttle, double abFrac)
         {
             EngineDesignData d = _plumeDesign != null ? _plumeDesign : Design;
             if (d == null) return;
 
             // 开度不再拍公式：加力那一份按真 A8 的 √ 比例（面积 ∝ 半径²），
-            // 油门那一份是机械随动（求解器干态 A8 是定值，所以那部分只是外观）。
+            // 干态那一份吃 `NozzleSchedule.DryFactor` —— 与求解器同一个函数。
+            //
+            // 传进去的必须是**换算转速**而不是物理转速：求解器限的是 N/√θ，
+            // 高空高速时物理转速本来就高于换算转速（来流总温高），
+            // 拿物理转速查干态开度，花瓣会比喉道实际开得更大。
+            RefreshConvertedSpeed();
             float rExitNow = JetForgeMeshBuilder.NozzleExitRadius(d);
             double openTarget = JetForge.Core.NozzleVisual.OpenFor(
-                rExitNow, throttle, abFrac, d.Nozzle == NozzleKind.ConvergingDiverging,
+                rExitNow, ConvertedSpeedNow, abFrac, d.Nozzle == NozzleKind.ConvergingDiverging,
                 d.Nozzle != NozzleKind.Converging);
             float open = (float)_lagPetal.Step(openTarget, dt, PetalTau);
             if (_petalOpen < 0f) _petalOpen = open;

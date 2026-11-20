@@ -24,6 +24,7 @@
     <Compile Include="..\KSP\Source\Core\DesignSchema.cs" Link="Core\DesignSchema.cs" />
     <Compile Include="..\KSP\Source\Core\Cycle.cs" Link="Core\Cycle.cs" />
     <Compile Include="..\KSP\Source\Core\OffDesign.cs" Link="Core\OffDesign.cs" />
+    <Compile Include="..\KSP\Source\Core\OffDesign.Shaft.cs" Link="Core\OffDesign.Shaft.cs" />
     <Compile Include="..\KSP\Source\Core\Criteria.cs" Link="Core\Criteria.cs" />
     <Compile Include="..\KSP\Source\Core\PerformanceGrid.cs" Link="Core\PerformanceGrid.cs" />
     <Compile Include="..\KSP\Source\Core\Simple.cs" Link="Core\Simple.cs" />
