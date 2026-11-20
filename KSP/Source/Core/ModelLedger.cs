@@ -46,34 +46,34 @@ namespace JetForge.Core
         {
             switch (Grade)
             {
-                case ModelGrade.A: return "A 守恒解";
-                case ModelGrade.B: return "B 经验式";
-                case ModelGrade.C: return "C 真机标定";
-                default: return "D 游戏近似";
+                case ModelGrade.A: return Loc.T("A 守恒解", "A  conservation exact");
+                case ModelGrade.B: return Loc.T("B 经验式", "B  empirical fit");
+                case ModelGrade.C: return Loc.T("C 真机标定", "C  calibrated to real engines");
+                default: return Loc.T("D 游戏近似", "D  game approximation");
             }
         }
 
         public string Describe()
         {
-            return string.Format("{0}｜{1}｜误差 {2}", Name, GradeName(), KnownError);
+            return string.Format(Loc.T("{0}｜{1}｜误差 {2}", "{0}, {1}, error {2}"), Name, GradeName(), KnownError);
         }
 
         public string DescribeFull()
         {
             StringBuilder sb = new StringBuilder();
             sb.Append(Name).Append("（").Append(GradeName()).Append("）").Append('\n');
-            sb.Append("  算法：").Append(Equations).Append('\n');
-            sb.Append("  假设：").Append(Assumptions).Append('\n');
-            sb.Append("  边界：").Append(Limits).Append('\n');
-            sb.Append("  来源：").Append(Source).Append('\n');
-            sb.Append("  误差：").Append(KnownError);
+            sb.Append(Loc.T("  算法：", "  Method:")).Append(Equations).Append('\n');
+            sb.Append(Loc.T("  假设：", "  Assumes:")).Append(Assumptions).Append('\n');
+            sb.Append(Loc.T("  边界：", "  Bounds:")).Append(Limits).Append('\n');
+            sb.Append(Loc.T("  来源：", "  Source:")).Append(Source).Append('\n');
+            sb.Append(Loc.T("  误差：", "  Error:")).Append(KnownError);
             return sb.ToString();
         }
     }
 
     /// <summary>
     /// 全部物理模型的档案表。**新增一个会输出数字的模型，就要在这里登记一条**——
-    /// 回归第 98 段会检查必需的键都在，漏登记会红，这样"这个数是怎么来的"不会丢。
+    /// 回归第 98 段会检查必需的键都在，漏登记会红，这样Loc.T("这个数是怎么来的", "Where these numbers come from")不会丢。
     /// </summary>
     public static class ModelLedger
     {
@@ -108,7 +108,7 @@ namespace JetForge.Core
         /// <summary>一句话汇总：A 几条、B 几条……</summary>
         public static string Summary()
         {
-            return string.Format("A {0} 条｜B {1} 条｜C {2} 条｜D {3} 条",
+            return string.Format(Loc.T("A {0} 条｜B {1} 条｜C {2} 条｜D {3} 条", "A {0}, B {1}, C {2}, D {3}"),
                 CountOf(ModelGrade.A), CountOf(ModelGrade.B),
                 CountOf(ModelGrade.C), CountOf(ModelGrade.D));
         }
@@ -127,137 +127,137 @@ namespace JetForge.Core
             _entries = new List<ModelEntry>();
 
             // ---- 进气道 ----
-            Add("intake.recovery", "进气道总压恢复（激波模式）", ModelGrade.B,
-                "逐级斜激波 θ-β-M 弱解 + 结尾正激波；锥体用等偏角斜激波并乘 1.25 损失",
-                "来流均匀、无粘附面层、单锥/单楔，忽略溢流与边界层抽吸的细节",
-                "Ma>1 才有意义；超过 θmax 判脱体按正激波算；Ma>3 的离解与真实气体效应未建模",
-                "斜激波关系式取自标准气动教材；正激波总压比与 M2 与教科书数值逐位核对（回归第 61 段）",
-                "经验模式 ±5%（真机 0.93~0.97），激波模式比经验值低 5~20%，属机理更严、数更保守");
+            Add("intake.recovery", Loc.T("进气道总压恢复（激波模式）", "Intake total pressure recovery (shock model)"), ModelGrade.B,
+                Loc.T("逐级斜激波 θ-β-M 弱解 + 结尾正激波；锥体用等偏角斜激波并乘 1.25 损失", "Oblique shocks by the weak θ-β-M solution stage by stage, then one normal shock; cones reuse the same-deflection oblique solution with losses times 1.25"),
+                Loc.T("来流均匀、无粘附面层、单锥/单楔，忽略溢流与边界层抽吸的细节", "Uniform inflow, no boundary layer, one cone or one ramp; spillage and bleed details ignored"),
+                Loc.T("Ma>1 才有意义；超过 θmax 判脱体按正激波算；Ma>3 的离解与真实气体效应未建模", "Only meaningful above Ma 1; past θmax it is treated as detached and scored as a normal shock; dissociation and real-gas effects above Ma 3 are not modelled"),
+                Loc.T("斜激波关系式取自标准气动教材；正激波总压比与 M2 与教科书数值逐位核对（回归第 61 段）", "Oblique shock relations come from standard aerodynamics texts; normal shock pressure ratio and M2 are checked digit by digit against textbook values (regression section 61)"),
+                Loc.T("经验模式 ±5%（真机 0.93~0.97），激波模式比经验值低 5~20%，属机理更严、数更保守", "Empirical mode is good to 5% (real engines 0.93 to 0.97); shock mode reads 5 to 20% lower, which is a stricter mechanism and a more conservative number"));
 
-            Add("intake.ductloss", "进气道管道损失", ModelGrade.B,
-                "0.0060·L/(2R) + 0.030·(√(捕获/喉道)−1)，夹 [0.80,1.0]",
-                "圆管摩擦 + 突然扩张，忽略弯头分离与二次流",
-                "短扩压器（L/D<4）可用；大弯角（>45°）会低估损失",
-                "内流管道损失的量级取自工程手册的摩擦系数与扩压效率",
-                "±2 个百分点；L/D 越大越接近上界");
+            Add("intake.ductloss", Loc.T("进气道管道损失", "Intake duct loss"), ModelGrade.B,
+                Loc.T("0.0060·L/(2R) + 0.030·(√(捕获/喉道)−1)，夹 [0.80,1.0]", "0.0060 L/(2R) plus 0.030 (sqrt(capture/throat) minus 1), clamped to 0.80 to 1.0"),
+                Loc.T("圆管摩擦 + 突然扩张，忽略弯头分离与二次流", "Round duct friction plus a sudden expansion; bend separation and secondary flow ignored"),
+                Loc.T("短扩压器（L/D<4）可用；大弯角（>45°）会低估损失", "Fine for short diffusers (L/D under 4); large bends (over 45 deg) underestimate the loss"),
+                Loc.T("内流管道损失的量级取自工程手册的摩擦系数与扩压效率", "The magnitude comes from handbook friction factors and diffuser efficiency"),
+                Loc.T("±2 个百分点；L/D 越大越接近上界", "Within 2 points; the longer the L/D the closer to the upper bound"));
 
-            Add("intake.distortion", "进气畸变与迎角侧滑", ModelGrade.D,
-                "横向角 √(α²+0.7β²)，每度 0.35%（压缩型式）/0.12%（亚声速），夹 [0.80,1.0]",
-                "把畸变折算成一个等效总压损失，不区分周向/径向分布",
-                "±20° 以内；再大就是真失速，本模型只会继续掉恢复",
-                "系数是按「真机迎角试飞掉 1~2% 总压」的量级取的，没有逐台标定",
-                "没有实验对照，属游戏化简化；只影响裕度与推力 1~3%");
+            Add("intake.distortion", Loc.T("进气畸变与迎角侧滑", "Intake distortion, angle of attack and sideslip"), ModelGrade.D,
+                Loc.T("横向角 √(α²+0.7β²)，每度 0.35%（压缩型式）/0.12%（亚声速），夹 [0.80,1.0]", "Crossflow angle is sqrt(alpha squared plus 0.7 beta squared); 0.35% per degree for compression-type intakes, 0.12% for subsonic ones, clamped to 0.80 to 1.0"),
+                Loc.T("把畸变折算成一个等效总压损失，不区分周向/径向分布", "Distortion is folded into an equivalent total pressure loss; circumferential and radial patterns are not separated"),
+                Loc.T("±20° 以内；再大就是真失速，本模型只会继续掉恢复", "Within plus or minus 20 deg; beyond that it is real stall, and this model just keeps losing recovery"),
+                Loc.T("系数是按「真机迎角试飞掉 1~2% 总压」的量级取的，没有逐台标定", "The coefficient is sized from flight test data where a few degrees of incidence costs 1 to 2% total pressure; not calibrated per engine"),
+                Loc.T("没有实验对照，属游戏化简化；只影响裕度与推力 1~3%", "No test data behind it, a deliberate simplification; it moves margin and thrust by 1 to 3%"));
 
             // ---- 压气机 ----
-            Add("compressor.map", "压气机特性图与工作点", ModelGrade.C,
-                "φ→π 沿等转速线插值，喘振线 φ_stall 与堵塞线 φ_choke 由设计点 φ 按比例给出",
-                "各级合成一条等转速线；相对流量系数口径（φ/φ_design），不是绝对 φ",
-                "Nc 0.3~1.05；超出按端点外推；无逐级特性，故「哪一级先失速」不预测",
-                "预设按公开压比-流量曲线拟合；喘振裕度定义与 MIL-E-5007 同口径",
-                "喘振边界 ±10%，堵塞流量 ±5%；J79 设计点裕度 33.3%（真机 25~35%）");
+            Add("compressor.map", Loc.T("压气机特性图与工作点", "Compressor map and operating point"), ModelGrade.C,
+                Loc.T("φ→π 沿等转速线插值，喘振线 φ_stall 与堵塞线 φ_choke 由设计点 φ 按比例给出", "Pressure ratio is interpolated along the speed line; the surge and choke lines are set as ratios of the design flow coefficient"),
+                Loc.T("各级合成一条等转速线；相对流量系数口径（φ/φ_design），不是绝对 φ", "All stages collapse into one speed line; the flow coefficient is relative to design, not absolute"),
+                Loc.T("Nc 0.3~1.05；超出按端点外推；无逐级特性，故「哪一级先失速」不预测", "Corrected speed 0.3 to 1.05, extrapolated past the ends; there is no per-stage map, so which stage stalls first is not predicted"),
+                Loc.T("预设按公开压比-流量曲线拟合；喘振裕度定义与 MIL-E-5007 同口径", "Presets are fitted to published pressure-flow curves; surge margin uses the MIL-E-5007 definition"),
+                Loc.T("喘振边界 ±10%，堵塞流量 ±5%；J79 设计点裕度 33.3%（真机 25~35%）", "Surge boundary good to 10%, choke flow to 5%; J79 design margin reads 33.3% against 25 to 35% on the real engine"));
 
-            Add("compressor.work", "压气机压缩功", ModelGrade.A,
-                "逐级 w = ṁ·¼(cp(T1)+2cp(T2)+cp(T2'))·ΔT/η_mech（中点比热）",
-                "级间无换热、比热按温度多项式、等熵效率由技术代给定",
-                "Tt 到 1100 K 内比热多项式精度足够；再高误差上升",
-                "能量守恒；比热取 Gas 模块的同一份多项式（全项目共用）",
-                "对设计点功率的记账误差 <0.3%");
+            Add("compressor.work", Loc.T("压气机压缩功", "Compressor work"), ModelGrade.A,
+                Loc.T("逐级 w = ṁ·¼(cp(T1)+2cp(T2)+cp(T2'))·ΔT/η_mech（中点比热）", "Per stage: w = mdot times a quarter of (cp(T1) plus 2 cp(T2) plus cp(T2 prime)) times dT over mechanical efficiency (midpoint specific heat)"),
+                Loc.T("级间无换热、比热按温度多项式、等熵效率由技术代给定", "No interstage heat transfer, specific heat from a polynomial, isentropic efficiency set by the era"),
+                Loc.T("Tt 到 1100 K 内比热多项式精度足够；再高误差上升", "The specific heat polynomial holds to 1100 K; error grows above that"),
+                Loc.T("能量守恒；比热取 Gas 模块的同一份多项式（全项目共用）", "Energy is conserved and the polynomial is the same one the Gas module uses everywhere"),
+                Loc.T("对设计点功率的记账误差 <0.3%", "Bookkeeping error on design point power is under 0.3%"));
 
-            Add("compressor.bleed", "中间级放气", ModelGrade.B,
-                "在第 n/2 级后扣掉 ṁ·b，出口按剩余流量继续压",
-                "放气从级间抽走，不影响前面已完成的压缩功",
-                "只在高压压气机生效（低压抽气会让预设标定整体漂移，是校准不是物理）",
-                "真机放气位置与比例来自公开手册的典型值（3~8%）",
-                "放气对裕度的好处本模型不给（如实承认），只算流量与功率");
+            Add("compressor.bleed", Loc.T("中间级放气", "Interstage bleed"), ModelGrade.B,
+                Loc.T("在第 n/2 级后扣掉 ṁ·b，出口按剩余流量继续压", "Air is removed after the middle stage and the rest is compressed on"),
+                Loc.T("放气从级间抽走，不影响前面已完成的压缩功", "Bleed leaves between stages; work already done upstream is unaffected"),
+                Loc.T("只在高压压气机生效（低压抽气会让预设标定整体漂移，是校准不是物理）", "Only the high-pressure compressor bleeds; bleeding the low-pressure one would shift every preset, so that is calibration, not physics"),
+                Loc.T("真机放气位置与比例来自公开手册的典型值（3~8%）", "Real bleed stations and rates come from published handbook values (3 to 8%)"),
+                Loc.T("放气对裕度的好处本模型不给（如实承认），只算流量与功率", "This model does not credit bleed with extra surge margin; it only accounts for flow and work"));
 
             // ---- 燃烧与涡轮 ----
-            Add("burner.heat", "燃烧室加热", ModelGrade.B,
-                "按目标 T4 反解油气比：far = cp(T4−T3)/(η_b·LHV − cp·T4)",
-                "定压燃烧、LHV 与效率按技术代给定、忽略离解与不完全燃烧",
-                "T4 到 2000 K 内可用；贫油下限由贫油熄火比约束",
-                "LHV 取 43.0 MJ/kg（煤油公开值）；燃烧效率按技术代 0.96~0.995",
-                "油气比 ±2%；T4 由玩家设定，不引入模型误差");
+            Add("burner.heat", Loc.T("燃烧室加热", "Combustor heat addition"), ModelGrade.B,
+                Loc.T("按目标 T4 反解油气比：far = cp(T4−T3)/(η_b·LHV − cp·T4)", "Fuel/air is solved from the target T4: far = cp(T4 minus T3) over (burner efficiency times LHV minus cp times T4)"),
+                Loc.T("定压燃烧、LHV 与效率按技术代给定、忽略离解与不完全燃烧", "Constant pressure combustion, LHV and efficiency from the era, dissociation and incomplete combustion ignored"),
+                Loc.T("T4 到 2000 K 内可用；贫油下限由贫油熄火比约束", "Valid to 2000 K; the lean side is bounded by the blowout ratio"),
+                Loc.T("LHV 取 43.0 MJ/kg（煤油公开值）；燃烧效率按技术代 0.96~0.995", "LHV is 43.0 MJ/kg, the published kerosene value; efficiency runs 0.96 to 0.995 by era"),
+                Loc.T("油气比 ±2%；T4 由玩家设定，不引入模型误差", "Fuel/air good to 2%; T4 is whatever the player set, so it adds no error"));
 
-            Add("turbine.work", "涡轮膨胀与功率提取", ModelGrade.A,
-                "Tt_out = Tt_in − w/(cp·ṁ)；落压比由涡轮效率与功需求反解（等熵关系）",
-                "绝热膨胀、单级落压比上限按技术代、冷却气不单独建模",
-                "落压比超单级上限会报错（级数不足），不会硬算",
-                "能量守恒 + 等熵关系；与压气机功率逐轴对账（TorqueBalance）",
-                "功率记账误差 <0.5%；涡轮效率本身是 B 级输入");
+            Add("turbine.work", Loc.T("涡轮膨胀与功率提取", "Turbine expansion and power extraction"), ModelGrade.A,
+                Loc.T("Tt_out = Tt_in − w/(cp·ṁ)；落压比由涡轮效率与功需求反解（等熵关系）", "Exit total temperature is inlet minus work over cp times flow; pressure ratio is solved back from efficiency and the work demanded"),
+                Loc.T("绝热膨胀、单级落压比上限按技术代、冷却气不单独建模", "Adiabatic expansion, a per-stage pressure ratio cap by era, cooling air not tracked separately"),
+                Loc.T("落压比超单级上限会报错（级数不足），不会硬算", "A pressure ratio past the per-stage cap is reported as too few stages instead of being forced"),
+                Loc.T("能量守恒 + 等熵关系；与压气机功率逐轴对账（TorqueBalance）", "Energy conservation plus the isentropic relation, reconciled with compressor power shaft by shaft (TorqueBalance)"),
+                Loc.T("功率记账误差 <0.5%；涡轮效率本身是 B 级输入", "Work bookkeeping is good to 0.5%; turbine efficiency itself is a B-level input"));
 
             // ---- 喷管与推力 ----
-            Add("nozzle.flow", "喷管流动与壅塞", ModelGrade.A,
-                "一维等熵 + 正激波：npr ≥ ((γ+1)/2)^(γ/(γ−1)) 且喉道真被灌满才算壅塞；出口面积由几何（面积比×A8）给",
-                "一维定常、γ=1.4、无粘；分离按压力比判据（不是激波分离）",
-                "落压比 1~12；过膨胀分离的精确位置不预测，只用「出口面积退回喉道」近似",
-                "质量/动量/能量守恒；喉道灌满率 = ṁ/ChokedFlow(A8) 直接可查（回归第 90 段）",
-                "壅塞流量 ±1%（γ 取常数带来的偏差）；分离工况推力 ±5%");
+            Add("nozzle.flow", Loc.T("喷管流动与壅塞", "Nozzle flow and choking"), ModelGrade.A,
+                Loc.T("一维等熵 + 正激波：npr ≥ ((γ+1)/2)^(γ/(γ−1)) 且喉道真被灌满才算壅塞；出口面积由几何（面积比×A8）给", "1D isentropic flow: choked only when the pressure ratio is past the critical value AND the throat is actually full; exit area comes from geometry (area ratio times A8)"),
+                Loc.T("一维定常、γ=1.4、无粘；分离按压力比判据（不是激波分离）", "1D steady, gamma 1.4, inviscid; separation is judged on pressure ratio, not on shock-induced separation"),
+                Loc.T("落压比 1~12；过膨胀分离的精确位置不预测，只用「出口面积退回喉道」近似", "Pressure ratio 1 to 12; the exact separation point is not predicted, only approximated by the exit collapsing back to the throat"),
+                Loc.T("质量/动量/能量守恒；喉道灌满率 = ṁ/ChokedFlow(A8) 直接可查（回归第 90 段）", "Mass, momentum and energy are conserved; throat fill ratio is flow over choked flow, directly readable (regression section 90)"),
+                Loc.T("壅塞流量 ±1%（γ 取常数带来的偏差）；分离工况推力 ±5%", "Choked flow good to 1% (the cost of a constant gamma); separated thrust good to 5%"));
 
-            Add("nozzle.area", "可变喷口喉道面积", ModelGrade.C,
-                "A8 = A8_design·f(Nc)·√(T7/T7_design)，作动筒位置与需求分开报",
-                "作动筒按加力指令开环动作；需求只用于诊断，不闭环",
-                "行程 0.3~1.36 倍设计面积；喷口开得比需要大时如实告警",
-                "真机 A8 行程与全加力开度量级取自公开资料（1.3~1.5 倍）",
-                "开度 ±10%；气动上只是「过不过得去」的门槛，不改压比");
+            Add("nozzle.area", Loc.T("可变喷口喉道面积", "Variable nozzle throat area"), ModelGrade.C,
+                Loc.T("A8 = A8_design·f(Nc)·√(T7/T7_design)，作动筒位置与需求分开报", "A8 = design A8 times f(Nc) times sqrt(T7 over design T7); actuator position and demand are reported separately"),
+                Loc.T("作动筒按加力指令开环动作；需求只用于诊断，不闭环", "The actuator moves open loop on the afterburner command; demand is diagnostic only"),
+                Loc.T("行程 0.3~1.36 倍设计面积；喷口开得比需要大时如实告警", "Travel is 0.3 to 1.36 times design area; opening wider than needed raises a warning"),
+                Loc.T("真机 A8 行程与全加力开度量级取自公开资料（1.3~1.5 倍）", "Real travel and full afterburner opening come from published data (1.3 to 1.5 times)"),
+                Loc.T("开度 ±10%；气动上只是「过不过得去」的门槛，不改压比", "Opening good to 10%; aerodynamically it is only a gate for flow, not a pressure ratio knob"));
 
-            Add("thrust.split", "推力分项", ModelGrade.A,
-                "F = ṁ·Ve + (Pe−Pa)·Ae；核心与涵道分开算再相加",
-                "无安装损失、无外流阻力（进气溢流阻力单独记）",
-                "整机净推力；安装推力与机体干扰未建模",
-                "动量与压力两项相加必须等于总推力（回归第 90 段钉 split_err）",
-                "分项记账误差 <1e-9 相对");
+            Add("thrust.split", Loc.T("推力分项", "Thrust split"), ModelGrade.A,
+                Loc.T("F = ṁ·Ve + (Pe−Pa)·Ae；核心与涵道分开算再相加", "F = mdot times Ve plus (Pe minus Pa) times Ae; core and bypass are computed separately and added"),
+                Loc.T("无安装损失、无外流阻力（进气溢流阻力单独记）", "No installation loss and no external drag (intake spillage drag is booked separately)"),
+                Loc.T("整机净推力；安装推力与机体干扰未建模", "This is bare net thrust; installed thrust and airframe interference are not modelled"),
+                Loc.T("动量与压力两项相加必须等于总推力（回归第 90 段钉 split_err）", "The two terms must add up to total thrust (regression section 90 pins split_err)"),
+                Loc.T("分项记账误差 <1e-9 相对", "Split bookkeeping error under 1e-9 relative"));
 
             // ---- 整机 ----
-            Add("mass.cost", "质量与造价估算", ModelGrade.D,
-                "按各部件的湿面积/直径/长度乘单位重量系数，加齿轮箱、加力、作动、加强",
-                "同一技术代用同一组密度；不含紧固件、管路、线束、附件机匣细节",
-                "1~200 kN 量级；更小会被下限压住，更大线性外推",
-                "系数按五台真机（J79/J57/J85/RD-33/PW1100G）的干重反推",
-                "±15%；RD-33 干态 1177 kg 对真机 1055 kg（+11.6%）");
+            Add("mass.cost", Loc.T("质量与造价估算", "Mass and cost estimate"), ModelGrade.D,
+                Loc.T("按各部件的湿面积/直径/长度乘单位重量系数，加齿轮箱、加力、作动、加强", "Wetted area, diameter and length per component times a unit weight factor, plus gearbox, afterburner, actuators and reinforcement"),
+                Loc.T("同一技术代用同一组密度；不含紧固件、管路、线束、附件机匣细节", "One density set per era; fasteners, plumbing, wiring and accessory gearbox detail are excluded"),
+                Loc.T("1~200 kN 量级；更小会被下限压住，更大线性外推", "Good from 1 to 200 kN; smaller is held by a floor, larger is extrapolated linearly"),
+                Loc.T("系数按五台真机（J79/J57/J85/RD-33/PW1100G）的干重反推", "Factors are backed out from the dry mass of five real engines: J79, J57, J85, RD-33 and PW1100G"),
+                Loc.T("±15%；RD-33 干态 1177 kg 对真机 1055 kg（+11.6%）", "Within 15%; RD-33 reads 1177 kg dry against 1055 kg (11.6% high)"));
 
-            Add("length.estimate", "整机长度估算", ModelGrade.C,
-                "逐段叠长：压气机 0.06D+0.08 每级、涡轮每级按直径、燃烧室按停留时间",
-                "各段同轴直排，不含中介机匣与齿轮箱的转角",
-                "0.5~8 m；超过 6.5 m 后管道损失显著",
-                "四台真机标定（J79/J57/J85/RD-33 误差 ±8%）",
-                "±10%；加齿轮箱会额外加一节（GTF 已计入）");
+            Add("length.estimate", Loc.T("整机长度估算", "Overall length estimate"), ModelGrade.C,
+                Loc.T("逐段叠长：压气机 0.06D+0.08 每级、涡轮每级按直径、燃烧室按停留时间", "Lengths stack stage by stage: 0.06D plus 0.08 per compressor stage, per-stage turbine length by diameter, combustor by residence time"),
+                Loc.T("各段同轴直排，不含中介机匣与齿轮箱的转角", "All sections are straight and coaxial; intermediate cases and gearbox offsets are not included"),
+                Loc.T("0.5~8 m；超过 6.5 m 后管道损失显著", "0.5 to 8 m; past 6.5 m duct loss starts to bite"),
+                Loc.T("四台真机标定（J79/J57/J85/RD-33 误差 ±8%）", "Calibrated on four real engines (J79, J57, J85, RD-33, within 8%)"),
+                Loc.T("±10%；加齿轮箱会额外加一节（GTF 已计入）", "Within 10%; a gearbox adds a section (already counted for the GTF)"));
 
             // ---- 控制与燃油 ----
-            Add("control.spool", "转速控制与加减速限制", ModelGrade.D,
-                "一阶惯性追目标转速；液压 0.90/1.40、FADEC 2.20/3.50 的加减速不对称；超转切油并锁存 0.6 s",
-                "把执行机构与燃油系统合成一个时间常数",
-                "慢车以上；起动过程未建模",
-                "时间常数取自公开的真机加速时间（慢车到全加力约 3~5 s）",
-                "加速时间 ±30%；属体验优先的简化");
+            Add("control.spool", Loc.T("转速控制与加减速限制", "Speed control and acceleration limits"), ModelGrade.D,
+                Loc.T("一阶惯性追目标转速；液压 0.90/1.40、FADEC 2.20/3.50 的加减速不对称；超转切油并锁存 0.6 s", "First-order lag toward the target speed; asymmetric accel and decel, 0.90 and 1.40 for hydromechanical, 2.20 and 3.50 for FADEC; overspeed cuts fuel and latches for 0.6 s"),
+                Loc.T("把执行机构与燃油系统合成一个时间常数", "Actuator and fuel system are collapsed into one time constant"),
+                Loc.T("慢车以上；起动过程未建模", "Above idle only; starting is not modelled"),
+                Loc.T("时间常数取自公开的真机加速时间（慢车到全加力约 3~5 s）", "Time constants come from published acceleration times (idle to full afterburner in 3 to 5 s)"),
+                Loc.T("加速时间 ±30%；属体验优先的简化", "Acceleration time good to 30%; a simplification that favours feel"));
 
-            Add("fuel.schedule", "油量-转速表", ModelGrade.D,
-                "9 点查表（油量↔转速），强制单调；无控模式油门直给油量，FADEC 用推力闭环",
-                "稳态查表 + 一阶滤波，不含燃烧动态（啸叫、熄火边界）",
-                "慢车以上；低于表底按 0 处理（于是转速自发衰减）",
-                "按各预设的慢车/额定/最大三点反推九点表",
-                "±10%；熄火判定是「转速掉光」，不是真实的贫油熄火边界");
+            Add("fuel.schedule", Loc.T("油量-转速表", "Fuel-to-speed schedule"), ModelGrade.D,
+                Loc.T("9 点查表（油量↔转速），强制单调；无控模式油门直给油量，FADEC 用推力闭环", "Nine-point table between fuel flow and speed, forced monotonic; uncontrolled mode feeds fuel straight from the throttle, FADEC closes the loop on thrust"),
+                Loc.T("稳态查表 + 一阶滤波，不含燃烧动态（啸叫、熄火边界）", "Steady table plus a first-order filter; combustion dynamics such as howl and blowout edges are not included"),
+                Loc.T("慢车以上；低于表底按 0 处理（于是转速自发衰减）", "Above idle; below the bottom of the table fuel goes to zero and the spool decays on its own"),
+                Loc.T("按各预设的慢车/额定/最大三点反推九点表", "The nine points are backed out from each preset's idle, rated and max conditions"),
+                Loc.T("±10%；熄火判定是「转速掉光」，不是真实的贫油熄火边界", "Within 10%; flameout here means the spool has died, not a real lean blowout boundary"));
 
             // ---- 结构与机构 ----
-            Add("gearbox", "齿轮传动风扇（GTF）", ModelGrade.B,
-                "风扇转速 = 低压轴转速/比；重量 40+0.0055·风扇功率·比；功率多扣 1/η；轴向长一节",
-                "单级行星齿轮、效率按 0.99/级，不建模扭振与滑油系统",
-                "比 2.0~3.5（真机 3.0 左右）",
-                "PW1100G 的公开数据标定（推力 102.6/110 kN、BPR 6.8）",
-                "风扇直径 ±8%；BPR 6.8 对真机 12.5 的差异来自核心通流面积口径，已注明");
+            Add("gearbox", Loc.T("齿轮传动风扇（GTF）", "Geared turbofan"), ModelGrade.B,
+                Loc.T("风扇转速 = 低压轴转速/比；重量 40+0.0055·风扇功率·比；功率多扣 1/η；轴向长一节", "Fan speed is shaft speed over the ratio; mass is 40 plus 0.0055 times fan power times ratio; power is charged 1/eta; one more axial section"),
+                Loc.T("单级行星齿轮、效率按 0.99/级，不建模扭振与滑油系统", "A single planetary stage at 0.99 efficiency; torsional vibration and the oil system are not modelled"),
+                Loc.T("比 2.0~3.5（真机 3.0 左右）", "Ratio 2.0 to 3.5 (real engines sit near 3.0)"),
+                Loc.T("PW1100G 的公开数据标定（推力 102.6/110 kN、BPR 6.8）", "Calibrated to published PW1100G data (thrust 102.6 over 110 kN, BPR 6.8)"),
+                Loc.T("风扇直径 ±8%；BPR 6.8 对真机 12.5 的差异来自核心通流面积口径，已注明", "Fan diameter good to 8%; the BPR 6.8 against a real 12.5 comes from the core flow area convention and is documented"));
 
-            Add("variable.geometry", "可调压缩面与可调中心锥", ModelGrade.C,
-                "Ma 1.20 起按行程收窄喉道，到 2.60 收 18%；可调锥另给喉道系数",
-                "作动是即时的（速率未建模），机构重量按捕获面积加",
-                "斜板/锥体；皮托与轴对称上这个开关不起作用（会告警）",
-                "真机（F-15 斜板、SR-71 锥）的行程与收益量级取自公开资料",
-                "收益 ±20%；机构重量 ±30%");
+            Add("variable.geometry", Loc.T("可调压缩面与可调中心锥", "Variable ramp and variable centre cone"), ModelGrade.C,
+                Loc.T("Ma 1.20 起按行程收窄喉道，到 2.60 收 18%；可调锥另给喉道系数", "The throat narrows from Ma 1.20 along the travel, 18% by Ma 2.60; the variable cone adds its own throat factor"),
+                Loc.T("作动是即时的（速率未建模），机构重量按捕获面积加", "Actuation is instantaneous (rate not modelled) and the mechanism is charged by capture area"),
+                Loc.T("斜板/锥体；皮托与轴对称上这个开关不起作用（会告警）", "Ramp and cone only; on a pitot or an axisymmetric intake the switch does nothing and says so"),
+                Loc.T("真机（F-15 斜板、SR-71 锥）的行程与收益量级取自公开资料", "Travel and payoff follow published F-15 ramp and SR-71 cone data"),
+                Loc.T("收益 ±20%；机构重量 ±30%", "Payoff good to 20%, mechanism mass to 30%"));
 
-            Add("jet.mixing", "喷流掺混与外流干扰", ModelGrade.D,
-                "不建模：喷流按一维出口速度离开，不与环境气流掺混",
-                "推力全部由喷管出口状态给出",
-                "任何工况；低速时影响小，高速时真实射流会有一点冲压恢复",
-                "无来源，是明确的简化",
-                "未验证；属已知缺口，写在 §9 的未完成清单里");
+            Add("jet.mixing", Loc.T("喷流掺混与外流干扰", "Jet mixing and external interference"), ModelGrade.D,
+                Loc.T("不建模：喷流按一维出口速度离开，不与环境气流掺混", "Not modelled: the jet leaves at the 1D exit velocity and does not mix with ambient air"),
+                Loc.T("推力全部由喷管出口状态给出", "Thrust comes entirely from the nozzle exit state"),
+                Loc.T("任何工况；低速时影响小，高速时真实射流会有一点冲压恢复", "Any condition; small at low speed, and a real jet picks up a little ram recovery at high speed"),
+                Loc.T("无来源，是明确的简化", "No source; this is a deliberate simplification"),
+                Loc.T("未验证；属已知缺口，写在 §9 的未完成清单里", "Unverified and a known gap, listed under section 9 of the unfinished list"));
         }
 
         private static void Add(string key, string name, ModelGrade grade,

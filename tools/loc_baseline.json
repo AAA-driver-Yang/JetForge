@@ -18,7 +18,6 @@
   "KSP/Source/Core/CompressorMap.cs": 1,
   "KSP/Source/Core/ControlSystem.cs": 17,
   "KSP/Source/Core/CycleSampler.cs": 6,
-  "KSP/Source/Core/Defects.cs": 55,
   "KSP/Source/Core/Dependencies.cs": 10,
   "KSP/Source/Core/DesignSchema.cs": 23,
   "KSP/Source/Core/DesignVerdict.cs": 21,
@@ -38,7 +37,6 @@
   "KSP/Source/Core/Loc.cs": 2,
   "KSP/Source/Core/LocKsp.cs": 1,
   "KSP/Source/Core/MassCost.cs": 8,
-  "KSP/Source/Core/ModelLedger.cs": 119,
   "KSP/Source/Core/NozzleSchedule.cs": 2,
   "KSP/Source/Core/NozzleVisual.cs": 1,
   "KSP/Source/Core/OffDesign.Shaft.cs": 3,
@@ -77,5 +75,5 @@
   "KSP/Source/UI/JetForgeSectionWindow.cs": 59,
   "KSP/Source/UI/JetForgeWizardWindow.cs": 40
  },
- "total": 1340
+ "total": 1166
 }
