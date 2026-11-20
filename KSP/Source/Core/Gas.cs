@@ -169,8 +169,15 @@ namespace JetForge.Core
             bool choked = npr >= NprCrit;
             s.Choked = choked;
 
+            // "压力比够大"只是壅塞的必要条件。真要说喉道壅塞，还得看这股气够不够把喉道灌满：
+            // 上游限流时压力比照样很高，可 mdot 小于喉道的流量上限——那时喉道是亚声速的，
+            // 拿超声速解去算它会凭空多出一截推力（11 km/M0.9 实测多 24%）。
+            double throatCap = aThroat > 1e-12 ? ChokedFlow(aThroat, pt, tt, 0.0) : 0.0;
+            bool throatChoked = aThroat <= 1e-12 || mdot >= throatCap * 0.98;
+            if (!throatChoked) s.Choked = false;
+
             // 收扩喷管：优先走超声速膨胀解
-            if (kind == NozzleKind.ConvergingDiverging && choked && areaRatio > 1.0 + 1e-6)
+            if (kind == NozzleKind.ConvergingDiverging && choked && throatChoked && areaRatio > 1.0 + 1e-6)
             {
                 double me = MachFromAreaRatio(areaRatio, g, true);
                 double pe = pt / Math.Pow(1.0 + 0.5 * (g - 1.0) * me * me, g / (g - 1.0));

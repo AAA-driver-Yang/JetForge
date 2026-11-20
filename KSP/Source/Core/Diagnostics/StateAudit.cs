@@ -237,6 +237,26 @@ namespace JetForge.Core.Diagnostics
             if (r.Ok && !r.Converged)
                 Add(o, WhereOff, string.Format("Ok=true 但没收敛（迭代 {0} 次）", r.Iterations), false);
 
+            // ---- 喷管几何自洽（§155 之后 Ae 由几何定，这几条才有意义） ----
+            // 出口面积、喉道面积、分离状态三者是同一件事的三种说法，互相矛盾就说明
+            // 有人只改了一条线。判据都带前提，宁可漏报也不许把正常工况报成错。
+            if (!GasState.IsFinite(r.NozzleAeMismatch))
+                Add(o, WhereOff, "喷管出口面积偏差不是数", true);
+
+            if (r.MdotAir > 0.0 && r.NozzleExitArea <= 0.0)
+                Add(o, WhereOff, string.Format("有 {0:F1} kg/s 在流，喷管出口面积却是 {1:F5} m²",
+                    r.MdotAir, r.NozzleExitArea), true);
+
+            if (r.NozzleSeparated && r.A8Used > 0.0 && r.NozzleExitArea > r.A8Used * 1.02)
+                Add(o, WhereOff, string.Format("喷流已分离，出口面积 {0:F5} m² 却比喉道 {1:F5} m² 还大",
+                    r.NozzleExitArea, r.A8Used), true);
+
+            if (d != null && d.Nozzle == NozzleKind.ConvergingDiverging && r.ChokedNozzle
+                && !r.NozzleSeparated && r.NozzleAreaRatio > 1.01 && r.A8Used > 0.0
+                && r.NozzleExitArea < r.A8Used * 1.005)
+                Add(o, WhereOff, string.Format("收扩喷管壅塞且未分离，出口/喉道 = {0:F3}，面积比 {1:F3} 没起作用",
+                    r.NozzleExitArea / r.A8Used, r.NozzleAreaRatio), true);
+
             return o;
         }
 

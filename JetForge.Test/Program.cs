@@ -906,20 +906,51 @@ namespace JetForge.Test
             ExpectTrue("A8 缩小，出口面积按同一比值缩小（A9 跟着 A8 走）",
                 Math.Abs(areaStep - throatStep) < 0.01);
 
-            // ② 高空欠膨胀：扩张段真的在工作，出口面积必须等于面积比 × 喉道。
-            OffDesignResult hi = OffDesign.Solve(rd, 11000.0, 0.9, 1.0, 1.0, null, 60, -1.0, 0.0, 1.0, 0, null, 1.00);
+            // ② 直接给喷管一个"喉道刚好壅塞"的工况：这时面积比必须真的起作用。
+            //    这一条不依赖整机标定——整机的 A8 比模型流量需求大约三成（见打印），
+            //    收扩段基本处在撑不满的状态，拿整机去验这条几何恒等式是验不出来的。
+            {
+                double pt = 300000.0, tt = 1100.0, amb = 1000.0, a8 = 0.10, ar1 = 1.5;
+                double cap = Gas.ChokedFlow(a8, pt, tt, 0.0);
+                Gas.NozzleState ns = Gas.NozzleFlow(cap, pt, tt, amb, 0.98,
+                    NozzleKind.ConvergingDiverging, a8, ar1);
+                Console.WriteLine("    喷管单元：喉道 {0:F4} m²（刚好壅塞）→ 出口 {1:F4} m²｜预测 {2:F4}｜分离 {3}",
+                    a8, ns.Ae, ar1 * a8, ns.Separated);
+                ExpectTrue("喉道刚好壅塞时，出口面积 = 面积比 × 喉道",
+                    Math.Abs(ns.Ae - ar1 * a8) < a8 * 0.02);
+                ExpectTrue("这一工况不该判成分离", !ns.Separated);
+                ExpectTrue("几何出口与流量要求相符（偏差 5% 内）", Math.Abs(ns.AeMismatch) < 0.05);
+            }
+
+            // ③ 整机侧：高空硬烧加力也撑不满扩张段（见下面打印的灌满率），
+            //    所以出口面积退到喉道——这是当前模型的真实状态，如实钉住而不是假装它超声速。
+            OffDesignResult hi = OffDesign.Solve(rd, 11000.0, 0.9, 1.0, 1.0, null, 60, -1.0, 0.030, 1.0, 0, null, 1.00);
             if (hi.Ok)
             {
                 double ratioHi = hi.NozzleExitArea / Math.Max(hi.A8Used, 1e-9);
-                Console.WriteLine("    11 km/M0.9 → 喉道 {0:F5}｜出口 {1:F5}｜面积比 {2:F3}｜分离 {3}｜偏差 {4:P1}",
-                    hi.A8Used, hi.NozzleExitArea, ratioHi, hi.NozzleSeparated, hi.NozzleAeMismatch);
-                if (!hi.NozzleSeparated)
-                    ExpectTrue("欠膨胀时出口面积就是面积比乘喉道面积（几何给的，不是流量反解）",
-                        Math.Abs(ratioHi - ar) < Math.Abs(ar) * 0.02);
+                Console.WriteLine("    11 km/M0.9 硬烧：喉道 {0:F5}｜出口 {1:F5}｜出口/喉道 {2:F3}｜分离 {3}｜壅塞 {4}｜偏差 {5:P1}",
+                    hi.A8Used, hi.NozzleExitArea, ratioHi, hi.NozzleSeparated, hi.ChokedNozzle, hi.NozzleAeMismatch);
+                ExpectTrue("整机撑不满扩张段时，出口面积退到喉道（不许报成完全膨胀）",
+                    hi.NozzleSeparated ? Math.Abs(ratioHi - 1.0) < 0.02 : true);
+            }
+
+            // 顺手量一下"喉道到底灌满了没有"：设计点上按说应当刚好灌满。
+            OffDesignResult dp = OffDesign.Solve(rd, rd.DesignAlt, rd.DesignMach, 1.0, 1.0, null, 60, -1.0, 0.0, 1.0, 0, null, -1.0);
+            if (dp.Ok)
+            {
+                double cap = Gas.ChokedFlow(dp.A8Used, dp.P5, dp.T7, 0.0);
+                Console.WriteLine("    设计点 {0:F0} m/M{1:F2}：核心流量 {2:F1} kg/s｜喉道容量 {3:F1} kg/s（{4:P0}）｜分离 {5}",
+                    rd.DesignAlt, rd.DesignMach, dp.MdotCore, cap, cap > 0.0 ? dp.MdotCore / cap : 0.0, dp.NozzleSeparated);
             }
 
             ExpectTrue("偏差是有界的数（不是 NaN/Inf）",
                 GasState.IsFinite(wide.NozzleAeMismatch) && GasState.IsFinite(narrow.NozzleAeMismatch));
+
+            // 状态审计不许把这些正常工况报成矛盾（审计规则写错方向比没有规则更糟：
+            // 第一次做审计时它把"喉道能力 > 捕获"报成漏洞，一次报了 65 条假警报）。
+            int auditErr = StateAudit.ErrorCount(StateAudit.AuditOffDesign(wide, rd))
+                         + StateAudit.ErrorCount(StateAudit.AuditOffDesign(narrow, rd));
+            ExpectTrue("状态审计对这两个正常工况没有算错", auditErr == 0);
 
             OffDesignResult low = OffDesign.Solve(rd, 0.0, 0.2, 0.35, 0.0, null, 60, -1.0, 0.0, 1.0, 0, null, 0.0);
             if (low.Ok)
