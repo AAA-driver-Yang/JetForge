@@ -190,9 +190,14 @@ namespace JetForge.Diagnostics
             try
             {
                 CheckReport rep = Criteria.Evaluate(design, Criteria.ViewOf(dp), null, Gas.P0, 0.0);
-                Log(string.Format("判据：最差={0} 共 {1} 条（FAIL {2} / WARN {3}）", rep.Worst, rep.Findings.Count, rep.Fails.Count, rep.Warns.Count));
-                foreach (Finding f in rep.Warns) Log("  WARN " + f.Line());
-                foreach (Finding f in rep.Fails) Log("  FAIL " + f.Line());
+                Log(string.Format("判据跑了 {0} 条：{1}", rep.Findings.Count,
+                    rep.Fails.Count > 0
+                        ? string.Format("{0} 条没过、{1} 条要留意（下面逐条列出）", rep.Fails.Count, rep.Warns.Count)
+                        : rep.Warns.Count > 0
+                            ? string.Format("没有过不去的，{0} 条要留意（下面逐条列出）", rep.Warns.Count)
+                            : "全部通过"));
+                foreach (Finding f in rep.Warns) Log("  " + f.Line());
+                foreach (Finding f in rep.Fails) Log("  " + f.Line());
             }
             catch (Exception e) { Log("判据异常: " + e); }
 

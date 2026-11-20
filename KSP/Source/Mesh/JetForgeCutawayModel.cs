@@ -334,7 +334,7 @@ namespace JetForge
             }
             Dims m = Measure(d);
             return string.Format(
-                "剖视：{0} 个部件｜轴向 {1:F2}~{2:F2} m（机长 {3:F2}）｜最大 R{4:F3}（进气口 R{5:F3}）｜越界页 {6}｜退化形 {7}",
+                "剖视：画了 {0} 个部件｜占轴向 {1:F2}~{2:F2} m（机长 {3:F2} m）｜最粗处半径 {4:F3} m（进气口 {5:F3} m）｜落到图纸外面的部件 {6} 个｜形状压成一条线的 {7} 个",
                 list.Count, yBack, yFront, m.L, rMax, m.RIn, badTab, degenerate);
         }
     }
