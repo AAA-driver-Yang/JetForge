@@ -27,6 +27,7 @@ namespace JetForge.Diagnostics
         private static void Log(string s)
         {
             try { File.AppendAllText(TracePath, DateTime.Now.ToString("HH:mm:ss.fff") + "  " + s + "\r\n"); }
+            // 探测豁免：写启动痕迹失败不影响起飞，只是留不下证据
             catch { }
         }
 

@@ -184,6 +184,7 @@ namespace JetForge.FX
             _wetLevel = -1.0;
             _throttleCtrl[(int)want] = null;
             try { Debug.Log("[JetForge] 羽流换档：" + TemplateOf(want) + "（实际加力出口 " + t7.ToString("F0") + " K）"); }
+            // 探测豁免：换档日志打不出来不影响换档本身
             catch (Exception) { }
         }
 
@@ -211,6 +212,7 @@ namespace JetForge.FX
             if (wantWet)
             {
                 double t7 = 1900.0;
+                // 探测豁免：取不到加力出口温度就用 1900 K 兜底
                 try { if (d != null && d.Afterburner != null) t7 = d.Afterburner.ExitTemp; } catch { }
                 if (turbojet)
                 {
@@ -230,6 +232,7 @@ namespace JetForge.FX
                 return PlumeClass.DryLow;
             }
             double bpr = 0.0;
+            // 探测豁免：涵道比算不出就当涡喷一类羽流
             try { bpr = d.BypassRatio(); } catch { }
             return bpr > HighBypassCut ? PlumeClass.DryHigh : PlumeClass.DryLow;
         }
@@ -251,6 +254,7 @@ namespace JetForge.FX
                 if (digits.Length == 4 && int.TryParse(digits, out y)) return y;
                 if (digits.Length == 2 && int.TryParse(digits, out y)) return 1900 + y;
             }
+            // 探测豁免：模板年代解析失败就当 1970 年代那套
             catch { }
             return 1970;
         }
@@ -717,6 +721,7 @@ namespace JetForge.FX
                         BindingFlags.Instance | BindingFlags.Public);
                     if (m != null) { m.Invoke(fx, new object[] { on }); wrote = true; }
                 }
+                // 探测豁免：第三方反射：没有这个开关就是没有
                 catch { }
             }
             return wrote;
@@ -897,6 +902,7 @@ namespace JetForge.FX
                         if (ok) n++;
                     }
                 }
+                // 探测豁免：材质属性探测：羽流本体材质没有这个属性，问一句就跳过
                 catch { }
             }
             return n;
@@ -979,6 +985,7 @@ namespace JetForge.FX
                     if (id == moduleId) return pm;
                 }
             }
+            // 探测豁免：反射找 Waterfall 模块，找不到即未安装
             catch { }
             return null;
         }
@@ -1034,6 +1041,7 @@ namespace JetForge.FX
                     ps.SetValue(fx, scale, null);
                     wrote = true;
                 }
+                // 探测豁免：反射写缩放字段，失败即这个字段不叫这个名字
                 catch { }
             }
             return wrote;
@@ -1154,6 +1162,7 @@ namespace JetForge.FX
                     BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
                 if (f != null) return f.GetValue(mod) as IList;
             }
+            // 探测豁免：反射取列表字段，取不到即没有
             catch { }
             return null;
         }
@@ -1180,6 +1189,7 @@ namespace JetForge.FX
                     if (n == name) return c;
                 }
             }
+            // 探测豁免：反射取控制器，取不到即没有
             catch { }
             return null;
         }
@@ -1249,6 +1259,7 @@ namespace JetForge.FX
                         BindingFlags.Instance | BindingFlags.Public);
                     if (m != null) { m.Invoke(fx, new object[] { enabled }); wrote = true; }
                 }
+                // 探测豁免：反射开关键，没有就是没有
                 catch { }
             }
             return wrote;

@@ -116,6 +116,20 @@ namespace JetForge.FX
             }
         }
 
+        private static bool _specWarned;
+
+        /// <summary>
+        /// 声音参数算不全时报一次。为什么只报一次：这条路径每帧都会走，报多了就是刷屏，
+        /// 而"这一层声音按缺省值播"这件事只需要说一次——玩家要的是"知道哪里不对"，不是日志。
+        /// </summary>
+        private static void WarnSpecOnce(string what, Exception e)
+        {
+            if (_specWarned) return;
+            _specWarned = true;
+            Debug.LogWarning("[JetForge] 声音参数没算全（" + what + "）：" + e.GetType().Name + "：" + e.Message
+                + "——这一层按缺省值播，不影响推力");
+        }
+
         /// <summary>按设计算嗓音。所有指数都是为了"量级对"，不是拟合出来的。</summary>
         public static Voice VoiceOf(EngineDesignData d)
         {
@@ -123,7 +137,9 @@ namespace JetForge.FX
             if (d == null) return v;
 
             float rNoz = 0.35f;
-            try { rNoz = JetForgeMeshBuilder.NozzleExitRadius(d); } catch (Exception) { }
+            try { rNoz = JetForgeMeshBuilder.NozzleExitRadius(d); }
+            // 这一层算不出来声音就会按缺省尺寸播——玩家没法知道为什么声音不对，所以要说一句
+            catch (Exception e) { WarnSpecOnce("喷管出口半径", e); }
             v.NozzleR = Mathf.Max(rNoz, 0.05f);
 
             // 音高：出口越大越沉。0.35 m 参考，半径翻倍降约 0.79。
@@ -132,6 +148,7 @@ namespace JetForge.FX
 
             // 三轴机的高频更"细"：多一根轴就多一组转速不同的叶片通过频率
             int shafts = 1;
+            // 探测豁免：没有 ShaftCount 就按单轴算音高
             try { shafts = Mathf.Clamp(d.ShaftCount, 1, 3); } catch (Exception) { }
             v.Pitch += 0.05f * (shafts - 1);
 
@@ -149,7 +166,8 @@ namespace JetForge.FX
                 if (d.HasFan) fanR = Mathf.Max(0.05f, (float)(d.Fan.Diameter * 0.5));
                 bpr = d.BypassRatio();
             }
-            catch (Exception) { }
+            // 这两样决定风扇层与宽带层，算不出来声音会凭空少一层，得说一次
+            catch (Exception e) { WarnSpecOnce("风扇直径与涵道比", e); }
             v.Fan = fanR <= 0.001f ? 0f
                 : Mathf.Clamp((fanR / 0.5f) * Mathf.Clamp((float)(bpr / 3.0), 0.10f, 1.50f), 0f, 1.60f);
 
@@ -157,6 +175,7 @@ namespace JetForge.FX
             // 上一版只按级数涨、封顶 1.70，于是一台 17 级涡喷拿到满值——玩家听着就是风扇，
             // 因为风扇声与压气机啸叫在中高频本来就分不开，只能靠这一条把它压回去。
             int core = 0;
+            // 探测豁免：取不到级数就当没有压气机啸叫这一层
             try { core = d.Lpc.Stages + d.Hpc.Stages; } catch (Exception) { }
             v.CoreStages = core;
             v.Whine = Mathf.Clamp((0.55f + 0.055f * core) * (0.62f + 0.38f * Mathf.Min(1f, v.Fan)), 0.40f, 1.45f);
@@ -176,7 +195,8 @@ namespace JetForge.FX
                     v.TipMach = (float)Math.Max(lim, 0.8);
                 }
             }
-            catch (Exception) { }
+            // 叶尖马赫只影响高频的"薄厚"，缺省 1.0 不会出错，所以这句话说得轻一点
+            catch (Exception e) { WarnSpecOnce("设计叶尖马赫", e); }
             return v;
         }
 
@@ -315,6 +335,7 @@ namespace JetForge.FX
                         return true;
                 }
             }
+            // 探测豁免：RSE 组名探测，取不到即未安装
             catch (Exception) { }
             return false;
         }
@@ -680,7 +701,9 @@ namespace JetForge.FX
             Detach();
             _gain = Mathf.Clamp((float)d.SoundGain, 0f, 2f);
             float rNoz = 0.35f;
-            try { rNoz = JetForgeMeshBuilder.NozzleExitRadius(d); } catch (Exception) { }
+            try { rNoz = JetForgeMeshBuilder.NozzleExitRadius(d); }
+            // 这一层算不出来声音就会按缺省尺寸播——玩家没法知道为什么声音不对，所以要说一句
+            catch (Exception e) { WarnSpecOnce("喷管出口半径", e); }
             _size = Mathf.Clamp(rNoz / 0.35f, 0.6f, 1.6f);
             _highBypass = d.Kind == EngineKind.Turbofan && d.BypassRatio() > 1.6;
             _hasAb = d.Afterburner != null && d.Afterburner.Enabled;
@@ -691,6 +714,7 @@ namespace JetForge.FX
                 if (!ClipExists(s.Clip)) continue;
                 AudioClip ac = null;
                 try { ac = GameDatabase.Instance.GetAudioClip(s.Clip); }
+                // 探测豁免：音频片段取不到就跳过这一层声音
                 catch (Exception) { }
                 if (ac == null) continue;
 
@@ -846,6 +870,7 @@ namespace JetForge.FX
                     dens = (float)FlightGlobals.getAtmDensity(v.staticPressurekPa * 1000.0,
                         v.externalTemperature + 273.15, v.mainBody);
             }
+            // 探测豁免：大气密度取不到时用海平面值，只影响音量不影响力
             catch (Exception) { }
             dens = Mathf.Clamp(dens / 1.225f, 0.02f, 1.2f);
             float cut = Mathf.Clamp(700f + 19000f * Mathf.Sqrt(dens), 700f, 20000f);
@@ -957,6 +982,7 @@ namespace JetForge.FX
                     L.Src.Stop();
                     UnityEngine.Object.Destroy(L.Src.gameObject);
                 }
+                // 探测豁免：销毁音源失败时这些对象本来就在拆除中
                 catch (Exception) { }
                 L.Src = null;
             }

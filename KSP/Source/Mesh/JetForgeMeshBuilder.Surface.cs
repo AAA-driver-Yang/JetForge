@@ -458,6 +458,7 @@ namespace JetForge
                 {
                     if (GameDatabase.Instance.GetTexture("JetForge/Textures/" + names[i], false) != null) n++;
                 }
+                // 探测豁免：贴图探测：数出来的只是「有几张在」，少一张不影响出图
                 catch (Exception) { }
             return n;
         }

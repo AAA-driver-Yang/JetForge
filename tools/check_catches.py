@@ -5,13 +5,16 @@
 紧跟其后的喘振风险标记整段没执行，日志一个字没有。症状离原因极远——
 回归红了两条不相干的断言，排查方向全错。兜底 catch 会把「我的 bug」变成「别人的数据不对」。
 
-规则：`KSP/Source/Core/`（含子目录）与顶层 `ModuleJetForge*.cs` 里凡是
+规则：`KSP/Source/` 全部（Core / Diagnostics / FX / Mesh / UI）与顶层 `ModuleJetForge*.cs` 里凡是
 `catch { }` / `catch (X) { }`，body 必须把失败说出来（打日志、往读数里写一句、记进告警）；
 确实属于「失败即结果」的探测（解析失败退回默认、反射找依赖、拿不到可选数据），
 在 catch 上一行或 body 里写 `探测豁免：<原因>` 即通过——豁免要写原因，不是写个词糊过去。
 
-范围：`Diagnostics/`（自检探针）、`FX/`（声音与羽流）、`Mesh/`（网格）、`UI/` 不在闸门内，
-它们要么本身就是探针，要么失败只影响观感。
+为什么最后把范围铺满整个 `KSP/Source`：一开始只收 `Core/`，理由是 `FX/`、`Mesh/`、`Diagnostics/`
+"失败只影响观感"。这个理由只对了一半——观感失败也有两种：羽流少一层、声音少一档，玩家听得出来
+却查不出来；而网格归属章打不上会让 ALT 复制出来的件整件透明（§131 那个 bug 的修法本体）。
+所以现在全收，逐处判「这是我们自己的计算，还是别人的东西不在」：
+前者要说出来，后者写 `探测豁免：<原因>`。
 """
 import io, os, re, sys
 
@@ -34,10 +37,10 @@ def strip_comments(text):
 
 
 def in_scope(rel, fn):
-    parts = [] if rel == "." else rel.split(os.sep)
-    if "Core" in parts:
-        return True
-    return rel == "." and fn.startswith("ModuleJetForge")
+    # 顶层只收 ModuleJetForge*.cs（零件模块），其余目录全收
+    if rel == ".":
+        return fn.startswith("ModuleJetForge")
+    return True
 
 
 def scan():
@@ -69,7 +72,7 @@ def scan():
 def main():
     bad = scan()
     if not bad:
-        print("OK 空 catch 0 处（Core 与 ModuleJetForge*.cs 范围内都已交代清楚）")
+        print("OK 空 catch 0 处（KSP/Source 全部：Core / Diagnostics / FX / Mesh 都已交代清楚）")
         return 0
     print("有 %d 处空 catch 会静默吞掉错误：" % len(bad))
     for path, line, text in bad:

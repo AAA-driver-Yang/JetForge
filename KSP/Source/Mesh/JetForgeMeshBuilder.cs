@@ -22,6 +22,21 @@ namespace JetForge
     // 才不会有"剖视图上的比例"和"模型上的比例"两套数。
     public static partial class JetForgeMeshBuilder
     {
+
+        private static bool _stampWarned;
+
+        /// <summary>
+        /// 网格归属章打不上时报一次。归属章（<c>名字#instanceID</c>）是 ALT 复制/对称件
+        /// "整件透明"那次的修法本体：自愈靠它判断"我这份网格是不是借了原件的"。
+        /// 打不上不会崩，但换成整件透明这件事，玩家完全没法从现象反推到原因，所以说一次。
+        /// </summary>
+        private static void StampWarnOnce(Exception e)
+        {
+            if (_stampWarned) return;
+            _stampWarned = true;
+            Debug.LogWarning("[JetForge] 网格归属章没打上：" + e.GetType().Name + "：" + e.Message
+                + "——ALT 复制/对称出来的件可能共用原件的网格（表现为整件透明）");
+        }
         public const int Segments = 48;
 
         /// <summary>
@@ -1652,7 +1667,9 @@ namespace JetForge
                 // 这件事在场景里没有任何痕迹可查——以前只能靠重建一遍碰运气。
                 // 名字里带上自己的 instanceID 之后，谁在借谁的网格一眼就能判出来，
                 // OnUpdate 里那个自愈就能准确地在"借来的"时候重建一份自己的。
-                try { mesh.name = VisualName + "#" + part.GetInstanceID(); } catch (System.Exception) { }
+                try { mesh.name = VisualName + "#" + part.GetInstanceID(); }
+                // 归属章打不上 = 自愈判不出"这份网格是借来的"，ALT 复制后可能整件透明
+                catch (System.Exception e) { StampWarnOnce(e); }
                 MeshRenderer mr2 = go.GetComponent<MeshRenderer>();
                 if (mr2 == null) mr2 = go.AddComponent<MeshRenderer>();
                 if (mr2.sharedMaterial == null) mr2.sharedMaterials = PickMaterials(part);

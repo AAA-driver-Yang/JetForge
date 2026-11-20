@@ -199,7 +199,9 @@ namespace JetForge
                 mf.sharedMesh = mesh;
                 // 与机身网格同一套归属章：ALT 复制/对称克隆出来的件会共用原件那份
                 // Mesh 实例，名字里带上自己的 instanceID，自愈那边才判得出"这是借来的"。
-                try { mesh.name = IntakeVisualName + "#" + part.GetInstanceID(); } catch (Exception) { }
+                try { mesh.name = IntakeVisualName + "#" + part.GetInstanceID(); }
+                // 归属章是 ALT 复制/对称件"整件透明"那次的修法本体：打不上就等于自愈瞎了
+                catch (Exception e) { StampWarnOnce(e); }
 
                 MeshRenderer mr2 = go.GetComponent<MeshRenderer>();
                 if (mr2 == null) mr2 = go.AddComponent<MeshRenderer>();

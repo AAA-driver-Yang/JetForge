@@ -37,6 +37,7 @@ namespace JetForge.Diagnostics
         {
             if (_ran) return;
             _ran = true;
+            // 探测豁免：自检痕迹文件写不出来时自检照跑，只是没法事后对照
             try { File.WriteAllText(TracePath, "JetForge 自检痕迹（每条立即落盘）\r\n"); } catch { }
             StartCoroutine(Run());
         }
@@ -57,6 +58,7 @@ namespace JetForge.Diagnostics
         {
             Debug.Log("[JetForge.SelfTest] " + s);
             try { File.AppendAllText(TracePath, DateTime.Now.ToString("HH:mm:ss.fff") + "  " + s + "\r\n"); }
+            // 探测豁免：每条痕迹落盘失败不影响自检结论
             catch { }
         }
 
@@ -723,6 +725,7 @@ namespace JetForge.Diagnostics
                                 rseGroups = JetForgeSound.RseGroups(ap0.partPrefab);
                             }
                         }
+                        // 探测豁免：RSE 组名探测：拿不到就当没装 RSE，这一行的输出本来就是「装没装」
                         catch (Exception) { }
                         Log("  RSE：" + (rse
                             ? "装在本机" + (rseHere ? "，且给这个零件挂了 RSE_Engines" : "，但没给这个零件挂 RSE_Engines")

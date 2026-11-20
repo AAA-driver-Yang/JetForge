@@ -63,6 +63,7 @@ namespace JetForge.Diagnostics
                     "自动台架=" + (AutoTest ? "开" : "关") + "\r\n" +
                     "时间  高度m  马赫  油门  模型推力kN(本帧)  场上推力kN  原版推力kN  油耗kg/s  原版流量kg/s  进气kg/s  Isp  N1%  N2%  EGT  点火  熄火  尾焰  加力  状态  施力点数  施力点高度m  油门命令  施力方向(零件坐标)  速度m/s  速度dot  羽流缩放  音效\r\n");
             }
+            // 探测豁免：表头写不进去就少一行标题，数据行还在
             catch { }
             _next = Time.time + Interval;
         }
@@ -73,12 +74,14 @@ namespace JetForge.Diagnostics
             if (t >= 3.0f && !_activated)
             {
                 _activated = true;
+                // 探测豁免：自动台架里激活失败 = 这台上没有可测的发动机
                 try { e.Activate(); e.Events["Activate"].active = false; } catch { }
             }
             if (t < 8.0f) return 1.0f;
             if (t < 22.0f) return 1.0f;
             if (t < 30.0f) return 0.5f;
             if (t < 45.0f) return 0.0f;
+            // 探测豁免：自动台架关车失败 = 本来就已经停着
             try { if (e.EngineIgnited) e.Shutdown(); } catch { }
             return 0.0f;
         }
@@ -103,6 +106,7 @@ namespace JetForge.Diagnostics
                             for (int k = 0; k < FlightGlobals.VesselsLoaded.Count; k++)
                                 if (FlightGlobals.VesselsLoaded[k] != null) { v = FlightGlobals.VesselsLoaded[k]; break; }
                     }
+                    // 探测豁免：找不到船就是本帧没有可写的对象
                     catch { }
                 }
                 if (v == null)
@@ -158,10 +162,12 @@ namespace JetForge.Diagnostics
                         }
                     }
                 }
+                // 探测豁免：取不到件信息就跳过这一段，探针不负责修载具
                 catch { }
                 if (AutoTest)
                 {
                     float thrCmd = ScriptedThrottle(Time.time, _found[0]);
+                    // 探测豁免：自动油门设不进去就按玩家手上的油门走
                     try { FlightInputHandler.state.mainThrottle = thrCmd; } catch { }
                 }
                 for (int i = 0; i < _found.Count; i++)
@@ -245,6 +251,7 @@ namespace JetForge.Diagnostics
             catch (Exception ex)
             {
                 try { File.AppendAllText(TracePath, "探针异常：" + ex.GetType().Name + ": " + ex.Message + "\r\n"); }
+                // 探测豁免：异常已经写进痕迹文件了，再写一条说明失败就算了
                 catch { }
             }
         }
