@@ -173,5 +173,52 @@ namespace JetForge.Core
             return string.Format("V|{0}|{1}", materialKey ?? "",
                 sp != null && sp.Model == RecoveryModel.Shock ? "shock" : "emp");
         }
+
+        /// <summary>
+        /// 发动机几何：**只有会改变顶点的那几个数**。
+        /// 压比、效率、涡轮前温度都不在这里——它们改的是性能，不该让网格重建。
+        /// 齿轮比要算进来：它决定齿轮箱那一段有多长。
+        /// </summary>
+        public static string EngineGeometry(EngineDesignData d)
+        {
+            if (d == null) return "G|空";
+            string fan = d.HasFan && d.Fan != null
+                ? string.Format("{0:F4}/{1}/{2:F4}/{3}/{4:F3}", d.Fan.Diameter, d.Fan.Stages,
+                    d.Fan.HubTipRatio, d.Fan.BladeCount, d.Fan.GearRatio)
+                : "-";
+            return string.Format("G|{0}|{1}|{2}|{3}|{4:F3}|{5:F3}|{6}|{7}",
+                d.Kind, fan, CompOf(d.Lpc), CompOf(d.Hpc),
+                d.NacelleDiameter, d.EffectiveLength, d.Nozzle,
+                d.Afterburner != null ? "ab" : "dry");
+        }
+
+        private static string CompOf(CompressorSpec c)
+        {
+            if (c == null) return "-";
+            return string.Format("{0}/{1}/{2:F4}/{3:F4}/{4}", c.Stages, c.Kind, c.TipDiameter,
+                c.HubTipRatio, c.Shaft);
+        }
+
+        /// <summary>发动机性能：改了这些要重算性能网格与尾焰，但不必重建顶点。</summary>
+        public static string EnginePerformance(EngineDesignData d)
+        {
+            if (d == null) return "P|空";
+            return string.Format("P|{0}|{1:F3}|{2:F3}|{3:F3}|{4:F1}|{5:F3}|{6}|{7}|{8:F3}",
+                d.Kind,
+                d.Fan != null ? d.Fan.PressureRatio : 0.0,
+                d.Lpc != null ? d.Lpc.PsiScale : 0.0,
+                d.Hpc != null ? d.Hpc.PsiScale : 0.0,
+                d.Burner != null ? d.Burner.ExitTemp : 0.0,
+                d.DesignMach,
+                d.Hpc != null && d.Hpc.Vigv ? 1 : 0,
+                d.Tech != null ? d.Tech.Year.ToString("F0") : "-",
+                d.Fan != null ? d.Fan.GearEta : 0.0);
+        }
+
+        /// <summary>表现：贴图槽这一层，核心层不猜它长什么样，只比原样字符串。</summary>
+        public static string EnginePresentation(EngineDesignData d, string materialKey)
+        {
+            return string.Format("V|{0}|{1}", materialKey ?? "", d != null ? d.Kind.ToString() : "-");
+        }
     }
 }

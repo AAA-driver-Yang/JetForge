@@ -729,8 +729,10 @@ namespace JetForge.KSP
                 // 外形是"按某一套设计"建出来的，所以判据必须是"这个外形是不是当前这套设计的"，
                 // 不能只查"有没有那个节点"。节点在、内容却是另一套（对称复制、读档、同型多台）
                 // 时，只查节点会让玩家看到"另一台的外形"或者干脆是 cfg 里的默认占位模型。
+                // 比的是**几何指纹**：改压比、效率、涡轮前温度不该让网格重建一遍（顶点一个不变），
+                // 那是性能层的事。整份设计的指纹留给缓存键与判据用。
                 string sig = null;
-                try { sig = DesignSignature.Of(md); } catch { sig = null; }
+                try { sig = RefreshStamps.EngineGeometry(md); } catch { sig = null; }
                 if (_meshSig != sig || part.FindModelTransform(JetForgeMeshBuilder.VisualObjectName) == null)
                 {
                     JetForgeMeshBuilder.RefreshPartMesh(part, md);
@@ -2154,8 +2156,15 @@ namespace JetForge.KSP
             abAuto = Design.Afterburner.AutoLight && HasAfterburner();
             if (!HasAfterburner()) afterburnerLit = false;
             RefreshAbButton();
-            JetForgeMeshBuilder.RefreshPartMesh(part, Design);
-            try { _meshSig = DesignSignature.Of(Design); } catch { _meshSig = null; }
+            // 只有几何层变了才重建网格。拖压比滑杆时顶点一个都不动，重建一遍纯属白干——
+            // 而且会连带把材质、羽流挂点重挂一遍，手感也跟着断。
+            string geoSig = null;
+            try { geoSig = RefreshStamps.EngineGeometry(Design); } catch { geoSig = null; }
+            if (geoSig != _meshSig || part.FindModelTransform(JetForgeMeshBuilder.VisualObjectName) == null)
+            {
+                JetForgeMeshBuilder.RefreshPartMesh(part, Design);
+                _meshSig = geoSig;
+            }
             RefreshThrustTransforms(Design);
             RefreshMass();
             // 外形重建了，喷口位置与口径也跟着变，尾焰挂点必须一起重建。

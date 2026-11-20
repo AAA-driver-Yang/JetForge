@@ -443,6 +443,10 @@ namespace JetForge.Test
             RunNozzleChainCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 87 段 分层刷新：改性能不该重建外形 ==");
+            RunRefreshLayerCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -739,6 +743,106 @@ namespace JetForge.Test
             // ③读回来的设计能算（读成一堆 0 会在这里露馅）
             bool computes = bare != null && EngineNetwork.SolveDesign(bare).Result != null;
             Expect("读回来的设计能算出一个设计点", computes, true);
+        }
+
+        /// <summary>
+        /// 第 87 段：分层刷新（Phase3 3.0 的"几何/热力学分层触发"）。
+        ///
+        /// 这一段守的是**改了性能不该重建外形**：网格是几何层的事，压比、效率、涡轮前温度
+        /// 只影响性能层与表现层。以前 `_meshSig` 存的是整份设计的指纹，拖一下压比滑杆
+        /// 整台机器就重建一遍网格——顶点一个都没变，白干还断手感。
+        /// 同时也守另一头：真改了直径/级数，就必须判成几何变了，不能"太像了所以没重建"。
+        /// </summary>
+        private static void RunRefreshLayerCases()
+        {
+            EngineDesignData d = Presets.Build("J79");
+            ExpectTrue("J79 预设存在（分层刷新要拿真机型做样本）", d != null);
+            if (d == null) return;
+
+            RefreshStamp before = new RefreshStamp
+            {
+                Geometry = RefreshStamps.EngineGeometry(d),
+                Performance = RefreshStamps.EnginePerformance(d),
+                Presentation = RefreshStamps.EnginePresentation(d, "5slot")
+            };
+
+            // ① 只改性能：几何指纹必须一个字都不变
+            EngineDesignData perf = d.Clone();
+            perf.Hpc.PsiScale *= 1.10;
+            perf.Burner.ExitTemp *= 0.95;
+            RefreshStamp afterPerf = new RefreshStamp
+            {
+                Geometry = RefreshStamps.EngineGeometry(perf),
+                Performance = RefreshStamps.EnginePerformance(perf),
+                Presentation = RefreshStamps.EnginePresentation(perf, "5slot")
+            };
+            ExpectTrue("改压比/涡轮前温度，几何指纹不变（外形不用重建）",
+                afterPerf.Geometry == before.Geometry);
+            ExpectTrue("改压比/涡轮前温度，性能指纹变了（性能要重算）",
+                afterPerf.Performance != before.Performance);
+            RefreshPlan pPerf = RefreshPlan.Compare(before, afterPerf);
+            ExpectTrue("只改性能：不重建几何", !pPerf.Geometry);
+            ExpectTrue("只改性能：要重算性能", pPerf.Performance);
+
+            // ② 改直径：几何指纹必须变，而且计划要判成"全都要重建"。
+            //    注意这一条必须用**真有风扇**的机型——J79 是涡喷，改 `Fan.Diameter` 本来就不该
+            //    影响外形（它压根没有风扇）。第一次就写错了样本，跑出来三条超差，
+            //    那不是代码错，是断言问错了机器。
+            EngineDesignData tf = Presets.Build("GTF1100");
+            ExpectTrue("GTF1100 预设存在（风扇类断言要拿涡扇做样本）", tf != null);
+            if (tf == null) return;
+            RefreshStamp tfBefore = new RefreshStamp
+            {
+                Geometry = RefreshStamps.EngineGeometry(tf),
+                Performance = RefreshStamps.EnginePerformance(tf),
+                Presentation = RefreshStamps.EnginePresentation(tf, "5slot")
+            };
+            EngineDesignData geo = tf.Clone();
+            geo.Fan.Diameter *= 1.10;
+            RefreshStamp afterGeo = new RefreshStamp
+            {
+                Geometry = RefreshStamps.EngineGeometry(geo),
+                Performance = RefreshStamps.EnginePerformance(geo),
+                Presentation = RefreshStamps.EnginePresentation(geo, "5slot")
+            };
+            ExpectTrue("改风扇直径，几何指纹变了", afterGeo.Geometry != tfBefore.Geometry);
+            RefreshPlan pGeo = RefreshPlan.Compare(tfBefore, afterGeo);
+            ExpectTrue("改风扇直径：重建几何", pGeo.Geometry);
+            ExpectTrue("改风扇直径：性能也要重算", pGeo.Performance);
+
+            // ③ 只改贴图槽：只该动表现层
+            RefreshStamp afterPres = new RefreshStamp
+            {
+                Geometry = before.Geometry,
+                Performance = before.Performance,
+                Presentation = RefreshStamps.EnginePresentation(d, "7slot")
+            };
+            RefreshPlan pPres = RefreshPlan.Compare(before, afterPres);
+            ExpectTrue("只改贴图槽：不重建几何", !pPres.Geometry);
+            ExpectTrue("只改贴图槽：不重算性能", !pPres.Performance);
+            ExpectTrue("只改贴图槽：只动表现层", pPres.Presentation);
+
+            // ④ 什么都没改：三样都不动（否则每帧刷新会把帧预算吃光）
+            RefreshPlan pSame = RefreshPlan.Compare(before, before);
+            ExpectTrue("三层都没改：什么都不用做", !pSame.Anything);
+
+            // ⑤ 齿轮比属于几何（它决定齿轮箱那一段的长度），齿轮效率属于性能
+            EngineDesignData gear = tf.Clone();
+            gear.Fan.GearRatio = 3.5;
+            ExpectTrue("改齿轮比，几何指纹变了（齿轮箱长度要跟着变）",
+                RefreshStamps.EngineGeometry(gear) != tfBefore.Geometry);
+            EngineDesignData eff = tf.Clone();
+            eff.Fan.GearEta = 0.99;
+            ExpectTrue("只改齿轮效率，几何指纹不变",
+                RefreshStamps.EngineGeometry(eff) == tfBefore.Geometry);
+            ExpectTrue("只改齿轮效率，性能指纹变了",
+                RefreshStamps.EnginePerformance(eff) != tfBefore.Performance);
+
+            // ⑥ 涡喷改风扇直径：没有风扇，外形确实不该动（这条把②的"样本选错"钉住）
+            EngineDesignData jet = d.Clone();
+            jet.Fan.Diameter *= 1.10;
+            ExpectTrue("涡喷改风扇直径，几何指纹不变（它没有风扇，外形不该动）",
+                RefreshStamps.EngineGeometry(jet) == before.Geometry);
         }
 
         /// <summary>
