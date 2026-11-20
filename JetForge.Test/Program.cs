@@ -537,6 +537,10 @@ namespace JetForge.Test
             RunStageMarginCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 111 段 向导撤销：按下去之前那份设计要能原样退回来 ==");
+            RunWizardUndoCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -10259,6 +10263,72 @@ namespace JetForge.Test
                 coldSol != null && (!coldSol.Result.Ok || coldSol.Result.Errors.Count > 0), true);
             Expect("这种情况下推力仍是有限数（不是 NaN）",
                 coldSol != null && GasState.IsFinite(coldSol.Result.Thrust), true);
+        }
+
+        /// <summary>
+        /// 第 111 段：向导撤销。
+        /// 这一段钉的是"退回来的是同一台机器"，而不是"有个按钮"：
+        /// 栈里存的是克隆（改原对象不许影响存档）、深度封顶（老账不许无限长）、
+        /// 退回来的设计与按下去之前逐字段一致（用同一条 Save 通道比，不比内存指针）。
+        /// </summary>
+        private static void RunWizardUndoCases()
+        {
+            WizardUndo.Clear();
+            Expect("还没改过向导：没有可撤销的步骤", WizardUndo.Has, false);
+            Expect("还没改过向导：退不出东西", WizardUndo.Pop() == null, true);
+            Expect("还没改过向导：按钮上不写字", WizardUndo.Describe(), "");
+
+            EngineDesignData g = Presets.Build("GTF1100");
+            string before = DumpDesign(g);
+
+            // ① 存的是克隆：push 之后把原对象改烂，退回来必须还是原样
+            double diaBefore = g.Fan.Diameter;
+            WizardUndo.Push(g);
+            g.Fan.Diameter = 9.9;
+            g.Hpc.Stages = 1;
+            EngineDesignData back = WizardUndo.Pop();
+            Expect("撤销拿得回东西", back != null, true);
+            if (back != null)
+            {
+                Expect("撤销退回来的是同一台机器（逐字段一致）", DumpDesign(back) == before, true);
+                // 钉"改之前的那个数"，不钉写死的数字：预设的直径以后调了，这条不该跟着红
+                ExpectEq("撤销退回来的风扇直径是改之前的", back.Fan.Diameter, diaBefore);
+            }
+
+            // ② 深度：只留三步，第四步进来时最早那份被挤掉
+            WizardUndo.Clear();
+            EngineDesignData a = Presets.Build("GTF1100");
+            for (int i = 0; i < 4; i++)
+            {
+                EngineDesignData one = a.Clone();
+                one.DesignName = "step" + i;
+                WizardUndo.Push(one);
+            }
+            ExpectEq("撤销栈封顶在三步", WizardUndo.Count, WizardUndo.Depth);
+            EngineDesignData last = WizardUndo.Pop();
+            ExpectEq("最先被挤掉的是第一步", last != null ? last.DesignName : "", "step3");
+            EngineDesignData second = WizardUndo.Pop();
+            ExpectEq("再退一步是第二步", second != null ? second.DesignName : "", "step2");
+            WizardUndo.Pop();
+            Expect("退干净了", WizardUndo.Has, false);
+
+            // ③ Clear：换机器/换存档后不许跨机器撤销
+            WizardUndo.Push(a);
+            WizardUndo.Clear();
+            Expect("Clear 之后不许跨机器撤销", WizardUndo.Has, false);
+
+            // ④ 按钮文案带步数（玩家得知道还能退几步）
+            WizardUndo.Push(a);
+            Expect("按钮文案里有步数", WizardUndo.Describe().Contains("1"), true);
+            WizardUndo.Clear();
+        }
+
+        /// <summary>把设计按存档通道压成一段文本，用来比"同一台机器"。</summary>
+        private static string DumpDesign(EngineDesignData d)
+        {
+            ConfigNode n = new ConfigNode(EngineDesignData.NodeName);
+            d.Save(n);
+            return n.ToString();
         }
 
         /// <summary>

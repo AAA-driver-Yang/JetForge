@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using JetForge.Core;
 using JetForge.KSP;
@@ -133,15 +133,15 @@ namespace JetForge.UI
             GUILayout.Space(4f);
             Row(string.Format(Loc.T("设计马赫 {0:F2}", "Design Mach {0:F2}"), _mach));
             _mach = GUILayout.HorizontalSlider((float)_mach, 0.2f, 3.2f);
-            _machText = TextField(Loc.T("马赫", "Mach"), _machText, ref _mach);
+            _machText = TextField(_machText, ref _mach, 0.2, 3.5, "Ma");
 
             Row(string.Format(Loc.T("设计高度 {0:F1} km", "Design altitude {0:F1} km"), _altKm));
             _altKm = GUILayout.HorizontalSlider((float)_altKm, 0f, 18f);
-            _altText = TextField(Loc.T("高度", "Altitude"), _altText, ref _altKm);
+            _altText = TextField(_altText, ref _altKm, 0.0, 18.0, "km");
 
             Row(string.Format(Loc.T("设计推力 {0:F0} kN（有加力时指加力推力）", "Design thrust {0:F0} kN (afterburner thrust when fitted)"), _thrustKn));
             _thrustKn = GUILayout.HorizontalSlider((float)_thrustKn, 5f, 200f);
-            _thrustText = TextField(Loc.T("推力", "Thrust"), _thrustText, ref _thrustKn);
+            _thrustText = TextField(_thrustText, ref _thrustKn, 3.0, 400.0, "kN");
 
             GUILayout.Space(4f);
             Row(Loc.T("技术年代", "Technology era"));
@@ -191,7 +191,15 @@ namespace JetForge.UI
             }
 
             GUILayout.Space(6f);
-            if (GUILayout.Button("关闭")) _visible = false;
+            if (WizardUndo.Has)
+            {
+                if (GUILayout.Button(WizardUndo.Describe(), GUILayout.Height(24f))) Undo();
+            }
+            else if (GUILayout.Button(Loc.T("撤销向导改动（还没有可撤销的）", "Undo wizard change (nothing to undo yet)"), GUILayout.Height(24f)))
+            {
+                _status = Loc.T("向导还没改过任何设计", "the wizard has not changed any design yet");
+            }
+            if (GUILayout.Button(Loc.T("关闭", "Close"))) _visible = false;
 
             GUILayout.EndScrollView();
             GUILayout.EndVertical();
@@ -224,27 +232,41 @@ namespace JetForge.UI
         private void Apply()
         {
             if (_result == null || !_result.Ok || _result.Design == null || _target == null) return;
+            // 先把"交出去之前"那份记下来，再改。顺序反了就是记下改完之后的样子，撤销成空操作。
+            WizardUndo.Push(_target.Design);
             _target.ApplyDesign(_result.Design.Clone(), true);
-            _status = Loc.T("已交给设计器：可以在设计页里继续微调，网格也跟着换了", "Handed to the designer: keep tuning on the design page, the mesh followed too");
+            _status = Loc.T("已交给设计器；不想要就点下面的撤销，设计页里也能接着微调",
+                "Handed to the designer; use undo below if you do not want it, or keep tuning on the design page");
             _visible = false;
         }
 
-        /// <summary>滑杆与输入框两种改法：输入框失焦时以输入框为准。</summary>
-        private string TextField(string id, string text, ref double value)
+        /// <summary>退回向导按下之前的那份设计。网格按设计重建，所以不必另存网格。</summary>
+        private void Undo()
+        {
+            if (_target == null) return;
+            EngineDesignData back = WizardUndo.Pop();
+            if (back == null) { _status = Loc.T("没有可撤销的步骤", "nothing to undo"); return; }
+            _target.ApplyDesign(back, true);
+            _status = Loc.T("已退回向导改动之前的样子", "reverted to the design as it was before the wizard");
+        }
+
+        /// <summary>
+        /// 滑杆与输入框两种改法：输入框失焦时以输入框为准。
+        /// 范围与单位由调用点给，**不再拿界面上那句文案当标识**——以前这里写
+        /// `id == Loc.T("推力", "Thrust")` 来分派，等于用「屏幕上显示的字」当枚举：
+        /// 文案一改（或以后翻译再动一个词），分派就静默落到 else 分支，
+        /// 马赫框会按 0~25 km 的范围夹一遍，玩家输入 26 马赫变成 25 —— 看着像能输，其实被换掉了。
+        /// </summary>
+        private string TextField(string text, ref double value, double min, double max, string unit)
         {
             GUILayout.BeginHorizontal();
             string got = GUILayout.TextField(text, GUILayout.Width(70f));
             if (got != text)
             {
                 double v;
-                if (double.TryParse(got, out v))
-                {
-                    if (id == Loc.T("推力", "Thrust")) value = Math.Min(400.0, Math.Max(3.0, v));
-                    else if (id == Loc.T("马赫", "Mach")) value = Math.Min(3.5, Math.Max(0.2, v));
-                    else value = Math.Min(25.0, Math.Max(0.0, v));
-                }
+                if (double.TryParse(got, out v)) value = Math.Min(max, Math.Max(min, v));
             }
-            GUILayout.Label(id == Loc.T("推力", "Thrust") ? "kN" : (id == Loc.T("马赫", "Mach") ? "Ma" : "km"));
+            GUILayout.Label(unit);
             GUILayout.EndHorizontal();
             return got;
         }
