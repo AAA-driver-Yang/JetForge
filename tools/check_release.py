@@ -301,6 +301,45 @@ def check_doc_versions():
                      % (n, home, url))
 
 
+def check_doc_pairs():
+    """两份语言的文档必须成对存在，且 CHANGELOG 的版本条目不许多不许少。
+
+    这里拦的是一种"慢慢变成谎话"的错：发了 1.1.0，中文 `CHANGELOG.md` 加了条目，
+    英文 `CHANGELOG.en.md` 忘了加 —— 英文玩家看到的最新版本永远停在 1.0.0，
+    而没有任何东西会报错。反过来（英文多一条中文少一条）同样糟糕：
+    玩家按语言看到两种"这次更新了什么"。
+    """
+    for base in ("INSTALL", "CHANGELOG"):
+        zh = os.path.join(ROOT, base + ".md")
+        en = os.path.join(ROOT, base + ".en.md")
+        if os.path.exists(zh) and not os.path.exists(en):
+            fail("有 %s.md 却没有 %s.en.md（英文玩家没有可看的版本）" % (base, base))
+        if os.path.exists(en) and not os.path.exists(zh):
+            fail("有 %s.en.md 却没有 %s.md" % (base, base))
+
+    zh_p, en_p = os.path.join(ROOT, "CHANGELOG.md"), os.path.join(ROOT, "CHANGELOG.en.md")
+    if not (os.path.exists(zh_p) and os.path.exists(en_p)):
+        return
+
+    def versions(path):
+        out = []
+        for line in read(path).splitlines():
+            m = re.match(r"\s*##\s+([0-9]+\.[0-9]+\.[0-9]+)\b", line)
+            if m:
+                out.append(m.group(1))
+        return out
+
+    # 只比对带完整三段号的版本标题（"0.x" 那种区间条目不参与）
+    a, b = versions(zh_p), versions(en_p)
+    missing_en = [v for v in a if v not in b]
+    missing_zh = [v for v in b if v not in a]
+    if missing_en:
+        fail("CHANGELOG.en.md 缺这些版本条目：%s（英文玩家看到的最新版本会停在旧的那条）"
+             % "、".join(missing_en))
+    if missing_zh:
+        fail("CHANGELOG.md 缺这些版本条目：%s（中英两份对不上）" % "、".join(missing_zh))
+
+
 def check_sources():
     for dp, dn, fn in os.walk(SOURCE):
         for f in fn:
@@ -318,7 +357,7 @@ def check_sources():
 # 包里该有什么：GameData/JetForge 全量（剪掉开发垃圾）+ 根目录四份文档 + 插件 DLL。
 # DLL 是特例：它只在 make_release.sh 第 4 步被拷进包，磁盘上没有 Plugins 目录，
 # 所以不能拿"盘上有"当标准——否则每次都会报"包里多出一个 DLL"。
-DOCS = ["README.md", "INSTALL.md", "INSTALL.en.md", "LICENSE", "CHANGELOG.md"]
+DOCS = ["README.md", "INSTALL.md", "INSTALL.en.md", "LICENSE", "CHANGELOG.md", "CHANGELOG.en.md"]
 PLUGIN = "GameData/JetForge/Plugins/JetForge.dll"
 JUNK_EXT = (".log", ".ppm", ".pyc", ".cs", ".pdb", ".bak", ".meta")
 JUNK_DIRS = ("__pycache__", "UserDesigns", "obj", "bin")
@@ -413,6 +452,7 @@ def main():
     check_dependencies()
     check_netkan_meta()
     check_doc_versions()
+    check_doc_pairs()
     check_sources()
     if "--zip" in sys.argv:
         check_zip()

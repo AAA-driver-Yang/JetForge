@@ -2,6 +2,8 @@
 
 本文件只记"玩家能感觉到什么变了"。逐条技术细节在 `docs/phase2-mod.md`（不入发布包）。
 
+> English: see [CHANGELOG.en.md](CHANGELOG.en.md).
+
 ## 1.0.0 — 首个可发布版本
 
 ### 新增
