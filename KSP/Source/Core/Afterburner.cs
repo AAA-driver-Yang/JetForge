@@ -100,13 +100,13 @@ namespace JetForge.Core
             if (d == null || d.Afterburner == null || !d.Afterburner.Enabled)
             {
                 r.Status = AbLightStatus.Off;
-                r.Note = "这台没配加力";
+                r.Note = Loc.T("这台没配加力", "No afterburner fitted");
                 return r;
             }
             if (!commanded)
             {
                 r.Status = AbLightStatus.Off;
-                r.Note = "加力关";
+                r.Note = Loc.T("加力关", "Afterburner off");
                 return r;
             }
 
@@ -122,25 +122,25 @@ namespace JetForge.Core
             if (r.Far < FarLean)
             {
                 r.Status = AbLightStatus.TooLean;
-                r.Note = string.Format("油气比 {0:F4} 低于贫油熄火极限 {1:F3}，火焰留不住", r.Far, FarLean);
+                r.Note = string.Format(Loc.T("油气比 {0:F4} 低于贫油熄火极限 {1:F3}，火焰留不住", "Fuel/air ratio {0:F4} is below the lean blowout limit {1:F3}; the flame will not hold"), r.Far, FarLean);
                 return MarkCut(r, control);
             }
             if (r.Far > FarRich)
             {
                 r.Status = AbLightStatus.TooRich;
-                r.Note = string.Format("油气比 {0:F4} 高于富油吹熄极限 {1:F3}，会把火吹灭", r.Far, FarRich);
+                r.Note = string.Format(Loc.T("油气比 {0:F4} 高于富油吹熄极限 {1:F3}，会把火吹灭", "Fuel/air ratio {0:F4} is above the rich blowout limit {1:F3}; it blows the flame out"), r.Far, FarRich);
                 return MarkCut(r, control);
             }
             if (r.DuctKPa < minDuct)
             {
                 r.Status = AbLightStatus.LowPressure;
-                r.Note = string.Format("加力段只有 {0:F1} kPa（低于 {1:F0} kPa 点不着），高度 {2:F0} m 太高了",
+                r.Note = string.Format(Loc.T("加力段只有 {0:F1} kPa（低于 {1:F0} kPa 点不着），高度 {2:F0} m 太高了", "The afterburner duct sees only {0:F1} kPa (below the {1:F0} kPa light-off floor); {2:F0} m is too high"),
                     r.DuctKPa, minDuct, alt);
                 return MarkCut(r, control);
             }
 
             r.Status = AbLightStatus.Lit;
-            r.Note = string.Format("油气比 {0:F4}，加力段 {1:F0} kPa", r.Far, r.DuctKPa);
+            r.Note = string.Format(Loc.T("油气比 {0:F4}，加力段 {1:F0} kPa", "Fuel/air ratio {0:F4}, afterburner duct {1:F0} kPa"), r.Far, r.DuctKPa);
             return r;
         }
 
@@ -150,7 +150,7 @@ namespace JetForge.Core
             if (ControlSystem.Rank(control) >= ControlSystem.Rank(ControlKind.Fadec))
             {
                 r.AutoCut = true;
-                r.Note = r.Note + "｜数字控制断油（不试第二次）";
+                r.Note = r.Note + Loc.T("｜数字控制断油（不试第二次）", " | digital control cut the fuel (no second attempt)");
             }
             return r;
         }

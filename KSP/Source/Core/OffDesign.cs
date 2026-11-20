@@ -393,9 +393,9 @@ namespace JetForge.Core
             }
 
             if (d.ShaftCount >= 3 || d.Ipt.Stages > 0)
-                c.Warnings.Add("三轴非设计点：各轴共用一个转速比例（缺少压气机特性线时，"
-                               + "三根轴的独立转速是欠定的）；但每台涡轮的需/供已逐台核对，"
-                               + "见结果里的 spool_limit 与 w_*/cap_*。");
+                c.Warnings.Add(Loc.T("三轴非设计点：各轴共用一个转速比例（缺少压气机特性线时，", "Three-shaft off-design: all shafts share one speed ratio (without compressor maps")
+                               + Loc.T("三根轴的独立转速是欠定的）；但每台涡轮的需/供已逐台核对，", "the independent speeds are under-determined); demand and supply are still checked per turbine,")
+                               + Loc.T("见结果里的 spool_limit 与 w_*/cap_*。", "see spool_limit and w_*/cap_* in the result."));
             return c;
         }
 
@@ -601,7 +601,7 @@ namespace JetForge.Core
             if (consts.ATurb <= 0.0)
             {
                 res.Ok = false;
-                res.Errors.Add("没有高压涡轮：核心机没有功率来源");
+                res.Errors.Add(Loc.T("没有高压涡轮：核心机没有功率来源", "No high-pressure turbine: the core has no source of power"));
                 return res;
             }
 
@@ -726,7 +726,7 @@ namespace JetForge.Core
             if (sol == null)
             {
                 res.Ok = false;
-                res.Errors.Add("燃烧室温升过高，能量不守恒");
+                res.Errors.Add(Loc.T("燃烧室温升过高，能量不守恒", "Combustor temperature rise too high; energy does not balance"));
                 return res;
             }
 
@@ -830,7 +830,7 @@ namespace JetForge.Core
                 res.Governed = true;
                 res.T4Command = t4CmdRaw;
                 res.Warnings.Add(string.Format(
-                    "换算转速顶到 {0:F0}% 上限：燃油量被转速调节器压到 T4={1:F0}K（指令 {2:F0}K），高空/大马赫下推不满",
+                    Loc.T("换算转速顶到 {0:F0}% 上限：燃油量被转速调节器压到 T4={1:F0}K（指令 {2:F0}K），高空/大马赫下推不满", "Corrected speed hit the {0:F0}% ceiling: the governor pulled fuel back to T4={1:F0} K (asked {2:F0} K); high and fast, it cannot deliver full thrust"),
                     ncLimit * 100.0, sol.T4, t4CmdRaw));
                 nc = ncOf(sol);
                 ncLimit = ncLimitOfTt2(tt2Of(sol));
@@ -839,13 +839,13 @@ namespace JetForge.Core
             res.Iterations = sol.Iters;
             res.Converged = sol.Converged;
             if (!sol.Converged)
-                res.Warnings.Add(string.Format("压比迭代 {0} 次未收敛（prat3={1:F2}）", sol.Iters, sol.Prat3));
+                res.Warnings.Add(string.Format(Loc.T("压比迭代 {0} 次未收敛（prat3={1:F2}）", "Pressure ratio did not converge in {0} sweeps (prat3={1:F2})"), sol.Iters, sol.Prat3));
 
             if (sol.Prat3 <= 1.001)
             {
                 res.Ok = false;
                 res.Windmill = true;
-                res.Errors.Add("压比降到 1 以下：这个油门点核心机转不起来（风车状态）");
+                res.Errors.Add(Loc.T("压比降到 1 以下：这个油门点核心机转不起来（风车状态）", "Pressure ratio fell below 1: the core will not turn at this throttle setting (windmilling)"));
                 return res;
             }
 
@@ -869,11 +869,11 @@ namespace JetForge.Core
                     if (farRaw > FarRichLimit)
                     {
                         res.Warnings.Add(string.Format(
-                            "油气比 f={0:F3} 超过可燃上限 {1:F3}：这段温升实际烧不出来，T4 被截断",
+                            Loc.T("油气比 f={0:F3} 超过可燃上限 {1:F3}：这段温升实际烧不出来，T4 被截断", "Fuel/air ratio f={0:F3} is past the flammable limit {1:F3}: that much temperature rise cannot be burned, so T4 was capped"),
                             farRaw, FarRichLimit));
                         // 以前这里只给 Warning 就把 Ok 置 false：面板说"不成立"，
                         // 却一条错误都列不出来，玩家/回归都只能对着空气猜。理由必须落在 Errors 里。
-                        res.Errors.Add(string.Format("富油：油气比 f={0:F3} 超过上限 {1:F3}，这段温升烧不出来",
+                        res.Errors.Add(string.Format(Loc.T("富油：油气比 f={0:F3} 超过上限 {1:F3}，这段温升烧不出来", "Rich: fuel/air ratio f={0:F3} is past the limit {1:F3}; that temperature rise cannot be burned"),
                             farRaw, FarRichLimit));
                         res.Ok = false;
                     }
@@ -888,7 +888,7 @@ namespace JetForge.Core
             if (mdotAirCorr <= 0.0)
             {
                 res.Ok = false;
-                res.Errors.Add("换算流量为零：进不去气");
+                res.Errors.Add(Loc.T("换算流量为零：进不去气", "Corrected flow is zero: no air is getting in"));
                 return res;
             }
 
@@ -907,7 +907,7 @@ namespace JetForge.Core
             {
                 res.IntakeLimited = true;
                 res.Warnings.Add(string.Format(
-                    "进气道喉道限流：这个工况想吞 {0:F1} kg/s，喉道只放过 {1:F1} kg/s（M={2:F2}，面马赫 {3:F2}，溢流 {4:F2} kg/s）",
+                    Loc.T("进气道喉道限流：这个工况想吞 {0:F1} kg/s，喉道只放过 {1:F1} kg/s（M={2:F2}，面马赫 {3:F2}，溢流 {4:F2} kg/s）", "Intake throat limits the flow: this condition wants {0:F1} kg/s, the throat passes {1:F1} kg/s (M={2:F2}, face Mach {3:F2}, spillage {4:F2} kg/s)"),
                     mdotAirCorr, intk.AvailableMassFlow, mach, intk.FaceMach, intk.SpillageMassFlow));
                 mdotAirCorr = intk.AvailableMassFlow;
             }
@@ -922,7 +922,7 @@ namespace JetForge.Core
             if (mdotCore <= 0.0)
             {
                 res.Ok = false;
-                res.Errors.Add("涡轮流量为零");
+                res.Errors.Add(Loc.T("涡轮流量为零", "Turbine flow is zero"));
                 return res;
             }
             double mdotAir = mdotAirCorr;
@@ -972,7 +972,7 @@ namespace JetForge.Core
                         tt2 = tt1 * Math.Pow(fpr, (gf - 1.0) / (gf * tech.FanEtaPol));
                         res.FanSpeedLimited = true;
                         res.Warnings.Add(string.Format(
-                            "风扇换算转速顶到 {0:F0}% 上限：风扇压比被夹到 {1:F2}，旁路射流速度下降",
+                            Loc.T("风扇换算转速顶到 {0:F0}% 上限：风扇压比被夹到 {1:F2}，旁路射流速度下降", "Fan corrected speed hit the {0:F0}% ceiling: fan pressure ratio clipped to {1:F2}, so the bypass jet slows down"),
                             tech.OverspeedLimit * 100.0, fpr));
                     }
                 }
@@ -1056,7 +1056,7 @@ namespace JetForge.Core
             res.A8OpenRatio = a8Need > 1e-9 ? a8 / a8Need : 0.0;
             if (NozzleSchedule.CanVary(d.Nozzle) && res.A8OpenRatio > 1.15)
                 res.Warnings.Add(string.Format(
-                    "喷口开得比需要的大 {0:P0}（A8 {1:F4} 对需要 {2:F4}）：落压比掉了，压力推力白丢。加力油气比没跟上时就会这样",
+                    Loc.T("喷口开得比需要的大 {0:P0}（A8 {1:F4} 对需要 {2:F4}）：落压比掉了，压力推力白丢。加力油气比没跟上时就会这样", "The nozzle is {0:P0} open beyond what is needed (A8 {1:F4} against {2:F4}): pressure ratio drops and pressure thrust is thrown away. Happens when the afterburner fuel does not keep up"),
                     res.A8OpenRatio - 1.0, a8, a8Need));
             Gas.NozzleState nz = Gas.NozzleFlow(mCoreExh, p5, t7, p0, tech.NozzleEta,
                                                 d.Nozzle, a8, consts.NozzleAreaRatio);
@@ -1089,13 +1089,13 @@ namespace JetForge.Core
                                                flowCapScale * step, capPasses + 1, null, a8Frac);
                 capped.NozzleCapped = true;
                 capped.Warnings.Insert(0, string.Format(
-                    "排气喷管限流：要过 {0:F1} kg/s，喉道 {1:F4} m² 在 p5={2:F0} kPa、T7={3:F0} K 下只能过 {4:F1} kg/s，进气量压到 {5:P0} 重解",
+                    Loc.T("排气喷管限流：要过 {0:F1} kg/s，喉道 {1:F4} m² 在 p5={2:F0} kPa、T7={3:F0} K 下只能过 {4:F1} kg/s，进气量压到 {5:P0} 重解", "Exhaust nozzle limits the flow: asked for {0:F1} kg/s, a {1:F4} m2 throat passes {4:F1} kg/s at p5={2:F0} kPa and T7={3:F0} K; inlet flow was cut to {5:P0} and resolved"),
                     mCoreExh, a8, p5 / 1000.0, t7, a8Cap, flowCapScale * step));
                 return capped;
             }
             if (nz.BackPressure)
                 res.Warnings.Add(string.Format(
-                    "固定收敛喷管憋住了：要过 {0:F1} kg/s，喉道 {1:F4} m² 只能过 {2:F1} kg/s。加力时推力会被低估，应选可变面积或收扩喷管。",
+                    Loc.T("固定收敛喷管憋住了：要过 {0:F1} kg/s，喉道 {1:F4} m² 只能过 {2:F1} kg/s。加力时推力会被低估，应选可变面积或收扩喷管。", "A fixed converging nozzle blocks the flow: it must pass {0:F1} kg/s but a {1:F4} m2 throat takes {2:F1} kg/s. Thrust is understated with the afterburner lit; use a variable or converging-diverging nozzle."),
                     mCoreExh, a8,
                     Gas.ChokedFlow(a8, p5, t7, 0.0)));
 
@@ -1188,23 +1188,23 @@ namespace JetForge.Core
             {
                 if (kv.Value > 105.0 && GasState.IsFinite(kv.Value))
                     res.Warnings.Add(string.Format(
-                        "轴 {0} 物理转速 {1:F1}%（设计点 100%）：模型限的是换算转速 N/√θ，真机会限油；长时间这样飞等于超转",
+                        Loc.T("轴 {0} 物理转速 {1:F1}%（设计点 100%）：模型限的是换算转速 N/√θ，真机会限油；长时间这样飞等于超转", "Shaft {0} physical speed {1:F1}% (100% at the design point): what this model limits is corrected speed N/sqrt(theta); a real engine cuts fuel instead. Flying like this for long is overspeeding."),
                         kv.Key, kv.Value));
             }
 
             // ---- 判据 ----
             if (t4v2 > tech.T4Limit + 1.0)
             {
-                res.Errors.Add(string.Format("需要 T4={0:F0}K，超过材料上限 {1:F0}K", t4v2, tech.T4Limit));
+                res.Errors.Add(string.Format(Loc.T("需要 T4={0:F0}K，超过材料上限 {1:F0}K", "T4={0:F0} K is needed, past the material limit {1:F0} K"), t4v2, tech.T4Limit));
                 res.Ok = false;
             }
             if (p5 < p0 * 0.99)
             {
                 res.Warnings.Add(string.Format(
-                    "涡轮出口总压 {0:F1} kPa 低于环境 {1:F1} kPa：喷管倒流，该油门点维持不住",
+                    Loc.T("涡轮出口总压 {0:F1} kPa 低于环境 {1:F1} kPa：喷管倒流，该油门点维持不住", "Turbine exit total pressure {0:F1} kPa is below ambient {1:F1} kPa: the nozzle reverses and this throttle setting cannot hold"),
                     p5 / 1000.0, p0 / 1000.0));
                 // 同样的问题：只给告警就置 Ok=false，结果"不成立"却列不出理由。
-                res.Errors.Add(string.Format("喷管倒流：涡轮出口总压 {0:F1} kPa 低于环境 {1:F1} kPa",
+                res.Errors.Add(string.Format(Loc.T("喷管倒流：涡轮出口总压 {0:F1} kPa 低于环境 {1:F1} kPa", "Nozzle reversed: turbine exit total pressure {0:F1} kPa is below ambient {1:F1} kPa"),
                     p5 / 1000.0, p0 / 1000.0));
                 res.Ok = false;
             }
@@ -1229,7 +1229,7 @@ namespace JetForge.Core
                     : 0.0;
             }
             if (res.NetThrust < 0.0)
-                res.Warnings.Add("净推力为负：进气道冲压阻力超过可用推力");
+                res.Warnings.Add(Loc.T("净推力为负：进气道冲压阻力超过可用推力", "Net thrust is negative: intake ram drag exceeds available thrust"));
 
             res.SelfSustaining = res.Ok && sol.Converged && res.NetThrust > 0.0
                                  && t4v2 <= tech.T4Limit && !res.Windmill;

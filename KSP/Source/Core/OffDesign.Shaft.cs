@@ -95,7 +95,7 @@ namespace JetForge.Core
             {
                 foreach (KeyValuePair<int, double> kv in res.SpoolShortfall)
                     res.Warnings.Add(string.Format(
-                        "轴 {0} 掉转：涡轮供不上压气机需求，转速降到设计值的 {1:P0}（真实发动机就是这样自己找回平衡的）",
+                        Loc.T("轴 {0} 掉转：涡轮供不上压气机需求，转速降到设计值的 {1:P0}（真实发动机就是这样自己找回平衡的）", "Shaft {0} sags: the turbine cannot feed the compressor, so speed drops to {1:P0} of design (that is how a real engine finds its own balance)"),
                         kv.Key, kv.Value));
             }
 
@@ -115,8 +115,8 @@ namespace JetForge.Core
                 else { name = "LPT"; shaft = d.Lpt.Shaft; }
                 res.LimitSpool = shaft;
                 res.Warnings.Add(string.Format(
-                    "{0} 带不动轴 {1}：需要 {2:F2} MW，当前转速下只能挤出 {3:F2} MW（差 {4:F0}%）；"
-                    + "真实发动机会掉转直到压气机需求降到能供的水平",
+                    Loc.T("{0} 带不动轴 {1}：需要 {2:F2} MW，当前转速下只能挤出 {3:F2} MW（差 {4:F0}%）；", "The {0} cannot drive shaft {1}: it needs {2:F2} MW, at this speed it can only make {3:F2} MW ({4:F0}% short);")
+                    + Loc.T("真实发动机会掉转直到压气机需求降到能供的水平", "A real engine sags in speed until the compressor demand falls to what the turbine can supply"),
                     name, shaft, (rHpt >= worst ? wHpt : (rIpt >= worst ? wIpt : wLpt)) / 1e6,
                     (rHpt >= worst ? capHpt : (rIpt >= worst ? capIpt : capLpt)) / 1e6,
                     (worst - 1.0) * 100.0));

@@ -95,7 +95,7 @@ namespace JetForge.Core
 
         public static string Describe(double fromKN)
         {
-            return string.Format("残余推力 {0:F2} kN 起，按 (转速/熄火转速)^{1:F1} 随转速一起溜，低于 {2:F2} kN 归零",
+            return string.Format(Loc.T("残余推力 {0:F2} kN 起，按 (转速/熄火转速)^{1:F1} 随转速一起溜，低于 {2:F2} kN 归零", "Residual thrust starts at {0:F2} kN and falls as (speed/flameout speed)^{1:F1} with spool, reaching zero below {2:F2} kN"),
                 fromKN, SpoolExponent, FloorKN);
         }
     }

@@ -141,8 +141,8 @@ namespace JetForge.Core
         public static string Describe(EngineDesignData d)
         {
             if (d == null) return "";
-            if (!CanVary(d.Nozzle)) return "固定收敛喷管：加力时喷口不能放大，推力会被憋掉一部分";
-            return string.Format("可变喷口：满加力时喉道放大约 {0:P0}", AbAreaGain);
+            if (!CanVary(d.Nozzle)) return Loc.T("固定收敛喷管：加力时喷口不能放大，推力会被憋掉一部分", "Fixed converging nozzle: it cannot open up with the afterburner lit, so some thrust is choked away");
+            return string.Format(Loc.T("可变喷口：满加力时喉道放大约 {0:P0}", "Variable nozzle: at full afterburner the throat opens about {0:P0}"), AbAreaGain);
         }
     }
 }

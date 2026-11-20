@@ -169,10 +169,10 @@ namespace JetForge.Core
             if (st == null) return "";
             switch (st.Phase)
             {
-                case AbPhase.Lighting: return string.Format("加力建立中 {0:F0}%", st.Frac * 100.0);
-                case AbPhase.Extinguishing: return string.Format("加力退出中 {0:F0}%", st.Frac * 100.0);
-                case AbPhase.Lit: return "加力";
-                default: return "加力关";
+                case AbPhase.Lighting: return string.Format(Loc.T("加力建立中 {0:F0}%", "Afterburner lighting {0:F0}%"), st.Frac * 100.0);
+                case AbPhase.Extinguishing: return string.Format(Loc.T("加力退出中 {0:F0}%", "Afterburner shutting down {0:F0}%"), st.Frac * 100.0);
+                case AbPhase.Lit: return Loc.T("加力", "Afterburner");
+                default: return Loc.T("加力关", "Afterburner off");
             }
         }
     }
@@ -218,9 +218,9 @@ namespace JetForge.Core
         {
             switch (kind)
             {
-                case AbModeKind.Manual: return "强制开";
-                case AbModeKind.Auto: return string.Format("自动（油门 {0:P0} 起）", lightThrottle);
-                default: return "关";
+                case AbModeKind.Manual: return Loc.T("强制开", "Forced on");
+                case AbModeKind.Auto: return string.Format(Loc.T("自动（油门 {0:P0} 起）", "Auto (from {0:P0} throttle)"), lightThrottle);
+                default: return Loc.T("关", "Off");
             }
         }
 

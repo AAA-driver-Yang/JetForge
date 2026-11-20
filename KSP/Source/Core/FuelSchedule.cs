@@ -125,8 +125,8 @@ namespace JetForge.Core
         /// <summary>一行自检/日志文字。</summary>
         public string Describe()
         {
-            if (!Valid) return "油量-转速表：建不起来（解算器没给出有效点）";
-            return string.Format("油量-转速表：{0:F0} m / M{1:F2}｜油量 {2:F3}~{3:F3} kg/s｜"
+            if (!Valid) return Loc.T("油量-转速表：建不起来（解算器没给出有效点）", "Fuel-to-speed table: cannot be built (the solver gave no valid point)");
+            return string.Format(Loc.T("油量-转速表：{0:F0} m / M{1:F2}｜油量 {2:F3}~{3:F3} kg/s｜", "Fuel-to-speed table: {0:F0} m / M{1:F2} | fuel {2:F3}~{3:F3} kg/s |")
                 + "0.15→{4:F3}、0.60→{5:F3}、1.00→{6:F3}",
                 Alt, Mach, MinFuel, MaxFuel, FuelAt(0.15), FuelAt(0.60), FuelAt(1.00));
         }

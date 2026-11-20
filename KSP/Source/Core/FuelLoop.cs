@@ -116,10 +116,10 @@ namespace JetForge.Core
         /// <summary>一行状态文字，面板与自检都读它。</summary>
         public string Describe()
         {
-            return string.Format("{0}｜油量 {1:F3} kg/s（慢车 {2:F3}）｜目标转速 {3:F1}%{4}",
-                Fadec ? "FADEC 目标推力" : "液压 直给油量",
+            return string.Format(Loc.T("{0}｜油量 {1:F3} kg/s（慢车 {2:F3}）｜目标转速 {3:F1}%{4}", "{0} | fuel {1:F3} kg/s (idle {2:F3}) | target speed {3:F1}%{4}"),
+                Fadec ? Loc.T("FADEC 目标推力", "FADEC target thrust") : Loc.T("液压 直给油量", "hydraulic: throttle feeds fuel"),
                 Fuel, IdleFuel, 100.0 * TargetSpool,
-                BelowIdle ? "｜低于最低油量" : "");
+                BelowIdle ? Loc.T("｜低于最低油量", " | below minimum fuel flow") : "");
         }
 
         private static double Clamp(double v, double lo, double hi)
