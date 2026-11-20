@@ -82,14 +82,17 @@ else
     PID=$(tasklist 2>/dev/null | grep "KSP_x64" | awk '{print $2}' | head -1)
     echo "   KSP PID=$PID，轮询日志…"
     LINES=0; WAITED=0
+    # 注意：日志开头第 4 行就写着「末行==== 自检结束 ==== 说明跑完了」这句话本身。
+    # 用 `grep -q "自检结束"` 会当场命中那句说明，然后在自检才跑一半时就宣布"跑完了"、
+    # 把游戏杀掉——第一版就是这么错过的。判据必须是"某一行**以**这个标记结尾"。
     while [ "$WAITED" -lt 240 ]; do
       if [ -f "$SELFTEST" ]; then
         LINES=$(wc -l < "$SELFTEST" | tr -d ' ')
-        if grep -q "==== 自检结束 ====" "$SELFTEST"; then break; fi
+        if grep -qE "==== 自检结束 ====[[:space:]]*$" "$SELFTEST"; then break; fi
       fi
       sleep 5; WAITED=$((WAITED + 5))
     done
-    if grep -q "==== 自检结束 ====" "$SELFTEST" 2>/dev/null; then
+    if grep -qE "==== 自检结束 ====[[:space:]]*$" "$SELFTEST" 2>/dev/null; then
       ok "自检跑完（$LINES 行，等了 $WAITED 秒）"
       grep -E "算错共|判据跑了|Exception" "$SELFTEST" | sed 's/^/   /' | head -4
       if grep -q "算错共 [1-9]" "$SELFTEST"; then bad "自检里状态审计有算错项"; else ok "状态审计 0 条算错"; fi
