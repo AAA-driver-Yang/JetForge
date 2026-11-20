@@ -209,20 +209,18 @@ namespace JetForge.Core
                             }
                         }
 
-                        // ── 堵塞侧限流 ────────────────────────────────────────────────
-                        // 上面那道是按转速给的吞气上限，这一道是**特性图**给的：工作点跑到这条
-                        // 等转速线的堵塞点右边时，多塞进去的气过不去，只能溢流掉。§167.6 记的
-                        // 就是这件事——以前这里只报一句警告，然后照样按满流量算下去，于是
-                        // "过不去的气"也变成了推力。
-                        if (flowScale < 0.999 && cur.MassFlow > 0.0)
-                        {
-                            double scaled = cur.MassFlow * flowScale;
-                            res.CompressorFlowLimited = true;
-                            res.CompressorSwallowLimit = scaled;
-                            cur.MassFlow = scaled;
-                            mdotAir = scaled;
-                            res.MdotAir = scaled;
-                        }
+                        // ── 堵塞侧"把气压回去"这件事为什么没做 ────────────────────────
+                        // 上一版这里有一段按 `flowScale` 压缩进气流量的钳位，配着下面的递归重解，
+                        // 想把跑出堵塞线的工作点压回线上。实测（§173）它**改不动气路**：
+                        // 把这个比例一路压到 0.10，进气道口只剩 7.55 kg/s，可风扇、分流器、
+                        // 压气机的出流仍是 37.75 / 25.34 / 22.30 kg/s，堵塞余量钉在 −29.5%
+                        // 一丝不动。原因是从风扇往下每个部件都从自己那份局部流量重建状态
+                        // （`GasState.FromTotal`），网络这一层改 `cur.MassFlow` 只是在改一本账。
+                        // 也就是说：要真限流，得让风扇与压气机的**入口流量**可以外部指定，
+                        // 那是把部件接口改成"吃给定流量"的结构活，不是这里加两行能成的。
+                        // 所以这段钳位与递归一起删了——留着它只会让报表说"已限流"而物理没限。
+                        // 现在越界只有告警（下面 `chart.Choked` 那段），结论照实说：这台机器
+                        // 此刻的流量超出了它这条等转速线能过的量，推力是按"能过"算的。
 
                         // ── 压气机能吞多少 ────────────────────────────────────────────
                         // 多级压气机的前排级在大部分工况下是壅塞的，所以换算流量基本正比于换算转速：
@@ -357,39 +355,14 @@ namespace JetForge.Core
                                             low ? "低压压气机" : "压气机", wc, nc,
                                             chart.ChokeAt(nc).Wc, -cm));
 
-                                        // 越界了就得真的把流量压回去。只报一句"挤不进去"、
-                                        // 然后照样按满流量算下去，等于把一台做不到这件事的机器
-                                        // 当成能做到的（§167.6 留的账）。
-                                        //
-                                        // 实话说清：这段现在**触发不了**。这台模型的压气机流量
-                                        // 是按换算转速给的（流量 ∝ Nc），于是换算流量 wc 与 Nc
-                                        // 同比例走，工作点在图上的位置恒在设计点附近——冲压把
-                                        // 物理流量顶到三倍，进口总压也涨了三倍，wc 一动不动。
-                                        // 留着它是因为：一旦流量改由特性图给（§162.4 那一档），
-                                        // 这里就直接接住了；不是留着好看，是留着不埋坑。
-                                        // 第 97 段回归把"碰不到"这件事钉住了，免得哪天有人
-                                        // 看见这条分支没被走过就以为漏测。
-                                        double capWc = chart.ChokeAt(nc).Wc;
-                                        if (chokePass < 2 && capWc > 0.0 && wc > capWc)
-                                        {
-                                            double need = capWc / Math.Max(wc, 1e-9);
-                                            // 同样带阻尼：容量又依赖解出来的流量，一把踩到底会来回跳。
-                                            double step = 1.0 + (need - 1.0) * 0.8;
-                                            if (step < 0.5) step = 0.5;
-                                            if (step < 0.995)
-                                            {
-                                                NetworkSolution clamped = SolveAt(d, altUse, machUse, fracUse,
-                                                                                 install, flowScale * step, chokePass + 1);
-                                                clamped.Result.CompressorFlowLimited = true;
-                                                clamped.Result.CompressorSwallowLimit = cur.MassFlow * need;
-                                                if (low) clamped.Result.LpcChoked = true; else clamped.Result.HpcChoked = true;
-                                                clamped.Warn(string.Format(
-                                                    "{0}按堵塞线限流：{1:F2} → {2:F2} kg/s（Nc {3:F2} 能过 {4:F2}），接不住的气溢流掉",
-                                                    low ? "低压压气机" : "压气机",
-                                                    cur.MassFlow, cur.MassFlow * need, nc, capWc));
-                                                return clamped;
-                                            }
-                                        }
+                                        // 越界了却不能把流量压回去——原因见上面 INTAKE 分支那段注释与 §173：
+                                        // 部件各自从自己的局部流量重建状态，网络层改流量改不到气路。
+                                        // 这里只把话说清楚，不假装限流。触发条件实测：**低转速时
+                                        // 会触发**（吞气上限取 `LegacyMassFlow × 转速`，而堵塞线的
+                                        // 换算流量不经过原点，低转速掉得比转速快，RD-33 在 50% 转速
+                                        // 时余量 −29.5%）；1.0 转速下把冲压顶到三倍反而碰不到，那时
+                                        // wc 与 Nc 同比例走，图上位置一动不动。两条不矛盾，问的不是
+                                        // 同一件事。
                                     }
                                     // 判据只管"离喘振线够不够远"，负裕度是**已经越过**，
                                     // 那比"快到了"更该报。`-1` 是"读数不可用"的记号（图没建起来），
