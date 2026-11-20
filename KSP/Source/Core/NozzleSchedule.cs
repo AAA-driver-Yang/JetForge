@@ -58,23 +58,23 @@ namespace JetForge.Core
         ///
         /// 比干态还冷时不往回缩：干态那一份已经含了转速项，这里只负责"加热"那部分。
         /// </summary>
-        public static double ThroatArea(EngineDesignData d, DesignConstants c, double abFrac, double nc, double t7)
+        /// <summary>这股气"需要"多大的喉道：A8_干 · 转速项 · √(T7/T7干)。
+        ///
+        /// 注意它是**需求**，不是装上去的面积。装上去的面积由作动筒位置决定
+        /// （`ThroatArea` 那条 1+增益·档位），两者差得多就说明喷口开得不对：
+        /// 开大了落压比掉、压力推力白丢，开小了喉道过不去这股气。
+        /// 上一版把需求当成了面积本身（§158），于是作动筒位置被乘进一个越来越小的
+        /// 增益里，档位旋钮在求解器里几乎不留痕迹——位置与需求是两件事，不能互相顶替。
+        /// </summary>
+        public static double ThroatAreaNeed(EngineDesignData d, DesignConstants c, double nc, double t7)
         {
-            if (d == null || c == null) return 0.0;
-            if (!CanVary(d.Nozzle) || c.T7D <= 0.0 || t7 <= 0.0
-                || double.IsNaN(t7) || double.IsInfinity(t7))
-                return ThroatArea(d, c, abFrac, nc);
-            double f = abFrac;
-            if (f < 0.0) f = 0.0;
-            if (f > 1.0) f = 1.0;
-            // 目标开度由温度定，作动筒位置 f 决定"走到哪了"：
-            // 加力点火时油先到（T7 立刻涨）、作动筒后到（f 还小），于是那一段是
-            // "热燃气 + 窄喉道"，正是真机上 EGT 冲高、推力先冲一下的来源。
-            double gainT = Math.Sqrt(t7 / c.T7D);
-            if (gainT < 1.0) gainT = 1.0;
+            if (d == null || c == null || !CanVary(d.Nozzle)) return 0.0;
+            if (c.T7D <= 0.0 || t7 <= 0.0 || double.IsNaN(t7) || double.IsInfinity(t7))
+                return c.A8 * DryFactor(nc, true);
+            double gain = Math.Sqrt(t7 / c.T7D);
+            if (gain < 1.0) gain = 1.0;
             double maxGain = 1.0 + AbAreaGain * 1.15;
-            if (gainT > maxGain) gainT = maxGain;
-            double gain = 1.0 + (gainT - 1.0) * f;
+            if (gain > maxGain) gain = maxGain;
             return c.A8 * DryFactor(nc, true) * gain;
         }
 

@@ -40,6 +40,8 @@ namespace JetForge.Core
         /// <summary>这一遍真正用上的喉道面积与面积档位（排故障/台架读数用：面积比想象的小，
         /// 先看这里是不是被限流或设计反解改过）。</summary>
         public double A8Used, A8FracUsed;
+        public double A8Need;               // 这股气需要多大的喉道（A8_干·√(T7/T7干)）
+        public double A8OpenRatio;          // 实际装上 / 需要：>1 是开大了，<1 是开小了
         public bool SelfSustaining, Windmill, TurbineNozzleLimited, FanSpeedLimited, Governed;
 
         /// <summary>排气喷管面积撑不住这么多流量，进气量被压下来重解过。</summary>
@@ -1043,8 +1045,18 @@ namespace JetForge.Core
             if (abFracArea <= 0.0 && farAbUsed > 0.0)
                 abFracArea = Math.Min(1.0,
                     farAbUsed / Math.Max(AfterburnerLight.EffectiveFar(d.Afterburner), 1e-9));
-            double a8 = NozzleSchedule.ThroatArea(d, consts, abFracArea, nc, t7);
+            double a8 = NozzleSchedule.ThroatArea(d, consts, abFracArea, nc);
+            // 装上去的面积由作动筒位置定；这股气"需要"多大是另一件事（A8_干·√(T7/T7干)）。
+            // 两者差得多就说明喷口开得不对——开大了落压比掉、压力推力白丢，
+            // 开小了喉道过不去这股气。这里把比值报出来，飞行时能看见、审计也能查。
+            double a8Need = NozzleSchedule.ThroatAreaNeed(d, consts, nc, t7);
             res.A8Used = a8; res.A8FracUsed = abFracArea;
+            res.A8Need = a8Need;
+            res.A8OpenRatio = a8Need > 1e-9 ? a8 / a8Need : 0.0;
+            if (NozzleSchedule.CanVary(d.Nozzle) && res.A8OpenRatio > 1.15)
+                res.Warnings.Add(string.Format(
+                    "喷口开得比需要的大 {0:P0}（A8 {1:F4} 对需要 {2:F4}）：落压比掉了，压力推力白丢。加力油气比没跟上时就会这样",
+                    res.A8OpenRatio - 1.0, a8, a8Need));
             Gas.NozzleState nz = Gas.NozzleFlow(mCoreExh, p5, t7, p0, tech.NozzleEta,
                                                 d.Nozzle, a8, consts.NozzleAreaRatio);
             double vCore = nz.Ve, fCoreGross = nz.Thrust;
