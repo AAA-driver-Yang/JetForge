@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using JetForge.Core;
 using JetForge.KSP;
@@ -142,7 +142,7 @@ namespace JetForge.UI
             // 捕获面积、喉道比、压缩角、弯曲角全部由这条型线**量**出来（IntakeProfile）。
             GUILayout.Space(6f);
             Row(Loc.T("—— 型线：截面摆在哪儿 ——", "— Profile: where the sections sit —"));
-            Row(Loc.T("拖中心改偏移｜横向拖改轴向｜Shift 微调；截面长什么样，在「编辑截面轮廓」窗口里改", "Drag the centre to offset it | drag sideways to move it axially | hold Shift for fine steps. The shape of a section is edited in its own section-outline window"));
+            Row(Loc.T("拖中心改偏移｜横向拖改轴向｜边缘点横着拖改倾角（能做出斜的进气口）｜Shift 微调；截面长什么样，在「编辑截面轮廓」窗口里改", "Drag the centre to offset it | drag sideways to move it axially | drag an edge dot sideways to tilt the section (that is how you build a slanted intake) | hold Shift for fine steps. The shape of a section is edited in its own section-outline window"));
             EnsureProfile();
             IntakeProfile prof = _edit.Shape;
             if (prof != null)

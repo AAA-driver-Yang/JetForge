@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 
@@ -90,7 +90,8 @@ namespace JetForge.Core
                   .Append(',').Append(F(s.OffsetY)).Append(',').Append(F(s.OffsetZ))
                   .Append(',').Append(F(s.Exponent)).Append(',')
                   .Append(((int)s.Shape).ToString(CultureInfo.InvariantCulture)).Append(',')
-                  .Append(F(s.Wall));
+                  .Append(F(s.Wall)).Append(',')
+                  .Append(F(s.TiltPitchDeg)).Append(',').Append(F(s.TiltYawDeg));
             }
             if (p.HasSpinner)
             {
@@ -140,6 +141,10 @@ namespace JetForge.Core
                     if (TryD(f[6], out sh)) sec.Shape = (IntakeSectionShape)(int)Math.Round(sh);
                 }
                 if (f.Length > 7) TryD(f[7], out sec.Wall);
+                // 第 9/10 个字段是后加的截面倾角：老存档只有 8 个字段，读出来当然还是 0 度，
+                // 所以这里是"有就带、没有就算 0"，不需要版本号也不需要迁移。
+                if (f.Length > 8) TryD(f[8], out sec.TiltPitchDeg);
+                if (f.Length > 9) TryD(f[9], out sec.TiltYawDeg);
                 p.Sections.Add(sec);
             }
             for (int si = 1; si < segs.Length; si++)

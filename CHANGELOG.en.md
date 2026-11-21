@@ -1,4 +1,4 @@
-# Changelog
+﻿# Changelog
 
 This file records only what a player can notice. Item-by-item technical detail lives in
 `docs/phase2-mod.md` (not shipped in the release package).
@@ -74,6 +74,12 @@ This file records only what a player can notice. Item-by-item technical detail l
 - **Checks sorted by severity**: the one thing you should fix first is always on the first line; passing
   checks collapse into "N other checks pass".
 
+### Added
+
+- Intake profiles can be cut askew: **drag a single edge dot sideways** in the top or side view
+  and that station tilts. Side view tilts the inlet forward/back, top view tilts it left/right,
+  and both can be used together - this is how you build an F-15 style slanted inlet.
+  Tilt is shape only: mass flow and thrust are unchanged. Old saves still load (0 degrees).
 ### Fixed
 - **"Draft ready" and "No draft yet" showed up on the same screen**: the footer decided whether the inputs
   had changed with `Math.Abs(a-b) > 1e-9`, but a slider returns its value quantised to pixel steps, so feeding

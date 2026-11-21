@@ -10035,6 +10035,51 @@ namespace JetForge.Test
                 Expect("顺时针的环能被掰正", cw.EnsureCounterClockwise(), true);
                 Expect("掰完就是逆时针", cw.SignedArea > 0.0, true);
             }
+
+            // ⑫ 截面倾角：只把这一圈歪成一个斜面，**不动它挡住气流的那块投影**。
+            //    这是"斜的进气口"的地基：倾角一旦漏进面积/流量，玩家把唇口拉斜推力就跟着变，
+            //    而真机上把截面斜过来并不改变迎风投影面积。
+            {
+                const double D2R = Math.PI / 180.0;
+                IntakeSection t = new IntakeSection(0.30, 0.60, 0.60);
+                Expect("不歪时轴向偏移是 0", Math.Abs(t.AxialShift(0.10, 0.25)) < 1e-12, true);
+                t.TiltPitchDeg = 30.0;
+                Expect("侧视歪 30°：半高 0.25 m 处往后挪 tan30·0.25 m",
+                    Math.Abs(t.AxialShift(0.0, 0.25) - Math.Tan(30.0 * D2R) * 0.25) < 1e-9, true);
+                Expect("侧视倾角不管横向 u", Math.Abs(t.AxialShift(0.25, 0.0)) < 1e-12, true);
+                t.TiltYawDeg = 20.0;
+                Expect("俯视再歪 20°：横向 0.25 m 处往后挪 tan20·0.25 m",
+                    Math.Abs(t.AxialShift(0.25, 0.0) - Math.Tan(20.0 * D2R) * 0.25) < 1e-9, true);
+                Expect("两轴一起歪时两个方向都算进去",
+                    Math.Abs(t.AxialShift(0.25, 0.25) - (Math.Tan(20.0 * D2R) + Math.Tan(30.0 * D2R)) * 0.25) < 1e-9, true);
+                Expect("倾角不改截面面积", Math.Abs(t.Area - circle.Area) < 1e-9, true);
+                Expect("倾角超出 ±45° 被夹住",
+                    Math.Abs(IntakeSection.ClampTilt(120.0) - IntakeSection.MaxTiltDeg) < 1e-12 &&
+                    Math.Abs(IntakeSection.ClampTilt(-90.0) + IntakeSection.MaxTiltDeg) < 1e-12, true);
+                Expect("NaN 倾角当 0（NaN 进了网格整圈顶点都是 NaN）", IntakeSection.ClampTilt(double.NaN) == 0.0, true);
+
+                // 段与段之间要线性过渡：两段都歪 30°，中间采样也得是 30°
+                // （各歪各的话，放样在中间会拧一下，机匣看着像麻花）。
+                IntakeProfile tilt = new IntakeProfile();
+                IntakeSection t0 = new IntakeSection(0.0, 0.6, 0.6); t0.TiltPitchDeg = 30.0;
+                IntakeSection t1 = new IntakeSection(0.6, 0.5, 0.5); t1.TiltPitchDeg = 30.0;
+                tilt.Sections.Add(t0); tilt.Sections.Add(t1);
+                Expect("中间采样也是 30°", Math.Abs(tilt.Sample(0.3).TiltPitchDeg - 30.0) < 1e-9, true);
+
+                // 存盘往返；老存档只有 8 个字段，读出来倾角是 0 而不是整条作废
+                t1.TiltYawDeg = -12.5;
+                IntakeProfile round = IntakeSpecCodec.ParseProfile(IntakeSpecCodec.ProfileToString(tilt));
+                Expect("带倾角的型线存得回来", round != null, true);
+                if (round != null)
+                {
+                    Expect("往返后侧视倾角 30°", Math.Abs(round.Sections[1].TiltPitchDeg - 30.0) < 1e-6, true);
+                    Expect("往返后俯视倾角 -12.5°", Math.Abs(round.Sections[1].TiltYawDeg + 12.5) < 1e-6, true);
+                }
+                IntakeProfile oldFmt = IntakeSpecCodec.ParseProfile("0,0.6,0.6,0,0,2,0,0;0.6,0.5,0.5,0,0,2,0,0");
+                Expect("老存档（每段 8 个字段）还读得出来", oldFmt != null && oldFmt.Sections.Count == 2, true);
+                if (oldFmt != null)
+                    Expect("老存档的倾角是 0", oldFmt.Sections[0].TiltPitchDeg == 0.0 && oldFmt.Sections[0].TiltYawDeg == 0.0, true);
+            }
         }
 
         /// <summary>双凸透镜的两端应该收到尖角：u=±1 处的 |w| 小于最大高度的五分之一。</summary>

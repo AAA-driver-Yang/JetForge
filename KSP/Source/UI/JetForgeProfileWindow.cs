@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using JetForge.Core;
 using JetForge.KSP;
 using UnityEngine;
@@ -110,8 +110,8 @@ namespace JetForge.UI
             GUILayout.EndHorizontal();
 
             GUILayout.Label(_view.TopView
-                ? Loc.T("俯视：左右是横向位置，上下是轴向位置。拖中心块改偏移，拖竖线改轴向，Shift 走细步。", "Top view: left-right is lateral, up-down is axial. Drag the centre block to offset, drag a vertical line to move axially, Shift for fine steps.")
-                : Loc.T("侧视：左右是轴向，上下是高度。拖中心块改上下，拖上/下边改这段的高度，拖动只按位移走，不会跳。", "Side view: left-right is axial, up-down is height. Drag the centre block to move it up or down, drag the top or bottom edge to change this section's height; dragging follows the displacement and never jumps."));
+                ? Loc.T("俯视：左右是横向位置，上下是轴向位置。拖中心块改偏移，拖斜线改轴向，边缘那颗点横着拖 = 让这一圈斜过来（倾角），Shift 走细步。", "Top view: left-right is lateral, up-down is axial. Drag the centre block to offset, drag the slanted line to move axially, drag an edge dot sideways to tilt that section, Shift for fine steps.")
+                : Loc.T("侧视：左右是轴向，上下是高度。拖中心块改上下，拖上下边改高度，边缘那颗点横着拖 = 让这一圈斜过来（倾角），Shift 走细步。", "Side view: left-right is axial, up-down is height. Drag the centre block to move it, drag the top or bottom edge to change the height, drag an edge dot sideways to tilt that section, Shift for fine steps."));
 
             Rect canvas = GUILayoutUtility.GetRect(600f, 300f, GUILayout.ExpandWidth(true));
             bool changed = _view.Draw(canvas, _prof);
@@ -119,13 +119,14 @@ namespace JetForge.UI
 
             IntakeSection sec = _prof.Sections[Mathf.Clamp(_view.Selected, 0, n - 1)];
             GUILayout.BeginHorizontal();
-            GUILayout.Label(string.Format(Loc.T("这段：宽 {0:F3} × 高 {1:F3} m｜中心 {2:F3}, {3:F3}\n轴向 {4:F3} m", "This section: {0:F3} wide x {1:F3} m high | centre {2:F3}, {3:F3}\naxial {4:F3} m"),
-                sec.Width, sec.Height, sec.OffsetZ, sec.OffsetY, sec.X), GUILayout.ExpandWidth(true));
+            GUILayout.Label(string.Format(Loc.T("这段：宽 {0:F3} × 高 {1:F3} m｜中心 {2:F3}, {3:F3}\n轴向 {4:F3} m｜倾角 侧视 {5:F1}° / 俯视 {6:F1}°", "This section: {0:F3} wide x {1:F3} m high | centre {2:F3}, {3:F3}\naxial {4:F3} m | tilt {5:F1} side / {6:F1} top"),
+                sec.Width, sec.Height, sec.OffsetZ, sec.OffsetY, sec.X, sec.TiltPitchDeg, sec.TiltYawDeg), GUILayout.ExpandWidth(true));
             if (GUILayout.Button(Loc.T("让这段等于上一段", "Copy previous"), GUILayout.Width(150f)) && sel > 0)
             {
                 IntakeSection prev = _prof.Sections[sel - 1];
                 sec.Width = prev.Width; sec.Height = prev.Height;
                 sec.OffsetY = prev.OffsetY; sec.OffsetZ = prev.OffsetZ;
+                sec.TiltPitchDeg = prev.TiltPitchDeg; sec.TiltYawDeg = prev.TiltYawDeg;
                 if (prev.HasPolygon) sec.Polygon = new System.Collections.Generic.List<SectionPoint>(prev.Polygon);
                 sec.Shape = prev.Shape;
                 Sync(sec);

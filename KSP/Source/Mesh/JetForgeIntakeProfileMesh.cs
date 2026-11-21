@@ -131,8 +131,11 @@ namespace JetForge
                 double t = 2.0 * Math.PI * j / m;
                 double u, w;
                 sh.OutlinePoint(t, out u, out w);
+                // 截面倾角：把这一圈歪成一个斜面——局部横向 u、竖向 w 越远，沿轴挪得越多。
+                // 挪的量由 `IntakeSection.AxialShift` 算（那是 Core 里能被回归钉住的那份公式）。
+                double dx = s.AxialShift(u, w);
                 // 局部：Y 是轴，X 是横向（型线的 Z），Z 是上下（型线的 Y）
-                v[j] = new Vector3((float)(s.OffsetZ + u), (float)s.X, (float)(s.OffsetY + w));
+                v[j] = new Vector3((float)(s.OffsetZ + u), (float)(s.X + dx), (float)(s.OffsetY + w));
             }
             return v;
         }

@@ -50,6 +50,9 @@ namespace JetForge.UI
         private double _pressX, _pressY;
         private double _initXa, _initXb, _initHa, _initHb, _initOa, _initOb;
 
+        /// <summary>按下那一刻这一段的倾角（本视角那一轴）。拖动算的是增量，所以要记初值。</summary>
+        private double _initTilt;
+
         private const int PadX = 10;
         private const int PadY = 12;
 
@@ -85,7 +88,7 @@ namespace JetForge.UI
             GUI.DrawTexture(rect, _tex);
             GUI.Label(new Rect(rect.x + 4f, rect.y + 2f, 320f, 18f),
                 (TopView ? "俯视（左右）×  截面 " : "侧视（上下）×  截面 ") + (Selected + 1) + "/" + p.Sections.Count +
-                "   拖点改高/偏移、拖竖线改轴向");
+                "   拖中心改偏移、拖竖线改轴向、边缘点横着拖改倾角");
             return changed;
         }
 
@@ -190,6 +193,31 @@ namespace JetForge.UI
             if (TopView) s.Width = v; else s.Height = v;
         }
 
+        /// <summary>这个视角在管哪一根倾角：侧视管俯仰（截面上下歪），俯视管偏航（截面左右歪）。</summary>
+        private double TiltOf(IntakeSection s) { return TopView ? s.TiltYawDeg : s.TiltPitchDeg; }
+
+        private void SetTilt(IntakeSection s, double deg)
+        {
+            deg = IntakeSection.ClampTilt(deg);
+            if (TopView) s.TiltYawDeg = deg; else s.TiltPitchDeg = deg;
+        }
+
+        /// <summary>
+        /// 这一圈截面画在视图里是一条线，端点（上缘 / 下缘）的轴向位置。倾角越大，这条线越斜。
+        ///
+        /// 侧视看的是"上下歪"：边缘点在局部竖向 ±半高，轴向偏 = `AxialShift(0, ±半高)`；
+        /// 俯视看的是"左右歪"：边缘点在局部横向 ±半宽，轴向偏 = `AxialShift(±半宽, 0)`。
+        /// **两处不同轴**，所以不能只写一个 ±。
+        /// </summary>
+        private void SectionLine(IntakeSection s, out double xTop, out double xBot, out double half)
+        {
+            half = 0.5 * SizeOf(s);
+            double u = TopView ? half : 0.0;
+            double w = TopView ? 0.0 : half;
+            xTop = s.X + s.AxialShift(u, w);
+            xBot = s.X + s.AxialShift(-u, -w);
+        }
+
         /// <summary>
         /// 找出指针底下那颗手柄。返回 true 时 <paramref name="kind"/> 是手柄种类、
         /// <paramref name="ia"/>/<paramref name="ib"/> 是它牵着的截面（边牵引两段，点只牵一段）。
@@ -207,15 +235,16 @@ namespace JetForge.UI
             for (int i = 0; i < p.Sections.Count; i++)
             {
                 IntakeSection s = p.Sections[i];
-                double c = CenterOf(s), h = 0.5 * SizeOf(s);
+                double c = CenterOf(s), xTop, xBot, h;
+                SectionLine(s, out xTop, out xBot, out h);
                 float px, py;
-                Map(p, s.X, c + h, r, out px, out py);
+                Map(p, xTop, c + h, r, out px, out py);
                 float d = Vector2.Distance(m, new Vector2(px, py));
                 if (d < bestD) { bestD = d; bestI = i; bestKind = 5; }
                 Map(p, s.X, c, r, out px, out py);
                 d = Vector2.Distance(m, new Vector2(px, py));
                 if (d < bestD) { bestD = d; bestI = i; bestKind = 3; }
-                Map(p, s.X, c - h, r, out px, out py);
+                Map(p, xBot, c - h, r, out px, out py);
                 d = Vector2.Distance(m, new Vector2(px, py));
                 if (d < bestD) { bestD = d; bestI = i; bestKind = 6; }
             }
@@ -229,9 +258,14 @@ namespace JetForge.UI
             int lineI = -1;
             for (int i = 0; i < p.Sections.Count; i++)
             {
-                float px, py;
-                Map(p, p.Sections[i].X, CenterOf(p.Sections[i]), r, out px, out py);
-                float d = Math.Abs(m.x - px);
+                IntakeSection s = p.Sections[i];
+                double c = CenterOf(s), xTop, xBot, h;
+                SectionLine(s, out xTop, out xBot, out h);
+                float ax, ay, bx, by;
+                Map(p, xTop, c + h, r, out ax, out ay);
+                Map(p, xBot, c - h, r, out bx, out by);
+                // 有倾角时这条带子是斜的：还按"到 X 那一竖的距离"判，玩家会点在带子边上却抓不住。
+                float d = DistanceToSegment(m, new Vector2(ax, ay), new Vector2(bx, by));
                 if (d < bestX) { bestX = d; lineI = i; }
             }
             if (lineI >= 0) { kind = 1; ia = lineI; return true; }
@@ -310,6 +344,7 @@ namespace JetForge.UI
                 _initXa = p.Sections[ia].X;
                 _initOa = CenterOf(p.Sections[ia]);
                 _initHa = SizeOf(p.Sections[ia]);
+                _initTilt = TiltOf(p.Sections[ia]);
                 _initXb = ib >= 0 ? p.Sections[ib].X : _initXa;
                 _initOb = ib >= 0 ? CenterOf(p.Sections[ib]) : _initOa;
                 _initHb = ib >= 0 ? SizeOf(p.Sections[ib]) : _initHa;
@@ -349,6 +384,20 @@ namespace JetForge.UI
                     double dh = 2.0 * (my - _pressY) * kk * (Drag == 5 ? 1.0 : -1.0) * AxisSign;
                     SetSize(A, _initHa + dh);
                     if (B != null) SetSize(B, _initHb + dh);
+
+                    // 单颗边缘点还能**横着拖**：把这一圈截面斜过来（F-15 那种前掠唇口）。
+                    // 拖整条边时不做——一条边牵着两段，"横着拖"说不清是让谁歪，
+                    // 硬要猜就会变成"想改倾斜、结果两段一起歪"。
+                    if (B == null)
+                    {
+                        double half = Math.Max(0.5 * _initHa, 1e-3);
+                        // 这一点在截面局部坐标里的位置：侧视是竖向 ±半高，俯视是横向 ±半宽
+                        double edge = (Drag == 5 ? 1.0 : -1.0) * half;
+                        double dux = (mx - _pressX) * kk;
+                        // 点的轴向位置 = X + tan(倾角)·edge ⇒ 拖了 dux 就有 tan 增量 dux/edge
+                        double tanNew = Math.Tan(_initTilt * Math.PI / 180.0) + dux / edge;
+                        SetTilt(A, Math.Atan(tanNew) * 180.0 / Math.PI);
+                    }
                     touched = true;
                 }
 
@@ -397,10 +446,10 @@ namespace JetForge.UI
             for (int i = 0; i <= N; i++)
             {
                 IntakeSection s = p.Sample(x0 + (x1 - x0) * i / N);
-                double c = CenterOf(s);
-                double h = 0.5 * SizeOf(s);
-                Map(p, s.X, c + h, r, out topX[i], out topY[i]);
-                Map(p, s.X, c - h, r, out botX[i], out botY[i]);
+                double c = CenterOf(s), xTop, xBot, h;
+                SectionLine(s, out xTop, out xBot, out h);
+                Map(p, xTop, c + h, r, out topX[i], out topY[i]);
+                Map(p, xBot, c - h, r, out botX[i], out botY[i]);
             }
             for (int i = 0; i < N; i++)
             {
@@ -422,10 +471,11 @@ namespace JetForge.UI
             for (int i = 0; i < p.Sections.Count; i++)
             {
                 IntakeSection s = p.Sections[i];
-                double c = CenterOf(s), h = 0.5 * SizeOf(s);
+                double c = CenterOf(s), xTop, xBot, h;
+                SectionLine(s, out xTop, out xBot, out h);
                 float xa, ya, xb, yb;
-                Map(p, s.X, c + h, r, out xa, out ya);
-                Map(p, s.X, c - h, r, out xb, out yb);
+                Map(p, xTop, c + h, r, out xa, out ya);
+                Map(p, xBot, c - h, r, out xb, out yb);
                 bool hot = HoverIndex == i && HoverKind == 1;
                 Color32 lc = hot ? hover : (i == 0 ? lip : (i == p.Sections.Count - 1 && i != 0 ? face : mid));
                 // 画成一条**带**而不是一根线，宽度就是能抓的范围（22 px）：看得见的都能点中。
@@ -448,13 +498,15 @@ namespace JetForge.UI
             {
                 IntakeSection s = p.Sections[i];
                 double c = CenterOf(s);
-                double h = 0.5 * SizeOf(s);
+                double xTop, xBot, h;
+                SectionLine(s, out xTop, out xBot, out h);
                 for (int side = 0; side < 3; side++)
                 {
                     double w = side == 0 ? c + h : (side == 1 ? c : c - h);
+                    double xx = side == 0 ? xTop : (side == 1 ? s.X : xBot);
                     int kindOf = side == 0 ? 5 : (side == 1 ? 3 : 6);
                     float hx, hy;
-                    Map(p, s.X, w, r, out hx, out hy);
+                    Map(p, xx, w, r, out hx, out hy);
                     Color32 hc = (HoverIndex == i && HoverKind == kindOf) ? hover : (i == Selected ? handleSel : handle);
                     int rad = (HoverIndex == i && HoverKind == kindOf) ? 5 : (i == Selected ? 4 : 3);
                     Dot(px, hx, hy, hc, rad);
@@ -505,10 +557,17 @@ namespace JetForge.UI
         /// <summary>两条竖线之间的竖条填充（截面本身就画成竖条，这样"里面是空的"一眼看得出）。</summary>
         private void FillBetween(Color32[] px, float xa, float ya, float xb, float yb)
         {
-            if (Math.Abs(xa - xb) > 1.5f) return;
             float lo = Math.Min(ya, yb), hi = Math.Max(ya, yb);
+            if (hi - lo < 0.5f) return;
             Color32 fill = new Color32(40, 66, 86, 255);
-            for (float y = lo; y <= hi; y += 1f) Px(px, xa, y, fill);
+            // 有截面倾角时这条竖条是**斜的**（上下两端的轴向位置不同），
+            // 所以按 y 在两点之间插值取 x；以前只在两端 x 差不多时才填，斜过来就整条不填了。
+            for (float y = lo; y <= hi; y += 1f)
+            {
+                float t = Math.Abs(yb - ya) < 1e-4f ? 0f : (y - ya) / (yb - ya);
+                if (t < 0f) t = 0f; else if (t > 1f) t = 1f;
+                Px(px, xa + (xb - xa) * t, y, fill);
+            }
         }
     }
 }

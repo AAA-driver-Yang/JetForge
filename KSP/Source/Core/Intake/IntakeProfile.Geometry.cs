@@ -222,6 +222,10 @@ namespace JetForge.Core
                         Exponent = a.Exponent + (b.Exponent - a.Exponent) * t,
                         Shape = t < 0.5 ? a.Shape : b.Shape,
                         Wall = a.Wall + (b.Wall - a.Wall) * t,
+                        // 倾角跟着段与段之间线性过渡：两段都歪 30° 时中间那些环也得歪 30°，
+                        // 否则放样会在中间"拧"一下（玩家看到的是麻花状的机匣）。
+                        TiltPitchDeg = a.TiltPitchDeg + (b.TiltPitchDeg - a.TiltPitchDeg) * t,
+                        TiltYawDeg = a.TiltYawDeg + (b.TiltYawDeg - a.TiltYawDeg) * t,
                     };
                 }
             }

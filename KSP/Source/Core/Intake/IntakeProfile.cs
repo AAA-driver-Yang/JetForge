@@ -87,6 +87,22 @@ namespace JetForge.Core
         public double Wall = 0.0;
 
         /// <summary>
+        /// 截面倾角：侧视里这一圈截面平面绕横向轴歪过来多少度（F-15 那种前掠唇口就靠它）。
+        /// 正 = 上缘往 +X（往后）挪、下缘往前挪。0 = 截面正对气流，每段都一样粗细。
+        ///
+        /// **只改外形，不改流量**：进气量按截面在轴向的投影面积算（`Intake.ThroatAreaOf` 那一套），
+        /// 把截面斜过来并不改变它挡住气流的那块投影，所以推力、耗油一个数都不动。
+        /// 真正会变的只有蒙皮与内部流道画出来的样子——这正是玩家想要的"斜的进气道"。
+        /// </summary>
+        public double TiltPitchDeg = 0.0;
+
+        /// <summary>同上，俯视里绕竖直轴歪（正 = 右缘往后挪）。两轴可以同时歪，截面就是一个斜的平面。</summary>
+        public double TiltYawDeg = 0.0;
+
+        /// <summary>倾角的硬上限（度）。再歪下去相邻两段会自身相交，网格翻面——不是审美问题，是拓扑问题。</summary>
+        public const double MaxTiltDeg = 45.0;
+
+        /// <summary>
         /// 自由多边形轮廓（归一化坐标：U/W ∈ [-1,1]，各自乘半宽/半高才是米）。
         ///
         /// 归一化是为了"改宽高而不改形状"：玩家在 2D 页里拖的是形状，宽高那两个数
@@ -137,8 +153,32 @@ namespace JetForge.Core
                 X = X, Width = Width, Height = Height,
                 OffsetY = OffsetY, OffsetZ = OffsetZ,
                 Exponent = Exponent, Shape = Shape, Wall = Wall,
+                TiltPitchDeg = TiltPitchDeg, TiltYawDeg = TiltYawDeg,
                 Polygon = ClonePolygon(Polygon),
             };
+        }
+
+        /// <summary>把倾角夹进 ±<see cref="MaxTiltDeg"/>；NaN 当 0（NaN 一旦进网格，整圈顶点都成了 NaN）。</summary>
+        public static double ClampTilt(double deg)
+        {
+            if (double.IsNaN(deg)) return 0.0;
+            if (deg > MaxTiltDeg) return MaxTiltDeg;
+            if (deg < -MaxTiltDeg) return -MaxTiltDeg;
+            return deg;
+        }
+
+        /// <summary>
+        /// 截面上局部坐标 (u, w) 处的点，因为倾角要沿轴挪多远（米）。
+        ///
+        /// 截面被歪成一个平面：局部横向 u、局部竖向 w 的点，轴向位置 = X + 这个数。
+        /// 写成 Core 里的一个函数（而不是直接塞进网格构造函数）是为了**这个数能被回归钉住**：
+        /// Mesh 在 KSP 程序集里，测试工程编不进去，只能钉 Core。
+        /// </summary>
+        public double AxialShift(double u, double w)
+        {
+            const double D2R = Math.PI / 180.0;
+            return Math.Tan(ClampTilt(TiltYawDeg) * D2R) * u
+                 + Math.Tan(ClampTilt(TiltPitchDeg) * D2R) * w;
         }
 
         /// <summary>
