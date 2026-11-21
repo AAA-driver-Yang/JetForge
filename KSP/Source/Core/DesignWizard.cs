@@ -27,6 +27,29 @@ namespace JetForge.Core
         public bool? Afterburner = null;
     }
 
+    /// <summary>两次输入是不是同一个目标（同一份初稿还作不作数）。</summary>
+    /// <remarks>
+    /// 界面上"参数改过没有"原来是用 <c>Math.Abs(a-b) &gt; 1e-9</c> 判的，那是个坑：
+    /// <c>GUILayout.HorizontalSlider</c> 把值量化到像素步长再返回，喂回去下一帧可能
+    /// 差一个 ULP 甚至一个像素台阶，于是"参数变了"每帧都成立——初稿刚生成出来就被
+    /// 自己清掉，玩家看到的是「还没有可以交的初稿」而屏幕中央还飘着「初稿好了」（§280）。
+    /// 判据改成按**显示精度**比：马赫 0.001、高度 1 m、推力 0.05 kN，比这更小的差别
+    /// 本来也印不到屏幕上，玩家也做不出这个决定。
+    /// </remarks>
+    public static class WizardTarget
+    {
+        public static bool SameTarget(WizardInput a, WizardInput b)
+        {
+            if (a == null || b == null) return false;
+            if (Math.Abs(a.DesignMach - b.DesignMach) >= 1e-3) return false;
+            if (Math.Abs(a.DesignAlt - b.DesignAlt) >= 1.0) return false;
+            if (Math.Abs(a.ThrustKN - b.ThrustKN) >= 0.05) return false;
+            if (a.Role != b.Role) return false;
+            if (a.Tech != b.Tech) return false;
+            return a.Afterburner == b.Afterburner;
+        }
+    }
+
     /// <summary>向导的输出：一台能直接编辑的设计，加上"每个初值是从哪来的"。</summary>
     public sealed class WizardResult
     {

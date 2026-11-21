@@ -452,6 +452,7 @@ namespace JetForge.Test
             Console.WriteLine();
             Console.WriteLine("== 第 123 段 有控的杆位是推力：指令爬升、闭环消差、积分不许攒到天上 ==");
             RunThrustCommandCases();
+            RunWizardTargetCases();
 
             Console.WriteLine();
             Console.WriteLine("== 第 85 段 长时间运行：连续剖面 2000 步，不许漂、不许跳 ==");
@@ -10710,6 +10711,37 @@ namespace JetForge.Test
         /// 栈里存的是克隆（改原对象不许影响存档）、深度封顶（老账不许无限长）、
         /// 退回来的设计与按下去之前逐字段一致（用同一条 Save 通道比，不比内存指针）。
         /// </summary>
+        /// <summary>§280：界面判断"参数改过没有"的判据（同一份初稿还作不作数）。</summary>
+        /// <remarks>
+        /// 这条判据原先写在界面上，用的是 `Math.Abs(a-b) > 1e-9`。滑杆返回的是量化到
+        /// 像素步长的 float，喂回去下一帧就可能差一个台阶——于是"参数变了"每帧都成立，
+        /// 初稿刚生成出来就被自己清掉。搬进 Core 就是为了能被这里钉住：
+        /// **判据本身得有个不依赖界面的地方可以验。**
+        /// </remarks>
+        private static void RunWizardTargetCases()
+        {
+            Console.WriteLine("== 第 124 段 初稿算不算数：按显示精度判，不按 1e-9 判 ==");
+            WizardInput a = new WizardInput { DesignMach = 2.0, DesignAlt = 11000.0, ThrustKN = 80.0, Tech = "2000s" };
+            WizardInput b = new WizardInput { DesignMach = 2.0, DesignAlt = 11000.0, ThrustKN = 80.0, Tech = "2000s" };
+            Expect("同样的目标算同一份", WizardTarget.SameTarget(a, b), true);
+            b.DesignMach = 2.0 + 1e-6;
+            Expect("马赫只差 1e-6 也算同一份（滑杆抖一格不许把初稿清掉）", WizardTarget.SameTarget(a, b), true);
+            b.DesignMach = 2.0 + 0.05;
+            Expect("马赫差了 0.05 就是换了目标", WizardTarget.SameTarget(a, b), false);
+            b.DesignMach = 2.0;
+            b.ThrustKN = 80.04;
+            Expect("推力差 0.04 kN 还算同一份", WizardTarget.SameTarget(a, b), true);
+            b.ThrustKN = 81.0;
+            Expect("推力差 1 kN 就是换了目标", WizardTarget.SameTarget(a, b), false);
+            b.ThrustKN = 80.0;
+            b.Tech = "1990s";
+            Expect("换了技术年代就是换了目标", WizardTarget.SameTarget(a, b), false);
+            b.Tech = "2000s";
+            b.Afterburner = true;
+            Expect("加力从按用途改成强制开，也算换了目标", WizardTarget.SameTarget(a, b), false);
+            Expect("拿空的那份去比，一律不算同一份", WizardTarget.SameTarget(null, b), false);
+        }
+
         private static void RunWizardUndoCases()
         {
             WizardUndo.Clear();

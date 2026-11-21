@@ -34,6 +34,8 @@ namespace JetForge.UI
         private bool? _abOverride;
         private WizardResult _result;
         private string _status = "";
+        /// <summary>生成这份初稿时用的那份参数。底栏靠它判断"初稿还算不算数"。</summary>
+        private WizardInput _genInput;
 
         private static readonly string[] Techs = { "1950s", "1960s", "1970s", "1980s", "1990s", "2000s", "2010s" };
         private static readonly string[] Roles = { Loc.T("战斗机", "Fighter"), Loc.T("截击机", "Interceptor"), Loc.T("轰炸机", "Bomber"), Loc.T("教练机", "Trainer"), Loc.T("运输机", "Transport") };
@@ -130,34 +132,27 @@ namespace JetForge.UI
                 {
                     _role = RoleValues[i];
                     _abOverride = null;
-                    InvalidateDraft();
                 }
             }
             GUILayout.EndHorizontal();
 
             GUILayout.Space(4f);
             Row(string.Format(Loc.T("设计马赫 {0:F2}", "Design Mach {0:F2}"), _mach));
-            double machWas = _mach;
             _mach = GUILayout.HorizontalSlider((float)_mach, 0.2f, 3.2f);
             _machText = TextField(_machText, ref _mach, 0.2, 3.5, "Ma");
-            if (Math.Abs(_mach - machWas) > 1e-9) InvalidateDraft();
 
             Row(string.Format(Loc.T("设计高度 {0:F1} km", "Design altitude {0:F1} km"), _altKm));
-            double altWas = _altKm;
             _altKm = GUILayout.HorizontalSlider((float)_altKm, 0f, 18f);
             _altText = TextField(_altText, ref _altKm, 0.0, 18.0, "km");
-            if (Math.Abs(_altKm - altWas) > 1e-9) InvalidateDraft();
 
             Row(string.Format(Loc.T("设计推力 {0:F0} kN（有加力时指加力推力）", "Design thrust {0:F0} kN (afterburner thrust when fitted)"), _thrustKn));
-            double thrustWas = _thrustKn;
             _thrustKn = GUILayout.HorizontalSlider((float)_thrustKn, 5f, 200f);
             _thrustText = TextField(_thrustText, ref _thrustKn, 3.0, 400.0, "kN");
-            if (Math.Abs(_thrustKn - thrustWas) > 1e-9) InvalidateDraft();
 
             GUILayout.Space(4f);
             Row(Loc.T("技术年代", "Technology era"));
             int ti = GUILayout.Toolbar(_techIndex, Techs);
-            if (ti != _techIndex) { _techIndex = ti; InvalidateDraft(); }
+            if (ti != _techIndex) _techIndex = ti;
 
             GUILayout.Space(2f);
             GUILayout.BeginHorizontal();
@@ -210,16 +205,25 @@ namespace JetForge.UI
             // 底栏：不在滚动区里，所以永远点得到。
             GUILayout.Space(4f);
             bool ready = _result != null && _result.Ok && _result.Design != null;
+            // 初稿是不是按**上面现在这些参数**算的。不是也不扔掉它——
+            // 以前"参数一改就 InvalidateDraft()"用 `Math.Abs(a-b) > 1e-9` 当判据，
+            // 而滑杆返回的是量化到像素步长的 float，喂回去下一帧就可能差一个台阶，
+            // 于是"参数变了"每帧都成立：初稿刚生成出来就被自己清掉，
+            // 玩家看到的是「还没有可以交的初稿」，屏幕正中却还飘着「初稿好了」（§280）。
+            // 现在的规矩：**玩家生成出来的东西不悄悄扔掉**，只在下面说清楚它是按哪份参数算的。
+            bool stale = ready && _genInput != null && !WizardTarget.SameTarget(_genInput, CurrentInput());
             // 底线那一行先说结论：这一次生成成没成、成的是什么。
-            // 生成结果的详细说明写在滚动区里，可「生成初稿」那颗按钮本来就贴着滚动区下沿，
-            // 新出来的几行正好落在视野之外——玩家点完什么都没看见，只能得出"点了没反应"（§278）。
             // **结论必须画在固定区域里，细节才可以藏在滚动区里。**
             if (_result != null)
             {
-                if (ready)
+                if (ready && !stale)
                     Row(string.Format(Loc.T("初稿好了：风扇 Ø{0:F2} m｜实算 {1:F1} kN / 目标 {2:F0} kN",
                             "Draft ready: fan dia {0:F2} m | solved {1:F1} kN / target {2:F0} kN"),
                         _result.Design.Fan.Diameter, _result.ThrustKN, _result.TargetKN));
+                else if (ready)
+                    Row(string.Format(Loc.T("初稿是旧参数算的：风扇 Ø{0:F2} m｜要新数就再点「生成初稿」，或者就这么装上",
+                            "Draft from older inputs: fan dia {0:F2} m | regenerate, or apply it as is"),
+                        _result.Design.Fan.Diameter));
                 else
                     Row(Loc.T("这一次没生成出来，原因在下面滚动区里", "This run produced nothing - the reason is in the scroll area"));
             }
@@ -248,7 +252,7 @@ namespace JetForge.UI
             GUI.DragWindow();
         }
 
-        private void SetAb(bool? v) { _abOverride = v; InvalidateDraft(); }
+        private void SetAb(bool? v) { _abOverride = v; }
 
         /// <summary>
         /// 参数一改，刚才生成的那份就不再是"按这些参数生成的"了。
@@ -258,10 +262,18 @@ namespace JetForge.UI
         /// 玩家看到的是"初稿显示已生成，可没有地方交出去"，也就是报了三轮的那句
         /// 「向导初稿无法应用」。**一句描述结果的话，必须和结果一起消失。**
         /// </summary>
-        private void InvalidateDraft()
+        /// <summary>把界面上这些参数收成一份向导输入。</summary>
+        private WizardInput CurrentInput()
         {
-            _result = null;
-            _status = "";
+            return new WizardInput
+            {
+                Role = _role,
+                DesignMach = _mach,
+                DesignAlt = _altKm * 1000.0,
+                ThrustKN = _thrustKn,
+                Tech = Techs[_techIndex],
+                Afterburner = _abOverride
+            };
         }
 
         /// <summary>屏幕正上方弹一句，三秒。窗口里的字可能落在滚动区视野外，这一句不会。</summary>
@@ -281,15 +293,8 @@ namespace JetForge.UI
         {
             _status = "";
             _result = null;
-            WizardInput input = new WizardInput
-            {
-                Role = _role,
-                DesignMach = _mach,
-                DesignAlt = _altKm * 1000.0,
-                ThrustKN = _thrustKn,
-                Tech = Techs[_techIndex],
-                Afterburner = _abOverride
-            };
+            WizardInput input = CurrentInput();
+            _genInput = input;
             System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
             _result = DesignWizard.Build(input);
             sw.Stop();

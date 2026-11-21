@@ -75,6 +75,11 @@ This file records only what a player can notice. Item-by-item technical detail l
   checks collapse into "N other checks pass".
 
 ### Fixed
+- **"Draft ready" and "No draft yet" showed up on the same screen**: the footer decided whether the inputs
+  had changed with `Math.Abs(a-b) > 1e-9`, but a slider returns its value quantised to pixel steps, so feeding
+  it back looked like a change on every frame - the draft was thrown away one frame after being generated.
+  The test now compares at display precision (Mach 0.001 / altitude 1 m / thrust 0.05 kN), and changing an
+  input no longer discards the draft; it just says "this one was computed from older inputs".
 - **The wizard's verdict now pops up at the centre of the screen**: one line for generated / not generated and
   one for applied / not applied (`ScreenMessages`), instead of text inside a window that can be scrolled away.
   **This build only takes effect after restarting the game** - the DLL is loaded once at startup.
