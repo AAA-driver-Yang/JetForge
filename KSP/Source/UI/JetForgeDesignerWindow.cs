@@ -63,6 +63,8 @@ namespace JetForge.UI
 
         /// <summary>拖动滑杆的撤销栈。只在手松开时记一步，详见 Core/DesignUndo.cs。</summary>
         private readonly DesignUndo _undo = new DesignUndo();
+        /// <summary>简单模式那条栈。两种模式的编辑对象是两个类，混在一条栈上退一步会换机器。</summary>
+        private readonly SimpleUndo _simpleUndo = new SimpleUndo();
         // 改名是"就地改这一行"，不是弹窗：设计库就几个文件，弹一个窗再填一次名字太重。
         private string _renamingPath;
         private string _renameText = "";
@@ -135,6 +137,7 @@ namespace JetForge.UI
             _visible = true;
             Recompute();
             _undo.Reset(_edit);
+            _simpleUndo.Reset(_simpleEdit);
         }
 
         private void SwitchMode(bool simple)
@@ -258,12 +261,31 @@ namespace JetForge.UI
             // 手松开或键松开时才拍快照：滑杆在拖动过程中每帧都变，逐帧记会把二十步
             // 全花在同一次拖动上。放在窗口画完之后，此时这一帧的改动都已经落到 _edit 上。
             EventType t = Event.current.type;
-            if (t == EventType.MouseUp || t == EventType.KeyUp) _undo.Bind(_edit);
+            if (t == EventType.MouseUp || t == EventType.KeyUp)
+            {
+                if (_useSimple) _simpleUndo.Bind(_simpleEdit);
+                else _undo.Bind(_edit);
+            }
         }
 
         /// <summary>退回上一步。栈空时说一句"没有可退的"，不要静默。</summary>
         private void DoUndo()
         {
+            if (_useSimple)
+            {
+                SimpleDesign backSimple = _simpleUndo.Pop();
+                if (backSimple == null)
+                {
+                    _userMessage = Loc.T("没有可以撤销的改动", "Nothing to undo");
+                    return;
+                }
+                _simpleEdit = backSimple;
+                _presetNote = "";
+                _userMessage = Loc.T("已退回上一步", "Undid one step");
+                Recompute();
+                return;
+            }
+
             EngineDesignData back = _undo.Pop();
             if (back == null)
             {
@@ -390,7 +412,7 @@ namespace JetForge.UI
             GUILayout.BeginHorizontal();
             // 撤销按钮放在底栏最左边：拖滑杆的地方在上面，手停下来眼一扫就在那儿。
             // 按钮文字里带"还能退几步"，所以宽度留 150——英文那句 "Undo (20 steps left)" 约 132 px。
-            if (GUILayout.Button(_undo.Describe(), GUILayout.Width(150f), GUILayout.Height(28f))) DoUndo();
+            if (GUILayout.Button(_useSimple ? _simpleUndo.Describe() : _undo.Describe(), GUILayout.Width(150f), GUILayout.Height(28f))) DoUndo();
             if (GUILayout.Button(Loc.T("应用并重建网格", "Apply and rebuild mesh"), GUILayout.Height(28f))) Apply(true);
             if (GUILayout.Button(Loc.T("只应用（不重建）", "Apply only (no rebuild)"), GUILayout.Height(28f))) Apply(false);
             if (GUILayout.Button(Loc.T("设计向导…", "Design wizard…"), GUILayout.Height(28f)))
@@ -401,7 +423,7 @@ namespace JetForge.UI
             {
                 if (_target != null)
                 {
-                    if (_useSimple) { _simpleEdit = _target.SimpleCfg != null ? _target.SimpleCfg.Clone() : new SimpleDesign(); }
+                    if (_useSimple) { _simpleEdit = _target.SimpleCfg != null ? _target.SimpleCfg.Clone() : new SimpleDesign(); _simpleUndo.Reset(_simpleEdit); }
                     else { _edit = _target.Design.Clone(); _undo.Reset(_edit); }
                     Recompute();
                     _status = Loc.T("已还原到零件上的设计", "Reverted to the design on the part");

@@ -46,7 +46,7 @@ This file records only what a player can notice. Item-by-item technical detail l
 - **Undo while dragging sliders**: the designer's bottom bar has an "Undo (N steps left)" button, `Ctrl+Z`
   works too, up to twenty steps. A step is recorded when you release the mouse, and it returns the value
   from before that drag started. Undo never crosses engines: binding a part or loading another design
-  clears it.
+  clears it. The Simple mode sliders undo too, on their own stack, so switching modes never mixes them up.
 - **English and Chinese**: UI, status line, check descriptions, part names and descriptions all have
   English; the log stays Chinese (that is for the developer). A missing English string falls back to
   Chinese rather than printing half a sentence.

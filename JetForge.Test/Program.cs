@@ -446,6 +446,10 @@ namespace JetForge.Test
             RunDesignUndoCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 122 段 简单模式的撤销：18 个字段那份也有退路，且两条栈不串 ==");
+            RunSimpleUndoCases();
+
+            Console.WriteLine();
             Console.WriteLine("== 第 85 段 长时间运行：连续剖面 2000 步，不许漂、不许跳 ==");
             RunLongRunCases();
 
@@ -10696,6 +10700,126 @@ namespace JetForge.Test
 
             // ⑥ 换机器之后不许跨机器撤销
             u.Reset(Presets.Build("GTF1100"));
+            Expect("换机器之后没有可退的", u.Has, false);
+            u.Clear();
+            Expect("Clear 之后也没有可退的", u.Has, false);
+        }
+
+        /// <summary>
+        /// 第 122 段：简单模式的撤销。
+        ///
+        /// 简单模式是"不碰那 58 个字段"的那条路，可它照样是一屏滑杆——
+        /// 挑这条路的人恰恰最不会凭记忆把数拖回去。（第 121 段只覆盖了残酷模式。）
+        ///
+        /// 钉三件事，都不是"按钮在不在"：
+        /// ① 退回来的是**改之前**那个数；
+        /// ② 指纹真的覆盖滑杆能改的那些字段——漏一个字段就等于那根滑杆永远撤不动，
+        ///    而这是最容易犯的错（简单模式的存档键表跟字段表是两份东西）；
+        /// ③ 两条栈各记各的：在简单模式里退一步，不许把残酷模式那份设计退出来。
+        /// </summary>
+        private static void RunSimpleUndoCases()
+        {
+            SimpleDesign sd = new SimpleDesign
+            {
+                Diameter = 1.20,
+                Bpr = 5.0,
+                Opr = 25.0,
+                T4 = 1500.0,
+                T4Idle = 0.0,
+                TExhaust = 0.0,
+                AbFuelRatio = 0.0,
+                DesignMach = 0.0,
+                DesignAlt = 0.0,
+                Fpr = 0.0,
+                AbThrottle = 0.85,
+                EtaOffdesignK = 0.50,
+                Nozzle = NozzleKind.Converging,
+                Tech = TechLevel.Get("1970s")
+            };
+
+            // ② 先问指纹：能改的字段挨个动一下，指纹必须都变。
+            string sig = SimpleUndo.Fingerprint(sd);
+            // 用比较而不是把整段指纹印出来：指纹有一百多个字符，印出来把日志冲没了。
+            Expect("同一份简单设计的指纹一样", SimpleUndo.Fingerprint(sd) == sig, true);
+            Expect("克隆一份指纹也一样", SimpleUndo.Fingerprint(sd.Clone()) == sig, true);
+
+            SimpleDesign probe = sd.Clone();
+            probe.Diameter = sd.Diameter * 1.01;
+            Expect("改直径指纹就变", SimpleUndo.Fingerprint(probe) != sig, true);
+            probe = sd.Clone();
+            probe.T4 = sd.T4 + 20.0;
+            Expect("改涡轮前温指纹就变", SimpleUndo.Fingerprint(probe) != sig, true);
+            probe = sd.Clone();
+            probe.Opr = sd.Opr + 1.0;
+            Expect("改总压比指纹就变", SimpleUndo.Fingerprint(probe) != sig, true);
+            probe = sd.Clone();
+            probe.Bpr = sd.Bpr + 0.5;
+            Expect("改涵道比指纹就变", SimpleUndo.Fingerprint(probe) != sig, true);
+            probe = sd.Clone();
+            probe.Nozzle = NozzleKind.ConvergingDiverging;
+            Expect("改喷管型式指纹就变", SimpleUndo.Fingerprint(probe) != sig, true);
+            probe = sd.Clone();
+            probe.Tech = TechLevel.Get("1990s");
+            Expect("换年代档指纹就变", SimpleUndo.Fingerprint(probe) != sig, true);
+            probe = sd.Clone();
+            probe.IntakeThroatRatio = 0.85;
+            Expect("改进气道喉道比指纹就变", SimpleUndo.Fingerprint(probe) != sig, true);
+
+            SimpleUndo u = new SimpleUndo();
+            u.Reset(sd);
+            Expect("刚起过的时候没得退", u.Has, false);
+            Expect("刚起过的时候退不出东西", u.Pop() == null, true);
+
+            // ① 改一根滑杆、松手 → 记一步，退回来是改之前那个数
+            double dia0 = sd.Diameter;
+            sd.Diameter = dia0 * 1.30;
+            Expect("改了一根简单模式的滑杆后有一步", u.Bind(sd), true);
+            ExpectEq("能退的步数是 1", u.Count, 1);
+            SimpleDesign back = u.Pop();
+            Expect("撤销拿得回东西", back != null, true);
+            if (back != null)
+            {
+                ExpectEq("退回来的是改之前的直径", back.Diameter, dia0);
+                ExpectEq("退回来的是改之前的涡轮前温", back.T4, 1500.0);
+            }
+            Expect("退干净了", u.Has, false);
+
+            // ②（续）手没松开：改三下都不 Bind，松手时只算一步
+            sd.Diameter = dia0;
+            u.Reset(sd);
+            double start = sd.Diameter;
+            sd.Diameter = start * 1.05;
+            sd.Diameter = start * 1.10;
+            sd.Diameter = start * 1.15;
+            Expect("松手时这一刻才算一步", u.Bind(sd), true);
+            ExpectEq("一次拖动只记一步", u.Count, 1);
+            SimpleDesign dragBack = u.Pop();
+            if (dragBack != null) ExpectEq("退回去是拖动开始前那个数", dragBack.Diameter, start);
+            sd.Diameter = start;
+
+            // ③ 退回来的是副本：改它不影响栈里还没退出来的那一步
+            u.Reset(sd);
+            sd.T4 = 1600.0;
+            u.Bind(sd);
+            sd.T4 = 1700.0;
+            u.Bind(sd);
+            SimpleDesign top = u.Pop();
+            if (top != null) top.T4 = 999.0;
+            SimpleDesign next = u.Pop();
+            if (next != null) ExpectEq("退回来的是副本，改它不影响下一步", next.T4, 1500.0);
+
+            // ④ 两条栈各记各的：简单模式记了一步，残酷模式那条还是空的
+            DesignUndo full = new DesignUndo();
+            SimpleUndo simple = new SimpleUndo();
+            SimpleDesign one = sd.Clone();
+            simple.Reset(one);
+            one.Opr = one.Opr + 2.0;
+            simple.Bind(one);
+            ExpectEq("简单模式记了一步", simple.Count, 1);
+            ExpectEq("残酷模式那条没跟着动", full.Count, 0);
+
+            // ⑤ 换机器之后不许跨机器撤销
+            u.Reset(new SimpleDesign { Diameter = 0.6 });
             Expect("换机器之后没有可退的", u.Has, false);
             u.Clear();
             Expect("Clear 之后也没有可退的", u.Has, false);
