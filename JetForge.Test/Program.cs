@@ -223,7 +223,7 @@ namespace JetForge.Test
             RunBurnerShapeCases(d, c);
 
             Console.WriteLine();
-            Console.WriteLine("=== 27. 我的设计：存文件、读回来、坏了不崩 ===");
+            Console.WriteLine("=== 27. 我的设计：存文件、读回来、坏了不崩、覆盖前留个底 ===");
             RunUserLibraryCases(d);
 
             Console.WriteLine();
@@ -6990,6 +6990,50 @@ namespace JetForge.Test
             // 坏文件也会出现在列表里（玩家看得见、点了会得到一句"不是有效的 cfg"）。
             ExpectEq("删完还剩三个文件", UserLibrary.List(dir).Count, 3);
             Expect("删不存在的文件返回 false", UserLibrary.Delete(p1), false);
+
+            // 存档历史（第 119 段）：覆盖之前要留一份，且只留最近几份。
+            // 动机很具体——玩家调坏了想回上一版，而「上一版」已经被覆盖掉了。
+            string hname = "历史机";
+            EngineDesignData v1 = d.Clone();
+            v1.DesignName = hname;
+            v1.Fan.Diameter = 0.60;
+            string hp = UserLibrary.Save(dir, hname, v1);
+            Expect("历史机存下来了", System.IO.File.Exists(hp), true);
+            ExpectEq("第一次存没有历史（本来就没有可覆盖的）", UserLibrary.History(dir, hname).Count, 0);
+
+            EngineDesignData v2 = v1.Clone();
+            v2.Fan.Diameter = 0.80;
+            UserLibrary.Save(dir, hname, v2);
+            List<UserDesignEntry> hist = UserLibrary.History(dir, hname);
+            ExpectEq("覆盖一次留下 1 份历史", hist.Count, 1);
+            EngineDesignData vOld = hist.Count > 0 ? UserLibrary.Load(hist[0].Path, out rerr) : null;
+            Expect("历史能读出来", vOld != null, true);
+            if (vOld != null)
+            {
+                Expect("历史里是旧那份（Ø" + vOld.Fan.Diameter.ToString("F2") + "）",
+                       Math.Abs(vOld.Fan.Diameter - 0.60) < 1e-6, true);
+            }
+
+            // 再存 6 次：历史只留最近 5 份，存档目录不该无声长大
+            for (int i = 0; i < 6; i++)
+            {
+                v2.Fan.Diameter = 0.80 + 0.01 * i;
+                UserLibrary.Save(dir, hname, v2);
+            }
+            ExpectEq("历史只留 5 份", UserLibrary.History(dir, hname).Count, 5);
+
+            // 恢复：回到某一份，而且当前状态也被留了一份——「恢复」本身也可能点错，
+            // 那一下如果不可逆，这个按钮就变成了删除键。
+            List<UserDesignEntry> before = UserLibrary.History(dir, hname);
+            string snap = before[0].Path;
+            string rp = UserLibrary.Restore(dir, hname, snap, out rerr);
+            Expect("恢复成功", rp != null, true);
+            EngineDesignData restored = rp != null ? UserLibrary.Load(rp, out rerr) : null;
+            Expect("恢复后读得回来", restored != null, true);
+            if (restored != null) ExpectEq("恢复后的直径来自那份快照", Math.Round(restored.Fan.Diameter, 2), 0.60);
+            ExpectEq("恢复前把当前状态也留了底（仍 5 份，最旧那份被挤掉）",
+                     UserLibrary.History(dir, hname).Count, 5);
+            Console.WriteLine("存档历史：留 5 份｜恢复自 " + System.IO.Path.GetFileNameWithoutExtension(snap));
 
             try { System.IO.Directory.Delete(dir, true); }
             catch (Exception) { }

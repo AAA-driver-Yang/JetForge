@@ -83,6 +83,7 @@ namespace JetForge.Core
             if (design == null) return null;
             EnsureDir(dir);
             string path = Path.Combine(dir, Sanitize(name) + Extension);
+            Snapshot(dir, path);
             try
             {
                 ConfigNode root = new ConfigNode("JETFORGE_USER");
@@ -228,6 +229,128 @@ namespace JetForge.Core
                 candidate = baseName + " " + n;
                 n++;
                 if (n > 99) return candidate;   // 兜底：不给玩家一个无限循环的按钮
+            }
+        }
+
+        // ---------------- 存档历史 ----------------
+
+        public const string HistoryDir = ".history";
+        public const int HistoryKeep = 5;
+
+        static string HistoryFolder(string dir, string baseName)
+        {
+            return Path.Combine(dir, HistoryDir, Sanitize(baseName));
+        }
+
+        /// <summary>
+        /// 最近一次留历史失败的理由（成功或不涉及留历史时为 null）。
+        /// 存历史是附加动作，失败不该让「保存」失败；但也不能无声——
+        /// 玩家以为有后悔药、点「史」却发现空的，那种失望比没这个功能更糟。
+        /// </summary>
+        public static string LastSnapshotError { get; private set; }
+
+        /// <summary>
+        /// 覆盖之前先把旧的存一份。玩家改完再存一次是最常见的动作，也是最容易后悔的动作：
+        /// 这台机器调坏了，想回到「上一版」的时候，原文件已经被覆盖没了。
+        /// 只留最近 <see cref="HistoryKeep"/> 份，多了删最旧的——存档目录不该无声长大。
+        /// </summary>
+        static void Snapshot(string dir, string path)
+        {
+            LastSnapshotError = null;
+            try
+            {
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+                string folder = HistoryFolder(dir ?? Path.GetDirectoryName(path),
+                                              Path.GetFileNameWithoutExtension(path));
+                EnsureDir(folder);
+                string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+                string dst = Path.Combine(folder, stamp + Extension);
+                int n = 2;
+                while (File.Exists(dst))
+                {
+                    dst = Path.Combine(folder, stamp + "-" + n + Extension);
+                    n++;
+                    if (n > 99) break;
+                }
+                File.Copy(path, dst);
+                Prune(folder);
+            }
+            catch (Exception e)
+            {
+                LastSnapshotError = e.GetType().Name + ": " + e.Message;
+            }
+        }
+
+        static void Prune(string folder)
+        {
+            try
+            {
+                string[] files = Directory.GetFiles(folder, "*" + Extension);
+                if (files.Length <= HistoryKeep) return;
+                System.Array.Sort(files, StringComparer.Ordinal);   // 时间戳命名，字典序即时间序
+                for (int i = 0; i < files.Length - HistoryKeep; i++) File.Delete(files[i]);
+            }
+            catch (Exception e)
+            {
+                // 删不掉旧历史不是致命错（磁盘满/被占用），但要说出来：不然历史会一直涨。
+                LastSnapshotError = Loc.T("旧版本没删掉：", "could not prune old versions: ") + e.GetType().Name;
+            }
+        }
+
+        /// <summary>某个设计的历史快照，新的在前。</summary>
+        public static List<UserDesignEntry> History(string dir, string name)
+        {
+            List<UserDesignEntry> o = new List<UserDesignEntry>();
+            if (string.IsNullOrEmpty(dir) || string.IsNullOrEmpty(name)) return o;
+            string folder = HistoryFolder(dir, name);
+            string[] files;
+            try
+            {
+                if (!Directory.Exists(folder)) return o;
+                files = Directory.GetFiles(folder, "*" + Extension);
+            }
+            catch (Exception) { return o; }
+            System.Array.Sort(files, StringComparer.Ordinal);
+            for (int i = files.Length - 1; i >= 0; i--)
+            {
+                UserDesignEntry e = new UserDesignEntry();
+                e.Path = files[i];
+                e.Name = Path.GetFileNameWithoutExtension(files[i]);
+                try { e.Modified = File.GetLastWriteTime(files[i]); }
+                catch (Exception) { e.Modified = DateTime.MinValue; }
+                o.Add(e);
+            }
+            return o;
+        }
+
+        /// <summary>
+        /// 回到某个快照。还原之前把当前状态也存一份——「恢复」本身也可能点错，
+        /// 那一下如果不可逆，这个按钮就变成了删除键。
+        /// </summary>
+        public static string Restore(string dir, string name, string snapshotPath, out string error)
+        {
+            error = null;
+            if (string.IsNullOrEmpty(dir) || string.IsNullOrEmpty(name))
+            {
+                error = Loc.T("没有指定设计", "no design named");
+                return null;
+            }
+            if (string.IsNullOrEmpty(snapshotPath) || !File.Exists(snapshotPath))
+            {
+                error = Loc.T("这份历史已经不在了", "that snapshot is gone");
+                return null;
+            }
+            string target = Path.Combine(dir, Sanitize(name) + Extension);
+            try
+            {
+                Snapshot(dir, target);
+                File.Copy(snapshotPath, target, true);
+                return target;
+            }
+            catch (Exception e)
+            {
+                error = e.GetType().Name + ": " + e.Message;
+                return null;
             }
         }
     }

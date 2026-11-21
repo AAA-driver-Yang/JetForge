@@ -67,6 +67,10 @@ namespace JetForge.UI
         // 所以不拍总分，一行一个读数各说各的方向。
         private CompareResult _compare;
         private string _compareName = "";
+
+        // 存档历史：库里每个设计在「覆盖」之前会留一份旧文件，这里让玩家能点回去。
+        private List<UserDesignEntry> _history;
+        private string _historyName = "";
         private string _status = "";
         private double _previewSeconds;
         private string _cappedNote = "";
@@ -478,6 +482,12 @@ namespace JetForge.UI
             {
                 _userMessage = Loc.T("已存到 UserDesigns", "Saved to UserDesigns") + System.IO.Path.DirectorySeparatorChar
                     + System.IO.Path.GetFileName(path);
+                // 存成功但旧版本没留下来时要说一声：玩家以为有后悔药，点「史」却是空的。
+                if (!string.IsNullOrEmpty(UserLibrary.LastSnapshotError))
+                {
+                    _userMessage += Loc.T("（旧版本没留下来：", " (no earlier version kept: ")
+                        + UserLibrary.LastSnapshotError + Loc.T("）", ")");
+                }
             }
             RefreshUserList();
         }
@@ -546,6 +556,64 @@ namespace JetForge.UI
         {
             string s = v.ToString(row.Format, System.Globalization.CultureInfo.InvariantCulture);
             return string.IsNullOrEmpty(row.Unit) ? s : s + " " + row.Unit;
+        }
+
+        /// <summary>
+        /// 旧版本列表。每一行是"某次保存之前的那个文件"，点「回到这份」就把它换回来。
+        /// 恢复本身也会先留一份底——玩家点错一下不该把当前状态弄丢。
+        /// </summary>
+        private void DrawHistory()
+        {
+            GUILayout.Space(4f);
+            GUILayout.BeginVertical(GUI.skin.box);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(string.Format(Loc.T("「{0}」的旧版本（最多留 {1} 份，新的在前）", "'{0}' earlier versions (keeps up to {1}, newest first)"),
+                _historyName, UserLibrary.HistoryKeep), GUILayout.ExpandWidth(true));
+            if (GUILayout.Button(Loc.T("关掉", "Close"), GUILayout.Width(52f), GUILayout.Height(20f)))
+            {
+                _history = null;
+                GUILayout.EndHorizontal();
+                GUILayout.EndVertical();
+                return;
+            }
+            GUILayout.EndHorizontal();
+
+            for (int i = 0; i < _history.Count; i++)
+            {
+                UserDesignEntry h = _history[i];
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(h.Name + "　" + h.Modified.ToString("MM-dd HH:mm"), GUILayout.ExpandWidth(true));
+                if (GUILayout.Button(Loc.T("回到这份", "Restore"), GUILayout.Width(84f), GUILayout.Height(20f)))
+                {
+                    string herr;
+                    string hp = UserLibrary.Restore(UserDesignDir, _historyName, h.Path, out herr);
+                    if (hp == null)
+                    {
+                        _userMessage = Loc.T("恢复不了：", "Cannot restore: ") + (herr ?? "");
+                    }
+                    else
+                    {
+                        EngineDesignData got = UserLibrary.Load(hp, out herr);
+                        if (got == null)
+                        {
+                            _userMessage = Loc.T("恢复后读不出来：", "Restored, but cannot read it: ") + (herr ?? "");
+                        }
+                        else
+                        {
+                            _edit = got;
+                            _presetNote = "";
+                            _userMessage = Loc.T("已回到 ", "Restored ") + h.Name
+                                + Loc.T("（你离开的那份也留了底，还能点回去）", " (the state you left is kept as well)");
+                            Recompute();
+                        }
+                    }
+                    _history = UserLibrary.History(UserDesignDir, _historyName);
+                    RefreshUserList();
+                    break;
+                }
+                GUILayout.EndHorizontal();
+            }
+            GUILayout.EndVertical();
         }
 
         private void DrawGeneral()
@@ -635,6 +703,15 @@ namespace JetForge.UI
                             : "";
                         break;
                     }
+                    if (GUILayout.Button(Loc.T("史", "Hist"), GUILayout.Width(34f), GUILayout.Height(20f)))
+                    {
+                        _history = UserLibrary.History(UserDesignDir, e.Name);
+                        _historyName = e.Name;
+                        _userMessage = _history.Count == 0
+                            ? Loc.T("这台还没有旧版本（第一次保存的时候没有旧文件可留）", "No earlier versions yet (nothing to keep on the first save)")
+                            : "";
+                        break;
+                    }
                     if (GUILayout.Button("×", GUILayout.Width(24f), GUILayout.Height(20f)))
                     {
                         _userMessage = UserLibrary.Delete(e.Path) ? Loc.T("已删除「", "Deleted ") + e.Name + Loc.T("」", "]") : Loc.T("删不掉「", "Cannot delete ") + e.Name + Loc.T("」", "]");
@@ -645,6 +722,7 @@ namespace JetForge.UI
                 }
                 GUILayout.EndHorizontal();
                 if (_compare != null) DrawCompare();
+                if (_history != null) DrawHistory();
             }
 
             _edit.DesignName = Text(Loc.T("名称", "Name"), _edit.DesignName);
