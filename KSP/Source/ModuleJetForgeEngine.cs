@@ -353,7 +353,9 @@ namespace JetForge.KSP
             RefreshAbButton();
         }
 
-        private void RefreshAbButton()
+        // internal 而不是 private：自检要当着预制件的面调一次，
+        // 因为它的名字是**运行期**拼出来的，加载时扫的那一遍扫不到（§273）。
+        internal void RefreshAbButton()
         {
             if (Events == null || !Events.Contains("ToggleAfterburnerEvent")) return;
             if (!HasAfterburner())
@@ -367,7 +369,10 @@ namespace JetForge.KSP
             double lt = sd != null ? sd.Afterburner.LightThrottle : 0.70;
             AbModeKind kind = AbModes.Of(afterburnerLit, abAuto);
             Events["ToggleAfterburnerEvent"].active = true;
-            Events["ToggleAfterburnerEvent"].guiName = "#autoLOC_JF_f_afterburner" + AbModes.Label(kind, lt);
+            // 先让 LocKsp 把整条键翻成话，再拼模式后缀。
+            // 反过来（键和后缀一起交给 KSP）得到的是一个不存在的键，游戏里原样显示
+            // 「#autoLOC_JF_f_afterburner 自动（油门 70% 起）」——见 §273。
+            Events["ToggleAfterburnerEvent"].guiName = JetForge.Core.LocKsp.Gui("#autoLOC_JF_f_afterburner") + AbModes.Label(kind, lt);
             readAbMode = AbModes.Label(kind, lt);
         }
 

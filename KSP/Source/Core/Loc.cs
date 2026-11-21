@@ -53,6 +53,41 @@ namespace JetForge.Core
         /// <summary>英文参数为空的次数。自检里念出来：漏翻是"看不见的错"，得有个数。</summary>
         public static int Fallbacks { get { return _fallbacks; } }
 
+        private static bool _percentFixed;
+
+        /// <summary>
+        /// 把百分号排版掰成中英文界面都认的样子。
+        ///
+        /// 这台机器上 `{0:P0}` 印出来是「70 %」——数字和百分号之间多一个空格。
+        /// 中文界面里那是错字，玩家截图指的就是它。改的只有
+        /// <c>PercentPositivePattern</c> / <c>PercentNegativePattern</c> 两个值：
+        /// 小数点、千分位、货币符号一概不碰——**只治这一个毛病，不顺手改玩家的数字习惯**。
+        /// 就地改当前区域设置，所以只做一次。
+        ///
+        /// 这两个数字的含义别凭直觉填（§273 第一次就填错了）：
+        /// 正数 0 = `n %`、1 = `n%`、2 = `%n`、3 = `% n`；负数 0 = `-n %`、1 = `-n%`。
+        /// 要的是"数字紧挨着 %"，也就是两个都填 1。改完必须念一句样例验过——
+        /// 填成 0 也"设置成功"，屏幕上照旧空一格。
+        /// </summary>
+        public static void FixPercent()
+        {
+            if (_percentFixed) return;
+            _percentFixed = true;
+            try
+            {
+                var ci = System.Globalization.CultureInfo.CurrentCulture;
+                var nf = (System.Globalization.NumberFormatInfo)ci.NumberFormat.Clone();
+                if (nf.PercentPositivePattern != 1 || nf.PercentNegativePattern != 1)
+                {
+                    nf.PercentPositivePattern = 1;   // 70%
+                    nf.PercentNegativePattern = 1;   // -70%
+                    ci.NumberFormat = nf;
+                }
+            }
+            // 探测豁免：拿不到区域设置就算了，百分号多一格空格不至于让界面不能用。
+            catch (Exception) { }
+        }
+
         public static string T(string zh, string en)
         {
             // 记一份「英文 → 中文」的对照。用途只有一个：界面按标签文字查东西（例如悬停提示表）
@@ -88,6 +123,30 @@ namespace JetForge.Core
             string s = text.Trim();
             if (s.Length != text.Length && _enToZh.TryGetValue(s, out zh)) return zh;
             return text;
+        }
+
+        /// <summary>
+        /// 百分比排版的自述：模式值与一句样例。自检念出来——「修过了」和「修好了」
+        /// 是两件事，Mono 上改区域设置不一定当场生效（§273 第一次就白改了一轮）。
+        /// </summary>
+        public static string PercentProbe()
+        {
+            string pattern = "?";
+            try { pattern = System.Globalization.CultureInfo.CurrentCulture.NumberFormat.PercentPositivePattern.ToString(); }
+            // 探测豁免：读不到区域设置就报问号，不抛。
+            catch (Exception) { }
+            return string.Format(T("模式 {0}｜样例 {1}", "pattern {0} | sample {1}"),
+                pattern, string.Format("{0:P0}", 0.7));
+        }
+
+        /// <summary>
+        /// 百分比样例里数字和 % 之间有没有空格。
+        /// 单独给一个判据：自检念出来的那句话自己带着空格和竖线，
+        /// 拿整句去 IndexOf(' ') 会永远为真——**尺子不能把刻度也算进去**。
+        /// </summary>
+        public static bool PercentTight
+        {
+            get { return string.Format("{0:P0}", 0.7).IndexOf(' ') < 0; }
         }
 
         /// <summary>已登记的英中对照条数（自检里念出来，0 说明根本没走过 T）。</summary>
@@ -143,6 +202,9 @@ namespace JetForge.Core
         {
             if (_ready) return;
             _ready = true;
+            // 百分号排版必须在**第一句**话之前修好：晚一步，之前印出去的那些
+            // 就带着「70 %」进了日志与屏幕，而且看起来不像错的。
+            FixPercent();
             if (_probe == null)
             {
                 // 探针没装：`Current` 是构造缺省值。这不是"探测结果是中文"，

@@ -45,10 +45,10 @@ namespace JetForge.Diagnostics
                     double back = fb.StockThrust(lever) * 1000.0;
                     double err = Math.Abs(back - sp.Thrust) / Math.Max(sp.Thrust, 1e-6) * 100.0;
                     if (err > worst) worst = err;
-                    Log(string.Format("  原版桥往返：油门 {0:P0} → 我们 {1:F2} kN｜原版算回 {2:F2} kN｜偏差 {3:F2} %",
+                    Log(string.Format("  原版桥往返：油门 {0:P0} → 我们 {1:F2} kN｜原版算回 {2:F2} kN｜偏差 {3:F2}%",
                         lever, sp.Thrust / 1000.0, back / 1000.0, err));
                 }
-                Log(string.Format("  断言：原版算回的推力与热力图一致 {0}（最差偏差 {1:F2} %）",
+                Log(string.Format("  断言：原版算回的推力与热力图一致 {0}（最差偏差 {1:F2}%）",
                     worst < 0.5 ? "对" : "不对", worst));
             }
             catch (Exception e) { Log("慢车异常: " + e); }

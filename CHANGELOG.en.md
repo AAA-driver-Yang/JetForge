@@ -76,6 +76,12 @@ This file records only what a player can notice. Item-by-item technical detail l
 
 ### Fixed
 
+- **A raw `#autoLOC_...` string showed up in the right-click menu**: the afterburner button's label is a
+  localisation key concatenated with the mode ("auto" / "always"), and KSP only translates a string that is
+  exactly one key — so the key itself reached the player. The key is translated first now, then joined.
+  Percent signs are also typeset flush against the number (they used to print as "70 %"), including the few
+  places where the space was typed into the format string by hand.
+
 - **Parts turned transparent after ALT-copy or symmetry**: the clone shared one mesh instance with the
   original, and a rebuild destroyed the other part's mesh. Meshes now retire late and only when nothing
   references them, and the stock model is hidden only after our own shape is confirmed present.

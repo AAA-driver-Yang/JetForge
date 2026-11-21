@@ -578,6 +578,43 @@ namespace JetForge.Diagnostics
                             pawFields, pawPlain, pawKeys, pawLeak, pawSample,
                             pawFields == 0 ? "预制件上没解析出字段（这条没验到）"
                                 : (pawLeak == 0 ? "没有残留键" : "有键没解析出来")));
+                        // 上面那一遍看的是**加载时**就有的 guiName。加力按钮的名字是运行期
+                        // 按状态拼出来的（随"自动/手动/没装"变），加载时那一遍根本看不见它——
+                        // 于是 `"#autoLOC_JF_f_afterburner" + 后缀` 这种写法在游戏里原样上屏
+                        // 形如「#autoLOC_JF_f_afterburner 自动（油门 70% 起）」，而自检报 0 泄漏。
+                        // 这里当着预制件的面真调一次，再数一遍（§273）。
+                        int dynLeak = 0;
+                        string dynText = "（预制件上没有这台发动机，没验到）";
+                        ModuleJetForgeEngine emTmp = null;
+                        if (tp != null && tp.partPrefab != null && tp.partPrefab.Modules != null)
+                            foreach (PartModule pm in tp.partPrefab.Modules)
+                                if (pm is ModuleJetForgeEngine) { emTmp = (ModuleJetForgeEngine)pm; break; }
+                        if (emTmp != null && emTmp.Events != null && emTmp.Events.Contains("ToggleAfterburnerEvent"))
+                        {
+                            // 光调一次不够：预制件多半"没装加力"，走的是「加力：未配置」那条**整条键**
+                            // 的支路，而拼接只发生在"装了加力"的支路上——不把它推过去，
+                            // 这条检查就是个恒绿的空壳。临时把加力打开，调完再改回去。
+                            bool savedAb = emTmp.Design != null && emTmp.Design.Afterburner.Enabled;
+                            try
+                            {
+                                if (emTmp.Design != null) emTmp.Design.Afterburner.Enabled = true;
+                                emTmp.RefreshAbButton();
+                                dynText = emTmp.Events["ToggleAfterburnerEvent"].guiName ?? "";
+                            }
+                            finally
+                            {
+                                if (emTmp.Design != null) emTmp.Design.Afterburner.Enabled = savedAb;
+                            }
+                            if (dynText.Contains("#autoLOC")) dynLeak = 1;
+                        }
+                        Log(string.Format("  运行期标签：加力按钮「{0}」｜{1}",
+                            dynText, dynLeak == 0 ? "名字里没有残留键" : "名字里还留着键"));
+                        // 百分号排版：`{0:P0}` 在这台机器上印成「70 %」（数字与 % 之间多一格）。
+                        // §273 修过一轮（改区域设置的 PercentPositivePattern），但 Mono 上
+                        // "改过了"不等于"当场生效"——所以这里念一句样例，让结果自己说话。
+                        string pctProbe = JetForge.Core.Loc.PercentProbe();
+                        Log(string.Format("  百分比排版：{0}｜{1}", pctProbe,
+                            JetForge.Core.Loc.PercentTight ? "数字紧挨着 %：对" : "数字和 % 之间还空着一格：不对"));
                         // 不切一次语言，英文那半边就永远是"没验过的"——这台机器是中文系统，
                         // 中文正常并不能说明英文词条存在。切过去格式化一遍再切回来。
                         string en1 = null, en2 = null;

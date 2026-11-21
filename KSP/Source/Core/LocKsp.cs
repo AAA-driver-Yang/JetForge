@@ -17,6 +17,7 @@ namespace JetForge.Core
         {
             if (_installed) return;
             _installed = true;
+            Loc.FixPercent();
             Loc.Probe = Detect;
         }
 
@@ -49,6 +50,49 @@ namespace JetForge.Core
             catch (Exception) { }
 
             return null;
+        }
+
+        private static System.Reflection.MethodInfo _formatMethod;
+        private static bool _formatLooked;
+
+        /// <summary>
+        /// 把一个**完整**的 `#autoLOC_…` 键当场翻成话，好让调用方在它后面拼别的东西。
+        ///
+        /// 为什么需要它：KSP 只在"整个字符串就是一个键"时才翻译。右键菜单那个加力按钮
+        /// 的名字要随状态变（「加力：自动（油门 70% 起）」），于是有人写成
+        /// `guiName = "#autoLOC_JF_f_afterburner" + 后缀` —— 拼出来是一个不存在的键，
+        /// 游戏里原样显示成形如「#autoLOC_JF_f_afterburner 自动（油门 70% 起）」。
+        /// 键门也抓不住：键本身确实存在，是拼接毁掉了它。
+        ///
+        /// 返回值里**绝不会**带 `#autoLOC`：翻不出来就返回空串
+        /// （少一段字，胜过把一串键摆在玩家眼前）。
+        /// </summary>
+        public static string Gui(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return "";
+            if (key[0] != '#') return key;
+            if (!_formatLooked)
+            {
+                _formatLooked = true;
+                try
+                {
+                    Type t = Type.GetType("KSP.Localization.Localizer, Assembly-CSharp");
+                    if (t != null) _formatMethod = t.GetMethod("Format", new[] { typeof(string) });
+                }
+                // 探测豁免：没有 Assembly-CSharp 就是"不在游戏里"（测试工程），不是错误。
+                catch (Exception) { }
+            }
+            if (_formatMethod == null) return "";
+            try
+            {
+                string s = (_formatMethod.Invoke(null, new object[] { key }) as string) ?? "";
+                if (s.Length == 0) return "";
+                if (s.IndexOf("#autoLOC", StringComparison.Ordinal) >= 0) return "";
+                return s;
+            }
+            // 探测豁免：翻译抛异常就当没翻出来，返回空串。
+            catch (Exception) { }
+            return "";
         }
 
         private static string Forced()

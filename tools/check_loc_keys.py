@@ -20,6 +20,12 @@ LOC = os.path.join(ROOT, "GameData", "JetForge", "Localization")
 
 KEY = re.compile(r'"#(autoLOC_[A-Za-z0-9_]+)"')
 DEF = re.compile(r'^\s*#(autoLOC_[A-Za-z0-9_]+)\s*=', re.M)
+# 键不许**拼**。KSP 只在"整个字符串就是一个键"时才翻译：
+# guiName = "#autoLOC_JF_f_afterburner" + "自动" 得到的是一串不存在的键，
+# 游戏里原样显示「#autoLOC_JF_f_afterburner 自动（油门 70% 起）」。
+# 上面那道"键必须在 cfg 里存在"查不出这个——键确实存在，是拼接毁掉了它。
+PARTIAL_LEFT = re.compile(r'"#autoLOC_[A-Za-z0-9_]+"\s*\+')
+PARTIAL_RIGHT = re.compile(r'\+\s*"#autoLOC_[A-Za-z0-9_]+"')
 
 
 def keys_in_source():
@@ -40,6 +46,24 @@ def keys_in_cfg(name):
     return set(DEF.findall(text))
 
 
+def partial_keys():
+    """键被拼在别的字里：两头只要挨着 `+` 就是这个毛病。"""
+    bad = []
+    for base, _dirs, files in os.walk(SRC):
+        for name in files:
+            if not name.endswith(".cs"):
+                continue
+            path = os.path.join(base, name)
+            for no, line in enumerate(io.open(path, encoding="utf-8").read().splitlines(), 1):
+                head = line.lstrip()
+                # 注释里写这个毛病当反面教材是好事，不算犯。
+                if head.startswith("//") or head.startswith("*") or head.startswith("/*"):
+                    continue
+                if PARTIAL_LEFT.search(line) or PARTIAL_RIGHT.search(line):
+                    bad.append((os.path.relpath(path, ROOT), no, line.strip()))
+    return bad
+
+
 def main():
     used = keys_in_source()
     en = keys_in_cfg("en-us.cfg")
@@ -51,6 +75,12 @@ def main():
             missing.append("en-us 缺 %s（%s）" % (key, short))
         if key not in zh:
             missing.append("zh-cn 缺 %s（%s）" % (key, short))
+    partial = partial_keys()
+    if partial:
+        for path, no, line in partial:
+            sys.stderr.write("  BAD %s:%d 键被拼进了字符串：%s\n" % (path, no, line))
+        sys.stderr.write("FAIL 本地化键：%d 处键和别的字拼在一起（先翻整条键，再拼后缀）\n" % len(partial))
+        return 1
     # 反过来也查：词条里有的键没人用，是删代码留下的孤儿，不算错但要说一声
     orphans = sorted((en | zh) - set(used) - {"autoLOC_JF_engine_title", "autoLOC_JF_engine_desc",
                                               "autoLOC_JF_intake_title", "autoLOC_JF_intake_desc"})

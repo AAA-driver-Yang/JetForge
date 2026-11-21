@@ -326,7 +326,7 @@ namespace JetForge.Diagnostics
                 DefectRuntime healthy = new DefectRuntime();
                 Defects.Risk none = new Defects.Risk();
                 for (int i = 0; i < 120; i++) Defects.Step(none, healthy, 1.0 / 30.0, 1.0, 900.0, 1200.0, 0.020, 0.0);
-                Log(string.Format("  健康机满油门 4 秒（EGT 900/上限 1200）：{0}｜推力 ×{1:F3}｜损伤 {2:F0} %",
+                Log(string.Format("  健康机满油门 4 秒（EGT 900/上限 1200）：{0}｜推力 ×{1:F3}｜损伤 {2:F0}%",
                     healthy.State, healthy.ThrustScale, healthy.Damage * 100.0));
 
                 // 真实判据跑出来的风险（JF-1 本身会带流道偏窄的 WARN）
@@ -339,7 +339,7 @@ namespace JetForge.Diagnostics
                     minThr = Math.Min(minThr, live.ThrustScale);
                     maxThr = Math.Max(maxThr, live.ThrustScale);
                 }
-                Log(string.Format("  实战风险 4 秒：{0}（{1}）｜推力 ×{2:F2}~×{3:F2}｜损伤 {4:F0} %",
+                Log(string.Format("  实战风险 4 秒：{0}（{1}）｜推力 ×{2:F2}~×{3:F2}｜损伤 {4:F0}%",
                     live.State, Defects.Describe(rk, live), minThr, maxThr, live.Damage * 100.0));
 
                 // ---- 判据不成立时：**降额，不是停机** ----
