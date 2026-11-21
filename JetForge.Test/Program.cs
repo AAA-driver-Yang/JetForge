@@ -2854,6 +2854,33 @@ namespace JetForge.Test
             Vec3 dDiag = ThrustVector.Direction(up, rTail, pAxis, yAxis, 1.0, 1.0, 15.0, out ang);
             Console.WriteLine(string.Format("  俯仰+偏航同时满：偏 {0:F2}°（不该超过 15°）", ang));
             Expect("斜向指令按合向量截断", ang <= 15.05, true);
+
+            // ---- 退化装机：推力轴、偏航轴、力臂三根重合（火箭尾装发动机）----
+            //
+            // 玩家报的"矢量喷管在偏航方向上抽搐"就是这一段。老解法 F̂ ∝ τ̂ × r 在这里
+            // 叉的是两个平行向量：模长剩 1e-9 量级，归一化之后方向由末位噪声决定，
+            // 姿态每抖一点，花瓣就往对面抡一下。
+            // 现在分两件事说清：气流**照样偏**（方向听指令），力矩**本来就换不到**（有力臂判据）。
+            Vec3 yAxisPar = new Vec3(0.0, 1.0, 0.0);   // 偏航轴与推力轴重合
+            Vec3 goalPar = yAxisPar;                   // 飞控要的力矩：绕竖轴
+            Vec3 dPar = ThrustVector.Direction(up, rTail, pAxis, yAxisPar, 0.0, 1.0, 15.0, out ang);
+            double alignPar = ThrustVector.TorqueAlign(rTail, up, dPar, goalPar);
+            Console.WriteLine(string.Format("  退化装机偏航满指令：偏 {0:F2}°｜推力 {1}｜力矩方向对得上 {2:F3}",
+                ang, dPar.ToString(), alignPar));
+            Expect("退化装机仍然偏满（气流掰得过去）", Math.Abs(ang - 15.0) < 0.05, true);
+            Expect("退化装机偏转沿横向控制轴",
+                Math.Abs(Math.Abs(Vec3.Dot(dPar, pAxis)) - Math.Sin(15.0 * Math.PI / 180.0)) < 0.005, true);
+            Expect("退化装机的力矩方向确实对不上（几何决定，不是 bug）", alignPar < 0.2, true);
+
+            // 姿态抖 0.5°：方向不许翻个儿（老版本在这里会从 +X 跳到 -X）
+            Vec3 yAxisTilt = new Vec3(0.0087, 0.99996, 0.0).Normalized;
+            Vec3 dPar2 = ThrustVector.Direction(up, rTail, pAxis, yAxisTilt, 0.0, 1.0, 15.0, out ang);
+            Console.WriteLine(string.Format("  姿态抖 0.5° 后：推力 {0}｜与上一条同向 {1:F4}", dPar2.ToString(), Vec3.Dot(dPar, dPar2)));
+            Expect("姿态抖 0.5° 不改变偏转方向", Vec3.Dot(dPar, dPar2) > 0.99, true);
+
+            // 反过来：正常装机（偏航轴垂直于推力轴、力臂在轴线上）力矩方向必须正对
+            Expect("正常装机的力矩方向正对飞控",
+                ThrustVector.TorqueAlign(rTail, up, dYaw, yAxis) > 0.99, true);
         }
 
         /// <summary>

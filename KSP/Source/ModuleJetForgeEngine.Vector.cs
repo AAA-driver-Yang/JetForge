@@ -64,6 +64,10 @@ namespace JetForge.KSP
             Vec3 dir = ThrustVector.Direction(axis, r, pAxis, yAxis,
                 _vecCmd.Pitch, _vecCmd.Yaw, _vecCmd.Roll, true, true, true, maxDeg, out angleDeg);
             _vecAngleDeg = angleDeg;
+            // 偏了不等于转对了：三根轴重合的装机上气流掰过去了，换到的却是绕另一根轴的力矩。
+            // 这个数只为状态栏那一句话存在，不参与施力。
+            Vec3 goalTau = (pAxis * (-_vecCmd.Pitch) + yAxis * _vecCmd.Yaw + axis * _vecCmd.Roll).Normalized;
+            double alignNow = ThrustVector.TorqueAlign(r, axis, dir, goalTau);
             Vector3 fdir = ToV3(dir);
             JetForgeMeshBuilder.SetThrustDirection(t, fdir);
 
@@ -89,10 +93,12 @@ namespace JetForge.KSP
                 // 滚转这一轴要单独说一句：喷口在质心轴线上时它就没力臂，
                 // 玩家打开开关看到"没反应"不能算 bug，得当场讲清楚。
                 bool rollLive = d.VectorRoll && (r - axis * Vec3.Dot(r, axis)).Length > 0.02;
-                readVector = string.Format("{0:F1}° / {1:F1}°{2}{3}",
+                bool noLever = _vecAngleDeg > 0.05 && alignNow < 0.5;
+                readVector = string.Format("{0:F1}° / {1:F1}°{2}{3}{4}",
                     _vecPitch, _vecYaw,
                     d.VectorRoll ? (rollLive ? Loc.T("｜滚转", " | roll") : Loc.T("｜滚转无力臂", " | roll has no lever arm")) : "",
-                    _vecAngleDeg < 0.05 ? Loc.T("（指令在死区内）", " (command inside deadband)") : "");
+                    _vecAngleDeg < 0.05 ? Loc.T("（指令在死区内）", " (command inside deadband)") : "",
+                    noLever ? Loc.T("｜使劲的方向不对", " | wrong torque axis") : "");
             }
         }
 

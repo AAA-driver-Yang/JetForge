@@ -24,6 +24,9 @@ namespace JetForge.UI
         private static JetForgeDesignerWindow _instance;
 
         private ModuleJetForgeEngine _target;
+        /// <summary>上次从零件读回来（或写回零件）的那两个设计对象。只比身份，不比字段。</summary>
+        private EngineDesignData _boundDesign;
+        private SimpleDesign _boundSimple;
         private EngineDesignData _edit;
         /// <summary>逐级编辑面板展开着没有。一条共用，切页不丢。</summary>
         private bool _showStages;
@@ -130,14 +133,36 @@ namespace JetForge.UI
         public void Bind(ModuleJetForgeEngine target)
         {
             _target = target;
-            _useSimple = target.UseSimple;
-            _edit = target.Design != null ? target.Design.Clone() : new EngineDesignData();
-            _simpleEdit = target.SimpleCfg != null ? target.SimpleCfg.Clone() : new SimpleDesign();
             _tab = 0;
             _visible = true;
+            ReloadFromPart(true);
+        }
+
+        /// <summary>
+        /// 把零件上的设计读回草稿。
+        ///
+        /// 这不是"打开窗口时那一下"就够的：向导、对称件同步、从设计库载入都会**换掉零件上
+        /// 那个设计对象**，而设计器这边是草稿。以前草稿只在这一行读一次，于是玩家点完向导的
+        /// 「把这台初稿交给设计器」——零件上确实变了、屏幕上也写着"已生成"——可设计器手里
+        /// 还是老草稿，随手拖一下滑杆就把它按老草稿写回去了。玩家看到的是"初稿无法应用到
+        /// 发动机上"，真相比这更难查：它应用了，又被下一帧的草稿盖了。
+        /// 判据用**对象身份**而不是字段比较：换设计一定是换了对象（ApplyDesign 收的是
+        /// 一份 Clone），比字段便宜，而且不会因为"数字恰好一样"漏掉一次真正的替换。
+        /// </summary>
+        private void ReloadFromPart(bool quiet)
+        {
+            _useSimple = _target != null && _target.UseSimple;
+            _edit = _target != null && _target.Design != null ? _target.Design.Clone() : new EngineDesignData();
+            _simpleEdit = _target != null && _target.SimpleCfg != null ? _target.SimpleCfg.Clone() : new SimpleDesign();
+            _boundDesign = _target != null ? _target.Design : null;
+            _boundSimple = _target != null ? _target.SimpleCfg : null;
+            _presetNote = "";
             Recompute();
             _undo.Reset(_edit);
             _simpleUndo.Reset(_simpleEdit);
+            if (!quiet)
+                _status = Loc.T("零件上的设计被别处换掉了，草稿按零件重读了一遍",
+                    "The part's design was changed elsewhere; the draft was reloaded from the part");
         }
 
         private void SwitchMode(bool simple)
@@ -240,6 +265,11 @@ namespace JetForge.UI
             // 窗口在机库里开着的时候直接起飞？那就自己关掉。飞行中改设计不会重建外形，
             // 让玩家对着一个改不动的窗口点按钮，比直接关掉更糟。
             if (!HighLogic.LoadedSceneIsEditor) { _visible = false; return; }
+            // 别处换了零件上的设计（向导 / 对称件同步 / 从库里载入）就先重读草稿，
+            // 否则这一帧玩家拖的任何一根滑杆都会把那份设计写回去。
+            if (_target != null
+                && (!ReferenceEquals(_target.Design, _boundDesign) || !ReferenceEquals(_target.SimpleCfg, _boundSimple)))
+                ReloadFromPart(false);
             GUI.skin = HighLogic.Skin;
             // Ctrl+Z 在设计器里撤销一步。窗口开着时才拦，且只拦这一条组合键——
             // 别的键照旧传给游戏（KSP 自己也用 Ctrl+Z 的地方不该被这个窗口吞掉）。
@@ -505,6 +535,10 @@ namespace JetForge.UI
             DateTime t0 = DateTime.UtcNow;
             if (_useSimple) _target.ApplySimpleDesign(_simpleEdit.Clone(), rebuildGrid);
             else _target.ApplyDesign(_edit.Clone(), rebuildGrid);
+            // 应用之后零件上的设计对象换成了刚写回的那份（ApplyDesign 收 Clone），
+            // 记下身份，免得下一帧把自己刚应用的东西当成"别处改的"再读一遍。
+            _boundDesign = _target.Design;
+            _boundSimple = _target.SimpleCfg;
             double ms = (DateTime.UtcNow - t0).TotalMilliseconds;
             _status = string.Format(Loc.T("已应用（{0:F0} ms{1}）", "Applied ({0:F0} ms{1})"), ms, rebuildGrid ? Loc.T("，网格已重建", ", grid rebuilt") : "");
             if (rebuildGrid && _target.Grid != null) _status += "：" + _target.Grid.Summary();

@@ -186,11 +186,22 @@ namespace JetForge.UI
                         for (int i = 0; i < _result.Conflicts.Count; i++) Row("  · " + _result.Conflicts[i]);
                     }
                     GUILayout.Space(6f);
-                    if (GUILayout.Button(Loc.T("把这台初稿交给设计器", "Hand this draft to the designer"), GUILayout.Height(26f))) Apply();
+                    // 这一句以前是个按钮，长在滚动区最底下：说明文字一多，玩家翻不到它就
+                    // 只能得出"初稿显示已生成，但应用不到零件上"。按钮搬到滚动区外面的底栏，
+                    // 翻到哪一行它都在。
+                    Row(Loc.T("初稿生成好了——下面那条底栏上的按钮把它交给设计器。",
+                        "The draft is ready - the button on the footer hands it to the designer."));
                 }
             }
 
-            GUILayout.Space(6f);
+            GUILayout.EndScrollView();
+
+            // 底栏：不在滚动区里，所以永远点得到。
+            GUILayout.Space(4f);
+            if (_result != null && _result.Ok && _result.Design != null)
+            {
+                if (GUILayout.Button(Loc.T("把这台初稿交给设计器", "Hand this draft to the designer"), GUILayout.Height(26f))) Apply();
+            }
             if (WizardUndo.Has)
             {
                 if (GUILayout.Button(WizardUndo.Describe(), GUILayout.Height(24f))) Undo();
@@ -201,7 +212,6 @@ namespace JetForge.UI
             }
             if (GUILayout.Button(Loc.T("关闭", "Close"))) _visible = false;
 
-            GUILayout.EndScrollView();
             GUILayout.EndVertical();
             GUI.DragWindow();
         }

@@ -156,21 +156,72 @@ namespace JetForge.Core
             // r 与推力轴平行、rPerp 变成零，直接掉进兜底分支：力确实偏了 15°，
             // 但力矩方向是错的——测试里三条"力矩同号"全红。
             // 平行于轴线的那一段正是侧向力的力臂，减掉等于把杠杆锯了。
-            if (r.Length < 1e-6)
+            //
+            // 侧向力方向的物理解：要让 (r × F)·τ̂ 最大，解是 F̂ ∝ τ̂ × r
+            // （三乘积： (r×F)·τ̂ = F·(τ̂ × r) ），再投到"垂直于推力轴"的平面上——
+            // 喷口只能把气流往横向掰，不能凭空多出一股沿轴的气流。
+            //
+            // **但这一解在 τ̂ ∥ r 时退化**：叉积模长趋零，方向由末位噪声决定。
+            // 火箭尾装发动机的常见姿态正是这种：推力轴、偏航轴、力臂三根都重合，
+            // 偏航指令要的力矩恰好沿力臂——而 r × F 永远垂直于 r，这个力矩**本来
+            // 就给不出来**。老版本于是每帧从 1e-9 量级的叉积里取方向，花瓣在偏航
+            // 方向上抽搐（玩家报的那条）。现在按能换到多少力矩分权：
+            //   能换到（sin 夹角 > 0.15）→ 听物理解；
+            //   换不到 → 渐渐让位给"指令给的方向"（俯仰靠竖直控制轴、偏航靠横向），
+            // 退化时方向稳在指令上，姿态抖 0.5° 也不会翻个儿。
+            Vec3 latCmd = (yawAxis.Normalized * (-pitch) + pitchAxis.Normalized * yaw);
+            latCmd = (latCmd - axis * Vec3.Dot(latCmd, axis)).Normalized;
+
+            Vec3 lat = Vec3.Zero;
+            double latMag = Math.Sqrt(pitch * pitch + yaw * yaw);
+            if (latMag > 1e-9)
             {
-                // 发动机正好装在质心上：没有力臂，偏转只产生平移与滚转，
-                // 按指令方向直接偏，别返回"不偏"。
-                Vec3 fb = (tau - axis * Vec3.Dot(tau, axis)).Normalized;
-                if (fb.Length < 0.5) { angleDeg = 0.0; return axis; }
-                angleDeg = maxDeg * mag;
-                return Tilt(axis, fb, angleDeg * Math.PI / 180.0);
+                Vec3 u = Vec3.Cross(tau, r);
+                Vec3 uLat = (u - axis * Vec3.Dot(u, axis)).Normalized;
+                // 只有轴向力矩（纯滚转指令）时 τ̂ ∥ 轴、u 与轴叉乘为零：那是滚转的活，这里不管。
+                if (uLat.Length > 0.5)
+                {
+                    double alpha = 1.0;
+                    if (r.Length > 1e-9)
+                    {
+                        // |τ̂ × r| / |r| = sin(τ̂ 与 r 的夹角)，几何量，与力的量纲无关
+                        double sinT = Math.Min(1.0, u.Length / r.Length);
+                        const double Full = 0.15;
+                        alpha = sinT >= Full ? 1.0 : sinT / Full;
+                        alpha = alpha * alpha * (3.0 - 2.0 * alpha);   // 平滑过渡，别在门槛上打摆
+                    }
+                    else alpha = 0.0;
+
+                    Vec3 dirPhys = uLat;
+                    Vec3 dirCmd = latCmd;
+                    if (dirCmd.Length > 0.5 && Vec3.Dot(dirPhys, dirCmd) < 0.0) dirCmd = dirCmd * -1.0;
+                    if (dirCmd.Length > 0.5)
+                        lat = (dirPhys * alpha + dirCmd * (1.0 - alpha)).Normalized * latMag;
+                    else
+                        lat = dirPhys * latMag;
+                }
+                else if (latCmd.Length > 0.5)
+                {
+                    // τ̂ 与力臂严格平行：叉积是零向量，物理上"这个力矩给不出来"。
+                    // 气流还是要掰，方向听指令的——稳定、可复现，而且是玩家按的那个方向。
+                    lat = latCmd * latMag;
+                }
             }
 
-            // 侧向力方向：F̂ = τ̂ × r̂，于是 r × F ∝ τ̂。
-            // 再把 F̂ 投到"垂直于推力轴"的平面上：喷口只能把气流往横向掰，
-            // 不能凭空多出一股沿轴的气流。
-            Vec3 fhat = Vec3.Cross(tau, r.Normalized);
-            Vec3 lat = (fhat - axis * Vec3.Dot(fhat, axis)).Normalized;
+            // 滚转：要的是绕推力轴的力矩，只有"垂直于轴的力臂"给得出来。
+            // 喷口在轴线上时 rPerp = 0 → 这一项没有力，正确结果，不假装。
+            if (Math.Abs(roll) > 1e-9)
+            {
+                Vec3 rPerp = r - axis * Vec3.Dot(r, axis);
+                if (rPerp.Length > 1e-6)
+                {
+                    Vec3 latR = Vec3.Cross(axis, rPerp).Normalized;
+                    if (Vec3.Dot(Vec3.Cross(r, latR), axis) * roll < 0.0) latR = latR * -1.0;
+                    lat = lat + latR * Math.Abs(roll);
+                }
+            }
+
+            lat = (lat - axis * Vec3.Dot(lat, axis)).Normalized;
             if (lat.Length < 0.5)
             {
                 angleDeg = 0.0;
@@ -179,6 +230,27 @@ namespace JetForge.Core
 
             angleDeg = maxDeg * mag;
             return Tilt(axis, lat, angleDeg * Math.PI / 180.0);
+        }
+
+        /// <summary>
+        /// 这次偏转换来的力矩，与飞控要的那个方向对不对得上：返回 0~1（1 = 正对）。
+        ///
+        /// 为什么要报这个而不是"偏没偏"：三根轴重合的装机（推力轴、偏航轴、力臂）
+        /// 上气流照样掰得过去，可 r × F 永远垂直于 r，玩家要的那个力矩**根本给不出来**，
+        /// 实际得到的是绕另一根轴的力矩——按偏航，机身往别的方向转。
+        /// 这不是 bug，是几何；但状态栏得说得出，不然玩家只能以为模组坏了。
+        /// </summary>
+        public static double TorqueAlign(Vec3 r, Vec3 thrustAxis, Vec3 dir, Vec3 goalTorque)
+        {
+            Vec3 axis = thrustAxis.Normalized;
+            Vec3 lat = (dir.Normalized - axis * Vec3.Dot(dir.Normalized, axis)).Normalized;
+            if (lat.Length < 0.5) return 0.0;
+            Vec3 g = goalTorque.Normalized;
+            if (g.Length < 0.5) return 0.0;
+            Vec3 t = Vec3.Cross(r, lat);
+            if (t.Length < 1e-9) return 0.0;
+            double d = Vec3.Dot(t.Normalized, g);
+            return d < 0.0 ? 0.0 : d;
         }
 
         /// <summary>把 axis 朝 lat 方向倾斜 angle（弧度）。</summary>
