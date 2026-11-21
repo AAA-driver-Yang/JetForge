@@ -504,6 +504,8 @@ namespace JetForge.UI
             _edit = loaded;
             _presetNote = "";
             _userMessage = Loc.T("已载入「", "Loaded '") + e.Name + Loc.T("」（还没应用到零件，点「应用」才生效）", "' (not applied to the part yet; press Apply)");
+            // 老存档读得回来是硬要求，但"有些数是缺省填的"得说出来，否则玩家以为那是他当年调的。
+            if (!string.IsNullOrEmpty(loaded.MigrationNote)) _userMessage = loaded.MigrationNote;
             Recompute();
         }
 

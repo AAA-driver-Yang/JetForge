@@ -14,8 +14,26 @@ namespace JetForge.Core
         /// <summary>part 存档里设计节点用的名字，ModuleJetForgeEngine 与设计器共用。</summary>
         public const string NodeName = "JETFORGE_DESIGN";
 
+        /// <summary>
+        /// 存档格式的版本号。**只在"老存档读进来会被理解错"时才加一**，加别的不加
+        /// （新字段有缺省值就是兼容的，正是靠这一点，前面几十轮加参数没坏过老存档）。
+        /// 写进去是为了能对玩家说一句话：这份设计是哪个年代的、有没有字段是缺省填的。
+        /// </summary>
+        public const int SchemaVersion = 1;
+
+        /// <summary>读进来那份存档的版本标记；0 = 没有标记（本模组还没写版本号时存的）。</summary>
+        public int LoadedSchema { get; private set; }
+
+        /// <summary>
+        /// 读进来时的兼容性提示，正常同版本为 null。
+        /// 不拦人、不拒绝加载——老存档必须读得回来；但要让人知道"有些数是缺省填的"，
+        /// 否则玩家会以为那是他当年调的。
+        /// </summary>
+        public string MigrationNote { get; private set; }
+
         public void Save(ConfigNode node)
         {
+            node.SetValue("schema", SchemaVersion.ToString(), true);
             node.SetValue("name", DesignName, true);
             node.SetValue("kind", Kind.ToString(), true);
             node.SetValue("tech", TechName, true);
@@ -169,6 +187,20 @@ namespace JetForge.Core
         {
             EngineDesignData d = new EngineDesignData();
             if (node == null) return d;
+            d.LoadedSchema = (int)GetD(node, "schema", 0.0);
+            if (d.LoadedSchema <= 0)
+            {
+                d.MigrationNote = Loc.T(
+                    "这份设计没有版本标记（本模组更早的版本存的）：新加的参数按缺省填了，数值可能跟你当年调的不一样。",
+                    "This design carries no version stamp (saved by an earlier build): newer parameters were filled with defaults, so the numbers may differ from what you tuned.");
+            }
+            else if (d.LoadedSchema > SchemaVersion)
+            {
+                d.MigrationNote = string.Format(Loc.T(
+                    "这份设计来自更新的版本（存档 {0}，本模组认到 {1}）：不认识的键被忽略了，改动后存回去会丢掉它们。",
+                    "This design comes from a newer build (file {0}, this build reads {1}): unknown keys were ignored and will be lost if you save over it."),
+                    d.LoadedSchema, SchemaVersion);
+            }
             d.DesignName = node.GetValue("name") ?? d.DesignName;
             d.Kind = ParseEnum(node.GetValue("kind"), EngineKind.Turbofan);
             d.TechName = node.GetValue("tech") ?? d.TechName;

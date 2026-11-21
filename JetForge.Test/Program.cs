@@ -5553,6 +5553,26 @@ namespace JetForge.Test
             reuse.RemoveNodes(EngineDesignData.NodeName);
             src.Save(reuse.AddNode(EngineDesignData.NodeName));
             ExpectEq("重复保存后设计节点只有一个", reuse.GetNodes(EngineDesignData.NodeName).Count, 1);
+
+            // ---- 版本标记：同版本不吭声，老存档与更新的存档都要说一句话 ----
+            // 这三条守的是同一件事：**读得回来是硬要求，但"有些数是缺省填的"必须说出来**。
+            // 不说的话，玩家会以为读回来的东西就是他当年调的样子。
+            ExpectEq("存进去的版本标记读得回来", back.LoadedSchema, EngineDesignData.SchemaVersion);
+            Expect("同版本存档不该有兼容提示", back.MigrationNote == null, true);
+
+            ConfigNode old = new ConfigNode("MODULE");
+            old.SetValue("name", "老机器", true);            // 只有最老的几个键
+            old.SetValue("kind", "Turbofan", true);
+            EngineDesignData oldD = EngineDesignData.Load(old);
+            ExpectEq("没有版本标记的老存档算第 0 版", oldD.LoadedSchema, 0);
+            Expect("老存档读进来要给兼容提示", !string.IsNullOrEmpty(oldD.MigrationNote), true);
+            Expect("老存档仍然读得回来（默认按部件算长度）", oldD.LengthAuto, true);
+
+            ConfigNode newer = new ConfigNode("MODULE");
+            newer.SetValue("schema", (EngineDesignData.SchemaVersion + 5).ToString(), true);
+            EngineDesignData newD = EngineDesignData.Load(newer);
+            Expect("更新的存档读进来也要提示（改动后会丢键）",
+                   newD.MigrationNote != null && newD.MigrationNote.Contains((EngineDesignData.SchemaVersion + 5).ToString()), true);
         }
 
         private static int CountSpecValues(ConfigNode n)
