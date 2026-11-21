@@ -24,6 +24,12 @@ This file records only what a player can notice. Item-by-item technical detail l
   more, flow is taken as the largest of their individual demands instead of being counted twice.
 - **Variable centre cone**: pushes forward with Mach number at supersonic speed and narrows the throat
   (can be switched off).
+- **Cone tip position is adjustable**: the cone is no longer nailed behind the lip - template outlines get a
+  "Cone tip" slider (a fraction of the length; positive pokes past the lip) and hand-drawn profiles get
+  "Tip offset m". Both change the outline only, never throat area or flow.
+- **Intake panel split into "Design" and "Readouts" pages**: forty-odd rows used to sit in one column, so
+  changing a slider meant scrolling a page and a half to see the numbers. Editing and reading now live on
+  separate pages that each fit one screen; the "these three are not set here" notes moved to Readouts too.
 - **Compressor map**: surge line, choke line, working line and surge margin, visible in the heat map.
 - **Per-shaft torque balance**, **geometry interface checks** (mismatched inlet/outlet areas are
   reported), and a **three-tier fault ledger** (design warning / operating risk / actual event, with the
@@ -54,6 +60,9 @@ This file records only what a player can notice. Item-by-item technical detail l
   real capability, not a label: mechanical does not limit temperature, analog has neither surge
   suppression nor overspeed fuel cut, and only digital relights by itself. Era decides which tiers are
   available, and whether the nozzle runs closed-loop.
+  **With a controller the throttle is a thrust command**: the loop finds the fuel, the command ramps up over
+  about two seconds, and slamming the lever forward does not make thrust jump. Mechanical has no thrust
+  sensor, so there the lever still feeds fuel directly.
 - **Air relight window**: 12%-70% spool, igniter pressure threshold 45/35/28/20 kPa by tier. Outside the
   window it will not light and says whether spool or inlet pressure is what you lack.
 - **Per-stage surge margin**: not just one number for the whole compressor — it reports which stage is

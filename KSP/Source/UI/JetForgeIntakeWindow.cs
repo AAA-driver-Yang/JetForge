@@ -24,8 +24,12 @@ namespace JetForge.UI
 
         private ModuleJetForgeIntake _target;
         private IntakeSpec _edit;
-        private Rect _rect = new Rect(230f, 90f, 600f, 660f);
+        private Rect _rect = new Rect(230f, 90f, 720f, 680f);
         private Vector2 _scroll;
+        /// <summary>两页：0 = 改几何与机构，1 = 算出来的读数与包线。
+        /// 一整条列（四十多行）挤在 600×660 里，玩家得滚三屏才能看到"我这件到底是什么样"——
+        /// 而改一个滑杆又要滚回去。分成"改"和"看"两页，各自一屏放得下。</summary>
+        private int _page;
         private bool _visible;
         private string _status = "";
         /// <summary>编辑中的长度（还没有应用）。</summary>
@@ -73,7 +77,7 @@ namespace JetForge.UI
             if (!HighLogic.LoadedSceneIsEditor && !HighLogic.LoadedSceneIsFlight) return;
             _rect = GUILayout.Window(WindowId, _rect, Draw, Loc.T("JetForge · 进气道设计器", "JetForge · Intake Designer"),
                                      HighLogic.Skin != null ? HighLogic.Skin.window : GUI.skin.window,
-                                     GUILayout.MinWidth(520f));
+                                     GUILayout.MinWidth(640f));
             _rect.x = Mathf.Clamp(_rect.x, 0f, Mathf.Max(0f, Screen.width - _rect.width));
             _rect.y = Mathf.Clamp(_rect.y, 0f, Mathf.Max(0f, Screen.height - _rect.height));
         }
@@ -107,6 +111,28 @@ namespace JetForge.UI
             double dm = Intake.DesignMachOf(sp, double.NaN);
             Row(string.Format(Loc.T("  真激波（设计 M{0:F2}）：M2 的 θmax {1:F1}°、M1.5 只有 {2:F1}°，超过压缩角就脱体（恢复按正激波算）", "  Real shocks (design M{0:F2}): θmax is {1:F1}° at M2 but only {2:F1}° at M1.5; past that ramp angle the shock detaches and recovery falls back to a normal shock"),
                 dm, Shock.MaxDeflectionDeg(2.0), Shock.MaxDeflectionDeg(1.5)));
+
+            GUILayout.Space(4f);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Toggle(_page == 0, Loc.T("设计", "Design"), GUI.skin.button, GUILayout.Width(72f)) && _page != 0)
+            {
+                _page = 0;
+                _scroll = Vector2.zero;
+            }
+            if (GUILayout.Toggle(_page == 1, Loc.T("读数", "Readouts"), GUI.skin.button, GUILayout.Width(72f)) && _page != 1)
+            {
+                _page = 1;
+                _scroll = Vector2.zero;
+            }
+            GUILayout.Label(_page == 0
+                ? Loc.T("改型线、中心体、机构与出口", "Profile, centre body, mechanism and exit")
+                : Loc.T("算出来的数、海平面包线与装机情况", "Computed numbers, sea-level envelope and the craft"),
+                GUILayout.ExpandWidth(true));
+            GUILayout.EndHorizontal();
+            GUILayout.Space(2f);
+
+            if (_page == 0)
+            {
 
             // ---- 型线：拖点改几何（多自由度，不再是滑杆） ----
             //
@@ -223,7 +249,7 @@ namespace JetForge.UI
                 Slider(Loc.T("锥尖位置", "Cone tip"), IntakeGeometry.ConeTipShiftMin, IntakeGeometry.ConeTipShiftMax, ref shift, "P0", Loc.T("（占长度，正 = 伸出唇口；只改外形，不改流量）", "(of length, positive = ahead of the lip; outline only, no flow change)"));
                 sp.ConeTipShift = shift;
             }
-            // 迎面马赫、迎角、侧滑角不在这里设：
+            // 迎面马赫、迎角、侧滑角不在这里设（挪到「读数」页去说了）：
             //  迎面马赫由**喉道/发动机面的面积比**反解（扩压器关系），是几何与求解器的结果；
             //  迎角侧滑由**飞行状态**给出（零件按自己轴线与来流的夹角算），地面上就是 0。
             // 以前这三根滑杆让人手填，等于让玩家替物理做选择——填错了读数也跟着错。
@@ -245,12 +271,6 @@ namespace JetForge.UI
                 Row(string.Format(Loc.T("  当前 M{0:F2}：喉道收到 {1:P0}（M{2:F1} 开始作动、M{3:F1} 走完全行程）", "  At M{0:F2}: throat narrowed to {1:P0} (starts moving at M{2:F1}, full travel at M{3:F1})"),
                     machNow, f, Intake.VariableGeometryOn, Intake.VariableGeometryFull));
             }
-            Row(Loc.T("  —— 这三项不设，由求解器与飞行状态给 ——", "  — these three are not set here: the solver and the flight state provide them —"));
-            Row(Loc.T("  迎面马赫：按喉道/发动机面面积比反解（见下方读数）", "  Face Mach: back-solved from the throat / engine-face area ratio (see the readouts below)"));
-            IntakeSpec live = _target != null ? _target.ResolvedSpec : sp;
-            Row(string.Format(Loc.T("  迎角 {0:F1}°｜侧滑 {1:F1}°（{2}）", "  AoA {0:F1}° | sideslip {1:F1}° ({2})"),
-                live.AlphaDeg, live.BetaDeg, _target != null && _target.vessel != null ? Loc.T("飞行状态实时", "live from the flight state") : Loc.T("地面 0°", "0° on the ground")));
-
             GUILayout.BeginHorizontal();
             _liveShape = GUILayout.Toggle(_liveShape, Loc.T(" 边调边看", " Live shape"), GUILayout.Width(240f));
             GUILayout.EndHorizontal();
@@ -259,7 +279,17 @@ namespace JetForge.UI
             Row(Loc.T("出口（发动机面）", "Exit (engine face)"));
             Slider(Loc.T("出口直径 m", "Exit diameter m"), 0.0, 3.0, ref _target.exitDiameter, "F2", Loc.T("（0 = 按自己的喉道）", "(0 = derived from its own throat)"));
 
+            }
+            else
+            {
+
             // ---- 实时读数：按机库里的设计高度/马赫算 ----
+            GUILayout.Space(2f);
+            IntakeSpec live = _target != null ? _target.ResolvedSpec : sp;
+            Row(string.Format(Loc.T("  迎面马赫按喉道/发动机面面积比反解、迎角 {0:F1}° 侧滑 {1:F1}° 由飞行状态给（{2}）——这三项不在这里设",
+                "  Face Mach is back-solved from the throat / engine-face area ratio, AoA {0:F1}° and sideslip {1:F1}° come from the flight state ({2}) — none of the three is set here"),
+                live.AlphaDeg, live.BetaDeg, _target != null && _target.vessel != null ? Loc.T("飞行状态实时", "live from the flight state") : Loc.T("地面 0°", "0° on the ground")));
+
             GUILayout.Space(6f);
             Row(Loc.T("—— 这件进气道现在是什么样 ——", "— What this intake looks like right now —"));
             IntakeSolution s = IntakeSolver.SolvePart(_edit, FaceDiameterOf(0.0), tech, 0.0, 0.0, 0.0, double.NaN, _editLength);
@@ -308,6 +338,8 @@ namespace JetForge.UI
             Row(fed > 0
                 ? string.Format(Loc.T("  正在给 {0} 台发动机供气（{1:F0} m 以内算接上）", "  Feeding {0} engine(s) ({1:F0} m or closer counts as connected)"), fed, IntakeLink.MaxDistance)
                 : string.Format(Loc.T("  附近没有发动机：它现在只是一根管子（{0:F0} m 以内才算接上）", "  No engine nearby: right now it is just a duct ({0:F0} m or closer counts as connected)"), IntakeLink.MaxDistance));
+
+            }
 
             SyncLiveShape();
 
