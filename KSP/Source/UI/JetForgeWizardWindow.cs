@@ -264,6 +264,19 @@ namespace JetForge.UI
             _status = "";
         }
 
+        /// <summary>屏幕正上方弹一句，三秒。窗口里的字可能落在滚动区视野外，这一句不会。</summary>
+        /// <remarks>
+        /// 为什么还要这个：§277 把结论挪进固定底栏、§278 又挪了一次，玩家那边仍然报"点了没有任何反应"。
+        /// 界面上"看得见"这件事命令行钉不住，最稳的办法是把结论**放到窗口外面**——
+        /// <c>ScreenMessages</c> 画在屏幕中央偏上，不随窗口滚动、不随窗口大小变。
+        /// 三秒够看清一句 20 字以内的话；窗口里的详细说明照旧留着。
+        /// </remarks>
+        private static void Toast(string msg)
+        {
+            if (string.IsNullOrEmpty(msg)) return;
+            ScreenMessages.PostScreenMessage(msg, 3.0f, ScreenMessageStyle.UPPER_CENTER);
+        }
+
         private void Generate()
         {
             _status = "";
@@ -289,6 +302,10 @@ namespace JetForge.UI
                 + "｜目标 " + input.ThrustKN.ToString("F0") + " kN｜Ma" + input.DesignMach.ToString("F2")
                 + "｜" + input.Tech
                 + (_result.Ok ? "｜风扇 Ø" + _result.Design.Fan.Diameter.ToString("F2") + " m" : "｜" + _result.Failure));
+            Toast(_result.Ok
+                ? string.Format(Loc.T("初稿好了：风扇 Ø{0:F2} m，点向导最下面那颗按钮装上", "Draft ready: fan dia {0:F2} m - use the button at the bottom of the wizard"),
+                    _result.Design.Fan.Diameter)
+                : Loc.T("没生成出来，原因在向导窗口里", "Nothing was generated - see the wizard window"));
         }
 
         private void Apply()
@@ -311,10 +328,12 @@ namespace JetForge.UI
             {
                 _status = Loc.T("没换上：零件上的设计没有变（这句请报给作者）",
                     "Not applied: the part's design did not change (please report this)");
+                Toast(Loc.T("没换上：零件上的设计没变", "Not applied: the design did not change"));
                 return;   // 窗口不关，让这句话留在玩家眼前
             }
             _status = Loc.T("已装到这台上；设计器已经打开，可以接着微调，不想要就点下面的撤销",
                 "Put on this engine; the designer is open for further tuning, and undo below if you do not want it");
+            Toast(string.Format(Loc.T("已装到这台上：风扇 Ø{0:F2} m", "Applied: fan dia {0:F2} m"), draft.Fan.Diameter));
             _visible = false;
             // 把设计器叫出来。以前只关掉向导窗口——而设计器可能根本没开着，
             // 玩家看到的就是"窗口关了，什么都没发生"，也就是那句报了三次的"应用不上"。

@@ -75,6 +75,9 @@ This file records only what a player can notice. Item-by-item technical detail l
   checks collapse into "N other checks pass".
 
 ### Fixed
+- **The wizard's verdict now pops up at the centre of the screen**: one line for generated / not generated and
+  one for applied / not applied (`ScreenMessages`), instead of text inside a window that can be scrolled away.
+  **This build only takes effect after restarting the game** - the DLL is loaded once at startup.
 - **Pressing "Generate draft" looked like nothing happened**: it did run, but the verdict (generated in N ms,
   solved thrust, where each number came from) was drawn inside the scroll view while the button itself sat on
   that view's bottom edge — so the new lines landed just outside the visible area. The footer now states the
