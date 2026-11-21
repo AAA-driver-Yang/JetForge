@@ -34,6 +34,19 @@ This file records only what a player can notice. Item-by-item technical detail l
   target thrust, and the wizard solves tip diameter and fan pressure ratio (it only scales sizes; pressure
   ratios, efficiencies and temperatures stay put). It lists where every starting value came from and which
   ones contradict each other. Three steps of undo if it goes wrong.
+- **My design library**: a tuned engine saves to a file (survives other craft and reloads); entries can be
+  loaded, renamed, copied and deleted. Every save first keeps a snapshot of what was there (last five, one
+  click to go back). Two designs can be compared side by side over ten readings - thrust / SFC / overall
+  pressure ratio / bypass ratio / turbine inlet temperature / mass flow / surge margin / length / dry mass /
+  cost. It reports direction and delta only and never picks a winner for you (10% more thrust and 10% less
+  cost are not the same kind of good).
+  **Exchange folder**: a library entry can be dropped into `GameData/JetForge/UserDesigns/Shared` to hand to
+  someone; files others put there are imported with one click from the Share panel. A name clash never
+  overwrites your own copy - it is renamed instead. How the files travel is not the mod's business.
+- **Undo while dragging sliders**: the designer's bottom bar has an "Undo (N steps left)" button, `Ctrl+Z`
+  works too, up to twenty steps. A step is recorded when you release the mouse, and it returns the value
+  from before that drag started. Undo never crosses engines: binding a part or loading another design
+  clears it.
 - **English and Chinese**: UI, status line, check descriptions, part names and descriptions all have
   English; the log stays Chinese (that is for the developer). A missing English string falls back to
   Chinese rather than printing half a sentence.
