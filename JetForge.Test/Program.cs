@@ -450,6 +450,10 @@ namespace JetForge.Test
             RunSimpleUndoCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 123 段 有控的杆位是推力：指令爬升、闭环消差、积分不许攒到天上 ==");
+            RunThrustCommandCases();
+
+            Console.WriteLine();
             Console.WriteLine("== 第 85 段 长时间运行：连续剖面 2000 步，不许漂、不许跳 ==");
             RunLongRunCases();
 
@@ -10850,6 +10854,87 @@ namespace JetForge.Test
             Expect("换机器之后没有可退的", u.Has, false);
             u.Clear();
             Expect("Clear 之后也没有可退的", u.Has, false);
+        }
+
+        /// <summary>
+        /// 第 123 段：有控的杆位是推力（§270）。
+        ///
+        /// 假机只有一条式子：推力 = 1.15 × 满推力 × 油量分数。那个 1.15 是存心的——
+        /// 真机的「油量→推力」永远不等于设计值，前馈刚好对上就验不出闭环。
+        /// </summary>
+        private static void RunThrustCommandCases()
+        {
+            const double Cap = 100.0e3;           // 满推力 100 kN
+            const double Idle = 1.0, Max = 8.0;    // 慢车占 12.5%
+            const double Dt = 0.02;
+            const double PlantGain = 1.15;         // 受控对象的真实增益比设计值高 15%
+
+            // ---- 无控：杆位就是油量，一帧到位 ----
+            FuelLoop hyd = new FuelLoop();
+            hyd.IdleFuel = Idle;
+            hyd.MaxFuel = Max;
+            hyd.Reset();
+            hyd.Step(0.5, Dt, null, 0.0, 0.0, Cap);
+            Check("无控 杆位 0.5 的油量 kg/s", hyd.Fuel, Idle + (Max - Idle) * 0.5, 0.01);
+            Check("无控 推力读数顺着油量折 kN", hyd.TargetThrustN / 1000.0, Cap / 1000.0 * 0.5, 0.01);
+            Expect("无控 不攒积分（没有闭环可攒）", Math.Abs(hyd.Integral) < 1e-12, true);
+
+            // ---- 有控：先在杆位 0.2 上稳住 ----
+            FuelLoop f = new FuelLoop();
+            f.Fadec = true;
+            f.IdleFuel = Idle;
+            f.MaxFuel = Max;
+            f.Reset();
+            double trim = f.Trim;
+            for (int i = 0; i < 500; i++)
+            {
+                trim = f.Trim;
+                f.Step(0.2, Dt, null, 0.0, PlantGain * Cap * trim, Cap);
+            }
+            Check("有控 杆位 0.2 稳住的推力 kN", PlantGain * Cap * trim / 1000.0, 30.0, 2.0);
+
+            // ---- 杆一把到底：指令一帧只许爬 TargetSlewPerSec 那么多 ----
+            double maxStep = 0.0, prevT = f.TargetThrustN;
+            for (int i = 0; i < 40; i++)
+            {
+                trim = f.Trim;
+                f.Step(1.0, Dt, null, 0.0, PlantGain * Cap * trim, Cap);
+                maxStep = Math.Max(maxStep, Math.Abs(f.TargetThrustN - prevT));
+                prevT = f.TargetThrustN;
+            }
+            Check("有控 推力指令每帧最多爬 kN", maxStep / 1000.0, FuelLoop.TargetSlewPerSec * Cap * Dt / 1000.0, 2.0);
+
+            // ---- 二十秒后收敛到满推力（前馈差的那 15% 由积分补上） ----
+            for (int i = 0; i < 1000; i++)
+            {
+                trim = f.Trim;
+                f.Step(1.0, Dt, null, 0.0, PlantGain * Cap * trim, Cap);
+            }
+            Check("有控 杆位到底收敛到满推力 kN", PlantGain * Cap * trim / 1000.0, Cap / 1000.0, 2.0);
+
+            // ---- 推不满（受控对象只出 60 kN）：油量顶到底，积分不许攒到天上 ----
+            FuelLoop sat = new FuelLoop();
+            sat.Fadec = true;
+            sat.IdleFuel = Idle;
+            sat.MaxFuel = Max;
+            sat.Reset();
+            trim = sat.Trim;
+            for (int i = 0; i < 1000; i++)
+            {
+                trim = sat.Trim;
+                sat.Step(1.0, Dt, null, 0.0, Math.Min(60.0e3, PlantGain * Cap * trim), Cap);
+            }
+            Expect("有控 推不满时油量顶到满格", sat.Trim > 0.999, true);
+            Expect("有控 推不满时积分没攒过上限", sat.Integral <= FuelLoop.IntegralClamp + 1e-9, true);
+            Check("有控 推不满时推力停在对象的天花板 kN", Math.Min(60.0e3, PlantGain * Cap * trim) / 1000.0, 60.0, 2.0);
+
+            // ---- 目标降下来，五秒内跟得上（积分得能自己退回去） ----
+            for (int i = 0; i < 250; i++)
+            {
+                trim = sat.Trim;
+                sat.Step(0.3, Dt, null, 0.0, Math.Min(60.0e3, PlantGain * Cap * trim), Cap);
+            }
+            Check("有控 目标降到 0.3 后跟到 kN", Math.Min(60.0e3, PlantGain * Cap * trim) / 1000.0, 38.75, 3.0);
         }
 
         /// <summary>把设计按存档通道压成一段文本，用来比"同一台机器"。</summary>

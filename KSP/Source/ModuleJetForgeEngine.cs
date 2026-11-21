@@ -900,10 +900,13 @@ namespace JetForge.KSP
                 }
                 if (_fuelSched != null && _fuelSched.Valid && _fuelSched.FullThrust > 1.0)
                 {
-                    // 闭环（按目标推力给油）从模拟式 FADEC 起才有：模拟电路也读得出推力偏差。
-                    // 机械调速器只认"转速到了没有"，给它闭环等于给它一个它没有的传感器。
-                    _fuelLoop.Fadec = JetForge.Core.ControlSystem.Rank(JetForge.Core.ControlSystem.Effective(Design))
-                                      >= JetForge.Core.ControlSystem.Rank(JetForge.Core.ControlKind.Analog);
+                    // 有控 = 杆位是目标推力，由控制器决定烧多少油（§270 的口径）。
+                    // 液压系统也够格：它读得出推力偏差（转速＋涡轮前温度＋喷口压比足够反推），
+                    // 只是限幅慢、不认喘振裕度——那些差异交给 ControlSystem 那几道闸。
+                    // 纯机械调速器没有推力传感器，它只认"转速到了没有"，所以不闭环。
+                    JetForge.Core.ControlKind effKind = JetForge.Core.ControlSystem.Effective(Design);
+                    _fuelLoop.Fadec = JetForge.Core.ControlSystem.Rank(effKind)
+                                      >= JetForge.Core.ControlSystem.Rank(JetForge.Core.ControlKind.Hydro);
                     _fuelLoop.IdleFuel = Consts != null ? Consts.IdleFuelFlow : 0.0;
                     _fuelLoop.MaxFuel = _fuelSched.MaxFuel;
                     // 重置的时机：换设计/换表重建时别把 FADEC 的积分带过去，
@@ -914,8 +917,10 @@ namespace JetForge.KSP
                         _fuelLoopInit = true;
                     }
                     // 杆位在 FuelLoop 里映射成推力目标（慢车推力 → 满推力），这里只给满推力作归一化用。
+                    // 限温/限转/喘振闸这一帧在压油门时，积分不再往加大的方向攒（防积分饱和）。
+                    bool limiterNow = _control.LimitingTemp || _control.LimitingSpeed || _control.LimitingSurge;
                     thrCtl = _fuelLoop.Step(thrCtl, spoolDt, _fuelSched,
-                        0.0, _lastThrustN, _fuelSched.FullThrust * _designDerate);
+                        0.0, _lastThrustN, _fuelSched.FullThrust * _designDerate, limiterNow);
                 }
             }
             // 控制器抛异常时不能静默：这一帧会沿用上一帧的油量继续飞，玩家看到的是

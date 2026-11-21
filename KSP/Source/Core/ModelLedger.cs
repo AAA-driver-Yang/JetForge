@@ -240,7 +240,7 @@ namespace JetForge.Core
                 Loc.T("加速时间 ±30%；属体验优先的简化", "Acceleration time good to 30%; a simplification that favours feel"));
 
             Add("fuel.schedule", Loc.T("油量-转速表", "Fuel-to-speed schedule"), ModelGrade.D,
-                Loc.T("9 点查表（油量↔转速），强制单调；无控模式油门直给油量，FADEC 用推力闭环", "Nine-point table between fuel flow and speed, forced monotonic; uncontrolled mode feeds fuel straight from the throttle, FADEC closes the loop on thrust"),
+                Loc.T("9 点查表（油量↔转速），强制单调；无控模式油门直给油量，有控模式油门是推力指令、燃油由控制器闭环找", "Nine-point table between fuel flow and speed, forced monotonic; uncontrolled mode feeds fuel straight from the throttle, controlled modes treat the throttle as a thrust demand and close the loop on fuel"),
                 Loc.T("稳态查表 + 一阶滤波，不含燃烧动态（啸叫、熄火边界）", "Steady table plus a first-order filter; combustion dynamics such as howl and blowout edges are not included"),
                 Loc.T("慢车以上；低于表底按 0 处理（于是转速自发衰减）", "Above idle; below the bottom of the table fuel goes to zero and the spool decays on its own"),
                 Loc.T("按各预设的慢车/额定/最大三点反推九点表", "The nine points are backed out from each preset's idle, rated and max conditions"),
