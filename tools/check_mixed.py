@@ -26,7 +26,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_loc as G
 
-ROOT = "D:/KSP FEAT/JetForge"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "KSP", "Source")
 BASE = os.path.join(ROOT, "tools", "mixed_baseline.json")
 LOC = re.compile(r'Loc\.T\(\s*"(?:[^"\\]|\\.)*"\s*,\s*"(?:[^"\\]|\\.)*"\s*\)')

@@ -13,3 +13,10 @@ __pycache__/
 # 发布打包产物（由 tools/make_release.sh 生成）
 _release/
 _scratch/
+# 本机 KSP 路径（进仓库的只有模板 local.props.example）
+local.props
+# 编辑器
+.vs/
+*.user
+# 导出的源码包 / 分发包暂存
+_export/

@@ -24,25 +24,48 @@ B 段只能人做（截图、英文审校、真地址与 stable、CKAN 提交）
 | `KSP/Source/Properties/` | 程序集元数据（版本号与 `Core/Version.cs` 同步） |
 | `GameData/JetForge/` | 随包发布的内容：零件 cfg、贴图、声音、Waterfall/RSE 配置、`.version`、词条 |
 | `JetForge.Test/` | 回归工程（段数见 `dotnet run` 末行，不引用 UnityEngine） |
-| `tools/` | 贴图/音效生成器、六道闸门、备份与发布打包脚本 |
+| `tools/` | 十九道闸门、贴图/音效生成器、发布打包与备份脚本（分类见 [`tools/README.md`](tools/README.md)） |
 | `proto/` | 最早的 Python 原型（移植到 C# 之前的参照实现，不参与构建） |
 
 ## 构建
 
+先告诉构建脚本你的 KSP 装在哪。三种办法，挑一种：
+
 ```bash
-# 插件（net472，产物自动复制到 KspDir 指向的安装目录）
+# ① 写一份 local.props（模板就在仓库根，这份不进版本库，也不会被提交）
+cp local.props.example local.props      # 然后把里面的路径改成你的
+
+# ② 环境变量
+export JETFORGE_KSP_DIR="C:/Program Files (x86)/Steam/steamapps/common/Kerbal Space Program"
+
+# ③ 命令行
+dotnet build KSP/JetForge.csproj -c Release -p:KspDir="C:\Program Files (x86)\Steam\steamapps\common\Kerbal Space Program"
+```
+
+然后：
+
+```bash
+# 插件（net472，产物自动复制到 KspDir 的 GameData/JetForge 下）
 dotnet build KSP/JetForge.csproj -c Release
 
-# 回归
+# 回归（84 段、1800 多条断言；末行必须是「全部回归通过。」）
 dotnet build JetForge.Test/JetForge.Test.csproj -c Release
 dotnet run --project JetForge.Test/JetForge.Test.csproj -c Release --no-build
 ```
 
-`KspDir` 默认 `D:\KSP FEAT\Kerbal Space Program`，可在命令行覆盖：
+没配 KspDir 时构建会停下来报一句中文，而不是编出一个"缺引用的成功"。
+
+## 一条命令跑全部检查
 
 ```bash
-dotnet build KSP/JetForge.csproj -c Release -p:KspDir="C:\Program Files (x86)\Steam\steamapps\common\Kerbal Space Program"
+bash tools/run_tests.sh            # 六步：构建 → 十六道闸门+回归 → 实机自检 → 出包 → 发布闸门 → 结论
+bash tools/run_tests.sh --no-game  # 跳过实机自检（不启动游戏）
+bash tools/run_tests.sh --ci       # 没有 KSP 的机器（CI 用这个）：闸门 + 回归
 ```
+
+各道闸门管什么、账本文件怎么用，见 [`tools/README.md`](tools/README.md)。
+GitHub Actions 跑的是 `--ci` 那一档（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）——
+实机自检与出包要真的游戏目录，只能在本地做。
 
 构建要求：.NET SDK 8+（`net472` 目标）、KSP 1.8~1.12 的 `Managed` 目录下的四个引用
 （`Assembly-CSharp` / `UnityEngine` / `UnityEngine.CoreModule` / `UnityEngine.AudioModule`）。

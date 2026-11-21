@@ -8,12 +8,18 @@
 # 用法：
 #   tools/run_tests.sh              # 全套（会启动游戏，约 1.5 分钟）
 #   tools/run_tests.sh --no-game    # 只跑构建与回归（不启动游戏，约 20 秒）
+#   tools/run_tests.sh --ci         # 没有 KSP 的机器（GitHub Actions、贡献者）：只跑闸门与回归
 #   KSP_DIR="D:/别的路径" tools/run_tests.sh
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
 REPO="$(pwd)"
 GAME_ARG="${1:-}"
+# --ci：这台机器上没有 KSP（CI 跑在 GitHub 的 Windows runner 上，没装游戏）。
+# 编 mod 要游戏自带的 Assembly-CSharp/UnityEngine，出包与自检要真的游戏目录，
+# 这三步在这里**跳过的理由写在报告里**，不是静默少跑——静默少跑比不跑更坏。
+CI_MODE=0
+if [ "$GAME_ARG" = "--ci" ]; then CI_MODE=1; fi
 
 KSP_DIR="${KSP_DIR:-D:/KSP FEAT/Kerbal Space Program}"
 SELFTEST="$KSP_DIR/GameData/JetForge/selftest.log"
@@ -25,6 +31,11 @@ bad()  { echo "   FAIL $*"; FAILS=$((FAILS + 1)); }
 
 # ---------- 1. 构建 ----------
 step "1/6 构建（mod + 测试）"
+if [ "$CI_MODE" = "1" ]; then
+  ok "跳过 mod 编译（--ci：这台机器没有 KSP 的游戏程序集，编不出来也不该判红）"
+  BUILD_OUT=""
+fi
+if [ "$CI_MODE" != "1" ]; then
 BUILD_OUT=$(dotnet build KSP/JetForge.csproj -c Release -v q --nologo 2>&1)
 if echo "$BUILD_OUT" | grep -qE "error CS"; then
   echo "$BUILD_OUT" | grep -E "error CS" | head -5
@@ -37,6 +48,7 @@ else
   else
     ok "mod 0 错 0 警告"
   fi
+fi
 fi
 
 TEST_OUT=$(dotnet build JetForge.Test/JetForge.Test.csproj -c Release -v q --nologo 2>&1)
@@ -207,8 +219,8 @@ else
 fi
 
 # ---------- 3. 实机自检 ----------
-if [ "$GAME_ARG" = "--no-game" ]; then
-  step "3/6 实机自检（--no-game，跳过）"
+if [ "$GAME_ARG" = "--no-game" ] || [ "$CI_MODE" = "1" ]; then
+  step "3/6 实机自检（$GAME_ARG，跳过）：这一步要真启动游戏，CI 上没有"
 else
   step "3/6 实机自检（真启动一次游戏，跑一遍 JetForge.SelfTest）"
   if [ ! -d "$KSP_DIR" ]; then
@@ -251,7 +263,9 @@ fi
 
 # ---------- 4. 出包检查 ----------
 step "4/6 出包（三处版本一致 + 包里没有垃圾）"
-if bash tools/make_release.sh > /tmp/jf_release.log 2>&1; then
+if [ "$CI_MODE" = "1" ]; then
+  ok "跳过出包（--ci：出包要读 mod 的 Release 产物，这里没有）"
+elif bash tools/make_release.sh > /tmp/jf_release.log 2>&1; then
   ok "$(grep -c "" /tmp/jf_release.log) 行日志，末行：$(tail -1 /tmp/jf_release.log)"
 else
   tail -5 /tmp/jf_release.log | sed 's/^/   /'
@@ -260,6 +274,9 @@ fi
 
 # ---------- 5. 发布闸门 ----------
 step "5/6 发布闸门（版本 / 贴图引用 / 调试残留 / 包内容 / 发布就绪）"
+if [ "$CI_MODE" = "1" ]; then
+  ok "跳过发布闸门（--ci：它查的是刚打出来的 zip）"
+else
 REL_OUT=$(python tools/check_release.py --zip 2>&1)
 if [ $? -eq 0 ]; then
   ok "$(echo "$REL_OUT" | grep '^OK' | sed 's/^OK   //')"
@@ -286,11 +303,16 @@ else
   echo "$RDY_OUT" | head -10
   bad "发布就绪（A 段）没过"
 fi
+fi
 
 # ---------- 结论 ----------
 echo
 if [ "$FAILS" = "0" ]; then
-  echo "6/6 全部通过。"
+  if [ "$CI_MODE" = "1" ]; then
+    echo "CI 通过：闸门与回归全绿（实机自检 / 出包 / 发布闸门按 --ci 跳过）。"
+  else
+    echo "6/6 全部通过。"
+  fi
   exit 0
 else
   echo "$FAILS 项没通过。"
