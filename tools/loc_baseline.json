@@ -54,7 +54,8 @@
   "KSP/Source/UI/IntakeSectionView.cs": 7,
   "KSP/Source/UI/JetForgeCutaway.cs": 6,
   "KSP/Source/UI/JetForgeDesignerWindow.cs": 4,
-  "KSP/Source/UI/JetForgeHeatmapWindow.cs": 4
+  "KSP/Source/UI/JetForgeHeatmapWindow.cs": 4,
+  "KSP/Source/UI/JetForgeWizardWindow.cs": 10
  },
- "total": 450
+ "total": 460
 }

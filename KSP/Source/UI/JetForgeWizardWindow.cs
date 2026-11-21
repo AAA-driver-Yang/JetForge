@@ -130,28 +130,34 @@ namespace JetForge.UI
                 {
                     _role = RoleValues[i];
                     _abOverride = null;
-                    _result = null;
+                    InvalidateDraft();
                 }
             }
             GUILayout.EndHorizontal();
 
             GUILayout.Space(4f);
             Row(string.Format(Loc.T("设计马赫 {0:F2}", "Design Mach {0:F2}"), _mach));
+            double machWas = _mach;
             _mach = GUILayout.HorizontalSlider((float)_mach, 0.2f, 3.2f);
             _machText = TextField(_machText, ref _mach, 0.2, 3.5, "Ma");
+            if (Math.Abs(_mach - machWas) > 1e-9) InvalidateDraft();
 
             Row(string.Format(Loc.T("设计高度 {0:F1} km", "Design altitude {0:F1} km"), _altKm));
+            double altWas = _altKm;
             _altKm = GUILayout.HorizontalSlider((float)_altKm, 0f, 18f);
             _altText = TextField(_altText, ref _altKm, 0.0, 18.0, "km");
+            if (Math.Abs(_altKm - altWas) > 1e-9) InvalidateDraft();
 
             Row(string.Format(Loc.T("设计推力 {0:F0} kN（有加力时指加力推力）", "Design thrust {0:F0} kN (afterburner thrust when fitted)"), _thrustKn));
+            double thrustWas = _thrustKn;
             _thrustKn = GUILayout.HorizontalSlider((float)_thrustKn, 5f, 200f);
             _thrustText = TextField(_thrustText, ref _thrustKn, 3.0, 400.0, "kN");
+            if (Math.Abs(_thrustKn - thrustWas) > 1e-9) InvalidateDraft();
 
             GUILayout.Space(4f);
             Row(Loc.T("技术年代", "Technology era"));
             int ti = GUILayout.Toolbar(_techIndex, Techs);
-            if (ti != _techIndex) { _techIndex = ti; _result = null; }
+            if (ti != _techIndex) { _techIndex = ti; InvalidateDraft(); }
 
             GUILayout.Space(2f);
             GUILayout.BeginHorizontal();
@@ -203,10 +209,18 @@ namespace JetForge.UI
 
             // 底栏：不在滚动区里，所以永远点得到。
             GUILayout.Space(4f);
-            if (_result != null && _result.Ok && _result.Design != null)
-            {
-                if (GUILayout.Button(Loc.T("把这台初稿交给设计器", "Hand this draft to the designer"), GUILayout.Height(26f))) Apply();
-            }
+            bool ready = _result != null && _result.Ok && _result.Design != null;
+            // 这一颗**永远画**：没有就绪的初稿时它是灰的，并直说下一步该干什么。
+            // 以前这里是一句 `if (就绪) 画按钮`——不就绪时底栏凭空少一行，玩家只能得出
+            // "初稿生成好了却没地方交"（§277）。缺一颗按钮和少一行字，后果一样糟。
+            bool guiWas = GUI.enabled;
+            GUI.enabled = ready;
+            if (GUILayout.Button(ready
+                    ? Loc.T("把初稿装到这台发动机上（同时打开设计器）", "Put it on this engine")
+                    : Loc.T("还没有可以交的初稿——先在上面点「生成初稿」", "No draft yet - press Generate"),
+                GUILayout.Height(26f)))
+                Apply();
+            GUI.enabled = guiWas;
             if (WizardUndo.Has)
             {
                 if (GUILayout.Button(WizardUndo.Describe(), GUILayout.Height(24f))) Undo();
@@ -221,7 +235,21 @@ namespace JetForge.UI
             GUI.DragWindow();
         }
 
-        private void SetAb(bool? v) { _abOverride = v; _result = null; }
+        private void SetAb(bool? v) { _abOverride = v; InvalidateDraft(); }
+
+        /// <summary>
+        /// 参数一改，刚才生成的那份就不再是"按这些参数生成的"了。
+        ///
+        /// 以前这里只清 `_result`、不清 `_status`：屏幕上留着「生成完毕（37 ms）」，
+        /// 底栏那颗「把这台初稿交给设计器」却因为 `_result == null` 整句不画——
+        /// 玩家看到的是"初稿显示已生成，可没有地方交出去"，也就是报了三轮的那句
+        /// 「向导初稿无法应用」。**一句描述结果的话，必须和结果一起消失。**
+        /// </summary>
+        private void InvalidateDraft()
+        {
+            _result = null;
+            _status = "";
+        }
 
         private void Generate()
         {
@@ -242,6 +270,12 @@ namespace JetForge.UI
             _status = _result.Ok
                 ? string.Format(Loc.T("生成完毕（{0} ms）", "Generated in {0} ms"), sw.ElapsedMilliseconds)
                 : Loc.T("没生成出来，原因写在下面", "Nothing was generated; the reason is below");
+            // 日志里留一条：向导这一步到底成没成、按什么参数成的。
+            // 玩家报"应用不上"时，先分清是没生成出来、还是生成了没交出去。
+            Debug.Log("[JetForge] 向导初稿 " + (_result.Ok ? "生成成功" : "生成失败")
+                + "｜目标 " + input.ThrustKN.ToString("F0") + " kN｜Ma" + input.DesignMach.ToString("F2")
+                + "｜" + input.Tech
+                + (_result.Ok ? "｜风扇 Ø" + _result.Design.Fan.Diameter.ToString("F2") + " m" : "｜" + _result.Failure));
         }
 
         private void Apply()
@@ -255,14 +289,19 @@ namespace JetForge.UI
             // `ApplyDesign` 一进门就有 `if (d == null) return;` 这样的出口，只写"已交给设计器"
             // 而不核对，就是又一处"说得比做得多"——玩家看到一句话，零件什么也没变。
             bool took = ReferenceEquals(_target.Design, draft) && _target.Design != null;
+            // 日志：交出去这一刻，零件到底是哪一台、设计名是什么。玩家下次说"应用不上"，
+            // 这一行能分清"根本没走到这里"和"走到了但零件没换"。
+            Debug.Log("[JetForge] 向导交出初稿 " + (took ? "成功" : "失败")
+                + "｜零件 " + (_target.part != null && _target.part.partInfo != null ? _target.part.partInfo.title : "?")
+                + "｜风扇 Ø" + draft.Fan.Diameter.ToString("F2") + " m");
             if (!took)
             {
                 _status = Loc.T("没换上：零件上的设计没有变（这句请报给作者）",
                     "Not applied: the part's design did not change (please report this)");
                 return;   // 窗口不关，让这句话留在玩家眼前
             }
-            _status = Loc.T("已交给设计器；不想要就点下面的撤销，设计页里也能接着微调",
-                "Handed to the designer; use undo below if you do not want it, or keep tuning on the design page");
+            _status = Loc.T("已装到这台上；设计器已经打开，可以接着微调，不想要就点下面的撤销",
+                "Put on this engine; the designer is open for further tuning, and undo below if you do not want it");
             _visible = false;
             // 把设计器叫出来。以前只关掉向导窗口——而设计器可能根本没开着，
             // 玩家看到的就是"窗口关了，什么都没发生"，也就是那句报了三次的"应用不上"。

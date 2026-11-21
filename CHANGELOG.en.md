@@ -76,6 +76,13 @@ This file records only what a player can notice. Item-by-item technical detail l
 
 ### Fixed
 
+- **The wizard's draft said "ready" but there was nowhere to hand it over**: touching role / era /
+  afterburner after generating cleared the draft while the "generated" line stayed, and the footer button
+  vanished with it. Changing any parameter now clears both together, and that button is always there —
+  greyed out with a plain instruction when there is no draft yet. Dragging the Mach / altitude / thrust
+  sliders counts as changing a parameter too (before, it still let you hand over a draft built on the old
+  numbers). The button also says what it does now: "Put it on this engine".
+
 - **Thrust vectoring yawed the wrong way**: pitch had the negative sign, yaw did not — both axes follow the
   same rule (a positive command wants torque along the negative control axis). Fixed, including the fallback
   used when the torque cannot physically be produced. The old regression check pinned how far the nozzle
