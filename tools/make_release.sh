@@ -82,7 +82,7 @@ zip_path, out, ver = sys.argv[1], sys.argv[2], sys.argv[3]
 # JETFORGE_NETKAN_KREF="你的用户名/JetForge" 走 GitHub Release 路线（见文件末尾注释）
 kref = os.environ.get("JETFORGE_NETKAN_KREF", "").strip().strip("/")
 homepage = os.environ.get("JETFORGE_HOMEPAGE",
-                          ("https://github.com/" + kref) if kref else "https://github.com/JetForge/JetForge")
+                          ("https://github.com/" + kref) if kref else "https://github.com/AAA-driver-Yang/JetForge")
 h = hashlib.sha256()
 with open(zip_path, "rb") as f:
     for chunk in iter(lambda: f.read(1 << 20), b""):
