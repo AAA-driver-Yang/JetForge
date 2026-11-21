@@ -1,4 +1,4 @@
-"""生成 JetForge 的 1024² 分件贴图（每张配切线空间法线图）。
+﻿"""生成 JetForge 的 1024² 分件贴图（每张配切线空间法线图）。
 
 为什么要分件：以前整套机器只有三张（冷端/热端/喷管内壁），结果是
 「短舱、机匣箍、进气唇口、风扇、离心盘」全是一个色，玩家看不出这台机器有几层结构；
@@ -21,10 +21,11 @@
 验收要按"平铺 6 次"看，不能只看一张。
 """
 import numpy as np
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 from PIL import Image
 
 SIZE = 1024
-OUT = r"D:\KSP FEAT\JetForge\GameData\JetForge\Textures"
+OUT = os.path.join(ROOT, "GameData/JetForge/Textures")
 TEX_WORLD = 0.5
 
 

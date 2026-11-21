@@ -1,7 +1,9 @@
-import os, sys, zipfile, hashlib
+﻿import os, sys, zipfile, hashlib
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 stamp = sys.argv[1]
-root = r"D:\KSP FEAT\_backup"
+root = os.environ.get("JETFORGE_BACKUP_DIR",
+                      os.path.join(os.path.dirname(ROOT), "_backup"))
 stage = os.path.join(root, "JetForge_src_" + stamp)
 zip_path = os.path.join(root, "JetForge_src_%s.zip" % stamp)
 assert os.path.isdir(stage), stage

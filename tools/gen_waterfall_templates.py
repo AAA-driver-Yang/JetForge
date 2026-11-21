@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+﻿#!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
 从 StockWaterfallEffects 的原版模板派生出我们自己的 EFFECTTEMPLATE。
@@ -25,9 +25,11 @@ import io
 import os
 import re
 import sys
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-SRC = r"D:\KSP FEAT\Kerbal Space Program\GameData\StockWaterfallEffects\Templates\Stock\Plumes"
-OUT = r"D:\KSP FEAT\JetForge\GameData\JetForge\WaterfallTemplates.cfg"
+# StockWaterfallEffects 的模板在游戏目录里，不进本仓库：用 JETFORGE_SWE_PLUMES 指过去
+SRC = os.environ.get("JETFORGE_SWE_PLUMES", "")
+OUT = os.path.join(ROOT, "GameData/JetForge/WaterfallTemplates.cfg")
 
 # 构型调色：RGB 目标 + 混入比例（0 = 完全用原版色，1 = 完全用目标色）
 #

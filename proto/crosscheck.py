@@ -1,7 +1,7 @@
-"""两模式交叉验证 + 网格/热力图。
+﻿"""两模式交叉验证 + 网格/热力图。
 
 用法：python crosscheck.py
-产出：D:\\KSP FEAT\\JetForge\\out\\{brutal,simple}_{thrust,sfc}.png
+产出：out/{brutal,simple}_{thrust,sfc}.png（相对仓库根）
 """
 import os
 import sys

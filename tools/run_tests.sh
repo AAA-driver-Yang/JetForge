@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+﻿#!/usr/bin/env bash
 # 一整套自动化测试：构建 → 回归 → 实机自检 → 出包 → 发布闸门。
 #
 # 为什么要有它：这四种东西以前是我一条一条手敲的，敲漏一条就会出现
@@ -21,6 +21,7 @@ GAME_ARG="${1:-}"
 CI_MODE=0
 if [ "$GAME_ARG" = "--ci" ]; then CI_MODE=1; fi
 
+# 作者本机的缺省值；别人的机器上用 KSP_DIR 环境变量或仓库根的 local.props 覆盖
 KSP_DIR="${KSP_DIR:-D:/KSP FEAT/Kerbal Space Program}"
 SELFTEST="$KSP_DIR/GameData/JetForge/selftest.log"
 

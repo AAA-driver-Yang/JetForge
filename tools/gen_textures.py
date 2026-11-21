@@ -1,4 +1,4 @@
-"""生成 JetForge 发动机外形贴图（原版 KSP 风格：浅灰金属蒙皮 + 深色热端 + 熏黑内壁）。
+﻿"""生成 JetForge 发动机外形贴图（原版 KSP 风格：浅灰金属蒙皮 + 深色热端 + 熏黑内壁）。
 
 为什么自己画：原版引擎的贴图是按它自己的 UV 岛摆的，我们这张是程序化回旋面、
 UV 是自己的（周向 u、轴向 v、按世界尺寸平铺），套用原版图只会把面板线拉成马赛克。
@@ -15,10 +15,11 @@ UV 是自己的（周向 u、轴向 v、按世界尺寸平铺），套用原版�
 噪声本身周期可平铺。最后一条最要紧——评审要按"平铺 6 次"看，不能只看一张。
 """
 import numpy as np
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 from PIL import Image, ImageDraw, ImageFilter
 
 SIZE = 512
-OUT = r"D:\KSP FEAT\JetForge\GameData\JetForge\Textures"
+OUT = os.path.join(ROOT, "GameData/JetForge/Textures")
 TEX_WORLD = 0.5  # 每张贴图覆盖的世界尺寸（米），C# 侧 UvWorldSize 必须一致
 
 

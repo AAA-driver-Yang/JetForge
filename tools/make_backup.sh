@@ -1,9 +1,9 @@
-#!/usr/bin/env bash
-# 打包完整源代码工程 + 全量 git 历史，落到 D:/KSP FEAT/_backup/
+﻿#!/usr/bin/env bash
+# 打包完整源代码工程 + 全量 git 历史，落到 <仓库上级>/_backup/（可用 JETFORGE_BACKUP_ROOT 改）
 set -euo pipefail
 
 STAMP=$(date +%Y%m%d_%H%M)
-ROOT="/d/KSP FEAT"
+ROOT="${JETFORGE_BACKUP_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
 REPO="$ROOT/JetForge"
 DEST="$ROOT/_backup"
 STAGE="$DEST/JetForge_src_$STAMP"

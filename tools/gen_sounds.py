@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """
 生成 JetForge 的喷气发动机音效素材。
 
@@ -17,9 +17,11 @@ import struct
 import wave
 
 import numpy as np
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-SRC = r"D:\KSP FEAT\Kerbal Space Program\GameData\RocketSoundEnhancementDefault\Sounds\JetsTurbines"
-DST = r"D:\KSP FEAT\JetForge\GameData\JetForge\Sounds"
+# RSE 的音源在游戏目录里，不进本仓库：用 JETFORGE_RSE_SOUNDS 指过去
+SRC = os.environ.get("JETFORGE_RSE_SOUNDS", "")
+DST = os.path.join(ROOT, "GameData/JetForge/Sounds")
 OUT_SR = 44100
 DUR = 4.0
 FADE = 0.25
