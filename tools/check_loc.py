@@ -40,6 +40,23 @@ def strip_comments(text):
     i, n = 0, len(text)
     while i < n:
         c = text[i]
+        if c == "'":
+            # 字符字面量：`'"'` 是一个含双引号的 char。不先吃掉它，下面那个 `"` 会被
+            # 当成长字符串的开头，于是一路吞到下一个引号——中文判断从此错位，
+            # 本该算的没算、不该算的算进来（§258 就是被 `c == '"'` 这一行坑的）。
+            out.append(c)
+            i += 1
+            while i < n:
+                out.append(text[i])
+                if text[i] == "\\" and i + 1 < n:
+                    out.append(text[i + 1])
+                    i += 2
+                    continue
+                if text[i] == "'":
+                    i += 1
+                    break
+                i += 1
+            continue
         if c == '"':
             out.append(c)
             i += 1

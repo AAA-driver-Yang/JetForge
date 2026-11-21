@@ -60,6 +60,9 @@ namespace JetForge.UI
         // 存成文件之后，换飞船、重开存档都还在。
         private List<UserDesignEntry> _userEntries;
         private string _userMessage = "";
+        // 改名是"就地改这一行"，不是弹窗：设计库就几个文件，弹一个窗再填一次名字太重。
+        private string _renamingPath;
+        private string _renameText = "";
         private string _status = "";
         private double _previewSeconds;
         private string _cappedNote = "";
@@ -533,10 +536,43 @@ namespace JetForge.UI
                         GUILayout.BeginHorizontal();
                     }
                     UserDesignEntry e = _userEntries[i];
+                    if (_renamingPath == e.Path)
+                    {
+                        _renameText = GUILayout.TextField(_renameText, GUILayout.Width(120f), GUILayout.Height(20f));
+                        if (GUILayout.Button(Loc.T("改", "OK"), GUILayout.Width(28f), GUILayout.Height(20f)))
+                        {
+                            string rerr;
+                            string np = UserLibrary.Rename(UserDesignDir, e.Path, _renameText, out rerr);
+                            _userMessage = np != null
+                                ? Loc.T("已改名为「", "Renamed to '") + System.IO.Path.GetFileNameWithoutExtension(np) + Loc.T("」", "'")
+                                : Loc.T("改不了名：", "Cannot rename: ") + (rerr ?? "");
+                            _renamingPath = null;
+                            RefreshUserList();
+                            break;
+                        }
+                        if (GUILayout.Button("×", GUILayout.Width(24f), GUILayout.Height(20f))) _renamingPath = null;
+                        continue;
+                    }
                     if (GUILayout.Button(e.Name, GUILayout.Height(20f))) LoadUserDesign(e);
+                    if (GUILayout.Button(Loc.T("改名", "Rename"), GUILayout.Width(46f), GUILayout.Height(20f)))
+                    {
+                        _renamingPath = e.Path;
+                        _renameText = e.Name;
+                    }
+                    if (GUILayout.Button(Loc.T("复制", "Copy"), GUILayout.Width(46f), GUILayout.Height(20f)))
+                    {
+                        string cerr;
+                        string np = UserLibrary.Copy(UserDesignDir, e.Path, UserLibrary.CopyName(UserDesignDir, e.Name), out cerr);
+                        _userMessage = np != null
+                            ? Loc.T("已复制为「", "Copied to '") + System.IO.Path.GetFileNameWithoutExtension(np) + Loc.T("」", "'")
+                            : Loc.T("复制不了：", "Cannot copy: ") + (cerr ?? "");
+                        RefreshUserList();
+                        break;
+                    }
                     if (GUILayout.Button("×", GUILayout.Width(24f), GUILayout.Height(20f)))
                     {
                         _userMessage = UserLibrary.Delete(e.Path) ? Loc.T("已删除「", "Deleted ") + e.Name + Loc.T("」", "]") : Loc.T("删不掉「", "Cannot delete ") + e.Name + Loc.T("」", "]");
+                        if (_renamingPath == e.Path) _renamingPath = null;
                         RefreshUserList();
                         break;
                     }

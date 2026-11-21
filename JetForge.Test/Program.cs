@@ -6944,11 +6944,43 @@ namespace JetForge.Test
             Expect("坏文件给出理由", !string.IsNullOrEmpty(brokenErr), true);
             Console.WriteLine("坏文件：" + (brokenErr ?? "（没给理由）"));
 
-            // 删除
-            Expect("删除成功", UserLibrary.Delete(p1), true);
-            // 目录里还留着「二号机」和那个故意写坏的 cfg——列表是按文件列的，
+            // 改名与复制（第 116 段）：两者都得按字节搬，不许经过重新序列化。
+            string rerr;
+            string renamed = UserLibrary.Rename(dir, p1, "改名后的", out rerr);
+            Expect("改名成功", renamed != null, true);
+            if (renamed != null)
+            {
+                ExpectEq("改名的文件在原目录", System.IO.Path.GetDirectoryName(renamed), dir);
+                ExpectEq("改名的文件名", System.IO.Path.GetFileNameWithoutExtension(renamed), "改名后的");
+                Expect("旧名字不在了", System.IO.File.Exists(p1), false);
+                Expect("设计还能读回来", UserLibrary.Load(renamed, out rerr) != null, true);
+            }
+            // 撞名不许覆盖：目录里已经有「二号机」
+            Expect("改名撞名被拒", UserLibrary.Rename(dir, renamed ?? p1, "二号机", out rerr) == null, true);
+            Expect("撞名给出理由", !string.IsNullOrEmpty(rerr), true);
+
+            string copyName = UserLibrary.CopyName(dir, "二号机");
+            ExpectEq("副本名追号", copyName, "二号机 副本");
+            string src2 = System.IO.Path.Combine(dir, "二号机" + UserLibrary.Extension);
+            string copied = UserLibrary.Copy(dir, src2, copyName, out rerr);
+            Expect("复制成功", copied != null, true);
+            if (copied != null)
+            {
+                byte[] a = System.IO.File.ReadAllBytes(src2);
+                byte[] b = System.IO.File.ReadAllBytes(copied);
+                bool same = a.Length == b.Length;
+                if (same) for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) { same = false; break; }
+                Expect("副本与原件逐字节一致", same, true);
+                Expect("副本也能读出设计", UserLibrary.Load(copied, out rerr) != null, true);
+                Expect("同名的副本被拒", UserLibrary.Copy(dir, src2, copyName, out rerr) == null, true);
+                Expect("副本不能和原件同名", UserLibrary.Copy(dir, src2, "二号机", out rerr) == null, true);
+            }
+
+            // 删除（删的是改名之后那个路径——p1 早就不存在了）
+            Expect("删除成功", UserLibrary.Delete(renamed ?? p1), true);
+            // 目录里还留着「二号机」「二号机 副本」和那个故意写坏的 cfg——列表是按文件列的，
             // 坏文件也会出现在列表里（玩家看得见、点了会得到一句"不是有效的 cfg"）。
-            ExpectEq("删完还剩两个文件", UserLibrary.List(dir).Count, 2);
+            ExpectEq("删完还剩三个文件", UserLibrary.List(dir).Count, 3);
             Expect("删不存在的文件返回 false", UserLibrary.Delete(p1), false);
 
             try { System.IO.Directory.Delete(dir, true); }

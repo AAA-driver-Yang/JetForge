@@ -29,7 +29,7 @@
   "KSP/Source/Core/StockBridge.cs": 1,
   "KSP/Source/Core/Surge.cs": 3,
   "KSP/Source/Core/ThrustVector.cs": 1,
-  "KSP/Source/Core/UserLibrary.cs": 3,
+  "KSP/Source/Core/UserLibrary.cs": 1,
   "KSP/Source/Core/VectorCommand.cs": 4,
   "KSP/Source/Core/Windmill.cs": 2,
   "KSP/Source/FX/JetForgeSound.cs": 56,
@@ -56,5 +56,5 @@
   "KSP/Source/UI/JetForgeDesignerWindow.cs": 4,
   "KSP/Source/UI/JetForgeHeatmapWindow.cs": 4
  },
- "total": 451
+ "total": 449
 }
