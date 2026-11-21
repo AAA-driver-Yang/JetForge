@@ -1,4 +1,4 @@
-"""发布前闸门：出包之前把"会让人装不进去 / 找不到贴图 / 开着调试开关"的事先拦下来。
+﻿"""发布前闸门：出包之前把"会让人装不进去 / 找不到贴图 / 开着调试开关"的事先拦下来。
 
 它检查的四类东西，都是**只有在别人机器上才会炸**的：
 
@@ -138,8 +138,16 @@ def check_netkan_meta():
         status = meta.get("release_status", "")
         if status not in ("development", "testing", "stable"):
             fail("%s 的 release_status 是 %r，只能是 development/testing/stable" % (n, status))
+        # 包挂在 GitHub Release 上时，版本/地址/大小/哈希都由 CKAN 的机器人从 Release 取
+        # （"$kref": "#/ckan/github/<owner>/<repo>"）。这种 netkan 里本来就没有 download 字段，
+        # 拿"download 是占位地址"去判它会误杀——所以要认这条来路。
+        kref = meta.get("$kref", "")
+        by_kref = isinstance(kref, str) and kref.startswith("#/ckan/github/") and len(kref.split("/")) >= 5
         download = meta.get("download", "")
         placeholder = ("example.invalid" in download) or ("localhost" in download) or not download.startswith("https://")
+        if by_kref:
+            note("%s 用 $kref 交给 CKAN 机器人取版本与地址（%s）" % (n, kref))
+            placeholder = False
         if status == "stable" and placeholder:
             fail("%s 标了 stable，但 download 还是占位地址 %s —— 玩家会装到一个 404" % (n, download))
         if status != "stable" and not placeholder:

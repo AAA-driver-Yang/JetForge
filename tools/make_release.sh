@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+﻿#!/usr/bin/env bash
 # 打发布包：_release/JetForge-<version>/GameData/JetForge  +  同名 zip
 #
 # 为什么要有这个脚本而不是手点：发布包最容易出三种错，
@@ -79,6 +79,10 @@ EOF
 "$PY" - "$ZIP" "$REPO/_release/JetForge-$VERSION.netkan" "$VERSION" <<'EOF'
 import hashlib, json, os, sys
 zip_path, out, ver = sys.argv[1], sys.argv[2], sys.argv[3]
+# JETFORGE_NETKAN_KREF="你的用户名/JetForge" 走 GitHub Release 路线（见文件末尾注释）
+kref = os.environ.get("JETFORGE_NETKAN_KREF", "").strip().strip("/")
+homepage = os.environ.get("JETFORGE_HOMEPAGE",
+                          ("https://github.com/" + kref) if kref else "https://github.com/JetForge/JetForge")
 h = hashlib.sha256()
 with open(zip_path, "rb") as f:
     for chunk in iter(lambda: f.read(1 << 20), b""):
@@ -97,8 +101,7 @@ meta = {
                     "bench, a cutaway view and a bilingual UI (English and Chinese)."),
     "author": "JetForge contributors",
     "license": "MIT",
-    "homepage": "https://github.com/JetForge/JetForge",
-    "version": ver,
+    "homepage": homepage,
     # 兼容区间只写真跑过的：本模组在 1.12.4 上每次发布都真机自检一遍，
     # 更早的版本（1.8~1.11）从没装过——写 1.8.0 等于许诺一个没人验过的区间，
     # 玩家装上会撞 MissingMethodException，然后来问"为什么 KCAN 装完是坏的"。
@@ -109,9 +112,6 @@ meta = {
     # 这种元数据如果标 stable，CKAN 会把它当真索引给玩家装，然后 404。
     # 所以缺省 development；等真的传到 SpaceDock 再把地址与状态一起改。
     "release_status": os.environ.get("JETFORGE_RELEASE_STATUS", "development"),
-    "download": os.environ.get("JETFORGE_DOWNLOAD", "https://example.invalid/JetForge-%s.zip" % ver),
-    "download_size": os.path.getsize(zip_path),
-    "download_hash": {"sha256": h.hexdigest()},
     # 依赖必须写在这里，不能只写在 README 里：CKAN 装的时候只读这份元数据，
     # 缺了它玩家会装到一个没有羽流、没有声音、cfg 补丁还没生效的 JetForge，
     # 然后在论坛上说"这 mod 的发动机是白板"。
@@ -123,6 +123,19 @@ meta = {
     ],
     "install": [{"find": "GameData/JetForge", "install_to": "GameData"}],
 }
+# 两种来路，选一种：
+#   ① 自己传包（SpaceDock / 直链）：要写 version + download + 大小 + 哈希，
+#      因为 CKAN 不会去猜你把文件放哪了；
+#   ② 包挂在 GitHub Release 上：写一行 "$kref"，版本号、地址、大小、哈希全由
+#      CKAN 的机器人从 Release 里取——手写的版本号迟早会和 Release 里的对不上，
+#      对不上的元数据比没有元数据更糟（它会去找一个不存在的包）。
+if kref:
+    meta["$kref"] = "#/ckan/github/" + kref
+else:
+    meta["version"] = ver
+    meta["download"] = os.environ.get("JETFORGE_DOWNLOAD", "https://example.invalid/JetForge-%s.zip" % ver)
+    meta["download_size"] = os.path.getsize(zip_path)
+    meta["download_hash"] = {"sha256": h.hexdigest()}
 with open(out, "w", encoding="utf-8") as f:
     json.dump(meta, f, ensure_ascii=False, indent=2)
 print("netkan ok:", out)

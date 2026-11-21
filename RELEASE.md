@@ -1,4 +1,4 @@
-# 发布清单（Release checklist）
+﻿# 发布清单（Release checklist）
 
 这份文件回答一个问题：**这个包现在能不能交给玩家。**
 
@@ -33,9 +33,19 @@ bash tools/run_tests.sh                    # 六步流水线（含 A 段）
 - [ ] **截图**：VAB 里的设计器、飞行中的发动机与尾焰、剖视页各一张。
       SpaceDock 页面上没有截图，玩家不会点下载。仓里没有 `screenshots/` 目录，
       `--public` 会报这一条。
-- [ ] **真实下载地址**：把 zip 传上去，用
-      `JETFORGE_RELEASE_STATUS=stable JETFORGE_DOWNLOAD=https://… bash tools/make_release.sh`
-      重新出包（状态与地址一起改，避免"地址改了状态忘了"）。
+- [ ] **真实下载地址**：两种来路挑一种，都能让 `release_status` 变成 stable，但只挑一种：
+      - **包挂在 GitHub Release 上（推荐）**：写一行 `$kref`，版本号/地址/大小/哈希全由 CKAN 的
+        机器人从 Release 里取，手写的版本号就不会和 Release 里的对不上：
+        ```
+        JETFORGE_NETKAN_KREF="你的用户名/JetForge" JETFORGE_RELEASE_STATUS=stable bash tools/make_release.sh
+        ```
+        这条路要求 `.version` 里的 URL 与仓库地址一致（`check_release` 会拦），
+        Release 的 tag 建议就用 `v<版本号>`。
+      - **自己传包（SpaceDock / 直链）**：
+        ```
+        JETFORGE_RELEASE_STATUS=stable JETFORGE_DOWNLOAD=https://… bash tools/make_release.sh
+        ```
+      状态与地址一起改，避免"地址改了状态忘了"；`JETFORGE_HOMEPAGE` 可单独覆盖主页。
 - [ ] **英文审校**：`INSTALL.en.md` / `CHANGELOG.en.md` 与英文界面都是我照着中文写的，
       没有人以英语为母语读过一遍。闸门只能保证结构一致（键齐、条目齐、占位符齐），
       保证不了读起来像人话。
