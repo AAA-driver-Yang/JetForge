@@ -19,6 +19,16 @@ JetForge 反过来：它问你级数、叶尖直径、轴的布置、进气道�
 所以「把风扇加大一点会怎样」「涵道比提到 8 会牺牲多少耗油」「涡轮前温顶到 1700 K 还能转吗」
 这三个问题，在这里是同一个问题：改了参数，发动机性能怎么变化。
 
+## 界面
+
+![发动机设计器：左边逐项填，右边 34 条读数实时算](https://raw.githubusercontent.com/AAA-driver-Yang/JetForge/main/screenshots/designer.png)
+
+![进气道型线编辑器：这一段截面是斜的（F-15 那种斜切进气口）](https://raw.githubusercontent.com/AAA-driver-Yang/JetForge/main/screenshots/intake-tilt.png)
+
+![推力随高度与马赫怎么变：同一个设计，整张地图一起算](https://raw.githubusercontent.com/AAA-driver-Yang/JetForge/main/screenshots/thrust-heatmap.png)
+
+![设计向导：给用途、马赫、推力，它给一台初稿，参数来源一条条写清楚](https://raw.githubusercontent.com/AAA-driver-Yang/JetForge/main/screenshots/wizard.png)
+
 ## 你会得到什么
 
 **发动机设计器**
