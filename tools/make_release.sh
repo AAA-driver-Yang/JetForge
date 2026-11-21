@@ -140,6 +140,24 @@ with open(out, "w", encoding="utf-8") as f:
     json.dump(meta, f, ensure_ascii=False, indent=2)
 print("netkan ok:", out)
 EOF
+# 发布说明里那个 sha256 是**手抄**的，每重出一版包就旧一次，而它旧了不会让任何东西变红，
+# 只有玩家照着校验时发现对不上、然后开始怀疑包被动过手脚。这里先把它改成这一版的。
+# md 不存在就不动（不是每个版本都写发布说明）；`check_release.py` 会比对这两处。
+"$PY" - "$ZIP" "$REPO/_release/GITHUB_RELEASE-$VERSION.md" <<'EOF'
+import hashlib, io, os, re, sys
+zip_path, md = sys.argv[1], sys.argv[2]
+if os.path.exists(md):
+    h = hashlib.sha256()
+    with open(zip_path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    t = io.open(md, encoding="utf-8-sig", newline="").read()
+    pat = r"(?m)^(sha256\s+)[0-9a-fA-F]{64}\s*$"
+    new, n = re.subn(pat, lambda m: m.group(1) + h.hexdigest(), t)
+    if n:
+        io.open(md, "w", encoding="utf-8-sig", newline="").write(new)
+        print("release-note sha256 synced:", os.path.basename(md))
+EOF
 printf "\n== 完成\n   目录 %s（%s）\n   包   %s（%s）\n   元数据 %s\n   文件数 %s\n" \
   "$OUT" "$(du -sh "$OUT" | cut -f1)" "$ZIP" "$(du -h "$ZIP" | cut -f1)" \
   "$REPO/_release/JetForge-$VERSION.netkan" "$(find "$OUT" -type f | wc -l)"

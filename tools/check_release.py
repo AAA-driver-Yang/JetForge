@@ -1,4 +1,4 @@
-﻿"""发布前闸门：出包之前把"会让人装不进去 / 找不到贴图 / 开着调试开关"的事先拦下来。
+"""发布前闸门：出包之前把"会让人装不进去 / 找不到贴图 / 开着调试开关"的事先拦下来。
 
 它检查的四类东西，都是**只有在别人机器上才会炸**的：
 
@@ -14,6 +14,7 @@
       python tools/check_release.py --zip   # 连 _release 里最新的 zip 一起查
 """
 
+import hashlib
 import io
 import json
 import os
@@ -488,6 +489,34 @@ def check_zip():
         fail("%s 里贴图只有 %d 张（七套各带 _N 至少 14 张）" % (zips[-1], len(pngs)))
     note("%s：%d 个文件（盘上应有 %d 个），%d 张图"
          % (zips[-1], len(names), len(want), len(pngs)))
+    check_note_sha(latest)
+
+
+def check_note_sha(zip_path):
+    """发布说明里抄的那个 sha256 必须等于这一版 zip 的真哈希。
+
+    为什么单列一条：那个哈希是**手抄**进 `_release/GITHUB_RELEASE-<ver>.md` 的，
+    每重出一版包就旧一次，而没有任何东西会因此变红——玩家照着说明校验会得到"不匹配"，
+    于是怀疑包被动过手脚。写时准确、之后每轮都在变旧，这种文档只能靠闸门管。
+    md 不存在就不查（不是每个人都写发布说明）。
+    """
+    ver = os.path.basename(zip_path)[len("JetForge-"):-len(".zip")]
+    md = os.path.join(RELEASE, "GITHUB_RELEASE-%s.md" % ver)
+    if not os.path.exists(md):
+        return
+    with open(md, "r", encoding="utf-8-sig", errors="replace") as f:
+        text = f.read()
+    m = re.search(r"(?m)^sha256\s+([0-9a-fA-F]{64})\s*$", text)
+    if not m:
+        fail("发布说明里没有 sha256 那一行（%s）" % os.path.basename(md))
+        return
+    h = hashlib.sha256()
+    with open(zip_path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    if m.group(1).lower() != h.hexdigest():
+        fail("发布说明里的 sha256 不是这一版的（说明里 %s…，包里 %s…）——重出包之后说明要跟着更新"
+             % (m.group(1)[:12], h.hexdigest()[:12]))
 
 
 def main():
