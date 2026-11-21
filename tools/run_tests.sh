@@ -85,6 +85,15 @@ else
   echo "$KEY_OUT" | head -10
   bad "有 #autoLOC 键在两份词条里对不上"
 fi
+# 反方向：两份词条里写下的键，得有人在源码或随包 cfg 里引用。没人引用的词条
+# 不会上屏、改它不会有任何反馈，于是只会越来越旧，最后变成一份假图纸
+UNUSED_OUT=$(python tools/check_loc_unused.py 2>&1)
+if [ $? -eq 0 ]; then
+  ok "$(echo "$UNUSED_OUT" | head -1 | sed 's/^OK   //')"
+else
+  echo "$UNUSED_OUT" | head -10
+  bad "有本地化词条写了没人用（接上、删掉，或写进 tools/loc_unused_allow.txt）"
+fi
 # 占位符对账：成对字面量两边的 {n} 必须一致。少了 → 玩家看到半句话；
 # 多了 → string.Format 抛 FormatException，被 catch 吞掉就是一行空白（§203）
 FMT_OUT=$(python tools/check_loc_fmt.py 2>&1)
