@@ -3443,6 +3443,59 @@ namespace JetForge.Test
             EngineStations st = EngineGeometry.Of(jf);
             Console.WriteLine("  JF-1 长径比 {0:F2}（真机涡扇 3~7；我们外形直径取等效捕获面积，偏胖属已知口径）",
                 st.L / (2.0 * st.MaxRadius));
+
+            RunNacelleCases();
+        }
+
+        /// <summary>
+        /// 站表这一段追加的一组：短舱直径 / 大涵道比机匣 / 尾部直径（§275）。
+        ///
+        /// 这三条都是"填了数看不见反应"的毛病，能钉的只有站位表上的数：
+        /// · 短舱直径 = 外壳最粗处的外径，填多少量出来多少（以前它被拿去抬进气口半径，
+        ///   外皮是那个半径的 1.03 倍，填 2.15 量出来 2.21；填小了还被 Math.Max 吃掉）
+        /// · 大涵道比的外涵喷口半径不许被核心机口径反过来压瘪
+        /// · 机匣尾端半径必须比喷管喉道粗——不然喷管是从喉道"扩"出去的
+        /// </summary>
+        private static void RunNacelleCases()
+        {
+            EngineDesignData gtf = Presets.Build("GTF1100");
+            EngineStations sPlain = EngineGeometry.Of(gtf);
+
+            // ① 不填：外壳按风扇给，且进气口半径不被短舱这栏撑大
+            gtf.NacelleDiameter = 0.0;
+            EngineStations sNone = EngineGeometry.Of(gtf);
+            Check("不填短舱直径时外皮半径＝风扇罩", sNone.RNac, sNone.RFan * 1.045, 1e-6, "m");
+
+            // ② 填一个比风扇还大的数：外壳最粗处就是它的一半，一分不差
+            gtf.NacelleDiameter = 2.40;
+            EngineStations sWide = EngineGeometry.Of(gtf);
+            Console.WriteLine("  短舱直径填 2.40 m：外皮 R{0:F3}（外径 {1:F2}）｜进气口 R{2:F3}（不填时 {3:F3}）",
+                sWide.RNac, sWide.RNac * 2.0, sWide.RIn, sNone.RIn);
+            Check("短舱直径 2.40 时外皮半径", sWide.RNac, 1.20, 1e-9, "m");
+            Check("短舱直径不动进气口半径", sWide.RIn, sNone.RIn, 1e-9, "m");
+
+            // ③ 填小了：被风扇罩顶住，不许细到夹住叶尖（这是老 Math.Max 唯一做对的事）
+            gtf.NacelleDiameter = 1.00;
+            EngineStations sNarrow = EngineGeometry.Of(gtf);
+            Console.WriteLine("  短舱直径填 1.00 m（比风扇细）：外皮还是 R{0:F3}", sNarrow.RNac);
+            Expect("短舱填小了不低于风扇罩", sNarrow.RNac >= sNarrow.RFan * 1.0449, true);
+            Expect("短舱填小了仍然包住唇口外缘", sNarrow.RNac >= sNarrow.RIn * 1.02, true);
+
+            // ④ 大涵道比：外涵喷口半径不许被 RCore 反过来压到 RFan 的一半以下
+            Console.WriteLine("  GTF1100 风扇 R{0:F3}｜核心 R{1:F3}｜外涵喷口 R{2:F3}（{3:P0} 风扇）",
+                sPlain.RFan, sPlain.RCore, sPlain.RBypass, sPlain.RBypass / sPlain.RFan);
+            Expect("大涵道比外涵喷口不小于 0.86 风扇", sPlain.RBypass >= sPlain.RFan * 0.86 - 1e-9, true);
+            Expect("外涵喷口至少包住核心机", sPlain.RBypass >= sPlain.RCore * 1.06 - 1e-9, true);
+
+            // ⑤ 尾部：机匣尾端比喷管喉道粗，且不比核心机匣还粗（喷管得是收的）
+            EngineStations sAb = EngineGeometry.Of(Presets.Build("J79"));
+            foreach (EngineStations sx in new[] { sPlain, sNone, sAb })
+            {
+                Expect("机匣尾端比喷管喉道粗", sx.RTail >= sx.RNoz * 0.94 - 1e-9, true);
+                Expect("机匣尾端不超过核心机匣 1.10 倍", sx.RTail <= sx.RCore * 1.10 + 1e-9, true);
+            }
+            Console.WriteLine("  GTF1100 尾端 R{0:F3}（喉道 R{1:F3}）｜J79 尾端 R{2:F3}（喉道 R{3:F3}）",
+                sPlain.RTail, sPlain.RNoz * 0.94, sAb.RTail, sAb.RNoz * 0.94);
         }
 
         /// <summary>

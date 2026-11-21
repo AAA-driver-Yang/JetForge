@@ -96,7 +96,7 @@ namespace JetForge.Core
             o.Add(N("InletDiameter", Loc.T("外形", "External"), Loc.T("进气口径", "Inlet diameter"), 0.2, 2.5, 0.01, "m", Loc.T("没有风扇时用它算喉道面积", "Used for throat area when there is no fan.")));
             o.Add(N("CoreInletDiameter", Loc.T("外形", "External"), Loc.T("核心机进气口径", "Core inlet diameter"), 0.0, 1.5, 0.01, "m", Loc.T("0 = 按核心机直径推。它只影响外形，不碰性能", "0 = derived from the core diameter. Affects shape only, not performance.")));
             o.Add(N("NacelleDiameter", Loc.T("外形", "External"), Loc.T("短舱直径", "Nacelle diameter"), 0.0, 4.0, 0.01, "m",
-                Loc.T("0 = 按风扇直径。改成真机图纸的数值能让长径比对得上（JF-1 曾经 6.84 vs 真机 5.35）", "0 = fan diameter. Matching a real drawing gets the length-to-diameter ratio right (JF-1 was 6.84 against a real 5.35).")));
+                Loc.T("外壳最粗处的外径；0 = 按风扇罩再留一圈蒙皮。只改外形，不碰性能", "Widest point of the outer skin; 0 = the fan cowl plus skin. Shape only, never performance.")));
             // 整机长度**不是一个可设的项**：它由风扇/压气机级数、涡轮级数、燃烧室长度、
             // 加力段一起算出来（Core/Arch/EngineLength.cs）。这里只留一个逃生开关，不摆滑杆——
             // 摆出来就会有人去拧它，然后疑惑"为什么把级数改了推力没变"。

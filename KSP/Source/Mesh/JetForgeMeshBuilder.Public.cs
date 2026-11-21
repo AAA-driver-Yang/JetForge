@@ -177,7 +177,7 @@ namespace JetForge
             Dims m = Measure(d);
             // 参考口径取"拿尺子能量到的最大外径"，不是风扇直径——涡喷根本没风扇，
             // 拿核心机当参考会把 L/D 算出 6.8 这种数字，只不过是把"细"换了个说法。
-            float dia = 2f * Mathf.Max(m.RIn, Mathf.Max(m.RFan, m.RCore));
+            float dia = 2f * Mathf.Max(m.RNac, Mathf.Max(m.RFan, m.RCore));
             float ld = m.L / Mathf.Max(dia, 0.01f);
             float coreRatio = m.RCore / Mathf.Max(dia * 0.5f, 0.01f);
             float abFrac = m.L > 0f ? m.AbLen / m.L : 0f;

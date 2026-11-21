@@ -76,7 +76,10 @@ namespace JetForge
         {
             Profile p = new Profile();
             float y = Mathf.Lerp(m.YIn, m.HasFan ? m.YFan : m.YOut, 0.62f);
-            float r = m.HighBypass ? m.RBypass * 1.02f : (m.HasFan ? m.RFan * 1.03f : m.RCore * 1.08f);
+            // 箍压在短舱外皮上，半径得跟着外壳走。以前高涵道拿外涵喷口半径当箍半径，
+            // 而箍画在风扇前头那段——那个半径比这段外壳小一截，箍整圈埋在蒙皮里看不见（§275）。
+            float rSkin = Mathf.Lerp(m.RNac, m.HasFan ? m.RFan * 1.045f : m.RCore * 1.10f, 0.62f);
+            float r = rSkin;
             float h = m.L * 0.010f;
             // 卡箍带宽 + 中间一道凸筋：以前是个光滑鼓包，跟短舱的弧度连在一起看不出来是箍。
             // 现在有 0.016R 的台阶落差，掠射角下能看见一条硬边，材质又和蒙皮不同，就分得开了。
@@ -145,6 +148,20 @@ namespace JetForge
             rear.CapEnd = src.CapEnd;
         }
 
+        /// <summary>
+        /// 核心机匣收到尾端（喷管起点）时的半径。**喷管根部必须从这个数接着长**。
+        ///
+        /// 以前没有这个函数：机匣末点是 RCore×0.99，而喷管根部写死 RCore×1.00，
+        /// 无加力时 CoreProfile 还会再往后再画一段到 YOut+0.06L、半径 RNoz——
+        /// 那一段正好落在喷管收敛锥里头（GTF 那里机匣 0.307、喷管 0.305），
+        /// 两个壳套在一起、机匣从喷管面戳出来，尾部怎么看都不对（§275）。
+        /// </summary>
+        private static float CoreTailR(Dims m)
+        {
+            // 数在 Core.EngineGeometry（站位表）里算，网格只搬——剖视图与网格必须是同一个数。
+            return m.RTail;
+        }
+
         private static Profile CoreProfile(Dims m, EngineDesignData d)
         {
             Profile p = new Profile();
@@ -159,9 +176,9 @@ namespace JetForge
             p.Add(yBurn, m.RCore * BurnerShellFactor(d));
             float yTurb = Mathf.Lerp(m.YCoreStart, m.YAb, 0.80f);
             p.Add(yTurb, m.RCore * 1.01f);
-            p.Add(m.YAb, m.RCore * (m.HasAb ? 1.06f : 0.99f));
-            // 没有加力段时，机匣自己一路收到喷管；有加力时交给 AbDuctProfile 接下去
-            if (!m.HasAb) p.Add(m.YOut + m.L * 0.06f, m.RNoz);
+            // 末点收在喷管起点上。以前这里之后还有一段"机匣一路收到喷管"，
+            // 那段越过了喷管起点、半径还比喷管大，两个壳互相穿（见 CoreTailR）。
+            p.Add(m.YAb, CoreTailR(m));
             return p;
         }
 
@@ -243,7 +260,7 @@ namespace JetForge
         private static Profile NozzleShroudProfile(Dims m, EngineDesignData d)
         {
             Profile p = new Profile();
-            float rRoot = m.HasAb ? m.RNoz * 1.05f : m.RCore * 1.00f;
+            float rRoot = m.HasAb ? m.RNoz * 1.05f : CoreTailR(m);
             float yStart = m.YNoz;
             p.Add(yStart + m.L * 0.030f, rRoot * 1.005f);
             p.Add(yStart + m.L * 0.012f, rRoot * 1.055f);
@@ -259,7 +276,7 @@ namespace JetForge
             Profile p = new Profile();
             float yStart = m.YNoz;
             float rThroat = m.RNoz * 0.94f;
-            float rRoot = m.HasAb ? m.RNoz * 1.05f : m.RCore * 1.00f;
+            float rRoot = m.HasAb ? m.RNoz * 1.05f : CoreTailR(m);
             p.Add(yStart, rRoot);
             p.Add(yStart - m.L * 0.001f, rRoot * 0.995f);
 

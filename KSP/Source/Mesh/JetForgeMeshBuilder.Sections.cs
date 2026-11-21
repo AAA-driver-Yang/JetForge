@@ -30,11 +30,19 @@ namespace JetForge
         private static Profile NacelleProfile(Dims m)
         {
             Profile p = new Profile();
-            float rOut = m.RIn * 1.03f;
-            p.Add(m.YIn, m.RIn);
-            p.Add(m.YIn - m.L * 0.015f, rOut);
-            p.Add(m.YIn - m.L * 0.06f, rOut * 0.995f);
-            p.Add(m.YFan, m.RFan * 1.045f);
+            // 唇口外缘那一点（IntakeLipProfile 的末点）——外壳从这儿接上，高光才是连续的。
+            float rLip = Mathf.Max(m.RIn * 1.02f, 0.02f);
+            // 最粗处：玩家填的「短舱直径」就在这一处生效（§275）。以前这个数被拿去抬进气口半径，
+            // 外皮又是那个半径的 1.03 倍，填 2.15 量出来 2.21，填小了还被 Math.Max 吃掉。
+            float rOut = Mathf.Max(m.RNac, rLip);
+            p.Add(m.YIn - m.L * 0.028f, rLip);
+            p.Add(m.YIn - m.L * 0.055f, rOut);
+            p.Add(m.YIn - m.L * 0.062f, rOut * 0.995f);
+            // 风扇那一站：短舱不服（玩家把短舱填得比风扇罩粗很多）就别在这儿硬掐回风扇罩，
+            // 否则进气口后面会有一段陡收缩，看着像被捏了一下（§275）。
+            p.Add(m.YFan, m.HasFan
+                ? Mathf.Max(m.RFan * 1.045f, rOut * 0.98f)
+                : Mathf.Max(m.RCore * 1.10f, rOut * 0.98f));
 
             if (m.HighBypass)
             {

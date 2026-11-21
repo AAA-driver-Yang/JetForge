@@ -106,7 +106,7 @@ namespace JetForge
 
             // ① 外壳：涡扇是短舱，涡喷是一根筒子
             list.Add(Shape(Loc.T("机匣外壳", "Nacelle shell"), DesignTabs.General, new Color32(158, 161, 166, 255),
-                string.Format(Loc.T("长 {0:F2} m｜外径 {1:F2} m", "length {0:F2} m | OD {1:F2} m"), m.L, m.RIn * 2f * 1.03f),
+                string.Format(Loc.T("长 {0:F2} m｜外径 {1:F2} m", "length {0:F2} m | OD {1:F2} m"), m.L, m.RNac * 2f),
                 Band(NacelleProfile(m), t)));
 
             // ② 进气道：唇口 → 喉道 → 发动机面，型线从 IntakeGeometry 来（和网格同一份）

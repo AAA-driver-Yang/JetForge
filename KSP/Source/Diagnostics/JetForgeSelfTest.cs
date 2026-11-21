@@ -300,7 +300,7 @@ namespace JetForge.Diagnostics
                     var shapes = JetForgeMeshBuilder.Cutaway(design);
                     float bl = merged != null ? merged.bounds.size.y : 0f;
                     float br = merged != null ? Mathf.Max(merged.bounds.size.x, merged.bounds.size.z) * 0.5f : 0f;
-                    float rShell = (float)(st.RIn * 1.03);
+                    float rShell = (float)st.RNac;   // 外壳最粗处（以前是 RIn×1.03，短舱直径一改就量不准）
                     bool lenOk = Mathf.Abs(bl - (float)st.L) < 0.15f;
                     bool radOk = Mathf.Abs(br - rShell) <= rShell * 0.08f;
                     int badTab = 0, degenerate = 0, clickable = 0;

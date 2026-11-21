@@ -85,6 +85,19 @@ This file records only what a player can notice. Item-by-item technical detail l
 - **Design library in the designer's General tab is one engine per row**: it used to pack three per row,
   squeezing each name to the point of being unreadable; messages now sit on their own line too.
 
+- **The "nacelle diameter" field did almost nothing**: it was used to widen the intake mouth while the skin
+  was drawn at 1.03 times that radius — type 2.15 and you measured 2.21, type anything smaller than the mouth
+  and it was ignored outright. It now sets the widest point of the skin, exactly.
+- **The fan cowl of a high-bypass engine is no longer pinched**: the bypass exit radius used to be the smaller
+  of "86% of the fan" and "1.72x the core"; on a high-bypass engine the second is far smaller, so the cowl
+  collapsed from 1.08 to 0.57 within a quarter of the body. Only the "must at least clear the core" floor is
+  kept now.
+- **The core casing no longer pokes out through the nozzle**: without an afterburner it ran past the nozzle
+  start with a radius larger than the nozzle wall, so the two shells intersected. The casing now ends exactly
+  where the nozzle begins and the nozzle root grows from that same radius. Turbojets no longer rely on the
+  nacelle field to keep their mouth clear of the compressor face, and the casing band is visible outside the
+  skin again.
+
 - **Parts turned transparent after ALT-copy or symmetry**: the clone shared one mesh instance with the
   original, and a rebuild destroyed the other part's mesh. Meshes now retire late and only when nothing
   references them, and the stock model is hidden only after our own shape is confirmed present.

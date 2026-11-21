@@ -90,10 +90,14 @@ namespace JetForge
         {
             public float L, YIn, YOut;      // 长度与两端
             public float RFan, RCore, RIn;  // 风扇半径、核心机半径、进气口半径
+            /// <summary>短舱外皮最粗处半径（玩家填的「短舱直径」的一半，带下限）。</summary>
+            public float RNac;
             public float YFan;              // 风扇所在轴向位置
             public float YCoreStart;        // 核心机开始位置
             public bool HasFan, HasAb, HasIpt;
             public float RNoz;
+            /// <summary>核心机匣尾端（喷管根部）半径。</summary>
+            public float RTail;
             /// <summary>高涵道（BPR &gt; 2.5）：短而粗的风扇舱 + 露在外面的细核心机，跟军机那种"一根筒子"是两回事。</summary>
             public bool HighBypass;
             public float YBypass;           // 外涵喷口（风扇舱后缘）位置
@@ -121,7 +125,9 @@ namespace JetForge
             m.RFan = (float)s.RFan;
             m.RCore = (float)s.RCore;
             m.RIn = (float)s.RIn;
+            m.RNac = (float)s.RNac;
             m.RNoz = (float)s.RNoz;
+            m.RTail = (float)s.RTail;
             m.YFan = (float)s.YFan;
             m.YCoreStart = (float)s.YCoreStart;
             m.YBypass = (float)s.YBypass;
