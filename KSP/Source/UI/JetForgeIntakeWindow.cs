@@ -206,6 +206,9 @@ namespace JetForge.UI
                 Slider(Loc.T("中心体长度 m", "Cone length m"), 0.0, 3.0, ref prof.SpinnerLength, "F2", Loc.T("（0 = 没有中心体）", "(0 = no centre body)"));
                 Slider(Loc.T("中心体半锥 °", "Cone angle °"), 2.0, 30.0, ref prof.SpinnerHalfAngleDeg, "F1", Loc.T("（锥面压缩角，进激波模型）", "(the cone ramp angle the shock model uses)"));
                 GUILayout.EndHorizontal();
+                // 锥尖位置单独一行：中心体那一行已经两根滑杆，再塞第三根就挤成一条缝了。
+                // 这一项**只改外形**——压缩角由型线的喉道段定，锥尖挪位置不改激波也不改面积。
+                Slider(Loc.T("锥尖前伸 m", "Tip offset m"), -0.5, 0.5, ref prof.SpinnerTipX, "F2", Loc.T("（相对第一个截面，正=往前伸；只改外形）", "(from the first section, positive = forward; outline only)"));
                 SyncProfile(prof);
             }
 
@@ -213,6 +216,13 @@ namespace JetForge.UI
             GUILayout.Space(6f);
             Slider(Loc.T("抽气比例", "Bleed fraction"), 0.0, 0.15, ref sp.BleedFrac, "F3", Loc.T("（送给座舱/冷却，直接少这些流量）", "(bled to cabin or cooling — that much less air through the engine)"));
             Slider(Loc.T("唇口半径 m", "Lip radius m"), 0.0, 0.20, ref sp.LipRadius, "F3", Loc.T("（0 = 按捕获口径自动；只影响外形与超声速钝唇）", "(0 = automatic from the capture diameter; changes the outline and the blunt supersonic lip only)"));
+            // 锥尖位置：模板外形（锥体/斜板）才有中心体，别的型式这根滑杆没有意义。
+            if (sp.Kind == IntakeKind.Cone || sp.Kind == IntakeKind.Ramp)
+            {
+                double shift = sp.ConeTipShift;
+                Slider(Loc.T("锥尖位置", "Cone tip"), IntakeGeometry.ConeTipShiftMin, IntakeGeometry.ConeTipShiftMax, ref shift, "P0", Loc.T("（占长度，正 = 伸出唇口；只改外形，不改流量）", "(of length, positive = ahead of the lip; outline only, no flow change)"));
+                sp.ConeTipShift = shift;
+            }
             // 迎面马赫、迎角、侧滑角不在这里设：
             //  迎面马赫由**喉道/发动机面的面积比**反解（扩压器关系），是几何与求解器的结果；
             //  迎角侧滑由**飞行状态**给出（零件按自己轴线与来流的夹角算），地面上就是 0。

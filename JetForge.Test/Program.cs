@@ -9034,6 +9034,58 @@ namespace JetForge.Test
             Check("型线插值在发动机面收敛到 RFace",
                 IntakeGeometry.RadiusAt(g.Duct, g.YFace), g.RFace, 0.5);
 
+            // ⑤ 锥尖位置可调（外形口径）
+            // 以前锥尖钉死在"唇口往后 2% 长度"，玩家没法让锥体伸出唇口——可调中心锥的行程
+            // 本身就是"锥尖在动"，钉死等于这根轴不可设计。缺省必须还是老外形，所以 0 的那条先钉住。
+            EngineDesignData cone0 = d.Clone();
+            cone0.Intake.Kind = IntakeKind.Cone;
+            cone0.Intake.ConeTipShift = 0.0;
+            IntakeShape sh0 = IntakeGeometry.Of(cone0);
+            double tip0 = sh0.CenterBody[0].Y;
+            Check("缺省锥尖仍在唇口后 2% 长度", sh0.YFront - tip0, sh0.Length * 0.02, 1e-6, "m");
+
+            EngineDesignData coneFwd = d.Clone();
+            coneFwd.Intake.Kind = IntakeKind.Cone;
+            coneFwd.Intake.ConeTipShift = 0.10;
+            IntakeShape shFwd = IntakeGeometry.Of(coneFwd);
+            Check("锥尖前伸 10% 长度后位置前移", shFwd.CenterBody[0].Y - tip0, sh0.Length * 0.10, 1e-6, "m");
+            Expect("前伸到 10% 后锥尖已在唇口前", shFwd.CenterBody[0].Y > shFwd.YFront, true);
+
+            EngineDesignData coneAft = d.Clone();
+            coneAft.Intake.Kind = IntakeKind.Cone;
+            coneAft.Intake.ConeTipShift = -0.20;
+            IntakeShape shAft = IntakeGeometry.Of(coneAft);
+            Check("锥尖缩进 20% 长度后位置后移", tip0 - shAft.CenterBody[0].Y, sh0.Length * 0.20, 1e-6, "m");
+
+            Expect("位置只改外形：喉道面积一分不动",
+                Math.Abs(shFwd.ThroatArea - sh0.ThroatArea) < 1e-9, true);
+            Expect("位置只改外形：压缩角一分不动",
+                Math.Abs(shFwd.RampAngleDeg - sh0.RampAngleDeg) < 1e-9, true);
+
+            EngineDesignData coneOver = d.Clone();
+            coneOver.Intake.Kind = IntakeKind.Cone;
+            coneOver.Intake.ConeTipShift = 0.9;
+            EngineDesignData coneUnder = d.Clone();
+            coneUnder.Intake.Kind = IntakeKind.Cone;
+            coneUnder.Intake.ConeTipShift = -0.9;
+            Check("超出量程的往前填会被夹住", IntakeGeometry.Of(coneOver).ConeTipShift,
+                IntakeGeometry.ConeTipShiftMax, 1e-9, "");
+            Check("超出量程的往后填会被夹住", IntakeGeometry.Of(coneUnder).ConeTipShift,
+                IntakeGeometry.ConeTipShiftMin, 1e-9, "");
+            IntakeSpec nanSpec = new IntakeSpec { Kind = IntakeKind.Cone, ConeTipShift = double.NaN };
+            Expect("NaN 当 0（老外形），不是让整条型线变成 NaN",
+                Math.Abs(IntakeGeometry.ClampConeTipShift(double.NaN)) < 1e-12, true);
+
+            IntakeSpec axSpec = new IntakeSpec { Kind = IntakeKind.Axial, ConeTipShift = 0.2 };
+            EngineDesignData axD = d.Clone();
+            axD.Intake = axSpec;
+            Expect("轴对称填了锥尖位置也没有中心体", IntakeGeometry.Of(axD).HasCenterBody, false);
+
+            ConfigNode coneNode = new ConfigNode(IntakeSpecCodec.NodeName);
+            IntakeSpecCodec.Save(coneNode, new IntakeSpec { Kind = IntakeKind.Cone, ConeTipShift = 0.12 });
+            IntakeSpec coneBack = IntakeSpecCodec.Load(coneNode, new IntakeSpec());
+            Check("锥尖位置存得回来", coneBack.ConeTipShift, 0.12, 1e-9, "");
+
         }
 
         private static EngineDesignData WithKind(EngineDesignData d, IntakeKind k)
@@ -9602,6 +9654,12 @@ namespace JetForge.Test
             Expect("锥顶往前没东西", cone.SpinnerRadiusAt(-0.01) <= 0.0, true);
             Expect("锥尾以半径封口", Math.Abs(cone.SpinnerRadiusAt(0.35) - cone.SpinnerRadius) < 1e-9
                                      || cone.SpinnerRadiusAt(0.35) == 0.0, true);
+            // ⑤b 锥尖可调位置：整条锥跟着挪，不是只把尖端画在第一个截面上
+            IntakeProfile coneFwd = cone.Clone();
+            coneFwd.SpinnerTipX = 0.15;
+            Check("锥尖前伸 0.15 m 后锥面整体前移 m", coneFwd.SpinnerRadiusAt(0.25),
+                Math.Tan(10.0 * Math.PI / 180.0) * 0.10, 1.0);
+            Expect("前伸以后第一个截面那一带没东西了", coneFwd.SpinnerRadiusAt(0.05) <= 0.0, true);
 
             // ⑥ 合法性：截面必须按轴向排、尺寸必须为正
             string why;

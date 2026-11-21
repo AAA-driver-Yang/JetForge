@@ -29,6 +29,8 @@ namespace JetForge.Core
             node.SetValue("faceMach", F(sp.FaceMachDesign), true);
             node.SetValue("bleed", F(sp.BleedFrac), true);
             node.SetValue("lipRadius", F(sp.LipRadius), true);
+            // 锥尖位置：缺省 0 = 老外形（锥尖离唇口 2% 长度），老存档读回来一个顶点都不动
+            node.SetValue("coneTipShift", F(sp.ConeTipShift), true);
             node.SetValue("ductBend", F(sp.DuctBendDeg), true);
             node.SetValue("alpha", F(sp.AlphaDeg), true);
             node.SetValue("beta", F(sp.BetaDeg), true);
@@ -58,6 +60,7 @@ namespace JetForge.Core
             sp.FaceMachDesign = D(node, "faceMach", sp.FaceMachDesign);
             sp.BleedFrac = D(node, "bleed", sp.BleedFrac);
             sp.LipRadius = D(node, "lipRadius", sp.LipRadius);
+            sp.ConeTipShift = D(node, "coneTipShift", sp.ConeTipShift);
             sp.DuctBendDeg = D(node, "ductBend", sp.DuctBendDeg);
             sp.AlphaDeg = D(node, "alpha", sp.AlphaDeg);
             sp.BetaDeg = D(node, "beta", sp.BetaDeg);

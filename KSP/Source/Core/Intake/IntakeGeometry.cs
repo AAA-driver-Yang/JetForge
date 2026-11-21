@@ -64,6 +64,9 @@ namespace JetForge.Core
 
         /// <summary>有没有中心锥 / 斜板（锥体、斜板才有）。</summary>
         public bool HasCenterBody;
+
+        /// <summary>锥尖相对老位置的轴向偏移（占长度的比例，正 = 伸出唇口）。0 = 老外形。</summary>
+        public double ConeTipShift;
         /// <summary>压缩角（度）：斜板/锥体的第一道斜面。</summary>
         public double RampAngleDeg;
 
@@ -82,11 +85,15 @@ namespace JetForge.Core
 
         public string Describe()
         {
+            // 锥尖位置只在玩家真挪过时才说一句：0 是老外形，屏幕上不该多出「锥尖 0% 长」这种废话。
+            string tip = Math.Abs(ConeTipShift) > 1e-9
+                ? string.Format(Loc.T("，锥尖 {0:F0}% 长", ", tip {0:F0}% of length"), ConeTipShift * 100.0)
+                : "";
             return string.Format(
                 "进气道 {0}：捕获 Ø{1:F2}（A{2:F3}）→ 喉道 Ø{3:F2}（A{4:F3}）→ 面 Ø{5:F2}（A{6:F3}）｜长 {7:F2} m｜唇口 R{8:F3}{9}{10}",
                 IntakeSpec.KindName(Kind), CaptureDiameter, CaptureArea, ThroatDiameter, ThroatArea,
                 FaceDiameter, FaceArea, Length, LipRadius,
-                HasCenterBody ? "｜中心锥 " + RampAngleDeg.ToString("F1") + "°" : "",
+                HasCenterBody ? "｜中心锥 " + RampAngleDeg.ToString("F1") + "°" + tip : "",
                 HasCenterBody ? "（回转近似）" : "");
         }
     }
@@ -235,6 +242,19 @@ namespace JetForge.Core
         /// 压缩角由设计马赫定：Ma1 附近 ~8°，Ma2 附近 ~18°，
         /// 太小的角度压不出激波、太大角度激波太强总压亏得多。
         /// </summary>
+        /// <summary>锥尖最多往前伸出唇口多少（占进气道长度）。再往前就不是"锥尖在唇口前"，是一条长矛。</summary>
+        public const double ConeTipShiftMax = 0.25;
+
+        /// <summary>锥尖最多缩进管内多少（占进气道长度）。缩过头锥体整个落在喉道后面，就没有压缩面了。</summary>
+        public const double ConeTipShiftMin = -0.25;
+
+        /// <summary>把玩家填的锥尖位置夹进量程。NaN 当 0（= 老外形）。</summary>
+        public static double ClampConeTipShift(double shift)
+        {
+            if (!GasState.IsFinite(shift)) return 0.0;
+            return Math.Min(Math.Max(shift, ConeTipShiftMin), ConeTipShiftMax);
+        }
+
         private static void BuildCenterBody(IntakeShape s, IntakeSpec sp, double designMach)
         {
             if (sp.Kind != IntakeKind.Cone && sp.Kind != IntakeKind.Ramp) return;
@@ -246,8 +266,10 @@ namespace JetForge.Core
 
             double rad = theta * Math.PI / 180.0;
             double len = Math.Max(s.Length * 0.55, 0.05);
-            // 锥尖离唇口一点点：真机锥尖几乎顶在唇口平面上
-            double yTip = s.YFront - s.Length * 0.02;
+            // 锥尖位置：缺省离唇口 2% 长度（真机锥尖几乎顶在唇口平面上），
+            // 玩家可以把它往前伸到唇口外面、也可以缩进管内——可调中心锥的行程就是这么走的。
+            s.ConeTipShift = ClampConeTipShift(sp.ConeTipShift);
+            double yTip = s.YFront - s.Length * 0.02 + s.ConeTipShift * s.Length;
             double rMax = Math.Max(s.RThroat * (sp.Kind == IntakeKind.Cone ? 0.42 : 0.55), 0.02);
 
             s.CenterBody.Add(new IntakePoint(yTip, 0.004, "锥尖"));
