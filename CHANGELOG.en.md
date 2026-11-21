@@ -82,6 +82,9 @@ This file records only what a player can notice. Item-by-item technical detail l
   Percent signs are also typeset flush against the number (they used to print as "70 %"), including the few
   places where the space was typed into the format string by hand.
 
+- **Design library in the designer's General tab is one engine per row**: it used to pack three per row,
+  squeezing each name to the point of being unreadable; messages now sit on their own line too.
+
 - **Parts turned transparent after ALT-copy or symmetry**: the clone shared one mesh instance with the
   original, and a rebuild destroyed the other part's mesh. Meshes now retire late and only when nothing
   references them, and the stock model is hidden only after our own shape is confirmed present.

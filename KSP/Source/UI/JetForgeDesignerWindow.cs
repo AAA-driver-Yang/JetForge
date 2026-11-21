@@ -798,27 +798,26 @@ namespace JetForge.UI
                                           "Nothing in the exchange yet: press 'Out' on a design, or drop someone else's file into {0}"), UserLibrary.SharedDirName)
                     : Loc.T("交换站里的文件见下面（「入」收进库里）", "Files in the exchange are listed below (press 'In')");
             }
-            if (!string.IsNullOrEmpty(_userMessage)) GUILayout.Label(_userMessage);
             GUILayout.EndHorizontal();
+            // 提示单独一行：它塞在按钮那一行里时，一句中文能把三个按钮挤成牙签（同一条路，§272）。
+            if (!string.IsNullOrEmpty(_userMessage)) GUILayout.Label(_userMessage);
 
             if (_userEntries.Count == 0)
             {
                 GUILayout.Label(Loc.T("（还没有。调好一台点上面的保存，之后在别的飞船上也能载入。）", "(None yet. Tune one and press save above; it loads on other craft too.)"));
             }
-            else
+else
             {
-                GUILayout.BeginHorizontal();
+                // 一台一行。以前是一行硬塞三台（`i % 3` 换行），名字按钮被挤成几十像素，
+                // 七个按钮挤在右边——玩家看不清自己存了哪几台，这才是"总体页拥挤"的主因。
+                bool listDirty = false;
                 for (int i = 0; i < _userEntries.Count; i++)
                 {
-                    if (i > 0 && i % 3 == 0)
-                    {
-                        GUILayout.EndHorizontal();
-                        GUILayout.BeginHorizontal();
-                    }
                     UserDesignEntry e = _userEntries[i];
+                    GUILayout.BeginHorizontal();
                     if (_renamingPath == e.Path)
                     {
-                        _renameText = GUILayout.TextField(_renameText, GUILayout.Width(120f), GUILayout.Height(20f));
+                        _renameText = GUILayout.TextField(_renameText, GUILayout.Width(240f), GUILayout.Height(20f));
                         if (GUILayout.Button(Loc.T("改", "OK"), GUILayout.Width(28f), GUILayout.Height(20f)))
                         {
                             string rerr;
@@ -827,71 +826,73 @@ namespace JetForge.UI
                                 ? Loc.T("已改名为「", "Renamed to '") + System.IO.Path.GetFileNameWithoutExtension(np) + Loc.T("」", "'")
                                 : Loc.T("改不了名：", "Cannot rename: ") + (rerr ?? "");
                             _renamingPath = null;
-                            RefreshUserList();
-                            break;
+                            listDirty = true;
                         }
                         if (GUILayout.Button("×", GUILayout.Width(24f), GUILayout.Height(20f))) _renamingPath = null;
-                        continue;
                     }
-                    if (GUILayout.Button(e.Name, GUILayout.Height(20f))) LoadUserDesign(e);
-                    if (GUILayout.Button(Loc.T("改名", "Rename"), GUILayout.Width(46f), GUILayout.Height(20f)))
+                    else
                     {
-                        _renamingPath = e.Path;
-                        _renameText = e.Name;
+                        if (GUILayout.Button(e.Name, GUILayout.Height(20f))) LoadUserDesign(e);
+                        if (GUILayout.Button(Loc.T("改名", "Rename"), GUILayout.Width(46f), GUILayout.Height(20f)))
+                        {
+                            _renamingPath = e.Path;
+                            _renameText = e.Name;
+                        }
+                        if (GUILayout.Button(Loc.T("复制", "Copy"), GUILayout.Width(46f), GUILayout.Height(20f)))
+                        {
+                            string cerr;
+                            string np = UserLibrary.Copy(UserDesignDir, e.Path, UserLibrary.CopyName(UserDesignDir, e.Name), out cerr);
+                            _userMessage = np != null
+                                ? Loc.T("已复制为「", "Copied to '") + System.IO.Path.GetFileNameWithoutExtension(np) + Loc.T("」", "'")
+                                : Loc.T("复制不了：", "Cannot copy: ") + (cerr ?? "");
+                            listDirty = true;
+                        }
+                        if (GUILayout.Button(Loc.T("比", "Vs"), GUILayout.Width(30f), GUILayout.Height(20f)))
+                        {
+                            string cerr2;
+                            EngineDesignData other = UserLibrary.Load(e.Path, out cerr2);
+                            _compare = DesignCompare.Run(_edit, other);
+                            _compareName = e.Name;
+                            _userMessage = other == null
+                                ? Loc.T("读不出来：", "Cannot read: ") + (cerr2 ?? "")
+                                : "";
+                        }
+                        if (GUILayout.Button(Loc.T("史", "Hist"), GUILayout.Width(34f), GUILayout.Height(20f)))
+                        {
+                            _history = UserLibrary.History(UserDesignDir, e.Name);
+                            _historyName = e.Name;
+                            _userMessage = _history.Count == 0
+                                ? Loc.T("这台还没有旧版本（第一次保存的时候没有旧文件可留）", "No earlier versions yet (nothing to keep on the first save)")
+                                : "";
+                        }
+                        if (GUILayout.Button(Loc.T("出", "Out"), GUILayout.Width(30f), GUILayout.Height(20f)))
+                        {
+                            string xerr;
+                            string xp = UserLibrary.Export(UserDesignDir, e.Path, out xerr);
+                            _userMessage = xp != null
+                                ? Loc.T("已放进交换站：", "Put into the exchange: ") + System.IO.Path.GetFileName(xp)
+                                : Loc.T("放不进去：", "Cannot export: ") + (xerr ?? "");
+                        }
+                        if (GUILayout.Button("×", GUILayout.Width(24f), GUILayout.Height(20f)))
+                        {
+                            _userMessage = UserLibrary.Delete(e.Path) ? Loc.T("已删除「", "Deleted ") + e.Name + Loc.T("」", "]") : Loc.T("删不掉「", "Cannot delete ") + e.Name + Loc.T("」", "]");
+                            if (_renamingPath == e.Path) _renamingPath = null;
+                            listDirty = true;
+                        }
                     }
-                    if (GUILayout.Button(Loc.T("复制", "Copy"), GUILayout.Width(46f), GUILayout.Height(20f)))
-                    {
-                        string cerr;
-                        string np = UserLibrary.Copy(UserDesignDir, e.Path, UserLibrary.CopyName(UserDesignDir, e.Name), out cerr);
-                        _userMessage = np != null
-                            ? Loc.T("已复制为「", "Copied to '") + System.IO.Path.GetFileNameWithoutExtension(np) + Loc.T("」", "'")
-                            : Loc.T("复制不了：", "Cannot copy: ") + (cerr ?? "");
-                        RefreshUserList();
-                        break;
-                    }
-                    if (GUILayout.Button(Loc.T("比", "Vs"), GUILayout.Width(30f), GUILayout.Height(20f)))
-                    {
-                        string cerr2;
-                        EngineDesignData other = UserLibrary.Load(e.Path, out cerr2);
-                        _compare = DesignCompare.Run(_edit, other);
-                        _compareName = e.Name;
-                        _userMessage = other == null
-                            ? Loc.T("读不出来：", "Cannot read: ") + (cerr2 ?? "")
-                            : "";
-                        break;
-                    }
-                    if (GUILayout.Button(Loc.T("史", "Hist"), GUILayout.Width(34f), GUILayout.Height(20f)))
-                    {
-                        _history = UserLibrary.History(UserDesignDir, e.Name);
-                        _historyName = e.Name;
-                        _userMessage = _history.Count == 0
-                            ? Loc.T("这台还没有旧版本（第一次保存的时候没有旧文件可留）", "No earlier versions yet (nothing to keep on the first save)")
-                            : "";
-                        break;
-                    }
-                    if (GUILayout.Button(Loc.T("出", "Out"), GUILayout.Width(30f), GUILayout.Height(20f)))
-                    {
-                        string xerr;
-                        string xp = UserLibrary.Export(UserDesignDir, e.Path, out xerr);
-                        _userMessage = xp != null
-                            ? Loc.T("已放进交换站：", "Put into the exchange: ") + System.IO.Path.GetFileName(xp)
-                            : Loc.T("放不进去：", "Cannot export: ") + (xerr ?? "");
-                        break;
-                    }
-                    if (GUILayout.Button("×", GUILayout.Width(24f), GUILayout.Height(20f)))
-                    {
-                        _userMessage = UserLibrary.Delete(e.Path) ? Loc.T("已删除「", "Deleted ") + e.Name + Loc.T("」", "]") : Loc.T("删不掉「", "Cannot delete ") + e.Name + Loc.T("」", "]");
-                        if (_renamingPath == e.Path) _renamingPath = null;
-                        RefreshUserList();
-                        break;
-                    }
+                    GUILayout.EndHorizontal();
+                    // 名字/改名/复制/删都会让这张表失效，等这一行走完再刷新——
+                    // 边走边刷会让后面几行拿到的 `e` 指向已经被换掉的文件。
+                    if (listDirty) break;
                 }
-                GUILayout.EndHorizontal();
-                if (_compare != null) DrawCompare();
-                if (_history != null) DrawHistory();
-                if (_shared != null) DrawShared();
+                if (listDirty) RefreshUserList();
+                else
+                {
+                    if (_compare != null) DrawCompare();
+                    if (_history != null) DrawHistory();
+                    if (_shared != null) DrawShared();
+                }
             }
-
             _edit.DesignName = Text(Loc.T("名称", "Name"), _edit.DesignName);
             _edit.TechName = TechSelector();
             bool turbofan = _edit.Kind == EngineKind.Turbofan;
