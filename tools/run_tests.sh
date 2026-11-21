@@ -130,6 +130,15 @@ else
   echo "$DEAD_OUT" | head -10
   bad "有只写不读的字段（要么用起来，要么删掉）"
 fi
+# 只声明不调用的方法：字段那道闸管不到方法。§260 那四个部件的 Validate 就是
+# "写好了、编译过、回归过、从来没人调用"，直到有人把级数写成负数才发现它不在链上。
+DEADM_OUT=$(python tools/check_dead_methods.py 2>&1)
+if [ $? -eq 0 ]; then
+  ok "$(echo "$DEADM_OUT" | head -1 | sed 's/^OK   //')"
+else
+  echo "$DEADM_OUT" | head -10
+  bad "有只声明不调用的方法（要么接上，要么删掉；反射调用的进 tools/dead_methods_allow.txt）"
+fi
 # 按钮文案长度：按钮不会折行，英文一长就挤掉兄弟按钮或被窗口边裁掉。
 # 中文能省就省不是问题（一个字才两格宽），英文 32 字符以上基本就会出画面。
 BTN_OUT=$(python tools/check_loc_btn.py 2>&1)

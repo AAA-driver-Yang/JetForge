@@ -77,16 +77,6 @@ namespace JetForge.Core
             return f;
         }
 
-        /// <summary>按马赫直接扣（算路里手上只有总参数、没有截面时用）。</summary>
-        public static double ApplyAtMach(GasState g, double mach, double length, double hydraulicDiameter)
-        {
-            if (g == null || !g.IsValid) return 0.0;
-            double f = Fraction(mach, length, hydraulicDiameter);
-            if (f <= 0.0) return 0.0;
-            g.TotalPressure *= (1.0 - f);
-            return f;
-        }
-
         // ---- 四段管道：长度都按整机长度的比例给，直径取该段的实际截面 ----
 
         /// <summary>进气道法兰 → 风扇/压气机面。这一段在机匣里，是最短的一截。</summary>

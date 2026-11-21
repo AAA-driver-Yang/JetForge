@@ -211,7 +211,11 @@ namespace JetForge
             }
             catch (Exception e)
             {
+                // 同机身那条：原版模型已经被 HideOriginals 关掉，建失败就必须放回来，
+                // 否则零件是隐形的——看不见的东西没法判断是装错了还是模组坏了。
                 Debug.LogError("[JetForge] 进气道外形生成失败：" + e.Message);
+                try { JetForgeMeshBuilder.ShowOriginals(part); }
+                catch (Exception e2) { Debug.LogError("[JetForge] 放回原版模型也失败了：" + e2.Message); }
             }
         }
 

@@ -159,15 +159,5 @@ namespace JetForge.Core
             tIn = Math.Max(tIn - dTUse, 0.4 * tIn);
             return capWork;
         }
-
-        public static List<OffDesignResult> SweepThrottle(EngineDesignData d, double alt, double mach,
-            int n = 6, DesignConstants consts = null)
-        {
-            if (consts == null) consts = DeriveDesignConstants(d);
-            List<OffDesignResult> o = new List<OffDesignResult>();
-            for (int i = 0; i < n; i++)
-                o.Add(Solve(d, alt, mach, i / (double)Math.Max(n - 1, 1), 0.0, consts));
-            return o;
-        }
     }
 }

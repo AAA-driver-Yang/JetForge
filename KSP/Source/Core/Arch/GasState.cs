@@ -175,15 +175,6 @@ namespace JetForge.Core
             return c;
         }
 
-        /// <summary>改流量后的副本（分流器/抽气用）。总参数不动。</summary>
-        public GasState WithFlow(double mdot, FlowRole role)
-        {
-            GasState c = Clone();
-            c.MassFlow = mdot;
-            c.Role = role;
-            return c;
-        }
-
         /// <summary>
         /// 给定截面面积，由"面积 + 流量 + 总参数"反解马赫数与静参数。
         /// 面积-流量关系是单调的（亚声速支），二分 60 次足够到 1e-18。
@@ -215,17 +206,6 @@ namespace JetForge.Core
         public double ChokedMassFlow(double area)
         {
             return Gas.ChokedFlow(area, TotalPressure, TotalTemperature, Gamma);
-        }
-
-        /// <summary>由马赫数补静参数（不改面积、不改流量）。喷管出口用。</summary>
-        public void SetStaticFromMach(double mach)
-        {
-            Mach = mach;
-            double g = Gamma;
-            double tr = 1.0 / (1.0 + 0.5 * (g - 1.0) * mach * mach);
-            StaticTemperature = TotalTemperature * tr;
-            StaticPressure = TotalPressure * Math.Pow(tr, g / (g - 1.0));
-            Velocity = mach * Math.Sqrt(g * Gas.R * Math.Max(StaticTemperature, 1e-3));
         }
 
         /// <summary>测站表里的一行。自检与日志直接用，不另写格式化。</summary>

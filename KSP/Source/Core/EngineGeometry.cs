@@ -29,9 +29,6 @@ namespace JetForge.Core
         public double YBurn { get { return YCoreStart + (YAb - YCoreStart) * 0.60; } }
         /// <summary>涡轮段中心。</summary>
         public double YTurb { get { return YCoreStart + (YAb - YCoreStart) * 0.80; } }
-        /// <summary>轴向某个比例处的 y（0 = 核心机起点，1 = 涡轮出口）。</summary>
-        public double CoreY(double f) { return YCoreStart + (YAb - YCoreStart) * f; }
-
         /// <summary>外形最大半径（画图与包围盒用）。</summary>
         public double MaxRadius
         {

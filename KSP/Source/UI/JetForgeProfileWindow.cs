@@ -58,11 +58,6 @@ namespace JetForge.UI
             return _instance != null && _instance._visible && _instance._prof == prof;
         }
 
-        public static void CloseWindow()
-        {
-            if (_instance != null) _instance._visible = false;
-        }
-
         private void OnGUI()
         {
             if (!_visible || _prof == null) return;

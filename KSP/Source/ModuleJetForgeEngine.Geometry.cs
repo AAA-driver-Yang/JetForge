@@ -199,12 +199,6 @@ namespace JetForge.KSP
             ApplyToStock();
         }
 
-        public void SetPlumePreview(bool on)
-        {
-            // 保留这个方法只是为了设计器那条按钮不至于编译不过；预览能力已经没有了。
-            if (on) Debug.LogWarning("[JetForge] 编辑器尾焰预览已移除（羽流改由 Waterfall 硬依赖提供）");
-        }
-
         /// <summary>
         /// 重算质量、造价，并按新的长度把上下对接点摆回去。
         /// 外形变了节点不跟着动，是 KSP 原版零件的老毛病——程序化外形必须自己维护节点，

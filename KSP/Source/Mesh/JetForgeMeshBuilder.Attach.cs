@@ -156,7 +156,12 @@ namespace JetForge
             }
             catch (Exception ex)
             {
+                // 生成到一半失败时，原版渲染器已经被 HideOriginals 关掉了：不把它放回来，
+                // 玩家看到的是一块**隐形的零件**——比看见占位模型糟得多，因为看不见就没法判断
+                // 是自己装错了还是模组坏了。ShowOriginals 就是为这一刻写的，之前没人调用它。
                 Debug.LogError("[JetForge] 生成外形失败：" + ex);
+                try { ShowOriginals(part); }
+                catch (Exception e2) { Debug.LogError("[JetForge] 放回原版模型也失败了：" + e2.Message); }
             }
         }
 

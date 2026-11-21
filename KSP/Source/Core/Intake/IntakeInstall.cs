@@ -391,21 +391,6 @@ namespace JetForge.Core
             return s;
         }
 
-        /// <summary>
-        /// 面积等价的单一 IntakeSpec：给网格/剖视/几何这些"要画一个圈"的地方用。
-        /// 型式只在全部相同时沿用（不同型式混着挂，画面上只能画成轴对称）。
-        /// </summary>
-        public IntakeSpec EquivalentSpec(IntakeKind uniformKind, bool kindsMatch)
-        {
-            IntakeSpec sp = new IntakeSpec();
-            sp.Kind = kindsMatch ? uniformKind : IntakeKind.Axial;
-            sp.CaptureDiameter = CaptureArea > 1e-9 ? Math.Sqrt(4.0 * CaptureArea / Math.PI) : 0.0;
-            sp.ThroatRatio = CaptureArea > 1e-9 ? Math.Min(Math.Max(ThroatArea / CaptureArea, 0.2), 1.2) : 0.0;
-            sp.FaceMachDesign = FaceMach;
-            sp.BleedFrac = Math.Min(Math.Max(BleedFrac, 0.0), 0.15);
-            return sp;
-        }
-
         public string Describe()
         {
             if (!Present) return Loc.T("接在自己的进气道上（没装独立进气道零件）", "On its own intake (no separate intake part fitted)");

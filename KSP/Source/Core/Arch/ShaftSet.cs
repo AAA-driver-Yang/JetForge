@@ -75,13 +75,6 @@ namespace JetForge.Core
             LoadPower = Math.Max(loadW, 0.0);
         }
 
-        /// <summary>把转速钳在物理范围内，并同步 Ω。</summary>
-        public void ClampFraction()
-        {
-            double f = Math.Min(Math.Max(SpeedFraction, MinFraction), MaxFraction);
-            SpeedFraction = f;
-        }
-
         /// <summary>
         /// 积分一步：J·ω·(dω/dt) = P_net。
         /// 返回这一步的 dω（rad/s），测试要拿它核对"多给功率就一定加速"。
@@ -299,42 +292,6 @@ namespace JetForge.Core
             }
         }
 
-        /// <summary>把非设计点的转速与功率灌进来。这是"每轴独立"真正开始生效的地方。</summary>
-        public void SyncOffDesign(EngineDesignData d, OffDesignResult r)
-        {
-            if (d == null || r == null) return;
-            foreach (ShaftDefinition def in Defs)
-            {
-                ShaftState st = this[def.Id];
-                if (st == null) continue;
-                double pct = 100.0;
-                if (r.SpeedPct != null && r.SpeedPct.ContainsKey(def.Id)) pct = r.SpeedPct[def.Id];
-                st.SpeedFraction = Math.Min(Math.Max(pct / 100.0, ShaftState.MinFraction), ShaftState.MaxFraction);
-
-                double turb = 0.0, load = 0.0;
-                if (d.Hpt != null && d.Hpt.Stages > 0 && d.Hpt.Shaft == def.Id) turb += r.WHpt;
-                if (d.Ipt != null && d.Ipt.Stages > 0 && d.Ipt.Shaft == def.Id) turb += r.WIpt;
-                if (d.Lpt != null && d.Lpt.Stages > 0 && d.Lpt.Shaft == def.Id) turb += r.WLpt;
-                if (d.HasFan && d.Fan.Shaft == def.Id) load += r.WFan;
-                if (d.Lpc != null && d.Lpc.Stages > 0 && d.Lpc.Shaft == def.Id) load += ShareOf(r.WComp, d.Lpc.Stages, d.Hpc.Stages);
-                if (d.Hpc != null && d.Hpc.Stages > 0 && d.Hpc.Shaft == def.Id) load += ShareOf(r.WComp, d.Hpc.Stages, d.Lpc.Stages);
-                st.UpdatePower(turb, load);
-            }
-            double hptW = r.WHpt;
-            foreach (ShaftDefinition def in Defs)
-            {
-                if (!def.Turbines.Contains("高压涡轮")) continue;
-                ShaftState st = this[def.Id];
-                if (st != null) st.AccessoryPower = 0.03 * Math.Max(hptW, 0.0);
-            }
-        }
-
-        private static double ShareOf(double total, double mine, double other)
-        {
-            double denom = mine + other;
-            return denom > 0.0 ? total * mine / denom : 0.0;
-        }
-
         /// <summary>最吃力的那根轴（转得最少）。"整机"读数该跟它走。</summary>
         public double GoverningFraction
         {
@@ -367,13 +324,6 @@ namespace JetForge.Core
         {
             Dictionary<int, double> o = new Dictionary<int, double>();
             foreach (ShaftState s in States.Values) o[s.Id] = s.Percent;
-            return o;
-        }
-
-        public Dictionary<int, double> SpeedRpm()
-        {
-            Dictionary<int, double> o = new Dictionary<int, double>();
-            foreach (ShaftState s in States.Values) o[s.Id] = s.Rpm;
             return o;
         }
 
