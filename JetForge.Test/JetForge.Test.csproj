@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -46,6 +46,8 @@
     <Compile Include="..\KSP\Source\Core\GridFactory.cs" Link="Core\GridFactory.cs" />
     <Compile Include="..\KSP\Source\Core\DesignSignature.cs" Link="Core\DesignSignature.cs" />
     <Compile Include="..\KSP\Source\Core\UserLibrary.cs" Link="Core\UserLibrary.cs" />
+    <!-- 两台设计并排比读数：只读设计点与质量/长度估算，不碰 Unity，进回归。 -->
+    <Compile Include="..\KSP\Source\Core\DesignCompare.cs" Link="Core\DesignCompare.cs" />
     <Compile Include="..\KSP\Source\Core\Presets.cs" Link="Core\Presets.cs" />
     <Compile Include="..\KSP\Source\Core\Spool.cs" Link="Core\Spool.cs" />
     <Compile Include="..\KSP\Source\Core\StockBridge.cs" Link="Core\StockBridge.cs" />

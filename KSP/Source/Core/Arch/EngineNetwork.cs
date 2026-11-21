@@ -80,6 +80,30 @@ namespace JetForge.Core
     public static class EngineNetwork
     {
         /// <summary>
+        /// 部件级的规格校验：进气道几何、压气机级数、燃烧室温度与长度、涡轮挂轴。
+        ///
+        /// 这些检查一直写在部件类的 `Validate` 里，但**全仓没有任何地方调用它们**
+        /// （`grep -rn "\.Validate(" KSP/Source` 只有 `GasState.Validate`、
+        /// `GasPathTemplate.Validate`、进气道型线 `IntakeProfile.Validate` 三种）。
+        /// 后果是设计里写错的东西不会变成错误：级数填 −3 时 `GasPathTemplate.ForDesign`
+        /// 用 `Stages > 0` 判"有没有这一级"，那一级被当成不存在，整台机器悄悄换成另一种构型，
+        /// 推力照给、判据照过。**沉默的错比报错的错难查**，所以这里统一问一遍。
+        /// </summary>
+        private static void ValidateSpecs(EngineDesignData d, CycleResult res)
+        {
+            List<string> errs = new List<string>();
+            if (d.Intake != null) new IntakeComponent().Validate(d, errs);
+            if (d.Lpc != null) new CompressorComponent(d.Lpc, "LPC", Stations.LpcExit, true).Validate(d, errs);
+            if (d.Hpc != null) new CompressorComponent(d.Hpc, "HPC", Stations.HpcExit, false).Validate(d, errs);
+            if (d.Burner != null) new BurnerComponent().Validate(d, errs);
+            if (d.Hpt != null) new TurbineComponent(d.Hpt, "HPT", Stations.HptExit).Validate(d, errs);
+            if (d.Ipt != null && d.Ipt.Stages > 0) new TurbineComponent(d.Ipt, "IPT", Stations.IptExit).Validate(d, errs);
+            if (d.Lpt != null) new TurbineComponent(d.Lpt, "LPT", Stations.TurbineExit).Validate(d, errs);
+            if (errs.Count == 0) return;
+            for (int i = 0; i < errs.Count; i++) res.Errors.Add(errs[i]);
+            res.Ok = false;
+        }
+        /// <summary>
         /// 设计点求解：环境 → 进气道 → 风扇 → 分流 → 压气机 → 燃烧室 → 涡轮 → 加力 → 喷管。
         ///
         /// <paramref name="install"/> 是机上装的**独立进气道零件**的合计口径；没装就传 null，
@@ -150,6 +174,12 @@ namespace JetForge.Core
             List<string> topo = new List<string>();
             sol.Path.Validate(d, topo, res.Warnings);
             foreach (string e in topo) { res.Errors.Add(e); res.Ok = false; }
+
+            // ---- 部件规格：负级数、温度没设这类"写错了但气路还能算"的东西 ----
+            // 必须在拓扑之前问，不能等循环走到那个部件再问：`GasPathTemplate.ForDesign`
+            // 判"有没有这一级"用的是 `Stages > 0`，级数写成负数时那一级**根本不会进节点表**，
+            // 于是整台机器被悄悄换成另一种构型（涡喷照算、推力照给），谁也看不出哪里错了。
+            ValidateSpecs(d, res);
 
             GasState cur = GasState.FromTotal(Stations.Ambient, pt0, tt0, 0.0, FlowRole.Core);
             sol.StationTable[Stations.Ambient] = cur;

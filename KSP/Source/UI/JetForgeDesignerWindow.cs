@@ -63,6 +63,10 @@ namespace JetForge.UI
         // 改名是"就地改这一行"，不是弹窗：设计库就几个文件，弹一个窗再填一次名字太重。
         private string _renamingPath;
         private string _renameText = "";
+        // 对比：把库里某台设计读出来与当前草稿并排比读数。比的是"多花的钱换来了什么"，
+        // 所以不拍总分，一行一个读数各说各的方向。
+        private CompareResult _compare;
+        private string _compareName = "";
         private string _status = "";
         private double _previewSeconds;
         private string _cappedNote = "";
@@ -493,6 +497,57 @@ namespace JetForge.UI
             Recompute();
         }
 
+        /// <summary>
+        /// 两台设计并排比读数。左边是现在手上这台，右边是库里选中的那台。
+        /// 每行只说"这个读数谁更好"，不给总分——推力大 10% 与造价低 10% 不是同一种好，
+        /// 拍个总分等于替玩家定权重。
+        /// </summary>
+        private void DrawCompare()
+        {
+            GUILayout.Space(4f);
+            GUILayout.BeginVertical(GUI.skin.box);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(string.Format(Loc.T("与「{0}」比：左＝现在这台，右＝{0}", "Vs '{0}': left = this one, right = {0}"), _compareName), GUILayout.ExpandWidth(true));
+            if (GUILayout.Button(Loc.T("关掉", "Close"), GUILayout.Width(52f), GUILayout.Height(20f)))
+            {
+                _compare = null;
+                GUILayout.EndHorizontal();
+                GUILayout.EndVertical();
+                return;
+            }
+            GUILayout.EndHorizontal();
+
+            if (!_compare.BothOk)
+            {
+                if (!string.IsNullOrEmpty(_compare.ErrorA)) GUILayout.Label(Loc.T("这台解不出来：", "This one did not solve: ") + _compare.ErrorA);
+                if (!string.IsNullOrEmpty(_compare.ErrorB)) GUILayout.Label(Loc.T("那台解不出来：", "That one did not solve: ") + _compare.ErrorB);
+            }
+            else
+            {
+                for (int i = 0; i < _compare.Rows.Count; i++)
+                {
+                    CompareRow row = _compare.Rows[i];
+                    GUILayout.BeginHorizontal();
+                    GUILayout.Label(row.Label, GUILayout.Width(132f));
+                    GUILayout.Label(Num(row, row.A), GUILayout.Width(96f));
+                    GUILayout.Label("→", GUILayout.Width(16f));
+                    GUILayout.Label(Num(row, row.B), GUILayout.Width(96f));
+                    int w = row.Winner();
+                    GUILayout.Label(w > 0 ? "◀" : (w < 0 ? "▶" : ""), GUILayout.Width(18f));
+                    GUILayout.EndHorizontal();
+                }
+                GUILayout.Label(string.Format(Loc.T("各有 {0} 项更好、{1} 项更好（◀ 左，▶ 右，空白＝一样或没有好坏）", "{0} better on the left, {1} on the right (blank = same, or no better)"),
+                    _compare.BetterA, _compare.BetterB));
+            }
+            GUILayout.EndVertical();
+        }
+
+        private static string Num(CompareRow row, double v)
+        {
+            string s = v.ToString(row.Format, System.Globalization.CultureInfo.InvariantCulture);
+            return string.IsNullOrEmpty(row.Unit) ? s : s + " " + row.Unit;
+        }
+
         private void DrawGeneral()
         {
             GUILayout.Label(Loc.T("<b>总体</b>", "<b>General</b>"));
@@ -569,6 +624,17 @@ namespace JetForge.UI
                         RefreshUserList();
                         break;
                     }
+                    if (GUILayout.Button(Loc.T("比", "Vs"), GUILayout.Width(30f), GUILayout.Height(20f)))
+                    {
+                        string cerr2;
+                        EngineDesignData other = UserLibrary.Load(e.Path, out cerr2);
+                        _compare = DesignCompare.Run(_edit, other);
+                        _compareName = e.Name;
+                        _userMessage = other == null
+                            ? Loc.T("读不出来：", "Cannot read: ") + (cerr2 ?? "")
+                            : "";
+                        break;
+                    }
                     if (GUILayout.Button("×", GUILayout.Width(24f), GUILayout.Height(20f)))
                     {
                         _userMessage = UserLibrary.Delete(e.Path) ? Loc.T("已删除「", "Deleted ") + e.Name + Loc.T("」", "]") : Loc.T("删不掉「", "Cannot delete ") + e.Name + Loc.T("」", "]");
@@ -578,6 +644,7 @@ namespace JetForge.UI
                     }
                 }
                 GUILayout.EndHorizontal();
+                if (_compare != null) DrawCompare();
             }
 
             _edit.DesignName = Text(Loc.T("名称", "Name"), _edit.DesignName);

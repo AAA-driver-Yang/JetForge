@@ -560,6 +560,14 @@ namespace JetForge.Test
             RunTorsionCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 117 段 两台设计并排比读数：方向要一句一行，不许拍总分 ==");
+            RunCompareCases();
+
+            Console.WriteLine();
+            Console.WriteLine("== 第 118 段 部件规格的检查必须有人调用（级数写负数不许悄悄换构型） ==");
+            RunSpecValidateCases();
+
+            Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
             Environment.Exit(_fails == 0 ? 0 : 1);
         }
@@ -10739,6 +10747,102 @@ namespace JetForge.Test
             Expect("FAIL 条数不随语言变", failsEn, failsZh);
 
             Loc.Probe = () => saved;
+        }
+
+        /// <summary>
+        /// 第 118 段：部件规格的检查必须真的被调用。
+        ///
+        /// 背景：`IntakeComponent`/`CompressorComponent`/`BurnerComponent`/`TurbineComponent`
+        /// 四个 `Validate` 写了很久，但全仓没人调用。最坏的一种后果不是"少报一个错"，
+        /// 而是**级数写负数时气路模板把那一级当成不存在**（`Stages > 0` 才算有），
+        /// 整台机器悄悄换成另一种构型，推力照给、判据照过。
+        /// 所以这一段钉的不是数字，而是"错的东西必须解不出来"。
+        /// </summary>
+        private static void RunSpecValidateCases()
+        {
+            EngineDesignData good = Presets.Build("J57");
+            Expect("正常预设仍然解得出", Cycle.SolveDesignPoint(good).Ok, true);
+
+            EngineDesignData neg = good.Clone();
+            neg.Hpc.Stages = -3;
+            CycleResult r1 = Cycle.SolveDesignPoint(neg);
+            Expect("级数为负必须解不出来", r1.Ok, false);
+            Expect("级数为负要说清楚", r1.Errors.Count > 0 && r1.Errors[0].Contains(Loc.T("级数为负", "negative stage count")), true);
+
+            EngineDesignData many = good.Clone();
+            many.Hpc.Stages = 25;
+            CycleResult r2 = Cycle.SolveDesignPoint(many);
+            Expect("级数超过 20 必须解不出来", r2.Ok, false);
+
+            EngineDesignData cold = good.Clone();
+            cold.Burner.ExitTemp = 0.0;
+            Expect("燃烧室出口温度没设必须解不出来", Cycle.SolveDesignPoint(cold).Ok, false);
+
+            EngineDesignData floating = good.Clone();
+            floating.Hpt.Shaft = 0;
+            Expect("涡轮不挂在轴上必须解不出来", Cycle.SolveDesignPoint(floating).Ok, false);
+
+            EngineDesignData throat = good.Clone();
+            throat.Intake.ThroatRatio = 2.0;
+            Expect("喉道比越界必须解不出来", Cycle.SolveDesignPoint(throat).Ok, false);
+        }
+
+        /// <summary>
+        /// 第 117 段：两台设计比读数。
+        ///
+        /// 这一段钉的不是某个数，而是三件容易搞错的事：
+        /// ①同一台设计与自己比，十行必须全部相等、没有一行"谁更好"——否则差值的容差写错了；
+        /// ②"谁更好"的方向要按读数本身给（推力越大越好、造价越低越好），
+        ///   而且**没有好坏的读数（涵道比、进口流量）不许判出胜负**；
+        /// ③任一台解不出来就不许给出对比表，`BothOk` 与错误原因必须把话说清楚。
+        /// 特意不钉的：某一台的总分。设计对比的价值就在于不拍总分。
+        /// </summary>
+        private static void RunCompareCases()
+        {
+            EngineDesignData g = Presets.Build("GTF1100");
+
+            CompareResult self = DesignCompare.Run(g, g);
+            Expect("与自比能解出来", self.BothOk, true);
+            ExpectEq("对比表十行", "10", self.Rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            int selfDiff = 0;
+            for (int i = 0; i < self.Rows.Count; i++) if (self.Rows[i].Differs) selfDiff += 1;
+            ExpectEq("与自比没有一行不同", "0", selfDiff.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            ExpectEq("与自比没有胜方", "0,0", self.BetterA + "," + self.BetterB);
+
+            EngineDesignData j57 = Presets.Build("J57");
+            CompareResult vs = DesignCompare.Run(j57, g);
+            Expect("两台真机都能解", vs.BothOk, true);
+
+            CompareRow thrust = null, sfc = null, bpr = null, flow = null;
+            for (int i = 0; i < vs.Rows.Count; i++)
+            {
+                CompareRow r = vs.Rows[i];
+                if (r.Label == Loc.T("推力", "Thrust")) thrust = r;
+                else if (r.Label == Loc.T("SFC", "SFC")) sfc = r;
+                else if (r.Label == Loc.T("涵道比", "Bypass ratio")) bpr = r;
+                else if (r.Label == Loc.T("进口流量", "Inlet mass flow")) flow = r;
+                Expect("每行方向只有三种取值" + r.Label, r.Better == -1 || r.Better == 0 || r.Better == 1, true);
+            }
+            Expect("推力那一行在表里", thrust != null, true);
+            Expect("推力越大越好", thrust.Better, 1);
+            Expect("J57 与 GTF1100 的推力不同", thrust.Differs, true);
+            Expect("推力方向与差值同号", thrust.Winner(), thrust.Delta > 0 ? 1 : -1);
+            Expect("SFC 越小越好", sfc.Better, -1);
+            Expect("涵道比没有好坏", bpr.Better, 0);
+            Expect("涵道比不判胜负", bpr.Winner(), 0);
+            Expect("进口流量没有好坏", flow.Better, 0);
+            Expect("进口流量不判胜负", flow.Winner(), 0);
+
+            CompareResult none = DesignCompare.Run(null, g);
+            Expect("缺一台就谈不上对比", none.BothOk, false);
+            Expect("缺哪台要说", string.IsNullOrEmpty(none.ErrorA), false);
+
+            EngineDesignData bad = g.Clone();
+            bad.Burner.ExitTemp = 0.0;   // 燃烧室出口温度必须 > 0，这是设计点解不出来的最直接一种
+            CompareResult broke = DesignCompare.Run(g, bad);
+            Expect("解不出来的那台不给对比表", broke.BothOk, false);
+            Expect("解不出来要带原因", string.IsNullOrEmpty(broke.ErrorB), false);
+            ExpectEq("解不出来时一行都不给", "0", broke.Rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
         /// <summary>
