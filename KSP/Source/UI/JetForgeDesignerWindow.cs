@@ -60,6 +60,9 @@ namespace JetForge.UI
         // 存成文件之后，换飞船、重开存档都还在。
         private List<UserDesignEntry> _userEntries;
         private string _userMessage = "";
+
+        /// <summary>拖动滑杆的撤销栈。只在手松开时记一步，详见 Core/DesignUndo.cs。</summary>
+        private readonly DesignUndo _undo = new DesignUndo();
         // 改名是"就地改这一行"，不是弹窗：设计库就几个文件，弹一个窗再填一次名字太重。
         private string _renamingPath;
         private string _renameText = "";
@@ -131,6 +134,7 @@ namespace JetForge.UI
             _tab = 0;
             _visible = true;
             Recompute();
+            _undo.Reset(_edit);
         }
 
         private void SwitchMode(bool simple)
@@ -234,6 +238,14 @@ namespace JetForge.UI
             // 让玩家对着一个改不动的窗口点按钮，比直接关掉更糟。
             if (!HighLogic.LoadedSceneIsEditor) { _visible = false; return; }
             GUI.skin = HighLogic.Skin;
+            // Ctrl+Z 在设计器里撤销一步。窗口开着时才拦，且只拦这一条组合键——
+            // 别的键照旧传给游戏（KSP 自己也用 Ctrl+Z 的地方不该被这个窗口吞掉）。
+            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Z
+                && (Event.current.control || Event.current.command))
+            {
+                DoUndo();
+                Event.current.Use();
+            }
             // 小屏幕或者玩家把窗口拖出屏幕外时，别让窗口只能看见一半：进来先夹一次。
             float maxW = Mathf.Max(700f, Screen.width - 40f);
             float maxH = Mathf.Max(420f, Screen.height - 40f);
@@ -242,6 +254,26 @@ namespace JetForge.UI
             _rect.x = Mathf.Clamp(_rect.x, 0f, Mathf.Max(0f, Screen.width - _rect.width));
             _rect.y = Mathf.Clamp(_rect.y, 0f, Mathf.Max(0f, Screen.height - _rect.height));
             _rect = GUILayout.Window(WindowId, _rect, DrawWindow, Loc.T("JetForge · 发动机设计器 ", "JetForge · Engine designer") + JetForgeVersion.Display);
+
+            // 手松开或键松开时才拍快照：滑杆在拖动过程中每帧都变，逐帧记会把二十步
+            // 全花在同一次拖动上。放在窗口画完之后，此时这一帧的改动都已经落到 _edit 上。
+            EventType t = Event.current.type;
+            if (t == EventType.MouseUp || t == EventType.KeyUp) _undo.Bind(_edit);
+        }
+
+        /// <summary>退回上一步。栈空时说一句"没有可退的"，不要静默。</summary>
+        private void DoUndo()
+        {
+            EngineDesignData back = _undo.Pop();
+            if (back == null)
+            {
+                _userMessage = Loc.T("没有可以撤销的改动", "Nothing to undo");
+                return;
+            }
+            _edit = back;
+            _presetNote = "";
+            _userMessage = Loc.T("已退回上一步", "Undid one step");
+            Recompute();
         }
 
         /// <summary>中栏滚动的可见高度：窗口高 700 时给 490，窗口被拖大也就跟着长。</summary>
@@ -356,6 +388,9 @@ namespace JetForge.UI
         private void DrawBottomBar()
         {
             GUILayout.BeginHorizontal();
+            // 撤销按钮放在底栏最左边：拖滑杆的地方在上面，手停下来眼一扫就在那儿。
+            // 按钮文字里带"还能退几步"，所以宽度留 150——英文那句 "Undo (20 steps left)" 约 132 px。
+            if (GUILayout.Button(_undo.Describe(), GUILayout.Width(150f), GUILayout.Height(28f))) DoUndo();
             if (GUILayout.Button(Loc.T("应用并重建网格", "Apply and rebuild mesh"), GUILayout.Height(28f))) Apply(true);
             if (GUILayout.Button(Loc.T("只应用（不重建）", "Apply only (no rebuild)"), GUILayout.Height(28f))) Apply(false);
             if (GUILayout.Button(Loc.T("设计向导…", "Design wizard…"), GUILayout.Height(28f)))
@@ -367,7 +402,7 @@ namespace JetForge.UI
                 if (_target != null)
                 {
                     if (_useSimple) { _simpleEdit = _target.SimpleCfg != null ? _target.SimpleCfg.Clone() : new SimpleDesign(); }
-                    else { _edit = _target.Design.Clone(); }
+                    else { _edit = _target.Design.Clone(); _undo.Reset(_edit); }
                     Recompute();
                     _status = Loc.T("已还原到零件上的设计", "Reverted to the design on the part");
                 }
@@ -462,6 +497,7 @@ namespace JetForge.UI
             _edit = Presets.Build(p.Key);
             _presetNote = p.Label + "　" + p.Note;
             Recompute();
+            _undo.Reset(_edit);
         }
 
         /// <summary>玩家自存设计放哪儿。用 KSPUtil 而不是相对路径——游戏的工作目录不一定是 KSP 根目录。</summary>
@@ -506,6 +542,7 @@ namespace JetForge.UI
                 return;
             }
             _edit = loaded;
+            _undo.Reset(_edit);
             _presetNote = "";
             _userMessage = Loc.T("已载入「", "Loaded '") + e.Name + Loc.T("」（还没应用到零件，点「应用」才生效）", "' (not applied to the part yet; press Apply)");
             // 老存档读得回来是硬要求，但"有些数是缺省填的"得说出来，否则玩家以为那是他当年调的。
@@ -656,6 +693,7 @@ namespace JetForge.UI
                         else
                         {
                             _edit = got;
+                            _undo.Reset(_edit);
                             _presetNote = "";
                             _userMessage = Loc.T("已回到 ", "Restored ") + h.Name
                                 + Loc.T("（你离开的那份也留了底，还能点回去）", " (the state you left is kept as well)");

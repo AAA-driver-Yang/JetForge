@@ -27,6 +27,7 @@
     <Compile Include="..\KSP\Source\Core\ModelLedger.cs" Link="Core\ModelLedger.cs" />
     <Compile Include="..\KSP\Source\Core\Loc.cs" Link="Core\Loc.cs" />
     <Compile Include="..\KSP\Source\Core\WizardUndo.cs" Link="Core\WizardUndo.cs" />
+    <Compile Include="..\KSP\Source\Core\DesignUndo.cs" Link="Core\DesignUndo.cs" />
     <Compile Include="..\KSP\Source\Core\HintIndex.cs" Link="Core\HintIndex.cs" />
     <Compile Include="..\KSP\Source\Core\Cycle.cs" Link="Core\Cycle.cs" />
     <Compile Include="..\KSP\Source\Core\OffDesign.cs" Link="Core\OffDesign.cs" />

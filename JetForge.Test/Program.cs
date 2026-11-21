@@ -442,6 +442,10 @@ namespace JetForge.Test
             RunSaveCompatCases();
 
             Console.WriteLine();
+            Console.WriteLine("== 第 121 段 拖动滑杆的撤销：手松开才记一步，退回去是改之前那份 ==");
+            RunDesignUndoCases();
+
+            Console.WriteLine();
             Console.WriteLine("== 第 85 段 长时间运行：连续剖面 2000 步，不许漂、不许跳 ==");
             RunLongRunCases();
 
@@ -10606,12 +10610,103 @@ namespace JetForge.Test
             WizardUndo.Clear();
         }
 
+        /// <summary>
+        /// 第 121 段：拖动滑杆的撤销。
+        ///
+        /// 向导撤销（第 111 段）管的是"按一下换整台机器"，这一段管的是另一件事：
+        /// 设计器里那几十根滑杆一根都没有退路，而这模组的玩法就是"调一格看读数怎么变"。
+        ///
+        /// 钉的四件事，全都不是"有个按钮"：
+        /// ① 退回来的是**改之前**那个数；
+        /// ② 手没松开的时候不记步——拖动途中每帧都变，逐帧记会把二十步全花在一次拖动上；
+        /// ③ 没改动的时候不记步（打开窗口来回晃一圈不该把栈塞满）；
+        /// ④ 换机器之后不许跨机器撤销。
+        /// </summary>
+        private static void RunDesignUndoCases()
+        {
+            // 指纹走存档通道：同一份设计压出来一样，改一个数就不一样。
+            EngineDesignData d = Presets.Build("J79");
+            string sigA = DesignUndo.Fingerprint(d);
+            Expect("同一份设计的指纹一样", DesignUndo.Fingerprint(d), sigA);
+            double dia0 = d.Fan.Diameter;
+            d.Fan.Diameter = dia0 * 1.01;
+            Expect("改了一个数指纹就变", DesignUndo.Fingerprint(d) != sigA, true);
+            d.Fan.Diameter = dia0;
+
+            DesignUndo u = new DesignUndo();
+            u.Reset(d);
+            Expect("刚起过的时候没得退", u.Has, false);
+            Expect("刚起过的时候退不出东西", u.Pop() == null, true);
+            Expect("没得退时按钮上也不报步数", u.Describe().Contains("1"), false);
+
+            // ① 改一次、松手 → 记一步，退回来是改之前的数
+            d.Fan.Diameter = dia0 * 1.25;
+            Expect("改了一根滑杆、手松开后有一步", u.Bind(d), true);
+            ExpectEq("能退的步数是 1", u.Count, 1);
+            EngineDesignData back = u.Pop();
+            Expect("撤销拿得回东西", back != null, true);
+            if (back != null)
+            {
+                ExpectEq("退回来的是改之前的直径", back.Fan.Diameter, dia0);
+                // 界面里撤销之后设计就换成退回来那份；这里也要换，否则下一步的"拖动开始前"不成立。
+                d.Fan.Diameter = back.Fan.Diameter;
+            }
+            Expect("退干净了", u.Has, false);
+
+            // ② 手没松开：改三下都不 Bind，松手时只算一步
+            double start = d.Fan.Diameter;
+            d.Fan.Diameter = start * 1.05;
+            d.Fan.Diameter = start * 1.10;
+            d.Fan.Diameter = start * 1.15;
+            Expect("松手时这一刻才算一步", u.Bind(d), true);
+            ExpectEq("一次拖动只记一步", u.Count, 1);
+            EngineDesignData dragBack = u.Pop();
+            if (dragBack != null) ExpectEq("退回去是拖动开始前那个数", dragBack.Fan.Diameter, start);
+            d.Fan.Diameter = start;
+
+            // ③ 没改动就不记步
+            u.Reset(d);
+            u.Bind(d);
+            Expect("什么都没改的时候不记步", u.Bind(d), false);
+            ExpectEq("栈还是空的", u.Count, 0);
+
+            // ④ 封顶：改 25 次只留 20 步，最早那几步被挤掉
+            for (int i = 0; i < 25; i++)
+            {
+                d.Fan.Diameter = 0.50 + 0.01 * i;
+                u.Bind(d);
+            }
+            ExpectEq("撤销栈封顶在二十步", u.Count, DesignUndo.Depth);
+            EngineDesignData oldest = null;
+            for (int i = 0; i < DesignUndo.Depth; i++) oldest = u.Pop();
+            Expect("退二十步之后栈空了", u.Has, false);
+            ExpectTrue("二十步之外的那几步已经挤掉了", oldest != null && oldest.Fan.Diameter > 0.50);
+
+            // ⑤ 撤销之后紧接着再改：记的是撤销后那份，不是撤销前那份
+            u.Reset(d);
+            double baseDia = d.Fan.Diameter;
+            d.Fan.Diameter = baseDia + 0.05;
+            u.Bind(d);
+            EngineDesignData undo1 = u.Pop();
+            if (undo1 != null) d.Fan.Diameter = undo1.Fan.Diameter;
+            d.Fan.Diameter = d.Fan.Diameter + 0.09;
+            u.Bind(d);
+            EngineDesignData undo2 = u.Pop();
+            if (undo2 != null) ExpectEq("撤销后再改，退回去是撤销后的那个数", undo2.Fan.Diameter, baseDia);
+
+            // ⑥ 换机器之后不许跨机器撤销
+            u.Reset(Presets.Build("GTF1100"));
+            Expect("换机器之后没有可退的", u.Has, false);
+            u.Clear();
+            Expect("Clear 之后也没有可退的", u.Has, false);
+        }
+
         /// <summary>把设计按存档通道压成一段文本，用来比"同一台机器"。</summary>
         private static string DumpDesign(EngineDesignData d)
         {
-            ConfigNode n = new ConfigNode(EngineDesignData.NodeName);
-            d.Save(n);
-            return n.ToString();
+            // 原来是 `n.ToString()`——这个 KSP 版本的 ConfigNode 没重写它，返回类型名
+            // "ConfigNode"，于是"逐字段一致"永远成立。改用 DesignUndo 的真指纹（自己走节点）。
+            return DesignUndo.Fingerprint(d);
         }
 
         /// <summary>
