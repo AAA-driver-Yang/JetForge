@@ -66,7 +66,7 @@ namespace JetForge.KSP
             _vecAngleDeg = angleDeg;
             // 偏了不等于转对了：三根轴重合的装机上气流掰过去了，换到的却是绕另一根轴的力矩。
             // 这个数只为状态栏那一句话存在，不参与施力。
-            Vec3 goalTau = (pAxis * (-_vecCmd.Pitch) + yAxis * _vecCmd.Yaw + axis * _vecCmd.Roll).Normalized;
+            Vec3 goalTau = (pAxis * (-_vecCmd.Pitch) + yAxis * (-_vecCmd.Yaw) + axis * _vecCmd.Roll).Normalized;
             double alignNow = ThrustVector.TorqueAlign(r, axis, dir, goalTau);
             Vector3 fdir = ToV3(dir);
             JetForgeMeshBuilder.SetThrustDirection(t, fdir);

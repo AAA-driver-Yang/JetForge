@@ -138,13 +138,16 @@ namespace JetForge.Core
             // 第一版这里写的是 `pitchAxis * pitch`，玩家报的"矢量喷口控制方向反了"
             // 就是它——力偏了、花瓣也偏了，但整机往反方向转。
             //
-            // 偏航不带负号：`ctrlState.yaw` 为正 = 右偏，绕 +up 正转让 forward 转向 +right，
-            // 正好是右偏。两轴不对称这件事记在这里，别再"统一乘个 -1"。
+            // 偏航也带负号——**两轴同一个规则：指令为正，力矩沿该控制轴的负向。**
+            // 上一版偏航这里没带负号（理由写的是"绕 +up 正转正好是右偏"），玩家飞出来
+            // 报"偏航方向反了"。俯仰那一处早带负号，所以看着像"就偏航特殊"，其实
+            // 不对称的那一个才是错的。这条是**实测**定的，不是推出来的：再有人想按
+            // "正转=右偏"把它改回去，先让他拿一架真机飞一次。
             //
             // 滚转绕推力轴本身：τ = â * roll。侧向力要取在"垂直于轴、也垂直于力臂"的
             // 切向上，才给得出绕轴的力矩（推导见上）。喷口在轴线上时 r × â = 0，
             // 这一项自然解不出方向 → 不偏，这是正确结果，不是 bug。
-            Vec3 tau = (pitchAxis.Normalized * (-pitch) + yawAxis.Normalized * yaw + axis * roll).Normalized;
+            Vec3 tau = (pitchAxis.Normalized * (-pitch) + yawAxis.Normalized * (-yaw) + axis * roll).Normalized;
             if (tau.Length < 0.5)
             {
                 angleDeg = 0.0;
@@ -169,7 +172,12 @@ namespace JetForge.Core
             //   能换到（sin 夹角 > 0.15）→ 听物理解；
             //   换不到 → 渐渐让位给"指令给的方向"（俯仰靠竖直控制轴、偏航靠横向），
             // 退化时方向稳在指令上，姿态抖 0.5° 也不会翻个儿。
-            Vec3 latCmd = (yawAxis.Normalized * (-pitch) + pitchAxis.Normalized * yaw);
+            // 退化时听指令的方向。两根轴各差一个符号，理由与上面 τ 的两处负号是同一笔账：
+            //   俯仰抬头 → 尾巴上的力要往下（-up）；偏航右偏 → 尾巴上的力要往左（-right）。
+            // 第一版偏航这里写的是 `pitchAxis * yaw`（往右），玩家报的"偏航方向反了"就是它。
+            // 只在退化装机（τ̂ ∥ r）上露头：那种姿态里没有物理解，方向全靠这一行。
+            // 断言也要钉**方向**，不能只钉"偏了 15°"——绝对值相等，反了也通过。
+            Vec3 latCmd = (yawAxis.Normalized * (-pitch) + pitchAxis.Normalized * (-yaw));
             latCmd = (latCmd - axis * Vec3.Dot(latCmd, axis)).Normalized;
 
             Vec3 lat = Vec3.Zero;

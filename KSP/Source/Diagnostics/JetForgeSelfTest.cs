@@ -544,6 +544,18 @@ namespace JetForge.Diagnostics
                             Loc.Current, KspLanguage(), GameLanguage(),
                             global::KSP.Localization.Localizer.Format("#autoLOC_JF_engine_title"),
                             global::KSP.Localization.Localizer.Format("#autoLOC_" + "500005")));
+                        // 资源名探针：玩家截图里，零件信息把「液体燃料 / 氧化剂 / 进气道」印成了
+                        // #autoLOC_500999 / 501000 / 501005。这三个键**不是我们的**（原版 ResourcesGeneric.cfg
+                        // 里引用的原版键），我们一行代码都没碰过它们。所以要问的只有一句：运行时这张表里
+                        // 还有没有这三条？在——那就不是词条的事，是别的东西把键原样搬上了屏；
+                        // 不在——那是语言包（这台机器上是 0000Tinygrox_CNPatches 那份词典）缺条目。
+                        // 键故意拆开拼：本地化键闸门会把源码里的 #autoLOC_ 字面量当我们自己的键去查。
+                        string rr1 = global::KSP.Localization.Localizer.Format("#autoLOC_" + "500999");
+                        string rr2 = global::KSP.Localization.Localizer.Format("#autoLOC_" + "501000");
+                        string rr3 = global::KSP.Localization.Localizer.Format("#autoLOC_" + "501005");
+                        int resLeak = LeakCount(rr1) + LeakCount(rr2) + LeakCount(rr3);
+                        Log(string.Format("  资源名表：液体燃料「{0}」｜氧化剂「{1}」｜进气道「{2}」｜{3}",
+                            rr1, rr2, rr3, resLeak == 0 ? "三条都翻得出来" : "有 " + resLeak + " 条翻不出来（语言包缺条目）"));
                         // 右键菜单（PAW）的字段名走的也是 #autoLOC 键，而特性实参必须是编译期常量，
                         // 所以那批标签写不成 Loc.T(...)。键名写错在编辑器里看不出来——游戏只会
                         // 原样显示「#autoLOC_JF_f_thrust」。这里把每个键都格式化一遍，数一遍泄漏。
@@ -2897,6 +2909,16 @@ namespace JetForge.Diagnostics
             }
             // 探测豁免：读不到只是"这条没验"，不该让自检失败。
             catch (Exception e) { return "（读失败：" + e.GetType().Name + "）"; }
+        }
+
+        /// <summary>
+        /// 一个键翻完之后还留着 `#autoLOC` 吗？留着＝这张语言表里没有它（或者它压根不是一个键）。
+        /// 空白也算翻不出来——空白更坏：玩家看到的是一个没有名字的数值。
+        /// </summary>
+        static int LeakCount(string formatted)
+        {
+            if (string.IsNullOrEmpty(formatted)) return 1;
+            return formatted.IndexOf("#autoLOC", StringComparison.Ordinal) >= 0 ? 1 : 0;
         }
 
         /// <summary>反射读 GameSettings.LANGUAGE —— 这是设置文件里那一行，不等于实际加载的表。</summary>

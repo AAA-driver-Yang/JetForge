@@ -76,6 +76,15 @@ This file records only what a player can notice. Item-by-item technical detail l
 
 ### Fixed
 
+- **Thrust vectoring yawed the wrong way**: pitch had the negative sign, yaw did not — both axes follow the
+  same rule (a positive command wants torque along the negative control axis). Fixed, including the fallback
+  used when the torque cannot physically be produced. The old regression check pinned how far the nozzle
+  deflected but not which way, so a reversed axis kept passing.
+- **The wizard's "hand to designer" button was pushed outside the window**: the scroll view swallowed all of
+  the remaining height and left the footer nowhere to stand, so the screen said "draft ready" while the button
+  was unreachable. The scroll view is capped now and the footer always shows; after clicking, the design is
+  read back (success is only claimed when it really took) and the designer opens on that part.
+
 - **A raw `#autoLOC_...` string showed up in the right-click menu**: the afterburner button's label is a
   localisation key concatenated with the mode ("auto" / "always"), and KSP only translates a string that is
   exactly one key — so the key itself reached the player. The key is translated first now, then joined.

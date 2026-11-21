@@ -100,7 +100,12 @@ namespace JetForge.UI
         private void Draw(int id)
         {
             GUILayout.BeginVertical();
-            _scroll = GUILayout.BeginScrollView(_scroll, false, false, GUILayout.ExpandHeight(true));
+            // 滚动区**不许**吃满整个窗口：`ExpandHeight(true)` 会让它抢光 `_rect` 剩下的每一像素，
+            // 于是底栏那几颗按钮被挤到窗口下沿以外——玩家翻遍整屏也找不到「交给设计器」，
+            // 而屏幕上明明写着"初稿生成好了"。这就是"应用不上"报了三轮的那条（§276）。
+            // 给滚动区一个上限，剩下的 150 px 留给底栏（按钮 26 + 撤销 24 + 关闭 + 间距）。
+            _scroll = GUILayout.BeginScrollView(_scroll, false, false,
+                GUILayout.Height(Mathf.Max(220f, _rect.height - 150f)));
 
             Row(_target != null && _target.part != null
                 ? string.Format(Loc.T("目标零件：{0}", "Target part: {0}"), _target.part.partInfo != null ? _target.part.partInfo.title : _target.part.name)
@@ -244,10 +249,24 @@ namespace JetForge.UI
             if (_result == null || !_result.Ok || _result.Design == null || _target == null) return;
             // 先把"交出去之前"那份记下来，再改。顺序反了就是记下改完之后的样子，撤销成空操作。
             WizardUndo.Push(_target.Design);
-            _target.ApplyDesign(_result.Design.Clone(), true);
+            EngineDesignData draft = _result.Design.Clone();
+            _target.ApplyDesign(draft, true);
+            // 回读：真的换成这一份才算"交出去了"。
+            // `ApplyDesign` 一进门就有 `if (d == null) return;` 这样的出口，只写"已交给设计器"
+            // 而不核对，就是又一处"说得比做得多"——玩家看到一句话，零件什么也没变。
+            bool took = ReferenceEquals(_target.Design, draft) && _target.Design != null;
+            if (!took)
+            {
+                _status = Loc.T("没换上：零件上的设计没有变（这句请报给作者）",
+                    "Not applied: the part's design did not change (please report this)");
+                return;   // 窗口不关，让这句话留在玩家眼前
+            }
             _status = Loc.T("已交给设计器；不想要就点下面的撤销，设计页里也能接着微调",
                 "Handed to the designer; use undo below if you do not want it, or keep tuning on the design page");
             _visible = false;
+            // 把设计器叫出来。以前只关掉向导窗口——而设计器可能根本没开着，
+            // 玩家看到的就是"窗口关了，什么都没发生"，也就是那句报了三次的"应用不上"。
+            JetForgeDesignerWindow.Open(_target);
         }
 
         /// <summary>退回向导按下之前的那份设计。网格按设计重建，所以不必另存网格。</summary>

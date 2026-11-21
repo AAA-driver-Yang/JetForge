@@ -2835,7 +2835,10 @@ namespace JetForge.Test
             Vec3 dYaw = ThrustVector.Direction(up, rTail, pAxis, yAxis, 0.0, 1.0, 15.0, out ang);
             Vec3 tauYaw = Vec3.Cross(rTail, dYaw);
             Console.WriteLine(string.Format("  偏航满指令：偏 {0:F2}°｜力矩 Z {1:F3}", ang, tauYaw.Z));
-            Expect("偏航力矩同号", tauYaw.Z > 0.0, true);
+            // 偏航的符号是**玩家实测**来的（§276）：两轴同一个规则——指令为正，
+            // 力矩沿该控制轴的负向。上一版这条钉的是 `> 0`（另一套说法），方向反了
+            // 照样通过：**只钉大小不钉方向，等于没钉**。
+            Expect("偏航力矩与俯仰同规则（沿控制轴负向）", tauYaw.Z < 0.0, true);
 
             // 倒装：发动机装在质心另一侧（r 反号）。同一句"抬头"指令，
             // 力矩仍要沿 -X——变的是气流往哪边掰，不是它绕哪根轴转。
@@ -2874,6 +2877,8 @@ namespace JetForge.Test
             Expect("退化装机仍然偏满（气流掰得过去）", Math.Abs(ang - 15.0) < 0.05, true);
             Expect("退化装机偏转沿横向控制轴",
                 Math.Abs(Math.Abs(Vec3.Dot(dPar, pAxis)) - Math.Sin(15.0 * Math.PI / 180.0)) < 0.005, true);
+            // 方向也要钉：只钉"偏了 15°"，往左往右都算通过 —— 那正是"偏航反了"能一路绿到玩家手里的原因。
+            Expect("退化装机的偏转方向与指令同号（偏航正 = 往 -right 掰）", Vec3.Dot(dPar, pAxis) < 0.0, true);
             Expect("退化装机的力矩方向确实对不上（几何决定，不是 bug）", alignPar < 0.2, true);
 
             // 姿态抖 0.5°：方向不许翻个儿（老版本在这里会从 +X 跳到 -X）
@@ -2882,9 +2887,10 @@ namespace JetForge.Test
             Console.WriteLine(string.Format("  姿态抖 0.5° 后：推力 {0}｜与上一条同向 {1:F4}", dPar2.ToString(), Vec3.Dot(dPar, dPar2)));
             Expect("姿态抖 0.5° 不改变偏转方向", Vec3.Dot(dPar, dPar2) > 0.99, true);
 
-            // 反过来：正常装机（偏航轴垂直于推力轴、力臂在轴线上）力矩方向必须正对
-            Expect("正常装机的力矩方向正对飞控",
-                ThrustVector.TorqueAlign(rTail, up, dYaw, yAxis) > 0.99, true);
+            // 反过来：正常装机（偏航轴垂直于推力轴、力臂在轴线上）力矩方向必须正对飞控。
+            // "正对"是**沿控制轴负向**（与俯仰同一条规则，§276），所以目标力矩要取 -yAxis。
+            Expect("正常装机的力矩方向正对飞控（沿控制轴负向）",
+                ThrustVector.TorqueAlign(rTail, up, dYaw, yAxis * -1.0) > 0.99, true);
         }
 
         /// <summary>
