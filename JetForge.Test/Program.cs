@@ -7059,6 +7059,57 @@ namespace JetForge.Test
                      UserLibrary.History(dir, hname).Count, 5);
             Console.WriteLine("存档历史：留 5 份｜恢复自 " + System.IO.Path.GetFileNameWithoutExtension(snap));
 
+            // 分享（第 120 段）：Shared 是"交换站"——玩家自己把文件贴出去/拿进来，
+            // 模组只管两头。这里钉的是三件事：按字节搬、重名不覆盖、收别人的不砸自己的。
+            EngineDesignData sh = d.Clone();
+            sh.DesignName = "交换机";
+            sh.Fan.Diameter = 0.71;
+            string shp = UserLibrary.Save(dir, "交换机", sh);
+            Expect("交换机存下来了", System.IO.File.Exists(shp), true);
+
+            string serr;
+            string x1 = UserLibrary.Export(dir, shp, out serr);
+            Expect("放进交换站", x1 != null, true);
+            Expect("交换站里有它", UserLibrary.Shared(dir).Count, 1);
+            if (x1 != null)
+            {
+                byte[] a = System.IO.File.ReadAllBytes(shp);
+                byte[] b = System.IO.File.ReadAllBytes(x1);
+                ExpectEq("放出去的是原件那份字节", b.Length, a.Length);
+                Expect("放出去的与原件逐字节一致", Convert.ToBase64String(a) == Convert.ToBase64String(b), true);
+            }
+
+            // 同一份再放一次：追号，不覆盖前一次放出去的
+            string x2 = UserLibrary.Export(dir, shp, out serr);
+            Expect("再放一次也成功", x2 != null, true);
+            ExpectEq("交换站里变成 2 个文件（不覆盖）", UserLibrary.Shared(dir).Count, 2);
+            Expect("两次的文件不是同一个", x1 != null && x2 != null && x1 != x2, true);
+
+            // 收一份没见过的（换个名字模拟别人给的文件）
+            string foreign = System.IO.Path.Combine(UserLibrary.SharedDir(dir), "别人的机" + UserLibrary.Extension);
+            System.IO.File.Copy(shp, foreign);
+            string i1 = UserLibrary.Import(dir, foreign, out serr);
+            Expect("收进来", i1 != null, true);
+            if (i1 != null)
+            {
+                ExpectEq("收进来的名字就是文件名", System.IO.Path.GetFileNameWithoutExtension(i1), "别人的机");
+                EngineDesignData got2 = UserLibrary.Load(i1, out serr);
+                Expect("收进来的读得回来", got2 != null, true);
+                if (got2 != null) ExpectEq("收进来的直径跟着文件", Math.Round(got2.Fan.Diameter, 2), 0.71);
+            }
+
+            // 同名再收一次：照收，但改名——不能拿别人的东西换自己的
+            string i2 = UserLibrary.Import(dir, foreign, out serr);
+            Expect("同名也照收", i2 != null, true);
+            Expect("同名那份改了名（不砸库里原有的）", i2 != null && System.IO.Path.GetFileNameWithoutExtension(i2) != "别人的机", true);
+            Expect("库里原来那份还在", System.IO.File.Exists(System.IO.Path.Combine(dir, "别人的机" + UserLibrary.Extension)), true);
+
+            // 不存在的文件：给理由，不抛
+            string i3 = UserLibrary.Import(dir, System.IO.Path.Combine(dir, "根本没有" + UserLibrary.Extension), out serr);
+            Expect("收不存在的文件返回空", i3 == null, true);
+            Expect("收不存在的文件要给理由", string.IsNullOrEmpty(serr), false);
+            Console.WriteLine("交换站：放出 " + UserLibrary.Shared(dir).Count + " 个｜收进 2 个（第二个改名）");
+
             try { System.IO.Directory.Delete(dir, true); }
             catch (Exception) { }
         }

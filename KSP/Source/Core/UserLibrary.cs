@@ -353,5 +353,102 @@ namespace JetForge.Core
                 return null;
             }
         }
+
+        // ---------------- 分享（跟别人交换设计） ----------------
+
+        /// <summary>
+        /// 分享用的子目录名。玩家之间怎么传这个文件不归模组管（论坛附件、网盘、聊天窗口都行），
+        /// 模组只管两头：从库里挑一份放进去，或把别人放进来的一份收进库里。
+        /// </summary>
+        public const string SharedDirName = "Shared";
+
+        public static string SharedDir(string dir)
+        {
+            return Path.Combine(dir ?? "", SharedDirName);
+        }
+
+        /// <summary>列 Shared 里的设计文件；目录还不存在时返回空表，不建目录。</summary>
+        public static List<UserDesignEntry> Shared(string dir)
+        {
+            return List(SharedDir(dir));
+        }
+
+        /// <summary>
+        /// 把库里一份放进 Shared。**按字节拷，不重新序列化**——同一个理由见 Copy：
+        /// 分享出去的东西应该与原件一模一样，少一个键都算改别人的设计。
+        /// 重名不覆盖，追号（与 CopyName 同一策略）。
+        /// </summary>
+        public static string Export(string dir, string path, out string error)
+        {
+            error = null;
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
+            {
+                error = Loc.T("文件不存在", "file not found");
+                return null;
+            }
+            string to = SharedDir(dir);
+            string baseName = Path.GetFileNameWithoutExtension(path);
+            string name = baseName;
+            int n = 2;
+            string dst = Path.Combine(to, name + Extension);
+            try
+            {
+                EnsureDir(to);
+                while (File.Exists(dst) && n <= 99)
+                {
+                    name = baseName + " " + n;
+                    dst = Path.Combine(to, name + Extension);
+                    n++;
+                }
+                File.Copy(path, dst);
+                return dst;
+            }
+            catch (Exception e)
+            {
+                error = e.GetType().Name + ": " + e.Message;
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 把 Shared 里一份收进库。重名**也照收**，但改名叫「原名（导入）」——拒绝的话
+        /// 玩家就得先删掉自己那台才能收别人的，那是拿别人的东西换自己的。
+        /// </summary>
+        public static string Import(string dir, string sharedPath, out string error)
+        {
+            error = null;
+            if (string.IsNullOrEmpty(sharedPath) || !File.Exists(sharedPath))
+            {
+                error = Loc.T("文件不存在", "file not found");
+                return null;
+            }
+            string baseName = Path.GetFileNameWithoutExtension(sharedPath);
+            string name = baseName;
+            string dst = Path.Combine(dir ?? "", Sanitize(name) + Extension);
+            if (File.Exists(dst))
+            {
+                baseName = Sanitize(baseName) + "（导入）";
+                name = baseName;
+                dst = Path.Combine(dir, name + Extension);
+                int n = 2;
+                while (File.Exists(dst) && n <= 99)
+                {
+                    name = baseName + " " + n;
+                    dst = Path.Combine(dir, name + Extension);
+                    n++;
+                }
+            }
+            try
+            {
+                EnsureDir(dir);
+                File.Copy(sharedPath, dst);
+                return dst;
+            }
+            catch (Exception e)
+            {
+                error = e.GetType().Name + ": " + e.Message;
+                return null;
+            }
+        }
     }
 }

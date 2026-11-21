@@ -71,6 +71,10 @@ namespace JetForge.UI
         // 存档历史：库里每个设计在「覆盖」之前会留一份旧文件，这里让玩家能点回去。
         private List<UserDesignEntry> _history;
         private string _historyName = "";
+
+        // 分享：Shared 子目录是"交换站"——玩家自己把文件贴到论坛或网盘，模组只负责
+        // 把库里那份放进去、把别人放进来那份收进库。null = 面板没打开。
+        private List<UserDesignEntry> _shared;
         private string _status = "";
         private double _previewSeconds;
         private string _cappedNote = "";
@@ -561,6 +565,55 @@ namespace JetForge.UI
         }
 
         /// <summary>
+        /// 交换站面板：Shared 目录里的文件，一行一个，点「入」收进库。
+        /// 顺手把目录路径显示出来——玩家得知道该把别人给的文件往哪放。
+        /// </summary>
+        private void DrawShared()
+        {
+            GUILayout.Space(4f);
+            GUILayout.BeginVertical(GUI.skin.box);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(string.Format(Loc.T("交换站（{0} 里 {1} 个文件）", "Exchange ({1} file(s) in {0})"),
+                UserLibrary.SharedDirName, _shared.Count), GUILayout.ExpandWidth(true));
+            if (GUILayout.Button(Loc.T("关掉", "Close"), GUILayout.Width(52f), GUILayout.Height(20f)))
+            {
+                _shared = null;
+                GUILayout.EndHorizontal();
+                GUILayout.EndVertical();
+                return;
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Label(Loc.T("别人的设计文件放进这个目录就能收进来：", "Drop someone else's design file here to import it: ")
+                + UserLibrary.SharedDir(UserDesignDir));
+
+            for (int i = 0; i < _shared.Count; i++)
+            {
+                UserDesignEntry s = _shared[i];
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(s.Name + "　" + s.Modified.ToString("MM-dd HH:mm"), GUILayout.ExpandWidth(true));
+                if (GUILayout.Button(Loc.T("入", "In"), GUILayout.Width(34f), GUILayout.Height(20f)))
+                {
+                    string ierr;
+                    string ip = UserLibrary.Import(UserDesignDir, s.Path, out ierr);
+                    if (ip == null)
+                    {
+                        _userMessage = Loc.T("收不进来：", "Cannot import: ") + (ierr ?? "");
+                    }
+                    else
+                    {
+                        _userMessage = Loc.T("已收进库里：", "Imported as ") + System.IO.Path.GetFileNameWithoutExtension(ip)
+                            + Loc.T("（可以在上面列表里载入它）", " (load it from the list above)");
+                        RefreshUserList();
+                    }
+                    break;
+                }
+                GUILayout.EndHorizontal();
+            }
+            GUILayout.EndVertical();
+        }
+
+        /// <summary>
         /// 旧版本列表。每一行是"某次保存之前的那个文件"，点「回到这份」就把它换回来。
         /// 恢复本身也会先留一份底——玩家点错一下不该把当前状态弄丢。
         /// </summary>
@@ -643,6 +696,14 @@ namespace JetForge.UI
             if (GUILayout.Button(Loc.T("保存当前为「", "Save current as ") + UserLibrary.Sanitize(_edit.DesignName) + Loc.T("」", "]"), GUILayout.Height(22f)))
                 SaveCurrentAsUserDesign();
             if (GUILayout.Button(Loc.T("刷新", "Refresh"), GUILayout.Width(56f), GUILayout.Height(22f))) RefreshUserList();
+            if (GUILayout.Button(Loc.T("分享", "Share"), GUILayout.Width(56f), GUILayout.Height(22f)))
+            {
+                _shared = UserLibrary.Shared(UserDesignDir);
+                _userMessage = _shared.Count == 0
+                    ? string.Format(Loc.T("交换站里还没有文件：点某台的「出」把设计放进去，或把别人的文件放进 {0} 目录",
+                                          "Nothing in the exchange yet: press 'Out' on a design, or drop someone else's file into {0}"), UserLibrary.SharedDirName)
+                    : Loc.T("交换站里的文件见下面（「入」收进库里）", "Files in the exchange are listed below (press 'In')");
+            }
             if (!string.IsNullOrEmpty(_userMessage)) GUILayout.Label(_userMessage);
             GUILayout.EndHorizontal();
 
@@ -714,6 +775,15 @@ namespace JetForge.UI
                             : "";
                         break;
                     }
+                    if (GUILayout.Button(Loc.T("出", "Out"), GUILayout.Width(30f), GUILayout.Height(20f)))
+                    {
+                        string xerr;
+                        string xp = UserLibrary.Export(UserDesignDir, e.Path, out xerr);
+                        _userMessage = xp != null
+                            ? Loc.T("已放进交换站：", "Put into the exchange: ") + System.IO.Path.GetFileName(xp)
+                            : Loc.T("放不进去：", "Cannot export: ") + (xerr ?? "");
+                        break;
+                    }
                     if (GUILayout.Button("×", GUILayout.Width(24f), GUILayout.Height(20f)))
                     {
                         _userMessage = UserLibrary.Delete(e.Path) ? Loc.T("已删除「", "Deleted ") + e.Name + Loc.T("」", "]") : Loc.T("删不掉「", "Cannot delete ") + e.Name + Loc.T("」", "]");
@@ -725,6 +795,7 @@ namespace JetForge.UI
                 GUILayout.EndHorizontal();
                 if (_compare != null) DrawCompare();
                 if (_history != null) DrawHistory();
+                if (_shared != null) DrawShared();
             }
 
             _edit.DesignName = Text(Loc.T("名称", "Name"), _edit.DesignName);
