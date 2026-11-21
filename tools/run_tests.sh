@@ -158,6 +158,15 @@ else
   echo "$HINT_OUT" | head -10
   bad "有英文成对文案长得像说明书（悬停提示会盖住控件）"
 fi
+# 每个数值输入都得有说明：滑杆上的数字没人能凭标签猜出来。悬停提示和滑杆右边那句注
+# 都算，两样都没有就是让玩家拿默认值当唯一选择（§257）。
+COVER_OUT=$(python tools/check_hint_cover.py 2>&1)
+if [ $? -eq 0 ]; then
+  ok "$(echo "$COVER_OUT" | head -1 | sed 's/^OK   //')"
+else
+  echo "$COVER_OUT" | head -14
+  bad "有可编辑字段没写说明（悬停没有、滑杆右边也没有）"
+fi
 # 随包文件里的开发笔记：`GameData/JetForge/**` 会被原样打包发出去，里面的 cfg 注释
 # 与随包 README 都是"货架上的东西"。开发期的"暂时用占位模型""下一步再生成外形"
 # 会跟着 zip 走，过几个月连自己都分不清哪句是现状（§242）。

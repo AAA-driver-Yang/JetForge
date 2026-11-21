@@ -1305,7 +1305,11 @@ namespace JetForge.UI
         /// 匹配用"精确 → 包含"，所以带缩进的子项（"  级数"）不用重复登记。
         /// </summary>
         private static readonly Dictionary<string, string> Hints = new Dictionary<string, string>
-        { { Loc.T("技术年代", "Technology era"), Loc.T("决定一整组常数：材料耐温、压气机与涡轮效率、燃烧室压损、造价。同一份几何换个年代，性能会差一截。", "One knob for a whole era of constants: material limits, efficiencies, burner loss and cost.") },
+        { { Loc.T("减速齿轮比（1=直驱）", "Gear ratio (1 = direct)"), Loc.T("风扇相对低压轴的减速比。1 = 直驱；大于 1 时风扇转得比低压涡轮慢，叶尖速度和外流噪声跟着降，代价是齿轮箱的重量、一段轴向长度，以及轴功率的 1/效率。", "How much slower the fan turns than the LP shaft. 1 = direct drive. A geared fan cuts tip speed and fan noise; the price is gearbox mass, extra axial length and about one over efficiency of the shaft power.") },
+            { Loc.T("齿轮效率（0=0.995）", "Gear efficiency (0 = 0.995)"), Loc.T("齿轮啮合效率。0 = 用缺省 0.995。每少一个千分点，那部分功率都变成滑油里的热，风扇拿不到。", "Gear-mesh efficiency. 0 = the default 0.995. Every point lost turns into heat in the oil, not into fan power.") },
+            { Loc.T("放气比例", "Bleed fraction"), Loc.T("从压气机抽走的气占进口流量的比例。这些气不进喷管（去冷却或座舱），所以推力与核心流量一起减少。", "Share of the inlet flow taken off the compressor for cooling or the cabin. It never reaches the nozzle, so thrust and core flow both drop.") },
+            { Loc.T("最大偏转角", "Maximum deflection"), Loc.T("喷管可偏转到多少度。偏转只改推力方向，不增加推力大小；角度越大侧向分量越多、轴向越少。", "How far the nozzle can vector. Vectoring turns thrust, it does not add any: more sideways, less axial.") },
+        { Loc.T("技术年代", "Technology era"), Loc.T("决定一整组常数：材料耐温、压气机与涡轮效率、燃烧室压损、造价。同一份几何换个年代，性能会差一截。", "One knob for a whole era of constants: material limits, efficiencies, burner loss and cost.") },
             { Loc.T("机匣进气口直径 a", "Casing inlet diameter a"), Loc.T("发动机机匣自己的进气口径（唇口对接那一圈）。进气道零件的捕获面积由零件决定，不在这里。", "The engine casing's own inlet diameter (the lip ring). An intake part brings its own capture area and is not covered here.") },
             { Loc.T("整机长度", "Overall length"), Loc.T("唇口到喷口的总长。按各部件 axial 尺寸自动算出（不能直接设）：压气机/涡轮每级加长、燃烧室更长，机器就更长；长度进管道摩擦、质量与外形。", "Not set directly: the sum of every part's axial size. A longer engine costs duct friction and mass.") },
             { Loc.T("核心机进口直径（0=自动）", "Core inlet dia (0 = auto)"), Loc.T("压气机进口直径。0 = 按设计点流量与面马赫 0.5 自动反算。", "Compressor inlet diameter. 0 = back-calculated from design-point flow at face Mach 0.5.") },
