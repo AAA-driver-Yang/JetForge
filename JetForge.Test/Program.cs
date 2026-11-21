@@ -5573,6 +5573,10 @@ namespace JetForge.Test
             EngineDesignData newD = EngineDesignData.Load(newer);
             Expect("更新的存档读进来也要提示（改动后会丢键）",
                    newD.MigrationNote != null && newD.MigrationNote.Contains((EngineDesignData.SchemaVersion + 5).ToString()), true);
+
+            // 零件说明那一行：KSP 程序集编译不进测试工程，能钉的是"这句话长什么样"。
+            Expect("同版本存档不该多出一行说明", back.MigrationLine == null, true);
+            Expect("老存档的说明行以「存档版本」开头", oldD.MigrationLine != null && oldD.MigrationLine.StartsWith("存档版本："), true);
         }
 
         private static int CountSpecValues(ConfigNode n)

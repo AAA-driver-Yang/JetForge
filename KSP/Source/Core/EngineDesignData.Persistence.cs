@@ -31,6 +31,20 @@ namespace JetForge.Core
         /// </summary>
         public string MigrationNote { get; private set; }
 
+        /// <summary>
+        /// 带前缀的成品提示行，给零件说明用（null = 不用说）。
+        /// 单独一个属性是为了它**能被回归钉住**：零件说明那段代码在 KSP 程序集里、
+        /// 测试工程编译不进去，能测的只有"这句话长什么样"。
+        /// </summary>
+        public string MigrationLine
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(MigrationNote)) return null;
+                return Loc.T("存档版本：", "Save version: ") + MigrationNote;
+            }
+        }
+
         public void Save(ConfigNode node)
         {
             node.SetValue("schema", SchemaVersion.ToString(), true);

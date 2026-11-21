@@ -22,6 +22,10 @@ namespace JetForge.KSP
             // 进气道是硬件，不是设计参数：没接上就不吸气，说清楚比让玩家去猜推力为什么是 0 好。
             if (IntakeMissingNow())
                 sb.AppendLine(Loc.T("<color=#ffb347>· 没接进气道：这台发动机不吸气，点不着。同一艘船上装一个 JetForge 进气道或原版进气道即可。</color>", "<color=#ffb347>· No intake connected: this engine gets no air and cannot light. Add a JetForge intake or a stock intake on the same vessel.</color>"));
+            // 老存档读进来的设计：哪些数是缺省填的，在 VAB 的零件说明里说一句。
+            // 只说在这里，不进 PAW——飞行中那个面板已经很多字，多一句就没人看任何一句。
+            if (Design != null && Design.MigrationLine != null)
+                sb.AppendLine("<color=#ffcc44>· " + Design.MigrationLine + "</color>");
             if (!DesignOk())
             {
                 sb.AppendLine(Loc.T("<b>JetForge</b>：设计无法闭合", "<b>JetForge</b>: design does not close"));
