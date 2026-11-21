@@ -19,7 +19,7 @@ namespace JetForge.UI
         private static JetForgeWizardWindow _instance;
 
         private ModuleJetForgeEngine _target;
-        private Rect _rect = new Rect(280f, 110f, 560f, 560f);
+        private Rect _rect = new Rect(280f, 110f, 560f, 620f);
         private Vector2 _scroll;
         private bool _visible;
 
@@ -210,6 +210,19 @@ namespace JetForge.UI
             // 底栏：不在滚动区里，所以永远点得到。
             GUILayout.Space(4f);
             bool ready = _result != null && _result.Ok && _result.Design != null;
+            // 底线那一行先说结论：这一次生成成没成、成的是什么。
+            // 生成结果的详细说明写在滚动区里，可「生成初稿」那颗按钮本来就贴着滚动区下沿，
+            // 新出来的几行正好落在视野之外——玩家点完什么都没看见，只能得出"点了没反应"（§278）。
+            // **结论必须画在固定区域里，细节才可以藏在滚动区里。**
+            if (_result != null)
+            {
+                if (ready)
+                    Row(string.Format(Loc.T("初稿好了：风扇 Ø{0:F2} m｜实算 {1:F1} kN / 目标 {2:F0} kN",
+                            "Draft ready: fan dia {0:F2} m | solved {1:F1} kN / target {2:F0} kN"),
+                        _result.Design.Fan.Diameter, _result.ThrustKN, _result.TargetKN));
+                else
+                    Row(Loc.T("这一次没生成出来，原因在下面滚动区里", "This run produced nothing - the reason is in the scroll area"));
+            }
             // 这一颗**永远画**：没有就绪的初稿时它是灰的，并直说下一步该干什么。
             // 以前这里是一句 `if (就绪) 画按钮`——不就绪时底栏凭空少一行，玩家只能得出
             // "初稿生成好了却没地方交"（§277）。缺一颗按钮和少一行字，后果一样糟。

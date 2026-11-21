@@ -75,6 +75,10 @@ This file records only what a player can notice. Item-by-item technical detail l
   checks collapse into "N other checks pass".
 
 ### Fixed
+- **Pressing "Generate draft" looked like nothing happened**: it did run, but the verdict (generated in N ms,
+  solved thrust, where each number came from) was drawn inside the scroll view while the button itself sat on
+  that view's bottom edge — so the new lines landed just outside the visible area. The footer now states the
+  verdict on a fixed line ("Draft ready: fan dia ..., solved ... kN / target ... kN"), and the window is 60 px taller.
 
 - **The wizard's draft said "ready" but there was nowhere to hand it over**: touching role / era /
   afterburner after generating cleared the draft while the "generated" line stayed, and the footer button
