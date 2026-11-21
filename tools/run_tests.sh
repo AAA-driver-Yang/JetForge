@@ -243,6 +243,15 @@ else
 fi
 # 发布就绪（A 段）：许可/README/更新日志/元数据口径。--public 的上线项不在这里查，
 # 那些（真地址、stable、截图）开发期必然不满足，归 RELEASE.md 的 B 段人工清单。
+# 包与部署：自检跑的是部署目录，玩家拿的是 zip——两份必须逐字节一致，
+# 否则"自检通过"证明的不是玩家手里那份。运行时产物（日志、缩略图、用户设计）放过。
+PD_OUT=$(python tools/check_pack_vs_deploy.py --deploy "$KSP_DIR/GameData/JetForge" 2>&1)
+if [ $? -eq 0 ]; then
+  ok "$(echo "$PD_OUT" | grep '^OK' | sed 's/^OK   //')"
+else
+  echo "$PD_OUT" | head -10
+  bad "包与部署不一致（自检测的那份不是玩家拿到的那份）"
+fi
 RDY_OUT=$(python tools/check_readiness.py 2>&1)
 if [ $? -eq 0 ]; then
   ok "$(echo "$RDY_OUT" | grep '^OK' | sed 's/^OK   //')"
