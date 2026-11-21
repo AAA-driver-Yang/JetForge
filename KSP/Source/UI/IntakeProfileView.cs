@@ -101,19 +101,39 @@ namespace JetForge.UI
         /// </summary>
         private bool _boxFrozen;
         private double _boxX0, _boxSpan, _boxHalf;
+        private double _spanSeen;
 
+        /// <summary>
+        /// 视野量程。三件事都得在这里交代，不然玩家看到的是"改了但没动"：
+        ///
+        /// ① **左边界不再取"第一段的 X"**：原来 `x0 = Sections[0].X`，而右边界取最后一段，
+        ///    于是把第一段往右拖时整个框跟着右移，图上像"动了、又弹回原位"——玩家报的
+        ///    「第一个截面改不了水平位置」就是这么来的；最后一段往左拖同理钉在右边。
+        ///    现在左边界锚在 0（零件前端），量程只增不减（`_spanSeen`），只有 `Refit()` 才重新量。
+        /// ② **倾角要算进框里**：斜过来的那一圈最前/最后那点会跑出 `X` 之外，
+        ///    不算进来就会被画到框外面——看着像被裁了，那颗点也就点不着了。
+        /// ③ 半高仍按"半个身子 + 偏移"取最大值，跟原来一致。
+        /// </summary>
         private void ComputeBox(IntakeProfile p, out double x0, out double span, out double half)
         {
-            x0 = p.Sections[0].X;
-            double x1 = p.Sections[p.Sections.Count - 1].X;
-            span = Math.Max(x1 - x0, 0.05);
+            x0 = 0.0;
+            double xMax = 0.05;
             half = 0.05;
             for (int i = 0; i < p.Sections.Count; i++)
             {
                 IntakeSection s = p.Sections[i];
-                double ext = 0.5 * (TopView ? s.Width : s.Height) + Math.Abs(TopView ? s.OffsetZ : s.OffsetY);
+                double h = 0.5 * (TopView ? s.Width : s.Height);
+                double ext = h + Math.Abs(TopView ? s.OffsetZ : s.OffsetY);
                 if (ext > half) half = ext;
+                double du = s.AxialShift(TopView ? h : 0.0, TopView ? 0.0 : h);
+                double dw = s.AxialShift(TopView ? -h : 0.0, TopView ? 0.0 : -h);
+                double a = s.X + Math.Min(du, dw);
+                double b = s.X + Math.Max(du, dw);
+                if (a < x0) x0 = a;
+                if (b > xMax) xMax = b;
             }
+            span = Math.Max(xMax - x0, 0.05);
+            if (span > _spanSeen) _spanSeen = span; else span = _spanSeen;
             half *= 1.15;
         }
 
@@ -131,6 +151,7 @@ namespace JetForge.UI
         public void Refit()
         {
             _boxFrozen = false;
+            _spanSeen = 0.0;      // 重新量一次：换了型线/换了视角之后，之前那个"只增不减"的量程不算数了
             _dirty = true;
         }
 
@@ -364,9 +385,12 @@ namespace JetForge.UI
 
                 if (Drag == 1)
                 {
-                    // 轴向：只改这一段自己的位置，且不许越过前后邻居（越过去截面顺序就乱了）
+                    // 轴向：只改这一段自己的位置，且不许越过前后邻居（越过去截面顺序就乱了）。
+                    // **第一段原先被按死在 X ≥ 0**：那个 0 不是几何约束，只是"第一段原来恰好在 0"，
+                    // 于是往里拖（想让唇口往前伸）一律没反应。最后一段一直能往后拖 2 m，
+                    // 第一段凭什么不能往前拖——两头对称给 ±2 m。
                     double nx = _initXa + (mx - _pressX) * kk;
-                    double lo = ia > 0 ? p.Sections[ia - 1].X + 0.02 : 0.0;
+                    double lo = ia > 0 ? p.Sections[ia - 1].X + 0.02 : _initXa - 2.0;
                     double hi = ia < p.Sections.Count - 1 ? p.Sections[ia + 1].X - 0.02 : _initXa + 2.0;
                     nx = Math.Min(Math.Max(nx, lo), hi);
                     if (Math.Abs(nx - A.X) > 1e-4) { A.X = nx; touched = true; }

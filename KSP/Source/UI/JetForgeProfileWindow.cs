@@ -133,6 +133,21 @@ namespace JetForge.UI
             }
             GUILayout.EndHorizontal();
 
+            // 倾角也可以用按钮改：拖那颗边缘点能改，但第一段的点就贴在画布最左边，
+            // 手一抖就点到空白处（玩家报过"最前面那段的倾角改不了"）。按钮是保底那条路。
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(Loc.T("倾角：侧视", "Tilt (side)"), GUILayout.Width(96f));
+            if (GUILayout.Button("-5°", GUILayout.Width(48f))) { sec.TiltPitchDeg = IntakeSection.ClampTilt(sec.TiltPitchDeg - 5.0); Sync(sec); }
+            GUILayout.Label(string.Format("{0:F1}°", sec.TiltPitchDeg), GUILayout.Width(56f));
+            if (GUILayout.Button("+5°", GUILayout.Width(48f))) { sec.TiltPitchDeg = IntakeSection.ClampTilt(sec.TiltPitchDeg + 5.0); Sync(sec); }
+            GUILayout.Space(16f);
+            GUILayout.Label(Loc.T("俯视", "top"), GUILayout.Width(44f));
+            if (GUILayout.Button("-5°", GUILayout.Width(48f))) { sec.TiltYawDeg = IntakeSection.ClampTilt(sec.TiltYawDeg - 5.0); Sync(sec); }
+            GUILayout.Label(string.Format("{0:F1}°", sec.TiltYawDeg), GUILayout.Width(56f));
+            if (GUILayout.Button("+5°", GUILayout.Width(48f))) { sec.TiltYawDeg = IntakeSection.ClampTilt(sec.TiltYawDeg + 5.0); Sync(sec); }
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+
             GUILayout.Label(string.Format(Loc.T("全型线：捕获 Ø{0:F2} → 喉道 Ø{1:F2}（比 {2:F3}）→ 出口 Ø{3:F2}｜轴长 {4:F2} m\n{5}", "Whole profile: capture dia {0:F2} -> throat dia {1:F2} (ratio {2:F3}) -> exit dia {3:F2} | length {4:F2} m\n{5}"),
                 _prof.EquivalentCaptureDiameter,
                 2.0 * Math.Sqrt(Math.Max(_prof.ThroatArea, 1e-9) / Math.PI), _prof.ThroatRatio,
@@ -171,6 +186,7 @@ namespace JetForge.UI
             for (int i = 0; i < _prof.Sections.Count; i++) _prof.Sections[i].EnsureCounterClockwise();
             _view.Selected = at + 1;
             _status = string.Format(Loc.T("在第 {0} 段后面插了一段（{1}/{2}）", "Inserted a section after #{0} ({1}/{2})"), at + 1, at + 2, _prof.Sections.Count);
+            _view.Refit();   // 段数变了，量程重新量
             Sync(copy);
         }
 
@@ -182,7 +198,7 @@ namespace JetForge.UI
             for (int i = 0; i < _prof.Sections.Count; i++) _prof.Sections[i].EnsureCounterClockwise();
             _view.Selected = Mathf.Clamp(at, 0, _prof.Sections.Count - 1);
             _status = string.Format(Loc.T("删掉了第 {0} 段，剩 {1} 段", "Deleted section #{0}; {1} left"), at + 1, _prof.Sections.Count);
-            _view.MarkDirty();
+            _view.Refit();
             if (_onChanged != null) _onChanged();
         }
 
@@ -198,7 +214,7 @@ namespace JetForge.UI
             _prof.SpinnerHalfAngleDeg = fresh.SpinnerHalfAngleDeg;
             _view.Selected = 0;
             _status = Loc.T("型线重置成两段直筒（0.92 收缩）", "Profile reset to two straight sections (0.92 contraction)");
-            _view.MarkDirty();
+            _view.Refit();
             if (_onChanged != null) _onChanged();
         }
     }

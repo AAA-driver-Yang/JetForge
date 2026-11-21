@@ -80,6 +80,12 @@ This file records only what a player can notice. Item-by-item technical detail l
   and that station tilts. Side view tilts the inlet forward/back, top view tilts it left/right,
   and both can be used together - this is how you build an F-15 style slanted inlet.
   Tilt is shape only: mass flow and thrust are unchanged. Old saves still load (0 degrees).
+- Profile editor: the **first section would not move** (the canvas followed it and re-fitted,
+  so it looked pinned), and it could not be pulled forward either - the view now anchors at 0
+  and only ever zooms out; first and last station both travel +/-2 m.
+- Profile editor: the first section's tilt dot sits against the canvas edge, so a steady hand
+  was required. There is now a "tilt side/top [-5][+5]" button row for slanted inlets.
+
 ### Fixed
 - **"Draft ready" and "No draft yet" showed up on the same screen**: the footer decided whether the inputs
   had changed with `Math.Abs(a-b) > 1e-9`, but a slider returns its value quantised to pixel steps, so feeding
