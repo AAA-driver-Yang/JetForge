@@ -36,6 +36,14 @@ namespace JetForge.Core
 
         // ---- 流量 ----
         public double CapturedMassFlow;    // 从唇口进到管道里的
+        /// <summary>来流管里每秒经过捕获面积的质量（ρ0·V0·A_c）。静止时为 0。</summary>
+        public double TubeMassFlow;
+        /// <summary>唇口能兜住的上限（ρ0·max(V0, c0)·A_c）。静止时用音速，否则静推力会被掐死。</summary>
+        public double CaptureCapMassFlow;
+        /// <summary>需求超过唇口上限——这时再收窄喉道也不会多进气。</summary>
+        public bool CaptureLimited;
+        /// <summary>捕获流量 / 来流管流量（MFR）。静止时无意义。</summary>
+        public double MassFlowRatio;
         public double SpillageMassFlow;    // 进不来、从唇口外溢掉的
         public double BleedMassFlow;       // 抽走（不参与推力）
         /// <summary>迎角与侧滑合成出的横向角（度）。0 = 正对来流。</summary>
@@ -234,16 +242,28 @@ namespace JetForge.Core
             s.ThroatMargin = throatCap > 1e-9 ? 1.0 - s.RequiredMassFlow / throatCap : 0.0;
             s.ThroatChoked = s.RequiredMassFlow > throatCap * 1.001;
 
-            s.CapturedMassFlow = Math.Min(s.RequiredMassFlow, throatCap);
+            // 唇口能兜住多少：来流管里每秒经过捕获面积的质量。
+            // 静止时没有来流管，可进气道照样能把气吸进来（风扇在抽），所以上限取 max(V0, 音速)。
+            // 只用 V0 会让 V0=0 时上限归零——静推力被自己掐死。
+            // 以前这里只有喉道这一道上限，捕获面积只参与溢流——唇口做得再小，
+            // 需求照样被当成能进得去，空中因此多算出一截进气量。
+            double rho0 = p0 / (Gas.R * Math.Max(t0, 1e-6));
+            double c0 = Gas.SoundSpeed(t0);
+            s.TubeMassFlow = rho0 * s.FlightVelocity * s.CaptureArea;
+            s.CaptureCapMassFlow = rho0 * Math.Max(s.FlightVelocity, c0) * s.CaptureArea;
+            double passCap = Math.Min(throatCap, s.CaptureCapMassFlow);
+            s.CaptureLimited = s.RequiredMassFlow > s.CaptureCapMassFlow * 1.001;
+
+            s.CapturedMassFlow = Math.Min(s.RequiredMassFlow, passCap);
             s.BleedMassFlow = s.CapturedMassFlow * Math.Min(Math.Max(bleed, 0.0), 0.25);
-            // 可用流量按**喉道能过的上限**算，不按面马赫折算：
-            // 设计面马赫只是"设计点想把气减到多慢"，发动机要吃更多的时候面马赫会自己升上去，
-            // 进气道真正的硬上限只有喉道壅塞。按面马赫算会把 11 km 静推力压掉 9.6%（实测），
-            // 那不是物理，那是把设计选择当成了运行约束。
-            s.AvailableMassFlow = Math.Max(throatCap - s.BleedMassFlow, 0.0);
+            // 可用流量按**过了喉道与唇口两道关之后的上限**算，不按面马赫折算：
+            // 设计面马赫只是"设计点想把气减到多慢"，发动机要吃更多的时候面马赫会自己升上去。
+            // 按面马赫算会把 11 km 静推力压掉 9.6%（实测）——那不是物理，是把设计选择当成了运行约束。
+            s.AvailableMassFlow = Math.Max(passCap - s.BleedMassFlow, 0.0);
 
             // 溢流：来流管里"这台机器吃不下"的那部分。静止时没有来流管，不产生溢流。
-            double tubeFlow = p0 / (Gas.R * t0) * s.FlightVelocity * s.CaptureArea;
+            double tubeFlow = s.TubeMassFlow;
+            s.MassFlowRatio = tubeFlow > 1e-9 ? s.CapturedMassFlow / tubeFlow : 0.0;
             s.SpillageMassFlow = Math.Max(0.0, tubeFlow - s.CapturedMassFlow);
             s.Spilling = s.SpillageMassFlow > 1e-6;
             s.InletDrag = s.SpillageMassFlow * s.FlightVelocity;
@@ -252,6 +272,10 @@ namespace JetForge.Core
                     s.SpillageMassFlow,
                     tubeFlow > 1e-9 ? s.CapturedMassFlow / tubeFlow : 0.0,
                     s.InletDrag));
+
+            if (s.CaptureLimited)
+                s.Warn(string.Format(Loc.T("唇口太小：要 {0:F1} kg/s，这片唇口最多兜 {1:F1} kg/s（加大捕获直径，或减小喉道比）", "Mouth too small: it needs {0:F1} kg/s but this mouth can capture only {1:F1} kg/s (enlarge the capture diameter, or reduce the throat ratio)"),
+                    s.RequiredMassFlow, s.CaptureCapMassFlow));
 
             if (s.ThroatChoked)
                 s.Warn(string.Format(Loc.T("喉道壅塞：要 {0:F1} kg/s，喉道只能过 {1:F1} kg/s（面马赫 {2:F2} 太高或喉道比太小）", "Throat choked: it needs {0:F1} kg/s but the throat can pass only {1:F1} kg/s (face Mach {2:F2} too high, or the throat ratio too small)"),

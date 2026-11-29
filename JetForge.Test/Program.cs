@@ -4558,7 +4558,10 @@ namespace JetForge.Test
             double t20 = (2.0 - Intake.VariableGeometryOn) / (Intake.VariableGeometryFull - Intake.VariableGeometryOn);
             Check("M2.0 喉道收到 1−18%×行程", a1.ThroatArea / Math.Max(a0.ThroatArea, 1e-9),
                 1.0 - Intake.VariableGeometryThroatLoss * t20, 1e-6, "");
-            ExpectTrue("可用流量跟着变小", a1.AvailableMassFlow < a0.AvailableMassFlow);
+            // M2.0 这一档的瓶颈是唇口，不是喉道：捕获面积先到顶，收窄喉道改不了可用流量。
+            // 旧断言假设"喉道永远是瓶颈"——那是捕获面积还没进流量账时的假象。
+            ExpectTrue("M2.0 限流的是唇口", a0.CaptureLimited && a1.CaptureLimited);
+            Check("M2.0 喉道收窄后可用流量不变", a1.AvailableMassFlow, a0.AvailableMassFlow, 1e-9, "kg/s");
             Check("恢复系数不变（机构不动压缩角）", a1.Tpr, a0.Tpr, 1e-6, "");
 
             IntakeSolution b0 = IntakeSolver.SolveAt(d0.Intake, d0, 3000.0, 0.8, 0.0, 0.0);
