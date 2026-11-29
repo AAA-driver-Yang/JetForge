@@ -40,6 +40,18 @@ namespace JetForge.Core
                 return;
             }
 
+            // 集合要逐项走：List<double> StageTip/StagePsi 这类公有字段本身没有
+            // 公有实例字段，只反射它等于什么都没指纹——改了第二级叶尖直径，
+            // 旧图照样被当成新图返回。
+            System.Collections.IEnumerable seq = o as System.Collections.IEnumerable;
+            if (seq != null)
+            {
+                sb.Append(t.Name).Append('[');
+                foreach (object item in seq) Walk(item, sb, seen);
+                sb.Append("];");
+                return;
+            }
+
             // 只有引用类型可能成环；值类型（struct spec）直接展开。
             if (!t.IsValueType)
             {

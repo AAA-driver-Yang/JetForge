@@ -575,7 +575,7 @@ namespace JetForge.Core
         {
             public CompressorChart Hpc;
             public CompressorChart Lpc;
-            public double Sig;
+            public string Sig = "";
             /// <summary>正在建图。建图要跑一次设计点求解，而那条路径上也会问到图——用它断开递归。</summary>
             public bool Building;
         }
@@ -589,8 +589,8 @@ namespace JetForge.Core
         {
             if (d == null) return null;
             ChartHolder h = DesignCache.GetValue(d, delegate (EngineDesignData _) { return new ChartHolder(); });
-            double sig = Signature(d, low);
-            if (Math.Abs(sig - h.Sig) > 1e-9)
+            string sig = Signature(d, low, tech);
+            if (!string.Equals(sig, h.Sig, System.StringComparison.Ordinal))
             {
                 // 设计变了：旧图作废（功率/流量口径全变了，留着比没有更坏）
                 h.Hpc = null;
@@ -625,17 +625,15 @@ namespace JetForge.Core
             finally { h.Building = false; }
         }
 
-        /// <summary>设计参数指纹：这些数一变，图的基准就全变了。</summary>
-        private static double Signature(EngineDesignData d, bool low)
+        /// <summary>
+        /// 设计参数指纹：这些数一变，图的基准就全变了。
+        /// 以前是十几个字段加权求和——只认第一级叶尖、漏了逐级叶尖/逐级 psi/型式/设计压比，
+        /// 而且加权求和本身会撞（不同的设计算出同一个数）。现在整份设计进指纹。
+        /// </summary>
+        private static string Signature(EngineDesignData d, bool low, TechLevel tech)
         {
-            if (d == null) return 0.0;
-            CompressorSpec sp = low ? d.Lpc : d.Hpc;
-            double sig = 17.0 * d.DesignMach + 3.0 * d.DesignAlt / 1000.0;
-            if (sp != null)
-                sig = sig * 1.7 + sp.Stages * 13.0 + sp.TipOf(0) * 101.0 + sp.HubTipRatio * 37.0
-                      + (sp.Vigv ? 5.0 : 0.0);
-            if (d.Fan != null) sig = sig * 1.3 + d.Fan.Diameter * 29.0;
-            return sig;
+            if (d == null) return "";
+            return (low ? "L|" : "H|") + DesignSignature.Of(d) + "|" + DesignSignature.Of(tech);
         }
 
         private static CompressorChart BuildFor(EngineDesignData d, CompressorSpec spec,
