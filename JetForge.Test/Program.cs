@@ -580,6 +580,7 @@ namespace JetForge.Test
             Console.WriteLine();
             Console.WriteLine("== 第 118 段 部件规格的检查必须有人调用（级数写负数不许悄悄换构型） ==");
             RunSpecValidateCases();
+            RunBugFixCases();
 
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
@@ -11492,6 +11493,52 @@ namespace JetForge.Test
         /// 整台机器悄悄换成另一种构型，推力照给、判据照过。
         /// 所以这一段钉的不是数字，而是"错的东西必须解不出来"。
         /// </summary>
+        // == 第 108 段：本轮修的五个 bug，每条钉一个能证明"改对了"的量 ==
+        private static void RunBugFixCases()
+        {
+            Console.WriteLine("== 第 108 段 本轮修的 bug：临界压比 / 捕获上限 / 特性图指纹 ==");
+
+            // BUG-01/02 临界压比要跟着当地 gamma 走，不是写死 1.893
+            Check("临界压比 gamma=1.40", Gas.CriticalPressureRatio(1.40), 1.8929, 0.1, "");
+            Check("临界压比 gamma=1.33", Gas.CriticalPressureRatio(1.33), 1.8510, 0.1, "");
+            Check("临界温比 gamma=1.40", Gas.CriticalTemperatureRatio(1.40), 2.0 / 2.4, 1e-6, "");
+            ExpectTrue("gamma 越小临界压比越小",
+                Gas.CriticalPressureRatio(1.33) < Gas.CriticalPressureRatio(1.40));
+
+            // BUG-03 捕获面积是第二道上限：J79 锥形、11 km M2.0，唇口先到顶
+            EngineDesignData jc = Presets.Build("J79");
+            jc.Intake = new IntakeSpec();
+            jc.Intake.Kind = IntakeKind.Cone;
+            IntakeSolution c1 = IntakeSolver.SolveAt(jc.Intake, jc, 11000.0, 2.0, 0.0, 0.0);
+            ExpectTrue("M2.0 报捕获受限", c1.CaptureLimited);
+            Check("捕获上限 = rho0*max(V0,c0)*A_c", c1.CaptureCapMassFlow,
+                (c1.AmbientPressure / (Gas.R * c1.AmbientTemperature))
+                * Math.Max(c1.FlightVelocity, Gas.SoundSpeed(c1.AmbientTemperature))
+                * c1.CaptureArea, 1e-6, "kg/s");
+            ExpectTrue("捕获流量不超过唇口上限",
+                c1.CapturedMassFlow <= c1.CaptureCapMassFlow * 1.001);
+
+            // 静止时 V0=0，上限不能算成 0（否则静推力被自己掐死）
+            IntakeSolution st = IntakeSolver.SolveAt(jc.Intake, jc, 0.0, 0.0, 0.0, 0.0);
+            ExpectTrue("静止时唇口仍能兜住流量",
+                st.CaptureCapMassFlow > 1.0 && st.CapturedMassFlow > 1.0);
+
+            // BUG-04 整份设计进指纹，逐级叶尖也要进（List 以前被反射成空壳）
+            EngineDesignData s1 = Presets.Build("J79");
+            EngineDesignData s2 = Presets.Build("J79");
+            // 预设不一定填了逐级叶尖：先补两条，再改第二条，才能证明 List 字段进了指纹。
+            while (s1.Hpc.StageTip.Count < 2)
+            {
+                s1.Hpc.StageTip.Add(0.30);
+                s2.Hpc.StageTip.Add(0.30);
+            }
+            s2.Hpc.StageTip[1] = s1.Hpc.StageTip[1] * 1.1;
+            ExpectTrue("改逐级叶尖，指纹必须变",
+                DesignSignature.Of(s1) != DesignSignature.Of(s2));
+            ExpectTrue("同样的设计指纹相同",
+                DesignSignature.Of(Presets.Build("J79")) == DesignSignature.Of(Presets.Build("J79")));
+        }
+
         private static void RunSpecValidateCases()
         {
             EngineDesignData good = Presets.Build("J57");
