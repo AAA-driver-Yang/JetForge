@@ -13,7 +13,6 @@ namespace JetForge.Core
         public const double CpAir = 1004.5;
         public const double GammaAir = 1.4;
         public const double LhvJet = 43.0e6; // J/kg —— 煤油
-        public const double NprCrit = 1.893; // 收敛喷管临界压比 (γ=1.4)
         public const double T0 = 288.15;
         public const double P0 = 101325.0;
 
@@ -21,6 +20,26 @@ namespace JetForge.Core
         {
             double g = GammaAir - 0.1 * Math.Max((t - 300.0) * 0.0005, 0.0) * (1.0 + far);
             return Math.Min(GammaAir, Math.Max(1.1, g));
+        }
+
+        /// <summary>把 gamma 收进可用范围的入口。NaN/Inf 一律当 1.4。</summary>
+        public static double UsableGamma(double gamma)
+        {
+            if (double.IsNaN(gamma) || double.IsInfinity(gamma)) return GammaAir;
+            return Math.Min(1.8, Math.Max(1.05, gamma));
+        }
+
+        /// <summary>临界落压比：((γ+1)/2)^(γ/(γ−1))。γ=1.4 时 1.8929。</summary>
+        public static double CriticalPressureRatio(double gamma)
+        {
+            double g = UsableGamma(gamma);
+            return Math.Pow((g + 1.0) * 0.5, g / (g - 1.0));
+        }
+
+        /// <summary>临界温比：2/(γ+1)。</summary>
+        public static double CriticalTemperatureRatio(double gamma)
+        {
+            return 2.0 / (UsableGamma(gamma) + 1.0);
         }
 
         public static double Cp(double t, double far = 0.0)
@@ -79,10 +98,11 @@ namespace JetForge.Core
             double g = Gamma(tt);
             double npr = pt / Math.Max(pAmb, 1.0);
             double tr;
-            if (npr >= NprCrit)
+            double nprCrit = CriticalPressureRatio(g);
+            if (npr >= nprCrit)
             {
-                tr = 2.0 / (g + 1.0);
-                pe = pt / NprCrit;
+                tr = CriticalTemperatureRatio(g);
+                pe = pt / nprCrit;
                 choked = true;
             }
             else
@@ -143,7 +163,7 @@ namespace JetForge.Core
         {
             double g = Gamma(tt);
             double npr = pt / Math.Max(pAmb, 1.0);
-            if (npr <= NprCrit) return 1.0;
+            if (npr <= CriticalPressureRatio(g)) return 1.0;
             double me = Math.Sqrt(Math.Max(2.0 / (g - 1.0) * (Math.Pow(npr, (g - 1.0) / g) - 1.0), 0.0));
             if (me < 1.0) return 1.0;
             double e = (g + 1.0) / (2.0 * (g - 1.0));
@@ -166,15 +186,14 @@ namespace JetForge.Core
             double g = Gamma(tt);
             double cp = Cp(tt);
             double npr = pt / Math.Max(pAmb, 1.0);
-            bool choked = npr >= NprCrit;
-            s.Choked = choked;
-
-            // "压力比够大"只是壅塞的必要条件。真要说喉道壅塞，还得看这股气够不够把喉道灌满：
+            // 壅塞要两个条件同时成立：落压比到临界点，且这股气真能把喉道灌满。
             // 上游限流时压力比照样很高，可 mdot 小于喉道的流量上限——那时喉道是亚声速的，
             // 拿超声速解去算它会凭空多出一截推力（11 km/M0.9 实测多 24%）。
-            double throatCap = aThroat > 1e-12 ? ChokedFlow(aThroat, pt, tt, 0.0) : 0.0;
+            // 以前这里把 s.Choked 改写两次、后面的分支却读第一次的值，「报没壅塞、算壅塞」。
+            double throatCap = aThroat > 1e-12 ? ChokedFlow(aThroat, pt, tt, g) : 0.0;
             bool throatChoked = aThroat <= 1e-12 || mdot >= throatCap * 0.98;
-            if (!throatChoked) s.Choked = false;
+            bool choked = npr >= CriticalPressureRatio(g) && throatChoked;
+            s.Choked = choked;
 
             // 收扩喷管：优先走超声速膨胀解
             if (kind == NozzleKind.ConvergingDiverging && choked && throatChoked && areaRatio > 1.0 + 1e-6)
@@ -228,7 +247,7 @@ namespace JetForge.Core
                 s.Separated = true;
             }
 
-            double trExit = choked ? 2.0 / (g + 1.0) : Math.Pow(1.0 / npr, (g - 1.0) / g);
+            double trExit = choked ? CriticalTemperatureRatio(g) : Math.Pow(1.0 / npr, (g - 1.0) / g);
 
             // 未窒息 + 固定面积收敛喷管：出口状态由"这么多流量必须从这么大面积挤出去"决定。
             // 原来这里也按 pt/pAmb 等熵膨胀算，pt 只比环境高一点点时给出 Ve≈0——
@@ -270,18 +289,13 @@ namespace JetForge.Core
                 s.Momentum = mdot * s.Ve;
                 s.Pressure = (s.Pe - pAmb) * s.Ae;
                 s.Thrust = s.Momentum + s.Pressure;
-                if (kind == NozzleKind.Converging && choked && aThroat > 0.0)
-                {
-                    double cap2 = ChokedFlow(aThroat, pt, tt, g);
-                    if (mdot > cap2 * 1.02) s.BackPressure = true;
-                }
                 return s;
             }
 
             double vExit = Math.Sqrt(Math.Max(2.0 * cp * tt * (1.0 - trExit), 0.0));
             s.Ve = vExit * Math.Sqrt(Math.Max(etaN, 0.0));
             s.Te = tt * trExit;
-            s.Pe = choked ? pt / NprCrit : pAmb;
+            s.Pe = choked ? pt / CriticalPressureRatio(g) : pAmb;
             s.MachE = choked ? 1.0 : Math.Sqrt(Math.Max(2.0 / (g - 1.0) * (Math.Pow(npr, (g - 1.0) / g) - 1.0), 0.0));
             double rho = s.Pe / (R * s.Te);
             // 出口面积同样是几何的：收敛喷管出口就是喉道；收扩喷管一旦过膨胀分离，

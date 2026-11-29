@@ -30,6 +30,7 @@ namespace JetForge.Test
             Console.OutputEncoding = System.Text.Encoding.UTF8;
             if (Environment.GetEnvironmentVariable("JF_PROBE") == "idle") { IdleProbe.Run(); return; }
             if (Environment.GetEnvironmentVariable("JF_PROBE") == "audit") { AuditProbe.Run(); return; }
+            if (Environment.GetEnvironmentVariable("JF_PROBE") == "axis") { AxisProbe.Run(); return; }
             // 诊断用：JF_LANG=en 时整套回归跑在英文下。一部分断言钉的是中文文案，
             // 在英文下会红——那些是已知的（§238 记了清单），不是逻辑错。
             if (Environment.GetEnvironmentVariable("JF_LANG") == "en")
