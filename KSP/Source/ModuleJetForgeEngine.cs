@@ -287,6 +287,19 @@ namespace JetForge.KSP
         [KSPField(isPersistant = true, guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_live_solve")]
         public bool UseRealtime = true;
 
+        /// <summary>
+        /// 面板上的一行自述：这一帧到底跑的是哪条链路。
+        /// 三天里所有"改了没生效"的排查都卡在同一个问题——游戏里没有人能回答这句话。
+        /// </summary>
+        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_chain")]
+        public string ChainText = "";
+
+        /// <summary>
+        /// 进气道是从哪儿来的：没有独立零件时这里是"无进气道"，姿态恒 0 也就不奇怪了。
+        /// </summary>
+        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_intake_info")]
+        public string IntakeText = "";
+
         [KSPField(isPersistant = true, guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_refresh_rate", guiUnits = "Hz", guiFormat = "F0")]
         public double RealtimeHz = 0.0;
 

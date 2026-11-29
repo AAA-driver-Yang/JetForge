@@ -140,6 +140,9 @@ namespace JetForge.KSP
             _installStamp = IntakeLink.Stamp(part);
             IntakeInstall ins = IntakeLink.For(part, Design != null ? Design.Tech : TechLevel.Get("1970s"), alt, mach);
             _install = ins != null && ins.Present ? ins : null;
+            IntakeText = _install == null
+                ? Loc.T("无进气道（无限供气）", "no intake (unlimited supply)")
+                : Loc.T("横流 ", "crossflow ") + _install.CrossflowDeg.ToString("F1") + "°";
             return _install;
         }
 
@@ -196,6 +199,9 @@ namespace JetForge.KSP
                 Sampler = new GridSampler(Grid, GridAb);
             }
             GridDirty = false;
+            ChainText = UseSimple ? Loc.T("简单模式网格", "simple grid")
+                      : UseRealtime ? Loc.T("实时解算（每帧求解）", "live solve (per frame)")
+                                    : Loc.T("预解网格", "precomputed grid");
             ApplyToStock();
         }
 
