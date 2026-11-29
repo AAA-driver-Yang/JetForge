@@ -109,10 +109,9 @@ namespace JetForge.Core
         /// <paramref name="install"/> 是机上装的**独立进气道零件**的合计口径；没装就传 null，
         /// 整条链路照旧吃设计里那份 IntakeSpec（老存档/单件装机一字不动）。
         /// </summary>
-        public static NetworkSolution SolveDesign(EngineDesignData d, IntakeInstall install = null,
-                                                  double flowScale = 1.0, int chokePass = 0)
+        public static NetworkSolution SolveDesign(EngineDesignData d, IntakeInstall install = null)
         {
-            return SolveAt(d, double.NaN, double.NaN, 1.0, install, flowScale, chokePass);
+            return SolveAt(d, double.NaN, double.NaN, 1.0, install);
         }
 
         /// <summary>
@@ -128,8 +127,7 @@ namespace JetForge.Core
         /// 所以拿它做非设计点的正式读数之前，进气道/燃烧室还得接上真正的油量控制。
         /// </summary>
         public static NetworkSolution SolveAt(EngineDesignData d, double alt, double mach, double speedFrac,
-                                              IntakeInstall install = null,
-                                              double flowScale = 1.0, int chokePass = 0)
+                                              IntakeInstall install = null)
         {
             NetworkSolution sol = new NetworkSolution();
             CycleResult res = sol.Result;

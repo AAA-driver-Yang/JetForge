@@ -150,7 +150,10 @@ namespace JetForge.Core
                 if (Math.Abs(alt - _lastKeyA) > TolAlt) return false;
                 if (Math.Abs(mach - _lastKeyM) > TolMach) return false;
                 if (Math.Abs(abFrac - _lastKeyAb) > TolAb) return false;
-                if (a8Frac >= 0.0 && Math.Abs(a8Frac - _lastKeyA8) > TolAb) return false;
+                // a8Frac 传负数是"没指定、跟随 abFrac"的哨兵。以前哨兵时不比较，
+                // 可存进去的又是原始哨兵值——同一个输入永远不命中，换档位反而可能命中。
+                double wantA8 = a8Frac >= 0.0 ? a8Frac : abFrac;
+                if (Math.Abs(wantA8 - _lastKeyA8) > TolAb) return false;
                 s = _last;
                 return true;
             }
@@ -192,7 +195,7 @@ namespace JetForge.Core
             LastMs = sw.Elapsed.TotalMilliseconds;
             _lastSolveMs = Clock.Elapsed.TotalMilliseconds;
             SolveCount++;
-            lock (_lock) { _lastKeyT = throttle; _lastKeyA = alt; _lastKeyM = mach; _lastKeyAb = abFrac; _lastKeyA8 = a8Frac; }
+            lock (_lock) { _lastKeyT = throttle; _lastKeyA = alt; _lastKeyM = mach; _lastKeyAb = abFrac; _lastKeyA8 = a8Frac >= 0.0 ? a8Frac : abFrac; }
             return s;
         }
 
