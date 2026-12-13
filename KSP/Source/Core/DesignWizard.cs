@@ -253,6 +253,11 @@ namespace JetForge.Core
                 r.ThrustKN, input.ThrustKN, pct));
             r.Notes.Add(string.Format(Loc.T("涡前温度 {0:F0} K（上限 {1:F0} K）｜总压比 {2:F2}｜耗油率 {3:F4} kg/(N·h)", "Turbine inlet {0:F0} K (limit {1:F0} K) | overall pressure ratio {2:F2} | SFC {3:F4} kg/(N h)"),
                 final.T4, tech.T4Limit, final.Opr, final.Sfc));
+            // 总压比是**派生量**：起手模板每级的负荷系数 psi 定死了，整体缩放只改尺寸、
+            // 不改 psi，所以压比基本不动。玩家在残酷模式里改不了它，也不该能改——
+            // 能改的是几何（级数、叶尖直径）与年代（材料、单级负荷上限），改完再看这个数。
+            r.Notes.Add(string.Format(Loc.T("总压比怎么来的：模板在这个设计点上给 {0:F2}，整机缩放 {1:F3} 倍之后是 {2:F2}。缩放只改尺寸、不改每级负荷系数，所以压比基本不动；想抬高它得加级数或换更晚的年代", "Where the pressure ratio comes from: the template gives {0:F2} at this design point and {2:F2} after scaling the machine by {1:F3}. Scaling changes size but not stage loading, so the ratio barely moves; to raise it, add stages or pick a later era"),
+                probe.Opr, scale, final.Opr));
 
             // ---- 6. 这个组合先天的矛盾 ----
             if (pct > 5.0 || pct < -5.0)
