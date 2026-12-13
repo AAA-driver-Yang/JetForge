@@ -473,8 +473,15 @@ namespace JetForge.Core
             double piMax = Math.Pow(tech.TurbStagePrMax, _spec.Stages);
             if (piT > piMax)
             {
+                // 不光说"超了"，还说清楚差几级——玩家要改的是级数，不是去调落压比。
+                int stagesNeed = tech.TurbStagePrMax > 1.001
+                    ? (int)Math.Ceiling(Math.Log(Math.Max(piT, 1.0)) / Math.Log(tech.TurbStagePrMax))
+                    : _spec.Stages + 1;
+                r.Put("stages_needed", stagesNeed);
                 r.Fail(string.Format(
-                    Loc.T("{0} 落压比 {1:F2} 超过 {2} 级的极限 {3:F2}", "{0} pressure ratio {1:F2} exceeds the {2}-stage limit {3:F2}"), _name, piT, _spec.Stages, piMax));
+                    Loc.T("{0} 落压比 {1:F2} 超过 {2} 级的极限 {3:F2}：单级最多 {4:F2}，这个膨胀比至少要 {5} 级",
+                          "{0} pressure ratio {1:F2} exceeds the {2}-stage limit {3:F2}: one stage takes at most {4:F2}, so this expansion needs at least {5} stage(s)"),
+                    _name, piT, _spec.Stages, piMax, tech.TurbStagePrMax, stagesNeed));
             }
             if (tNext < 0.4 * tCur)
                 r.Warn(string.Format(Loc.T("{0} 温降过大（{1:F0}→{2:F0}K），涡轮可能超负荷", "{0} temperature drop is too large ({1:F0} to {2:F0} K); the turbine may be overloaded"), _name, tCur, tNext));

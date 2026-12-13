@@ -69,6 +69,8 @@ namespace JetForge.Core
         public double FanPsi = 0.26;
         public double CompressorPsi = 0.38;
         public double TurbinePsi = 2.4;
+        /// <summary>单级涡轮落压比上限。真机：1940s ~1.8，1960s ~2.1，现代单级 2.2~2.4（高压级）。
+        /// 原来 1990s 给 2.7、2010s 给 3.0，等于让单级撑住整台机的膨胀比，于是"级数"从来不是约束。</summary>
         public double TurbStagePrMax = 2.4;
 
         public double T4Limit = 1600.0;
@@ -136,7 +138,7 @@ namespace JetForge.Core
                         BurnerDpRatio = 0.04, NozzleEta = 0.98,
                         MaxTipMachFan = 1.30, MaxTipMachComp = 1.10, MaxTipMachTurb = 0.95,
                         FanPsi = 0.28, CompressorPsi = 0.42, TurbinePsi = 3.0,
-                        TurbStagePrMax = 2.7, T4Limit = 1780.0, MechEfficiency = 0.99
+                        TurbStagePrMax = 2.4, T4Limit = 1780.0, MechEfficiency = 0.99
                     }
                 },
                 {
@@ -148,7 +150,7 @@ namespace JetForge.Core
                         BurnerDpRatio = 0.035, NozzleEta = 0.985,
                         MaxTipMachFan = 1.35, MaxTipMachComp = 1.12, MaxTipMachTurb = 0.97,
                         FanPsi = 0.30, CompressorPsi = 0.45, TurbinePsi = 3.4,
-                        TurbStagePrMax = 3.0, T4Limit = 2000.0, MechEfficiency = 0.995
+                        TurbStagePrMax = 2.4, T4Limit = 2000.0, MechEfficiency = 0.995
                     }
                 },
             };

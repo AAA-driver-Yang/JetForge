@@ -581,6 +581,7 @@ namespace JetForge.Test
             Console.WriteLine("== 第 118 段 部件规格的检查必须有人调用（级数写负数不许悄悄换构型） ==");
             RunSpecValidateCases();
             RunBugFixCases();
+            RunHptStageCases();
 
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
@@ -11385,6 +11386,50 @@ namespace JetForge.Test
         /// 所以这一段钉的不是数字，而是"错的东西必须解不出来"。
         /// </summary>
         // == 第 108 段：本轮修的五个 bug，每条钉一个能证明"改对了"的量 ==
+        // 第 125 段：单级涡轮落压比上限收到 2.4，并把"差几级"说出来
+        //
+        // 为什么要有这一段：上限原来 1990s 给 2.7、2010s 给 3.0，等于单级就能撑住
+        // 整台机的膨胀比，于是"级数"从来不是约束，玩家加级也看不出区别。
+        // 现在压到 2.4，级数不够时会明确报错并给出最少几级。
+        private static void RunHptStageCases()
+        {
+            Console.WriteLine("== 第 125 段 单级涡轮落压比上限与差几级的告示 ==");
+
+            Check("2010s 单级落压比上限", TechLevel.Get("2010s").TurbStagePrMax, 2.40, 0.01, "");
+            Check("1990s 单级落压比上限", TechLevel.Get("1990s").TurbStagePrMax, 2.40, 0.01, "");
+            Check("1940s 单级落压比上限保持", TechLevel.Get("1940s").TurbStagePrMax, 1.80, 0.01, "");
+
+            EngineDesignData j3 = Presets.Build("J79");
+            NetworkSolution s3 = EngineNetwork.SolveDesign(j3);
+            Expect("原机（三级 HPT）算得出来", s3 != null && s3.Result.Ok, true);
+            bool need3 = s3.Warnings.Exists(delegate (string w) { return w.Contains("至少要"); });
+            Console.WriteLine("  三级 HPT：stages_needed={0:F0}｜告警含 至少要 {1}",
+                              s3.Value("HPT", "stages_needed"), need3);
+            Expect("三级 HPT 不该被级数上限卡住", need3, false);
+
+            EngineDesignData j1 = Presets.Build("J79");
+            j1.Hpt.Stages = 1;
+            NetworkSolution s1 = EngineNetwork.SolveDesign(j1);
+            double need1 = s1.Value("HPT", "stages_needed");
+            bool told1 = s1.Warnings.Exists(delegate (string w) { return w.Contains("至少要"); });
+            Console.WriteLine("  一级 HPT：stages_needed={0:F0}｜告警含 至少要 {1}｜ok {2}",
+                              need1, told1, s1.Result.Ok);
+            ExpectTrue("一级 HPT 撑不住这个膨胀比", !s1.Result.Ok || told1);
+            // 一级时先顶到的不是落压比上限，是"要用这么多功、一级最多转出这么多温降"。
+            // 两条告警都在说同一件事：级数不够。这里钉的是"它确实开口说了"。
+            // 部件的 Fail 进 Result.Errors，Warnings 只收 Warn——两处都翻一遍。
+            bool said1 = s1.Result.Errors.Exists(delegate (string w) { return w.Contains("级数不足") || w.Contains("too few stages"); })
+                      || s1.Warnings.Exists(delegate (string w) { return w.Contains("级数不足") || w.Contains("too few stages"); });
+            if (s1.Result.Errors.Count > 0) Console.WriteLine("  一级 HPT 的第一条错误：{0}", s1.Result.Errors[0]);
+            Expect("一级 HPT 的告警说的是级数不足", said1, true);
+
+            EngineDesignData j2 = Presets.Build("J79");
+            j2.Hpt.Stages = 2;
+            NetworkSolution s2 = EngineNetwork.SolveDesign(j2);
+            Console.WriteLine("  二级 HPT：stages_needed={0:F0}｜ok {1}", s2.Value("HPT", "stages_needed"), s2.Result.Ok);
+            ExpectTrue("二级 HPT 会被告知最少几级", s2.Value("HPT", "stages_needed") >= 3.0);
+        }
+
         private static void RunBugFixCases()
         {
             Console.WriteLine("== 第 108 段 本轮修的 bug：临界压比 / 捕获上限 / 特性图指纹 ==");
