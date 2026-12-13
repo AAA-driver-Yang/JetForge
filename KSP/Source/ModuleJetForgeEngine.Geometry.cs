@@ -142,7 +142,7 @@ namespace JetForge.KSP
             _install = ins != null && ins.Present ? ins : null;
             IntakeText = _install == null
                 ? Loc.T("无进气道（无限供气）", "no intake (unlimited supply)")
-                : Loc.T("横流 ", "crossflow ") + _install.CrossflowDeg.ToString("F1") + "°";
+                : Loc.T("已接入（按设计值）", "connected (design value)");
             return _install;
         }
 
