@@ -191,6 +191,8 @@ namespace JetForge.Core
             n.SetValue("psiScale", F(t.PsiScale), true);
             n.SetValue("shaft", t.Shaft.ToString(), true);
             n.SetValue("hubTip", F(t.HubTipRatio), true);
+            // 导向器喉道面积：填了才写，0 不落盘（老存档没有这个键 = 不装这道闸）
+            if (t.ThroatArea > 0.0) n.SetValue("throatArea", F(t.ThroatArea), true);
             n.SetValue("stageTip", JoinList(t.StageTip), true);
             n.SetValue("stagePsi", JoinList(t.StagePsi), true);
         }
@@ -332,6 +334,7 @@ namespace JetForge.Core
                 PsiScale = GetD(n, "psiScale", 1.0),
                 Shaft = (int)GetD(n, "shaft", 1),
                 HubTipRatio = GetD(n, "hubTip", 0.75),
+                ThroatArea = GetD(n, "throatArea", 0.0),
                 StageTip = SplitList(n.GetValue("stageTip")),
                 StagePsi = SplitList(n.GetValue("stagePsi"))
             };

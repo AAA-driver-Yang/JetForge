@@ -531,6 +531,33 @@ namespace JetForge.Core
                         res.Far = far;
                         res.Ok = res.Ok && r.Success;
 
+                        // ---- 涡轮导向器：核心流量的第三道闸 ----
+                        // 压气机吞得下、喷管排得出，导向器过不去也一样白搭。真机的导向器
+                        // 几乎总是壅塞的，所以它给核心流量定了个上限：W = ChokedFlow(A_g, p4, T4)。
+                        // 这里不重解上游（压气机已经按原流量算完功），只夹住下游并把差额说清楚。
+                        double aGuide = d.Hpt != null ? d.Hpt.ThroatAreaOf() : 0.0;
+                        if (aGuide > 1e-9)
+                        {
+                            double capGuide = Gas.ChokedFlow(aGuide, cur.TotalPressure, cur.TotalTemperature,
+                                                             Gas.Gamma(cur.TotalTemperature, far));
+                            res.TurbineGuideArea = aGuide;
+                            res.TurbineGuideCap = capGuide;
+                            if (mdotCore > capGuide * 1.02 && capGuide > 1e-6)
+                            {
+                                double over = mdotCore - capGuide;
+                                mdotCore = capGuide;
+                                res.MdotCore = mdotCore;
+                                res.CoreFlowLimited = true;
+                                cur = cur.Clone();
+                                cur.MassFlow = mdotCore;
+                                res.Warnings.Add(string.Format(
+                                    Loc.T("涡轮导向器限流：要过 {0:F1} kg/s，喉道 {1:F4} m² 在 p4={2:F0} kPa、T4={3:F0} K 下只能过 {4:F1} kg/s。压气机那 {5:F1} kg/s 的功白算了，下游只按 {4:F1} 推",
+                                          "Turbine guide vanes limit the flow: asked for {0:F1} kg/s, a {1:F4} m2 throat passes {4:F1} kg/s at p4={2:F0} kPa and T4={3:F0} K. The compressor's work on the extra {5:F1} kg/s is wasted; everything downstream runs on {4:F1}"),
+                                    mdotCore + over, aGuide, cur.TotalPressure / 1000.0, cur.TotalTemperature,
+                                    capGuide, over));
+                            }
+                        }
+
                         // 轴功需求 vs 驱动：这一步必须在涡轮之前做完，
                         // 否则"轴上有负载没涡轮"会一路算到喷管才露出怪数。
                         CheckShaftDemand(d, ctx, res);

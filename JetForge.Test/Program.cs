@@ -582,6 +582,7 @@ namespace JetForge.Test
             RunSpecValidateCases();
             RunBugFixCases();
             RunHptStageCases();
+            RunGuideVaneCases();
 
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
@@ -11391,6 +11392,47 @@ namespace JetForge.Test
         // 为什么要有这一段：上限原来 1990s 给 2.7、2010s 给 3.0，等于单级就能撑住
         // 整台机的膨胀比，于是"级数"从来不是约束，玩家加级也看不出区别。
         // 现在压到 2.4，级数不够时会明确报错并给出最少几级。
+        // 第 126 段：涡轮导向器成为核心流量的第三道闸
+        //
+        // 压气机吞得下、喷管排得出，导向器过不去也一样白搭。默认不装（ThroatArea = 0），
+        // 填了才生效——按环形面积自动估会把 J85 这类小机当场夹死（叶栅最小截面只有环面的
+        // 0.2~0.4 倍），那个坑记在 docs §338。
+        private static void RunGuideVaneCases()
+        {
+            Console.WriteLine("== 第 126 段 涡轮导向器：填了才生效的第三道闸 ==");
+
+            EngineDesignData j = Presets.Build("J79");
+            NetworkSolution s0 = EngineNetwork.SolveDesign(j);
+            Console.WriteLine("  默认（不装）：导向器面积 {0:F4} m²｜核心 {1:F1} kg/s｜受限 {2}",
+                              s0.Result.TurbineGuideArea, s0.Result.MdotCore, s0.Result.CoreFlowLimited);
+            Expect("默认不装导向器时不夹流", s0.Result.CoreFlowLimited, false);
+            Check("默认导向器面积为 0", s0.Result.TurbineGuideArea, 0.0, 1e-9, "");
+
+            // 装一块明显过小的导向器：面积取默认核心流量的三分之一量级
+            EngineDesignData tight = Presets.Build("J79");
+            tight.Hpt.ThroatArea = 0.020;
+            NetworkSolution s1 = EngineNetwork.SolveDesign(tight);
+            Console.WriteLine("  装 0.0200 m²：通过能力 {0:F1} kg/s｜核心 {1:F1} kg/s｜推力 {2:F1} kN（原 {3:F1}）",
+                              s1.Result.TurbineGuideCap, s1.Result.MdotCore,
+                              s1.Result.Thrust / 1000.0, s0.Result.Thrust / 1000.0);
+            Expect("导向器过不去时标记夹流", s1.Result.CoreFlowLimited, true);
+            ExpectTrue("核心流量被压到通过能力", s1.Result.MdotCore <= s1.Result.TurbineGuideCap * 1.021);
+            ExpectTrue("夹流后的核心流量明显小于原值", s1.Result.MdotCore < s0.Result.MdotCore * 0.95);
+            ExpectTrue("夹流后推力变小", s1.Result.Thrust < s0.Result.Thrust);
+            bool said = s1.Result.Warnings.Exists(delegate (string w) { return w.Contains("涡轮导向器限流"); });
+            Expect("夹流要开口说明", said, true);
+
+            // 存档往返：填过的面积要能存回来，没填的不写键
+            ConfigNode n1 = new ConfigNode("MODULE");
+            tight.Save(n1);
+            EngineDesignData back = EngineDesignData.Load(n1);
+            Check("导向器面积能存回来", back.Hpt.ThroatArea, 0.020, 1e-6, "m2");
+            ConfigNode n2 = new ConfigNode("MODULE");
+            j.Save(n2);
+            EngineDesignData plain = EngineDesignData.Load(n2);
+            Check("没填的面积存回来还是 0", plain.Hpt.ThroatArea, 0.0, 1e-9, "m2");
+        }
+
         private static void RunHptStageCases()
         {
             Console.WriteLine("== 第 125 段 单级涡轮落压比上限与差几级的告示 ==");

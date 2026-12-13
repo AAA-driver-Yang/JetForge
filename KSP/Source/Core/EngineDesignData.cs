@@ -173,6 +173,26 @@ namespace JetForge.Core
         public int Shaft = 1;
         public double HubTipRatio = 0.75;
 
+        /// <summary>
+        /// 导向器（第一级静子）喉道面积，m²。0 = 按 <see cref="TipDiameter"/> 与
+        /// <see cref="HubTipRatio"/> 的环形面积自动估（这是入口环面，真实喉道略小一点）。
+        /// 它是核心流量的第三道闸：压气机吞得下、喷管排得出，导向器过不去也白搭。
+        /// </summary>
+        public double ThroatArea = 0.0;
+
+        /// <summary>
+        /// 导向器喉道面积：填了就用手填的，填 0 就是"不装这道闸"。
+        ///
+        /// 试过按入口环形面积自动估（π(r_out² − r_in²)），结果 J85 这类小机被当场夹死——
+        /// 环形面积是**入口**，叶栅真正的最小截面比它小得多（常见 0.2~0.4 倍），
+        /// 拿整环面积当喉道会把小流量机全夹坏。自动估要等有真实叶栅几何再做，
+        /// 在那之前"填了才算数"，不猜。
+        /// </summary>
+        public double ThroatAreaOf()
+        {
+            return ThroatArea > 0.0 ? ThroatArea : 0.0;
+        }
+
         /// <summary>逐级叶尖直径（m），空表 = 全用 <see cref="TipDiameter"/>。涡轮流道也是外扩的。</summary>
         public List<double> StageTip = new List<double>();
 

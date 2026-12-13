@@ -23,6 +23,13 @@ namespace JetForge.Core
         public List<string> Errors = new List<string>();
         public List<string> Warnings = new List<string>();
 
+        /// <summary>涡轮导向器（第一级静子）喉道面积，m²；核心流量的第三道闸。</summary>
+        public double TurbineGuideArea;
+        /// <summary>上面那个面积在当前 p4/T4 下的通过能力，kg/s。0 = 没有装导向器。</summary>
+        public double TurbineGuideCap;
+        /// <summary>核心流量被导向器夹过：压气机按更大的流量算的功，下游只接过这一份。</summary>
+        public bool CoreFlowLimited;
+
         public double MdotAir;
         public double MdotCore;
         public double Bpr;
