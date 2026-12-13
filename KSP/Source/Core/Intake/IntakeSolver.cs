@@ -5,11 +5,11 @@ namespace JetForge.Core
 {
     /// <summary>
     /// 一次进气道求解的完整产出。**这是进气道作为一个独立部件的对外接口**：
-    /// 三块面积各自的、实际流量、溢流、抽气、总压恢复、限流状态、告警。
+    /// 三块面积各自的、实际流量、溢流、总压恢复、限流状态、告警。
     ///
-    /// 以前 `IntakeState` 只有 Tpr/FaceMach/ThroatArea/CaptureArea/FlowFactor 五个数，
+    /// 以前 `IntakeState` 只有 Tpr/FaceMach/ThroatArea/CaptureArea 四个数，
     /// 也从不判失败；于是"进气道到底通过了多少气、有没有被喉道憋住、溢流去哪儿了"
-    /// 这三个问题在模型里没有答案——下游拿到的只是一个打折系数。
+    /// 这三个问题在模型里没有答案——下游拿到的只是几个静态系数。
     /// </summary>
     public sealed class IntakeSolution
     {
@@ -45,7 +45,6 @@ namespace JetForge.Core
         /// <summary>捕获流量 / 来流管流量（MFR）。静止时无意义。</summary>
         public double MassFlowRatio;
         public double SpillageMassFlow;    // 进不来、从唇口外溢掉的
-        public double BleedMassFlow;       // 抽走（不参与推力）
         public double AvailableMassFlow;   // 给发动机的
         public double RequiredMassFlow;    // 按面马赫算"发动机要吃的"
         /// <summary>这台发动机这一面在本次工况能吃多少（多件进气道时的上限，也是"需求"那个数）。</summary>
@@ -124,7 +123,7 @@ namespace JetForge.Core
 
         /// <summary>由整机设计取来流条件求解（设计点/非设计点/界面读数共用这一个入口）。</summary>
         public static IntakeSolution Solve(EngineDesignData d, double mach, double faceMachOverride,
-                                           double altOverride = double.NaN, double bleedOverride = double.NaN)
+                                           double altOverride = double.NaN)
         {
             if (d == null)
             {
@@ -135,12 +134,11 @@ namespace JetForge.Core
             }
             double alt = GasState.IsFinite(altOverride) ? altOverride : d.DesignAlt;
             IntakeSpec spec = d.Intake != null ? d.Intake.Resolved() : new IntakeSpec().Resolved();
-            double bleed = GasState.IsFinite(bleedOverride) ? bleedOverride : spec.BleedFrac;
-            return SolveAt(spec, d, alt, mach, faceMachOverride, bleed);
+            return SolveAt(spec, d, alt, mach, faceMachOverride);
         }
 
         public static IntakeSolution SolveAt(IntakeSpec spec, EngineDesignData d, double alt, double mach,
-                                             double faceMachOverride, double bleed,
+                                             double faceMachOverride,
                                              double captureAreaOverride = double.NaN,
                                              double throatAreaOverride = double.NaN,
                                              double faceAreaOverride = double.NaN,
@@ -149,9 +147,6 @@ namespace JetForge.Core
         {
             IntakeSolution s = new IntakeSolution();
             if (spec == null) { spec = new IntakeSpec().Resolved(); }
-            // 抽气比例没给（NaN）就按型式缺省：以前不挡这一下，NaN 会一路传染成"可用流量 NaN"，
-            // 于是限流判据永远不成立——面板上看着一切正常，实际上那条物理链断了。
-            if (!GasState.IsFinite(bleed)) bleed = spec.BleedFrac;
 
             // ---- 输入合法性：进气道以前无条件 Ok，非法值会一路污染到推力 ----
             if (!GasState.IsFinite(alt) || alt < -500.0 || alt > 40000.0)
@@ -246,11 +241,10 @@ namespace JetForge.Core
             s.CaptureLimited = s.RequiredMassFlow > s.CaptureCapMassFlow * 1.001;
 
             s.CapturedMassFlow = Math.Min(s.RequiredMassFlow, passCap);
-            s.BleedMassFlow = s.CapturedMassFlow * Math.Min(Math.Max(bleed, 0.0), 0.25);
             // 可用流量按**过了喉道与唇口两道关之后的上限**算，不按面马赫折算：
             // 设计面马赫只是"设计点想把气减到多慢"，发动机要吃更多的时候面马赫会自己升上去。
             // 按面马赫算会把 11 km 静推力压掉 9.6%（实测）——那不是物理，是把设计选择当成了运行约束。
-            s.AvailableMassFlow = Math.Max(passCap - s.BleedMassFlow, 0.0);
+            s.AvailableMassFlow = passCap;
 
             // 溢流：来流管里"这台机器吃不下"的那部分。静止时没有来流管，不产生溢流。
             double tubeFlow = s.TubeMassFlow;
@@ -288,8 +282,7 @@ namespace JetForge.Core
             s.DistortionIndex = DistortionOf(spec, mach);
 
             // ---- 老口径：喉道 + 来流总压（与旧 Cycle.MassFlow 逐位相同）----
-            s.LegacyMassFlow = MassFlowAt(s.ThroatArea, pt0, tt0, faceMach)
-                               * (1.0 - Math.Min(Math.Max(bleed, 0.0), 0.25));
+            s.LegacyMassFlow = MassFlowAt(s.ThroatArea, pt0, tt0, faceMach);
 
             if (s.RequiredMassFlow <= 0.0 || s.ThroatArea <= 0.0 || s.CaptureArea <= 0.0 || s.FaceArea <= 0.0)
             {
@@ -310,7 +303,7 @@ namespace JetForge.Core
         /// </summary>
         public static IntakeSolution SolvePart(IntakeSpec spec, double faceDiameter, TechLevel tech,
                                                double alt, double mach, double faceMachOverride = 0.0,
-                                               double bleed = double.NaN, double length = 0.0)
+                                               double length = 0.0)
         {
             IntakeSpec sp = spec != null ? spec.Resolved() : new IntakeSpec().Resolved();
             double faceD = GasState.IsFinite(faceDiameter) && faceDiameter > 0.0 ? faceDiameter : 0.5;
@@ -319,12 +312,11 @@ namespace JetForge.Core
             double capture = Math.PI * 0.25 * capD * capD;
             double throat = capture * ratio;
             double face = Math.PI * 0.25 * faceD * faceD;
-            double bl = GasState.IsFinite(bleed) ? bleed : sp.BleedFrac;
             // 长度 > 0 才谈管道损失：零件知道自己多长，整机设计里没有这个概念。
             double ductLoss = 1.0;
             if (GasState.IsFinite(length) && length > 0.01)
                 ductLoss = IntakeGeometry.DuctLossFactor(IntakeGeometry.OfPart(sp, faceD, length));
-            return SolveAt(sp, null, alt, mach, faceMachOverride, bl, capture, throat, face, tech, ductLoss);
+            return SolveAt(sp, null, alt, mach, faceMachOverride, capture, throat, face, tech, ductLoss);
         }
 
         /// <summary>

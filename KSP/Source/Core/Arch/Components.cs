@@ -75,8 +75,6 @@ namespace JetForge.Core
             IntakeSpec sp = d.Intake.Resolved();
             if (sp.ThroatRatio < 0.35 || sp.ThroatRatio > 1.20)
                 errors.Add(string.Format(Loc.T("进气道喉道比 {0:F2} 超出可行范围 0.35~1.20", "Intake throat ratio {0:F2} is outside the feasible 0.35-1.20"), sp.ThroatRatio));
-            if (sp.BleedFrac < 0.0 || sp.BleedFrac > 0.25)
-                errors.Add(string.Format(Loc.T("进气道抽气比例 {0:P0} 超出 0~25%", "Intake bleed fraction {0:P0} is outside 0-25%"), sp.BleedFrac));
             if (sp.DuctBendDeg < 0.0 || sp.DuctBendDeg > 60.0)
                 errors.Add(string.Format(Loc.T("进气道管道弯曲 {0:F0}° 超出 0~60°", "Intake duct bend {0:F0} deg is outside 0-60 deg"), sp.DuctBendDeg));
         }

@@ -220,7 +220,7 @@ namespace JetForge.Diagnostics
                 List<StateAudit.Issue> di = StateAudit.AuditDesign(dp, design);
                 OffDesignResult odAudit = OffDesign.Solve(design, 0.0, 0.0, 1.0, 0.0, c);
                 List<StateAudit.Issue> oi = StateAudit.AuditOffDesign(odAudit, design);
-                IntakeSolution isl = IntakeSolver.SolveAt(design.Intake, design, 0.0, 2.0, 0.0, 0.0);
+                IntakeSolution isl = IntakeSolver.SolveAt(design.Intake, design, 0.0, 2.0, 0.0);
                 List<StateAudit.Issue> ii = StateAudit.AuditIntake(isl);
                 Log(string.Format("状态审计：设计点 {0}｜非设计点 {1}｜进气道 M2 {2}｜算错共 {3} 条",
                     StateAudit.Summarize(di), StateAudit.Summarize(oi), StateAudit.Summarize(ii),
@@ -1225,7 +1225,7 @@ namespace JetForge.Diagnostics
             }
             catch (Exception e) { Log("气路契约异常: " + e); }
 
-            // 分层刷新：改迎角侧滑不许触发重建，改型线才许。
+            // 分层刷新：改性能参数不许触发重建，改型线才许。
             // 这条放在自检里是因为它只在真机上有意义——它管的是"每帧别白干活"。
             try
             {
@@ -1236,7 +1236,7 @@ namespace JetForge.Diagnostics
                 string p0 = RefreshStamps.IntakePerformance(rp, design.Tech);
                 RefreshStamp s0 = new RefreshStamp(g0, p0, "v1");
 
-                rp.BleedFrac = 0.05;
+                rp.DuctBendDeg = 12.0;
                 RefreshPlan perfOnly = RefreshPlan.Compare(s0,
                     new RefreshStamp(RefreshStamps.IntakeGeometry(rp, 0.8, 1.2),
                                      RefreshStamps.IntakePerformance(rp, design.Tech), "v1"));
@@ -1246,7 +1246,7 @@ namespace JetForge.Diagnostics
                     new RefreshStamp(RefreshStamps.IntakeGeometry(rp, 0.8, 1.2),
                                      RefreshStamps.IntakePerformance(rp, design.Tech), "v1"));
 
-                Log(string.Format("  分层刷新：只改抽气比例 → {0}｜改喉道截面 → {1}", perfOnly, afterShape));
+                Log(string.Format("  分层刷新：只改管道弯角 → {0}｜改喉道截面 → {1}", perfOnly, afterShape));
                 Log(string.Format("  断言：性能参数不触发几何重建 {0}｜型线收窄触发几何重建 {1}",
                     perfOnly.Geometry ? "不对" : "对",
                     afterShape.Geometry ? "对" : "不对"));
@@ -2630,8 +2630,7 @@ namespace JetForge.Diagnostics
                 // 面马赫不再是玩家填的：喉道→发动机面的面积比定下来，出口马赫就定了。
                 // 这一行是"几何说话"的直接证据——型式缺省是 0.50，型线件应该不是它。
                 IntakeSpec pr = new IntakeSpec { Kind = IntakeKind.Axial, Shape = IntakeProfile.Default(1.2, 0.60) };
-                IntakeSolution ps = IntakeSolver.SolvePart(pr, 0.62, TechLevel.Get("1970s"), 0.0, 0.60, 0.0,
-                    double.NaN, 1.2);
+                IntakeSolution ps = IntakeSolver.SolvePart(pr, 0.62, TechLevel.Get("1970s"), 0.0, 0.60, 0.0, 1.2);
                 Log(string.Format("  面马赫：喉道/面 {0:F3} → 反解 {1:F3}（型式缺省 {2:F3}）｜恢复 {3:F3}｜可用 {4:F2} kg/s",
                     ps.ThroatArea / Math.Max(ps.FaceArea, 1e-9), ps.FaceMach, IntakeSpec.DefaultFaceMach(pr.Kind),
                     ps.Tpr, ps.AvailableMassFlow));
@@ -2647,13 +2646,6 @@ namespace JetForge.Diagnostics
                              && dpc.MdotAir <= dpc.InletAvailableMassFlow * 1.001 + 1e-9;
                 Log(string.Format("  断言：面马赫来自几何 {0}｜流量不超可用 {1}",
                     okFm ? "对" : "不对", okFm2 ? "对" : "不对"));
-
-                EngineDesignData bl = new EngineDesignData { Intake = new IntakeSpec { BleedFrac = 0.05 } };
-                OffDesignResult rb = OffDesign.Solve(bl, 0.0, 0.0, 1.0);
-                OffDesignResult r0 = OffDesign.Solve(new EngineDesignData(), 0.0, 0.0, 1.0);
-                if (rb.Ok && r0.Ok)
-                    Log(string.Format("  抽气 5%：流量 {0:F1} → {1:F1} kg/s（{2:P1}）｜只折流量，不给喘振裕度好处",
-                        r0.MdotAir, rb.MdotAir, rb.MdotAir / r0.MdotAir));
 
                 EngineDesignData mis = new EngineDesignData { DesignMach = 2.0, Intake = new IntakeSpec { Kind = IntakeKind.Pitot } };
                 Log("  配不配：" + (Intake.Mismatch(mis, mis.Intake.Resolved()) ?? "（没报）"));
@@ -2703,7 +2695,7 @@ namespace JetForge.Diagnostics
                     hugeUnits.Add(new IntakeUnit(hugeSpec, 7.00, "超大"));
                     IntakeInstall big = IntakeInstall.Aggregate(hugeUnits, part.Tech, 0.0, 0.0);
                     double smallFace = Math.PI * 0.25 * 0.50 * 0.50;
-                    IntakeSolution capped = big.ToSolution(0.0, 0.0, smallFace, IntakeSolver.FaceMachOf(null), double.NaN);
+                    IntakeSolution capped = big.ToSolution(0.0, 0.0, smallFace, IntakeSolver.FaceMachOf(null));
                     Log(string.Format("  进气道封顶：Ø7.00 m 的件想要 {0:F1} kg/s｜Ø0.50 m 发动机面只收 {1:F1} kg/s｜多余 {2:F1} kg/s 在唇口溢流",
                         big.AvailableMassFlow, capped.LegacyMassFlow, big.AvailableMassFlow - capped.LegacyMassFlow));
                     Log(string.Format("  断言：超大件被发动机面削住 {0}｜削到这一面能吃的量 {1}",

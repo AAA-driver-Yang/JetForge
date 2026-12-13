@@ -103,14 +103,13 @@ namespace JetForge.Core
 
         // ---- 几何（与工况无关，构造时算一次） ----
         public double CaptureArea, ThroatArea, FaceArea;
-        public double BleedFrac;
         public int DistinctKinds;
         public IntakeKind UniformKind = IntakeKind.Axial;
 
         // ---- 当前工况下的解（由 Refresh 填） ----
         public double Altitude, Mach;
         public double Tpr = 1.0, Pt2, Tt2, FaceMach;
-        public double CapturedMassFlow, AvailableMassFlow, SpillageMassFlow, BleedMassFlow, InletDrag;
+        public double CapturedMassFlow, AvailableMassFlow, SpillageMassFlow, InletDrag;
         public double Distortion = 0.02;
         public bool ThroatChoked, Spilling, Started = true, Valid;
         public readonly List<string> Warnings = new List<string>();
@@ -123,7 +122,7 @@ namespace JetForge.Core
         /// 物理上发动机面就那么一块，三件进气道是**分着供**这一份需求，多出来的溢流掉。
         /// </summary>
         public double DemandMassFlow;
-        /// <summary>最近一次 <see cref="ToSolution(double,double,double,double,double)"/> 交出去的那份解。
+        /// <summary>最近一次 <see cref="ToSolution(double,double,double,double)"/> 交出去的那份解。
         ///
         /// 留着它有具体用途：界面要说"进气道供 120、发动机进口面只收 70"时，这两个数必须是
         /// **同一次求解**的结果。§284 的封顶发生在 `ToSolution` 里面，外面拿不到中间值；
@@ -177,7 +176,6 @@ namespace JetForge.Core
                    .Append(copy.Spec.CaptureDiameter.ToString("R")).Append('/')
                    .Append(copy.Spec.ThroatRatio.ToString("R")).Append('/')
                    .Append(copy.Spec.FaceMachDesign.ToString("R")).Append('/')
-                   .Append(copy.Spec.BleedFrac.ToString("R")).Append('/')
                    .Append(copy.Spec.LipRadius.ToString("R")).Append('/')
                    .Append(copy.Spec.DuctBendDeg.ToString("R")).Append('/')
                    .Append(copy.Spec.Model).Append('/')
@@ -208,8 +206,8 @@ namespace JetForge.Core
 
             CaptureArea = 0.0; ThroatArea = 0.0; FaceArea = 0.0;
             CapturedMassFlow = 0.0; AvailableMassFlow = 0.0; SpillageMassFlow = 0.0;
-            BleedMassFlow = 0.0; InletDrag = 0.0;
-            Tpr = 0.0; FaceMach = 0.0; Pt2 = 0.0; Tt2 = 0.0; BleedFrac = 0.0;
+            InletDrag = 0.0;
+            Tpr = 0.0; FaceMach = 0.0; Pt2 = 0.0; Tt2 = 0.0;
             Distortion = 0.02;
             ThroatChoked = false; Spilling = false; Started = true;
             Warnings.Clear();
@@ -249,7 +247,7 @@ namespace JetForge.Core
                     else eff.ThroatRatio = Math.Max(0.2, Math.Min(1.2, eff.ThroatRatio * supply));
                 }
 
-                IntakeSolution s = IntakeSolver.SolvePart(eff, u.FaceDiameter, _tech, alt, mach, 0.0, double.NaN, u.Length);
+                IntakeSolution s = IntakeSolver.SolvePart(eff, u.FaceDiameter, _tech, alt, mach, 0.0, u.Length);
                 if (s == null || !s.Valid) continue;
 
                 CaptureArea += s.CaptureArea;
@@ -263,14 +261,12 @@ namespace JetForge.Core
                 _sumSpill += s.SpillageMassFlow;
                 _sumDrag += s.InletDrag;
                 AvailableMassFlow += s.AvailableMassFlow;
-                BleedMassFlow += s.BleedMassFlow;
 
                 double w = Math.Max(s.CapturedMassFlow, 1e-6);
                 Tpr += s.Tpr * w;
                 FaceMach += s.FaceMach * w;
                 Pt2 += s.Pt2 * w;
                 Tt2 += s.Tt2 * w;
-                BleedFrac += (s.CapturedMassFlow > 1e-9 ? s.BleedMassFlow / s.CapturedMassFlow : 0.0) * w;
                 wsum += w;
 
                 if (s.DistortionIndex > Distortion) Distortion = s.DistortionIndex;
@@ -285,7 +281,7 @@ namespace JetForge.Core
 
             if (wsum > 1e-9)
             {
-                Tpr /= wsum; FaceMach /= wsum; Pt2 /= wsum; Tt2 /= wsum; BleedFrac /= wsum;
+                Tpr /= wsum; FaceMach /= wsum; Pt2 /= wsum; Tt2 /= wsum;
             }
             else
             {
@@ -347,14 +343,13 @@ namespace JetForge.Core
         /// </summary>
         public IntakeSolution ToSolution(double alt, double mach)
         {
-            return ToSolution(alt, mach, double.NaN, double.NaN, double.NaN);
+            return ToSolution(alt, mach, double.NaN, double.NaN);
         }
 
         /// <param name="engineFaceArea">这台发动机自己进气道那一面的面积（m²）；NaN = 不封顶。</param>
         /// <param name="engineFaceMach">同上的设计面马赫；NaN = 用零件解出来的面马赫。</param>
-        /// <param name="engineBleed">发动机自带的抽气比例（NaN = 用零件的合计口径）。</param>
         public IntakeSolution ToSolution(double alt, double mach, double engineFaceArea,
-                                         double engineFaceMach, double engineBleed)
+                                         double engineFaceMach)
         {
             Refresh(alt, mach);
 
@@ -377,7 +372,6 @@ namespace JetForge.Core
             s.CapturedMassFlow = CapturedMassFlow;
             s.AvailableMassFlow = AvailableMassFlow;
             s.SpillageMassFlow = SpillageMassFlow;
-            s.BleedMassFlow = BleedMassFlow;
             s.InletDrag = InletDrag;
             s.DistortionIndex = Distortion;
             s.ThroatChoked = ThroatChoked;
@@ -400,8 +394,7 @@ namespace JetForge.Core
             // 需求与供气要能同时看到：界面/日志说"进气道供 120、发动机要 70"时，
             // 这两个数必须在同一份解上，否则读的是上一次刷新的残留。
             s.DemandMassFlow = DemandMassFlow;
-            s.LegacyMassFlow = IntakeSolver.MassFlowAt(ThroatArea, pt0, tt0, FaceMach)
-                             * (1.0 - Math.Min(Math.Max(BleedFrac, 0.0), 0.25));
+            s.LegacyMassFlow = IntakeSolver.MassFlowAt(ThroatArea, pt0, tt0, FaceMach);
             // ── 多件：流量是各件之和，上限只由**发动机进口面**定 ──────────────
             // 以前这里写的是 `if (Count > 1 && s.LegacyMassFlow > _maxLegacy) s.LegacyMassFlow = _maxLegacy;`
             // ——把合计压回"最大那一件"的量。它当时是为了治"装几件推力乘几"，
@@ -427,10 +420,7 @@ namespace JetForge.Core
                 double fm = GasState.IsFinite(engineFaceMach) && engineFaceMach > 0.0
                     ? engineFaceMach
                     : IntakeSolver.FaceMachOf(null);
-                double bleedUse = GasState.IsFinite(engineBleed)
-                    ? Math.Min(Math.Max(engineBleed, 0.0), 0.25)
-                    : Math.Min(Math.Max(BleedFrac, 0.0), 0.25);
-                double cap = IntakeSolver.MassFlowAt(engineFaceArea, pt0, tt0, fm) * (1.0 - bleedUse);
+                double cap = IntakeSolver.MassFlowAt(engineFaceArea, pt0, tt0, fm);
                 s.EngineFaceCapMassFlow = cap;
                 if (cap > 1e-9 && s.LegacyMassFlow > cap)
                 {

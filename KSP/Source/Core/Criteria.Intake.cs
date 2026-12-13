@@ -45,14 +45,6 @@ namespace JetForge.Core
                 Math.Sqrt(4.0 * throat / Math.PI), throat,
                 Math.Sqrt(4.0 * capture / Math.PI), sp.ThroatRatio)));
 
-            if (sp.BleedFrac > 0.0)
-            {
-                string lv = sp.BleedFrac > 0.10 ? Level.Warn : Level.Ok;
-                o.Add(new Finding("intake.bleed", lv, string.Format(
-                    Loc.T("抽气 {0:P0}：这部分气不参与做功，进气道喘振裕度会好一些（本模型只折流量、不给裕度好处）", "Bleed {0:P0}: that air does no work, and a real intake gains surge margin from it (this model only discounts the flow)"),
-                    sp.BleedFrac)));
-            }
-
             // 可调压缩面：这是"多了一个能在飞行中动的机构"，两头都要说清楚——
             // 一头是它真能收窄喉道（性能收益），一头是它要付作动系统的重量与钱，
             // 而这两样在任何按年代配的技术门槛下都不是免费的（§165）。

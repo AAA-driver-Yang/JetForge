@@ -159,8 +159,8 @@ namespace JetForge.Core
         {
             if (sp == null) return "P|空";
             IntakeSpec r = sp.Resolved();
-            return string.Format("P|{0}|{1}|tr{2:F4}|b{3:F4}|bend{4:F2}|lip{5:F4}|t{6}",
-                r.Kind, r.Model, r.ThroatRatio, r.BleedFrac, r.DuctBendDeg, r.ResolvedLipRadius(0.0),
+            return string.Format("P|{0}|{1}|tr{2:F4}|bend{3:F2}|lip{4:F4}|t{5}",
+                r.Kind, r.Model, r.ThroatRatio, r.DuctBendDeg, r.ResolvedLipRadius(0.0),
                 tech != null ? tech.Year.ToString("F0") : "-");
         }
 

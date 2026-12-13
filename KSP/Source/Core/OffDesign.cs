@@ -621,7 +621,7 @@ namespace JetForge.Core
             // 同时把发动机自己那张面的面积与面马赫传进去：装在超大零件上时流量在这里封顶（§284），
             // 否则"进气道做多大就吃多少"，推力会随着外形一路涨上去。
             IntakeSolution partSol = fromPart
-                ? install.ToSolution(alt, mach, d.EngineFaceArea(), d.EngineFaceMach(), double.NaN)
+                ? install.ToSolution(alt, mach, d.EngineFaceArea(), d.EngineFaceMach())
                 : null;
             if (partSol != null && partSol.Valid)
             {
@@ -887,8 +887,7 @@ namespace JetForge.Core
             // ---- 流量：换算流量律，涡轮导向器只当上限 ----
             double delta = pt1 / P0Sl;
             double wcFrac = WcCapacityFrac(nc) / Math.Max(WcCapacityFrac(consts.NcDesign), 1e-3);
-            double mdotAirCorr = consts.MdotDAir * (delta / sqrtTheta) * wcFrac * flowCapScale
-                * inl.FlowFactor;   // 抽气：抽掉的气不参与做功，流量直接打折（缺省 1.0）
+            double mdotAirCorr = consts.MdotDAir * (delta / sqrtTheta) * wcFrac * flowCapScale;
             if (mdotAirCorr <= 0.0)
             {
                 res.Ok = false;
@@ -904,7 +903,7 @@ namespace JetForge.Core
             // 所以老存档的每一档读数都不会变。
             IntakeSolution intk = fromPart
                 ? partSol
-                : IntakeSolver.SolveAt(d.Intake, d, alt, mach, 0.0, double.NaN);
+                : IntakeSolver.SolveAt(d.Intake, d, alt, mach, 0.0);
             res.IntakeTpr = intk.Tpr;
             res.IntakeCapacity = intk.AvailableMassFlow;
             if (intk.Valid && intk.AvailableMassFlow > 0.0 && mdotAirCorr > intk.AvailableMassFlow * 1.0005)

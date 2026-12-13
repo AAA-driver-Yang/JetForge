@@ -240,7 +240,6 @@ namespace JetForge.UI
 
             // ---- 独立于几何的几项 ----
             GUILayout.Space(6f);
-            Slider(Loc.T("抽气比例", "Bleed fraction"), 0.0, 0.15, ref sp.BleedFrac, "F3", Loc.T("（送给座舱/冷却，直接少这些流量）", "(bled to cabin or cooling — that much less air through the engine)"));
             Slider(Loc.T("唇口半径 m", "Lip radius m"), 0.0, 0.20, ref sp.LipRadius, "F3", Loc.T("（0 = 按捕获口径自动；只影响外形与超声速钝唇）", "(0 = automatic from the capture diameter; changes the outline and the blunt supersonic lip only)"));
             // 锥尖位置：模板外形（锥体/斜板）才有中心体，别的型式这根滑杆没有意义。
             if (sp.Kind == IntakeKind.Cone || sp.Kind == IntakeKind.Ramp)
@@ -289,7 +288,7 @@ namespace JetForge.UI
 
             GUILayout.Space(6f);
             Row(Loc.T("—— 这件进气道现在是什么样 ——", "— What this intake looks like right now —"));
-            IntakeSolution s = IntakeSolver.SolvePart(_edit, FaceDiameterOf(0.0), tech, 0.0, 0.0, 0.0, double.NaN, _editLength);
+            IntakeSolution s = IntakeSolver.SolvePart(_edit, FaceDiameterOf(0.0), tech, 0.0, 0.0, 0.0, _editLength);
             Row(string.Format(Loc.T("  捕获 Ø{0:F2} m（{1:F3} m²）｜喉道 {2:F3} m²｜出口 {3:F3} m²", "  Capture Ø{0:F2} m ({1:F3} m²) | throat {2:F3} m² | exit {3:F3} m²"),
                 s.CaptureArea > 1e-9 ? Math.Sqrt(4.0 * s.CaptureArea / Math.PI) : 0.0,
                 s.CaptureArea, s.ThroatArea, s.FaceArea));
@@ -312,7 +311,7 @@ namespace JetForge.UI
             for (int i = 0; i < ProbeMachs.Length; i++)
             {
                 double m = ProbeMachs[i];
-                IntakeSolution p = IntakeSolver.SolvePart(_edit, FaceDiameterOf(0.0), tech, 0.0, m, 0.0, double.NaN, _editLength);
+                IntakeSolution p = IntakeSolver.SolvePart(_edit, FaceDiameterOf(0.0), tech, 0.0, m, 0.0, _editLength);
                 Row(string.Format("  M{0,-4:F1} {1,8:F3} {2,10:F1} {3,8:F2}   {4}",
                     m, p.Tpr, p.AvailableMassFlow, p.FaceMach, StateText(p)));
             }
@@ -326,9 +325,7 @@ namespace JetForge.UI
                 double p0, t0;
                 Gas.Isa((double)_target.vessel.altitude, out p0, out t0);
                 double mach = _target.vessel.mach;
-                IntakeSolution cur = IntakeSolver.SolvePart(_edit, FaceDiameterOf(0.0), tech,
-                                                            (double)_target.vessel.altitude, mach,
-                                                            0.0, double.NaN, _editLength);
+                IntakeSolution cur = IntakeSolver.SolvePart(_edit, FaceDiameterOf(0.0), tech, (double)_target.vessel.altitude, mach, 0.0, _editLength);
                 Row(string.Format(Loc.T("  当前 {0:F0} m / M{1:F2}：恢复 {2:F3}｜可用 {3:F1} kg/s\n{4}", "  Now {0:F0} m / M{1:F2}: recovery {2:F3} | available {3:F1} kg/s\n{4}"),
                     _target.vessel.altitude, mach, cur.Tpr, cur.AvailableMassFlow, StateText(cur)));
             }

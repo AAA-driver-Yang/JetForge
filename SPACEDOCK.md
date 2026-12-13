@@ -134,7 +134,7 @@ The intake is its own part with its own editor, not a number inside the engine:
 * profile editor: every section can slide along the axis, change width/height, change its centre offset;
 * **section tilt**: drag the edge handle of a section sideways and that ring tilts — this is how you build
   an F-15 style slanted inlet;
-* adjustable cone tip position, bleed fraction, and a movable centre cone;
+* adjustable cone tip position and a movable centre cone;
 * the panel is split into a Design page and a Readouts page: one to change, one for the full envelope
   and for how it behaves once bolted to an engine.
 
@@ -211,7 +211,7 @@ Source and issue tracker: https://github.com/AAA-driver-Yang/JetForge
 
 * Parametric engine designer with 34 live criteria
 * Separate intake part with a profile editor (per-section position/size/**tilt**), cone tip position,
-  lip, bleed, movable centre cone
+  lip, movable centre cone
 * Design wizard, test cell, cutaway
 * Geared turbofan: gearbox mass and first-order compliance
 * My designs: history, side-by-side comparison, exchange folder

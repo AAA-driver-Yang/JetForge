@@ -294,7 +294,6 @@ namespace JetForge.KSP
                   .Append(sp.CaptureDiameter.ToString("R")).Append('|')
                   .Append(sp.ThroatRatio.ToString("R")).Append('|')
                   .Append(sp.FaceMachDesign.ToString("R")).Append('|')
-                  .Append(sp.BleedFrac.ToString("R")).Append('|')
                   .Append(sp.LipRadius.ToString("R")).Append('|')
                   .Append(sp.DuctBendDeg.ToString("R")).Append('|')
                   .Append(u.FaceDiameter.ToString("R")).Append('|')

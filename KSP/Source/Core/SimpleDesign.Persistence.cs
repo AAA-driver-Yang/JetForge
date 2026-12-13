@@ -42,7 +42,6 @@ namespace JetForge.Core
             S(node, "etaOffdesignK", sd.EtaOffdesignK);
             node.SetValue("intakeKind", sd.IntakeKind.ToString(), true);
             S(node, "intakeThroatRatio", sd.IntakeThroatRatio);
-            S(node, "intakeBleedFrac", sd.IntakeBleedFrac);
             S(node, "intakeDuctBend", sd.IntakeDuctBendDeg);
         }
 
@@ -86,7 +85,6 @@ namespace JetForge.Core
             }
             sd.IntakeKind = parsed;
             sd.IntakeThroatRatio = D(node, "intakeThroatRatio", sd.IntakeThroatRatio);
-            sd.IntakeBleedFrac = D(node, "intakeBleedFrac", sd.IntakeBleedFrac);
             sd.IntakeDuctBendDeg = D(node, "intakeDuctBend", sd.IntakeDuctBendDeg);
             sd.Normalize();
             return sd;

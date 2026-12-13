@@ -40,8 +40,6 @@ namespace JetForge.Core
         /// 真机在高马赫下喉道壅塞，再想多吞气也吞不进去，靠的就是这个小截面。
         /// </summary>
         public double IntakeThroatRatio = 0.0;
-        /// <summary>抽气比例 0~0.15：压气机引气去冷却涡轮，这部分空气不产生推力。</summary>
-        public double IntakeBleedFrac = 0.0;
         /// <summary>进气道管道弯曲角 0~60°：每 10° 掉约 0.8% 总压。</summary>
         public double IntakeDuctBendDeg = 0.0;
 
@@ -52,7 +50,6 @@ namespace JetForge.Core
             {
                 Kind = IntakeKind,
                 ThroatRatio = IntakeThroatRatio,
-                BleedFrac = IntakeBleedFrac,
                 DuctBendDeg = IntakeDuctBendDeg
             };
         }
@@ -258,10 +255,6 @@ namespace JetForge.Core
             // 因为把总压当成了可吸入的静压、还让迎面马赫直接进面积。
             double mdotAir = consts.MdotD * (pt0 / Math.Max(consts.Pt0D, 1e-6))
                              * Math.Sqrt(consts.Tt0D / Math.Max(tt0, 1.0)) * mdotScale;
-
-            // 抽气：压气机引走的那部分不产生推力（残酷模式同一口径，见 IntakeSolver）。
-            double bleed = Clamp(sd.IntakeBleedFrac, 0.0, 0.15);
-            if (bleed > 0.0) mdotAir *= 1.0 - bleed;
 
             // 喉道壅塞：这条是简单模式唯一能表达"进气道被憋住"的机制。
             // 0 = 玩家没填 = 不限流（老存档一个数都不动）；填了才按最小截面卡流量。

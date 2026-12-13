@@ -162,9 +162,6 @@ namespace JetForge.Core.Diagnostics
             if (s.AvailableMassFlow < -1e-9)
                 Add(o, WhereIntake, string.Format("可用流量为负（{0:F3}）", s.AvailableMassFlow), true);
 
-            if (s.BleedMassFlow < -1e-9)
-                Add(o, WhereIntake, string.Format("抽气流量为负（{0:F4}）", s.BleedMassFlow), true);
-
             // 面马赫的物理范围：太低是堵住，太高是没法再减速。
             if (s.FaceMach > 1.0 + 1e-6)
                 Add(o, WhereIntake, string.Format("发动机面马赫 {0:F2} > 1：压气机前面还有激波", s.FaceMach), false);

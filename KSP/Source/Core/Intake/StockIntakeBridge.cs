@@ -106,7 +106,6 @@ namespace JetForge.Core
             sp.CaptureDiameter = CaptureDiameterOf(areaKps, scale, mouthDiameter);
             sp.ThroatRatio = DefaultThroatRatio;
             sp.FaceMachDesign = DefaultFaceMach;
-            sp.BleedFrac = 0.0;
             return sp;
         }
 

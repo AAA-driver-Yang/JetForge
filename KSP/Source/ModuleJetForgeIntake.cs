@@ -208,7 +208,7 @@ namespace JetForge.KSP
         /// <summary>在给定高度/马赫下这件进气道自己的解。</summary>
         public IntakeSolution Solve(double alt, double mach)
         {
-            return IntakeSolver.SolvePart(Spec, FaceDiameter, Tech, alt, mach, 0.0, double.NaN, length);
+            return IntakeSolver.SolvePart(Spec, FaceDiameter, Tech, alt, mach, 0.0, length);
         }
 
         // ---------- 质量与造价：按自己的尺寸算，不跟发动机分摊 ----------

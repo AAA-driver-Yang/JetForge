@@ -11,8 +11,8 @@ namespace JetForge.Core
     /// 要是发动机存档和进气道零件各写一遍键名，总有一天会出现"发动机读 `throatRatio`、
     /// 零件读 `throat`"这种谁也没报错、只是读出来是缺省的坑。所以键名只有这一份。
     ///
-    /// 键名沿用 §85 定下来的那套（`kind`/`captureDiameter`/`throatRatio`/`faceMach`/`bleed`/
-    /// `lipRadius`/`ductBend`/`alpha`/`beta`），老存档照样读得回来。
+    /// 键名沿用 §85 定下来的那套（`kind`/`captureDiameter`/`throatRatio`/`faceMach`/
+    /// `lipRadius`/`ductBend`），老存档照样读得回来；已经不用的 `bleed`/`alpha`/`beta` 读了也不认。
     /// </summary>
     public static class IntakeSpecCodec
     {
@@ -27,7 +27,6 @@ namespace JetForge.Core
             node.SetValue("captureDiameter", F(sp.CaptureDiameter), true);
             node.SetValue("throatRatio", F(sp.ThroatRatio), true);
             node.SetValue("faceMach", F(sp.FaceMachDesign), true);
-            node.SetValue("bleed", F(sp.BleedFrac), true);
             node.SetValue("lipRadius", F(sp.LipRadius), true);
             // 锥尖位置：缺省 0 = 老外形（锥尖离唇口 2% 长度），老存档读回来一个顶点都不动
             node.SetValue("coneTipShift", F(sp.ConeTipShift), true);
@@ -56,7 +55,6 @@ namespace JetForge.Core
             sp.CaptureDiameter = D(node, "captureDiameter", sp.CaptureDiameter);
             sp.ThroatRatio = D(node, "throatRatio", sp.ThroatRatio);
             sp.FaceMachDesign = D(node, "faceMach", sp.FaceMachDesign);
-            sp.BleedFrac = D(node, "bleed", sp.BleedFrac);
             sp.LipRadius = D(node, "lipRadius", sp.LipRadius);
             sp.ConeTipShift = D(node, "coneTipShift", sp.ConeTipShift);
             sp.DuctBendDeg = D(node, "ductBend", sp.DuctBendDeg);

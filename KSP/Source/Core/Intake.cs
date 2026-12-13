@@ -57,9 +57,6 @@ namespace JetForge.Core
         /// <summary>设计迎面马赫。&lt;=0 按型式取缺省。它只影响"流量按多大迎面马赫算"，不改总压恢复。</summary>
         public double FaceMachDesign = 0.0;
 
-        /// <summary>附面层抽吸 / 放气比例（0~0.15）。抽掉的气不参与做功，等于进气量打个折。</summary>
-        public double BleedFrac = 0.0;
-
         /// <summary>
         /// 唇口倒圆半径（米）。&lt;=0 按捕获直径自动（直径的 4%）。
         /// **只进外形**：唇口是圆钝还是薄刃，决定网格好不好看、也决定大迎角时唇口会不会分离，
@@ -212,15 +209,14 @@ namespace JetForge.Core
         public double FaceMach;     // 迎面马赫（决定流量）
         public double ThroatArea;   // 喉道面积 m²（决定流量）
         public double CaptureArea;  // 唇口捕获面积 m²（只进外形/报表）
-        public double FlowFactor;   // 抽气之后还剩多少流量
         public string Note;
         public string Warning;      // 空 = 没问题
 
         public string Describe()
         {
-            return string.Format(Loc.T("进气道 {0}｜恢复 {1:F3}｜迎面 Ma {2:F2}｜喉道 ⌀{3:F2} m｜捕获 ⌀{4:F2} m｜流量 ×{5:F2}{6}{7}", "Intake {0} | recovery {1:F3} | face Ma {2:F2} | throat dia {3:F2} m | capture dia {4:F2} m | flow x{5:F2}{6}{7}"),
+            return string.Format(Loc.T("进气道 {0}｜恢复 {1:F3}｜迎面 Ma {2:F2}｜喉道 ⌀{3:F2} m｜捕获 ⌀{4:F2} m{5}{6}", "Intake {0} | recovery {1:F3} | face Ma {2:F2} | throat dia {3:F2} m | capture dia {4:F2} m{5}{6}"),
                 Intake.KindNameOf(Kind), Tpr, FaceMach,
-                Math.Sqrt(4.0 * ThroatArea / Math.PI), Math.Sqrt(4.0 * CaptureArea / Math.PI), FlowFactor,
+                Math.Sqrt(4.0 * ThroatArea / Math.PI), Math.Sqrt(4.0 * CaptureArea / Math.PI),
                 Started ? "" : Loc.T("｜未起动", " | not started"),
                 string.IsNullOrEmpty(Warning) ? "" : "｜" + Warning);
         }
@@ -242,9 +238,6 @@ namespace JetForge.Core
     ///      斜板  +0.05·(M−1.5)^0.9 M>1.5 才开始吃到好处（低速时斜板只是多绕的弯）
     ///      锥体  +0.04·(M−1.5)^0.9 比斜板略差（锥面激波在非设计点更敏感）
     ///    系数都是量级估计，写在这里而不是埋在调用点，就是为了以后有了真机数据只改这一处。
-    ///
-    ///  · 抽气：`FlowFactor = 1 − BleedFrac`。抽掉的气不参与做功，但它换来的是进气道不喘——
-    ///    这一层现在只体现为"流量打折"，还没做喘振裕度收益（等自定义进气道真正接进解算再说）。
     /// </summary>
     public static class Intake
     {
@@ -561,8 +554,6 @@ namespace JetForge.Core
             st.FaceMach = faceMachOverride > 0.0 ? faceMachOverride : sp.FaceMachDesign;
             st.ThroatArea = d != null ? ThroatAreaOf(d) : 0.0;
             st.CaptureArea = d != null ? CaptureAreaOf(d) : 0.0;
-            double bleed = sp.BleedFrac < 0.0 ? 0.0 : (sp.BleedFrac > 0.15 ? 0.15 : sp.BleedFrac);
-            st.FlowFactor = 1.0 - bleed;
             st.Started = Started(sp, mach, md);
             st.Note = string.Format(Loc.T("{0}｜喉道/捕获 {1:F2}{2}", "{0} | throat/capture {1:F2}{2}"), IntakeSpec.KindName(sp.Kind), sp.ThroatRatio,
                 sp.Model == RecoveryModel.Shock

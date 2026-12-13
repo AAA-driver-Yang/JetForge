@@ -2977,7 +2977,7 @@ namespace JetForge.Test
             // ① 没给发动机面时：两件就是两件之和（不塌回一件）。
             Check("多件的设计点流量是两件之和（不再塌回一件）", at0.LegacyMassFlow, soloOne * 2.0, 5.0, "kg/s");
             // ② 给了窄发动机面（Ø0.5）：被这一面削住，削多少就是这一面能过的量。
-            IntakeSolution capped = ins2.ToSolution(0.0, 0.0, Math.PI * 0.25 * 0.5 * 0.5, double.NaN, double.NaN);
+            IntakeSolution capped = ins2.ToSolution(0.0, 0.0, Math.PI * 0.25 * 0.5 * 0.5, double.NaN);
             Expect("多件遇到窄发动机面时被削住", capped.FlowCappedByEngineFace, true);
             Check("削到的量就是发动机面能过的量", capped.LegacyMassFlow, capped.EngineFaceCapMassFlow, 0.5, "kg/s");
             Expect("削过之后远少于两件之和（多出来的溢流）", capped.LegacyMassFlow < at0.LegacyMassFlow * 0.5, true);
@@ -2985,7 +2985,7 @@ namespace JetForge.Test
             List<IntakeUnit> four = new List<IntakeUnit>();
             for (int q = 0; q < 4; q++) four.Add(new IntakeUnit(axial, 1.2, "件" + (q + 1)));
             IntakeInstall insFour = IntakeInstall.Aggregate(four, tech, 0.0, 0.0);
-            IntakeSolution four0 = insFour.ToSolution(0.0, 0.0, Math.PI * 0.25 * 1.2 * 1.2, double.NaN, double.NaN);
+            IntakeSolution four0 = insFour.ToSolution(0.0, 0.0, Math.PI * 0.25 * 1.2 * 1.2, double.NaN);
             Check("四件的流量按发动机这一面收", four0.LegacyMassFlow, four0.EngineFaceCapMassFlow, 0.5, "kg/s");
             Expect("四件给的流量明显多于一件（旧口径只给一件的量）", four0.LegacyMassFlow > soloOne * 1.5, true);
             // ④ 交给界面的那份解就是刚算出来的这份：PAW 上写"供气 120、进口面只收 70"时，
@@ -3000,7 +3000,6 @@ namespace JetForge.Test
             src.CaptureDiameter = 1.13;
             src.ThroatRatio = 0.77;
             src.FaceMachDesign = 0.63;
-            src.BleedFrac = 0.045;
             src.LipRadius = 0.021;
             src.DuctBendDeg = 22.0;
             ConfigNode node = new ConfigNode();
@@ -3010,7 +3009,6 @@ namespace JetForge.Test
             Check("往返：捕获直径", back.CaptureDiameter, src.CaptureDiameter, 0.0, "m");
             Check("往返：喉道比", back.ThroatRatio, src.ThroatRatio, 0.0, "");
             Check("往返：设计面马赫", back.FaceMachDesign, src.FaceMachDesign, 0.0, "");
-            Check("往返：抽气", back.BleedFrac, src.BleedFrac, 0.0, "");
             Check("往返：唇口", back.LipRadius, src.LipRadius, 0.0, "m");
             Check("往返：管道弯曲", back.DuctBendDeg, src.DuctBendDeg, 0.0, "°");
 
@@ -3043,10 +3041,8 @@ namespace JetForge.Test
             IntakeInstall hugeIns = IntakeInstall.Aggregate(hugeOne, tech, 0.0, 0.0);
 
             IntakeSolution hugeOpen = hugeIns.ToSolution(0.0, 0.0);
-            IntakeSolution hugeCap = hugeIns.ToSolution(0.0, 0.0, faceAreaSmall, 0.5, double.NaN);
-            double bleedUse = Math.Min(Math.Max(huge.BleedFrac, 0.0), 0.25);
-            double wantCap = IntakeSolver.MassFlowAt(faceAreaSmall, pSl, tSl, IntakeSolver.FaceMachOf(null))
-                           * (1.0 - bleedUse);
+            IntakeSolution hugeCap = hugeIns.ToSolution(0.0, 0.0, faceAreaSmall, 0.5);
+            double wantCap = IntakeSolver.MassFlowAt(faceAreaSmall, pSl, tSl, IntakeSolver.FaceMachOf(null));
             Expect("Ø7 m 进气道装 Ø0.5 m 发动机面：流量被封顶", hugeCap.FlowCappedByEngineFace, true);
             Check("封顶后的流量就是发动机面能过的量", hugeCap.LegacyMassFlow, wantCap, 1e-6, "kg/s");
             Expect("封顶后的流量远小于不封顶（进气道白做了）", hugeOpen.LegacyMassFlow > hugeCap.LegacyMassFlow * 5.0, true);
@@ -3062,7 +3058,7 @@ namespace JetForge.Test
             fitOne.Add(new IntakeUnit(fit, 0.5, "刚合适"));
             IntakeInstall fitIns = IntakeInstall.Aggregate(fitOne, tech, 0.0, 0.0);
             IntakeSolution fitOpen = fitIns.ToSolution(0.0, 0.0);
-            IntakeSolution fitCap = fitIns.ToSolution(0.0, 0.0, faceAreaSmall, 0.5, double.NaN);
+            IntakeSolution fitCap = fitIns.ToSolution(0.0, 0.0, faceAreaSmall, 0.5);
             Expect("进气道不比发动机进口大时不封顶", fitCap.FlowCappedByEngineFace, false);
             Check("不封顶时流量逐位不变", fitCap.LegacyMassFlow, fitOpen.LegacyMassFlow, 1e-9, "kg/s");
 
@@ -3077,7 +3073,7 @@ namespace JetForge.Test
             IntakeInstall gIns = IntakeInstall.Aggregate(gUnits, gtf.Tech, 0.0, 0.0);
             CycleResult gPlain = Cycle.SolveDesignPoint(gtf);
             CycleResult gCapped = Cycle.SolveDesignPoint(gtf, gIns);
-            IntakeSolution gSol = gIns.ToSolution(gtf.DesignAlt, 0.0, gtf.EngineFaceArea(), gtf.EngineFaceMach(), double.NaN);
+            IntakeSolution gSol = gIns.ToSolution(gtf.DesignAlt, 0.0, gtf.EngineFaceArea(), gtf.EngineFaceMach());
             Expect("GTF1100 装 Ø7 m 进气道也被封顶", gSol.FlowCappedByEngineFace, true);
             Check("GTF1100 装 Ø7 m 进气道：推力与自带进气道同一量级（±25%）", gCapped.Thrust, gPlain.Thrust, 25.0, "N");
             Check("GTF1100 的发动机面面积就是 π/4·风扇直径²", gtf.EngineFaceArea(),
@@ -3245,14 +3241,14 @@ namespace JetForge.Test
 
             // ---- 不给长度 = 老口径（一个数都不动）----
             IntakeSolution bare = IntakeSolver.SolvePart(sp, 0.60, tech, 0.0, 0.0);
-            IntakeSolution zero = IntakeSolver.SolvePart(sp, 0.60, tech, 0.0, 0.0, 0.0, double.NaN, 0.0);
+            IntakeSolution zero = IntakeSolver.SolvePart(sp, 0.60, tech, 0.0, 0.0, 0.0, 0.0);
             Check("不给长度时恢复系数不变", zero.Tpr, bare.Tpr, 1e-9);
             Check("不给长度时可用流量不变", zero.AvailableMassFlow, bare.AvailableMassFlow, 1e-9);
 
             // ---- 管道越长越吃亏 ----
-            IntakeSolution len06 = IntakeSolver.SolvePart(sp, 0.60, tech, 0.0, 0.0, 0.0, double.NaN, 0.6);
-            IntakeSolution len12 = IntakeSolver.SolvePart(sp, 0.60, tech, 0.0, 0.0, 0.0, double.NaN, 1.2);
-            IntakeSolution len30 = IntakeSolver.SolvePart(sp, 0.60, tech, 0.0, 0.0, 0.0, double.NaN, 3.0);
+            IntakeSolution len06 = IntakeSolver.SolvePart(sp, 0.60, tech, 0.0, 0.0, 0.0, 0.6);
+            IntakeSolution len12 = IntakeSolver.SolvePart(sp, 0.60, tech, 0.0, 0.0, 0.0, 1.2);
+            IntakeSolution len30 = IntakeSolver.SolvePart(sp, 0.60, tech, 0.0, 0.0, 0.0, 3.0);
             Console.WriteLine("    管长 0.6/1.2/3.0 m 的恢复：{0:F4} / {1:F4} / {2:F4}", len06.Tpr, len12.Tpr, len30.Tpr);
             Expect("管长的恢复更低", len12.Tpr < len06.Tpr, true);
             Expect("更长再低一点", len30.Tpr < len12.Tpr, true);
@@ -3265,13 +3261,13 @@ namespace JetForge.Test
             IntakeShape  sNarrow = IntakeGeometry.OfPart(narrow, 0.60, 1.2);
             Check("喉道比 0.85→0.70 捕获面积不变", sNarrow.CaptureArea, sWide.CaptureArea, 1e-9);
             Check("喉道面积按比例缩", sNarrow.ThroatArea, sWide.ThroatArea * 0.70 / 0.85, 0.01);
-            IntakeSolution solWide = IntakeSolver.SolvePart(sp, 0.60, tech, 0.0, 1.8, 0.0, double.NaN, 1.2);
-            IntakeSolution solNarrow = IntakeSolver.SolvePart(narrow, 0.60, tech, 0.0, 1.8, 0.0, double.NaN, 1.2);
+            IntakeSolution solWide = IntakeSolver.SolvePart(sp, 0.60, tech, 0.0, 1.8, 0.0, 1.2);
+            IntakeSolution solNarrow = IntakeSolver.SolvePart(narrow, 0.60, tech, 0.0, 1.8, 0.0, 1.2);
             Expect("喉道细了可用流量更少", solNarrow.AvailableMassFlow < solWide.AvailableMassFlow * 0.95, true);
 
             // ---- 捕获放大：流量约按面积平方走 ----
             IntakeSpec big = sp.Clone(); big.CaptureDiameter = 1.80;
-            IntakeSolution solBig = IntakeSolver.SolvePart(big, 0.60, tech, 0.0, 1.8, 0.0, double.NaN, 1.2);
+            IntakeSolution solBig = IntakeSolver.SolvePart(big, 0.60, tech, 0.0, 1.8, 0.0, 1.2);
             Check("捕获直径翻倍 → 面积四倍", solBig.CaptureArea, solWide.CaptureArea * 4.0, 1e-9);
             Expect("可用流量跟着涨", solBig.AvailableMassFlow > solWide.AvailableMassFlow * 3.0, true);
 
@@ -3280,7 +3276,7 @@ namespace JetForge.Test
             Expect("唇口比喉道鼓", sWide.RCapture > sWide.RThroat, true);
 
             // ---- 两个条件都变：长而且细，损失叠起来但仍有下限 ----
-            IntakeSolution worst = IntakeSolver.SolvePart(narrow, 0.60, tech, 0.0, 0.9, 0.0, double.NaN, 5.0);
+            IntakeSolution worst = IntakeSolver.SolvePart(narrow, 0.60, tech, 0.0, 0.9, 0.0, 5.0);
             Console.WriteLine("    长 5 m + 喉道 0.70的恢复：{0:F4}（下限 0.80）", worst.Tpr);
             Expect("最差构型仍高于下限的八成", worst.Tpr > 0.20, true);
         }
@@ -3896,7 +3892,7 @@ namespace JetForge.Test
                     for (int mi = 0; mi < machs.Length; mi++)
                     {
                         IntakeSpec sp = new IntakeSpec { Kind = kinds[ki], CaptureDiameter = 0.8 };
-                        IntakeSolution s = IntakeSolver.SolveAt(sp, pd, 0.0, machs[mi], 0.0, 0.0);
+                        IntakeSolution s = IntakeSolver.SolveAt(sp, pd, 0.0, machs[mi], 0.0);
                         List<StateAudit.Issue> ii = StateAudit.AuditIntake(s);
                         int ie = StateAudit.ErrorCount(ii);
                         if (ie > 0)
@@ -3964,7 +3960,7 @@ namespace JetForge.Test
             Expect("抓住「捕获超过需求」", StateAudit.ErrorCount(StateAudit.AuditIntake(freeAir)) > 0, true);
 
             // 审计自己不许造假：干净的结果必须一条都不报
-            IntakeSolution clean = IntakeSolver.SolveAt(new IntakeSpec { Kind = IntakeKind.Ramp, CaptureDiameter = 0.8 }, baseDesign, 0.0, 2.0, 0.0, 0.0);
+            IntakeSolution clean = IntakeSolver.SolveAt(new IntakeSpec { Kind = IntakeKind.Ramp, CaptureDiameter = 0.8 }, baseDesign, 0.0, 2.0, 0.0);
             Expect("干净结果不许误报", StateAudit.ErrorCount(StateAudit.AuditIntake(clean)) == 0, true);
             Console.WriteLine("  " + StateAudit.Summarize(StateAudit.AuditIntake(clean)));
         }
@@ -4176,7 +4172,7 @@ namespace JetForge.Test
             wide.Shape = IntakeProfile.Default(1.2, 0.60);
             wide.CaptureDiameter = 0.60;
             wide.ThroatRatio = 0.85;
-            IntakeSolution sw = IntakeSolver.SolvePart(wide, 0.62, tech, 0.0, 0.60, 0.0, 0.0, 1.2);
+            IntakeSolution sw = IntakeSolver.SolvePart(wide, 0.62, tech, 0.0, 0.60, 0.0, 1.2);
 
             // 型线一旦在场，"捕获直径/喉道比"两个数就由几何量出来（Resolved 里的规矩），
             // 所以想让喉道更细，得去改型线的出口截面，而不是改 ThroatRatio——那样改了也没人听。
@@ -4184,7 +4180,7 @@ namespace JetForge.Test
             narrow.Shape = wide.Shape.Clone();
             narrow.Shape.Sections[1].Width = 0.502;
             narrow.Shape.Sections[1].Height = 0.502;
-            IntakeSolution sn = IntakeSolver.SolvePart(narrow, 0.62, tech, 0.0, 0.60, 0.0, 0.0, 1.2);
+            IntakeSolution sn = IntakeSolver.SolvePart(narrow, 0.62, tech, 0.0, 0.60, 0.0, 1.2);
 
             Console.WriteLine("  型线反解：喉道/面 1.256 → 面马赫 {0:F3}｜喉道/面 1.525 → 面马赫 {1:F3}",
                 sw.FaceMach, sn.FaceMach);
@@ -4200,7 +4196,7 @@ namespace JetForge.Test
             wider.Shape = wide.Shape.Clone();
             wider.Shape.Sections[1].Width = 0.62;
             wider.Shape.Sections[1].Height = 0.62;
-            IntakeSolution sw2 = IntakeSolver.SolvePart(wider, 0.62, tech, 0.0, 0.60, 0.0, 0.0, 1.2);
+            IntakeSolution sw2 = IntakeSolver.SolvePart(wider, 0.62, tech, 0.0, 0.60, 0.0, 1.2);
             ExpectTrue("喉道放宽 → 迎面马赫升高（面马赫由几何决定）", sw2.FaceMach > sw.FaceMach + 0.01);
             ExpectTrue("喉道更细 → 面马赫更低", sn.FaceMach < sw.FaceMach);
             ExpectTrue("喉道更细 → 迎面速度低但总压恢复也低", sn.Tpr < sw.Tpr);
@@ -4210,7 +4206,7 @@ namespace JetForge.Test
             plain.Kind = IntakeKind.Axial;
             plain.CaptureDiameter = 0.60;
             plain.ThroatRatio = 0.85;
-            IntakeSolution sp0 = IntakeSolver.SolvePart(plain, 0.62, tech, 0.0, 0.60, 0.0, 0.0, 1.2);
+            IntakeSolution sp0 = IntakeSolver.SolvePart(plain, 0.62, tech, 0.0, 0.60, 0.0, 1.2);
             Check("无型线仍走型式缺省 0.50", sp0.FaceMach, IntakeSpec.DefaultFaceMach(IntakeKind.Axial), 0.5, "Ma");
 
             // ── ③ 设计点：报得出可用流量，且流量不超过它 ──
@@ -4224,7 +4220,7 @@ namespace JetForge.Test
 
             // 整机报出来的可用流量，必须与进气道求解器单独算的是同一个数——
             // 两处各算一遍是这类项目最常见的老毛病（同一台机器的两个"权威口径"）。
-            IntakeSolution solo = IntakeSolver.SolveAt(j79.Intake, j79, j79.DesignAlt, j79.DesignMach, 0.0, double.NaN);
+            IntakeSolution solo = IntakeSolver.SolveAt(j79.Intake, j79, j79.DesignAlt, j79.DesignMach, 0.0);
             Check("链路可用流量与进气道口径一致", dp.InletAvailableMassFlow, solo.AvailableMassFlow, 0.5, "kg/s");
 
             // ── ④ 非设计点：进气道故意做小，核心机必须被真限流 ──
@@ -4434,9 +4430,9 @@ namespace JetForge.Test
             sp.Shape = IntakeProfile.Default(1.2, 0.8);
             EngineDesignData d = Presets.Build("J79");
             string p0 = RefreshStamps.IntakePerformance(sp, d.Tech);
-            sp.BleedFrac = 0.05;
+            sp.DuctBendDeg = 12.0;
             string p1 = RefreshStamps.IntakePerformance(sp, d.Tech);
-            Expect("抽气比例变了，性能指纹跟着变", p0 != p1, true);
+            Expect("管道弯角变了，性能指纹跟着变", p0 != p1, true);
 
             string g0 = RefreshStamps.IntakeGeometry(sp, 0.8, 1.2);
             sp.Shape.Sections[1].Width = 0.5;
@@ -4549,8 +4545,8 @@ namespace JetForge.Test
             d1.Intake.Kind = IntakeKind.Cone;
             d1.Intake.VariableGeometry = true;
 
-            IntakeSolution a0 = IntakeSolver.SolveAt(d0.Intake, d0, 11000.0, 2.0, 0.0, 0.0);
-            IntakeSolution a1 = IntakeSolver.SolveAt(d1.Intake, d1, 11000.0, 2.0, 0.0, 0.0);
+            IntakeSolution a0 = IntakeSolver.SolveAt(d0.Intake, d0, 11000.0, 2.0, 0.0);
+            IntakeSolution a1 = IntakeSolver.SolveAt(d1.Intake, d1, 11000.0, 2.0, 0.0);
             double t20 = (2.0 - Intake.VariableGeometryOn) / (Intake.VariableGeometryFull - Intake.VariableGeometryOn);
             Check("M2.0 喉道收到 1−18%×行程", a1.ThroatArea / Math.Max(a0.ThroatArea, 1e-9),
                 1.0 - Intake.VariableGeometryThroatLoss * t20, 1e-6, "");
@@ -4560,8 +4556,8 @@ namespace JetForge.Test
             Check("M2.0 喉道收窄后可用流量不变", a1.AvailableMassFlow, a0.AvailableMassFlow, 1e-9, "kg/s");
             Check("恢复系数不变（机构不动压缩角）", a1.Tpr, a0.Tpr, 1e-6, "");
 
-            IntakeSolution b0 = IntakeSolver.SolveAt(d0.Intake, d0, 3000.0, 0.8, 0.0, 0.0);
-            IntakeSolution b1 = IntakeSolver.SolveAt(d1.Intake, d1, 3000.0, 0.8, 0.0, 0.0);
+            IntakeSolution b0 = IntakeSolver.SolveAt(d0.Intake, d0, 3000.0, 0.8, 0.0);
+            IntakeSolution b1 = IntakeSolver.SolveAt(d1.Intake, d1, 3000.0, 0.8, 0.0);
             Check("亚声速一个数都不动（喉道）", b1.ThroatArea, b0.ThroatArea, 1e-9, "m²");
 
             // 存读：这个键必须能原样回来，否则玩家勾了开关重进存档就变回没装。
@@ -8632,22 +8628,6 @@ namespace JetForge.Test
             Check("显式捕获 ⌀1.00 / 喉道比 0.85", Intake.ThroatAreaOf(cap), wantThroat, 0.01, "m²");
             Check("唇口面积（喉道/喉道比）", Intake.CaptureAreaOf(cap), Math.PI * 0.25, 0.01, "m²");
 
-            // 抽气：流量直接打折
-            EngineDesignData bleed = new EngineDesignData { Intake = new IntakeSpec { BleedFrac = 0.05 } };
-            IntakeState bs = Intake.Evaluate(bleed, 0.8, 0.0);
-            Check("抽气 5% 的流量系数", bs.FlowFactor, 0.95, 0.01, "×");
-            OffDesignResult rb = OffDesign.Solve(bleed, 0.0, 0.0, 1.0);
-            OffDesignResult r0 = OffDesign.Solve(new EngineDesignData(), 0.0, 0.0, 1.0);
-            if (rb.Ok && r0.Ok)
-            {
-                double ratio = rb.MdotAir / r0.MdotAir;
-                Console.WriteLine("  抽气 5%：进气量 {0:F1} → {1:F1} kg/s（{2:P1}）", r0.MdotAir, rb.MdotAir, ratio);
-                // 不是正好 95%：抽气把换算流量压低之后，解算器要在"同一 T4"下重新配平转速，
-                // 转速一变 wcFrac 又变，所以落到 93% 上下。断言只钉"确实折了、没折过头"。
-                Expect("抽气确实折流量（<96%）", ratio < 0.96, true);
-                Expect("抽气没折过头（>90%）", ratio > 0.90, true);
-            }
-
             // 型式与设计点配不配：只报警，不改数
             Console.WriteLine("  配不配：");
             EngineDesignData sub = new EngineDesignData { DesignMach = 0.30, Intake = new IntakeSpec { Kind = IntakeKind.Ramp } };
@@ -8659,13 +8639,13 @@ namespace JetForge.Test
             Expect("超声速用皮托要报警", Intake.Mismatch(sup, sup.Intake.Resolved()) != null, true);
             Expect("亚声速用轴对称不报警", Intake.Mismatch(ok1, ok1.Intake.Resolved()) == null, true);
 
-            // 存盘往返：五个字段一个都不许丢
+            // 存盘往返：四个字段一个都不许丢
             EngineDesignData sv = new EngineDesignData
             {
                 Intake = new IntakeSpec
                 {
                     Kind = IntakeKind.Cone, CaptureDiameter = 1.13, ThroatRatio = 0.77,
-                    FaceMachDesign = 0.58, BleedFrac = 0.07
+                    FaceMachDesign = 0.58
                 }
             };
             ConfigNode node = new ConfigNode("DESIGN");
@@ -8674,13 +8654,12 @@ namespace JetForge.Test
             bool same = back.Intake.Kind == IntakeKind.Cone
                         && Math.Abs(back.Intake.CaptureDiameter - 1.13) < 1e-4
                         && Math.Abs(back.Intake.ThroatRatio - 0.77) < 1e-4
-                        && Math.Abs(back.Intake.FaceMachDesign - 0.58) < 1e-4
-                        && Math.Abs(back.Intake.BleedFrac - 0.07) < 1e-4;
-            Console.WriteLine("  存盘往返：{0}｜{1}｜捕获 {2:F2}｜喉道比 {3:F2}｜迎面 Ma {4:F2}｜抽气 {5:F2}",
+                        && Math.Abs(back.Intake.FaceMachDesign - 0.58) < 1e-4;
+            Console.WriteLine("  存盘往返：{0}｜{1}｜捕获 {2:F2}｜喉道比 {3:F2}｜迎面 Ma {4:F2}",
                 back.Intake.Kind, IntakeSpec.KindName(back.Intake.Kind),
                 back.Intake.CaptureDiameter, back.Intake.ThroatRatio,
-                back.Intake.FaceMachDesign, back.Intake.BleedFrac);
-            Expect("进气道五个字段存得住", same, true);
+                back.Intake.FaceMachDesign);
+            Expect("进气道四个字段存得住", same, true);
 
             // ---- 字段元数据层：可视化编辑器以后就按这张表铺控件 ----
             Console.WriteLine("  字段元数据：" + DesignSchema.Report());
@@ -9437,13 +9416,6 @@ namespace JetForge.Test
                 baseR.MdotAir, thR.MdotAir, thR.MdotAir / Math.Max(baseR.MdotAir, 1e-9),
                 baseR.NetThrust / 1000.0, thR.NetThrust / 1000.0);
 
-            // ③ 抽气：多抽多少就少多少推力用的空气（乘性，不玩花样）
-            SimpleDesign bl = sd.Clone();
-            bl.IntakeBleedFrac = 0.10;
-            SimpleResult blR = Simple.Solve(bl, 0.0, 0.90, 1.0, -1.0, c);
-            Check("抽气 10% → 进气量 ×0.90", blR.MdotAir, baseR.MdotAir * 0.90, 0.5, "kg/s");
-            Expect("抽气 10% → 推力下降", blR.NetThrust < baseR.NetThrust, true);
-
             // ④ 弯管：每 10° 掉 0.8% 总压，60° 就是 4.8%，一个系数两处共用
             Check("60° 弯管损失系数", IntakeSolver.BendLoss(60.0), 0.952, 0.1, "");
             SimpleDesign bd = sd.Clone();
@@ -9456,10 +9428,10 @@ namespace JetForge.Test
             double bendDrop = 1.0 - bdR.NetThrust / Math.Max(baseR.NetThrust, 1e-9);
             Expect("弯管 60° 净推力掉在 8%~25%（高速下被放大）",
                 bendDrop > 0.08 && bendDrop < 0.25, true);
-            Expect("弯管比抽气更伤（4.8% 总压 > 10% 空气在高速下的等价）",
-                bdR.NetThrust < blR.NetThrust, true);
-            Console.WriteLine("  抽气 10%：{0:F2} kN｜弯 60°：{1:F2} kN｜直管：{2:F2} kN",
-                blR.NetThrust / 1000.0, bdR.NetThrust / 1000.0, baseR.NetThrust / 1000.0);
+            Expect("弯管比直管更伤（4.8% 总压在高速下被放大）",
+                bdR.NetThrust < baseR.NetThrust, true);
+            Console.WriteLine("  弯 60°：{0:F2} kN｜直管：{1:F2} kN",
+                bdR.NetThrust / 1000.0, baseR.NetThrust / 1000.0);
 
             // ⑤ 型式在简单模式也真的生效：皮托在 M1.6 比轴对称吃亏
             SimpleDesign pit = sd.Clone();
@@ -9475,9 +9447,7 @@ namespace JetForge.Test
             SimpleDesignPersistence.Save(bd, node);
             SimpleDesign back = SimpleDesignPersistence.Load(node);
             Check("管道弯曲角存得回来", back.IntakeDuctBendDeg, 60.0, 1e-6, "°");
-            Expect("喉道比与抽气也回来了",
-                Math.Abs(back.IntakeThroatRatio - bd.IntakeThroatRatio) < 1e-9
-                && Math.Abs(back.IntakeBleedFrac - bd.IntakeBleedFrac) < 1e-9, true);
+            Check("喉道比回来了", back.IntakeThroatRatio, bd.IntakeThroatRatio, 1e-9, "");
         }
 
         /// <summary>
@@ -11424,7 +11394,7 @@ namespace JetForge.Test
             EngineDesignData jc = Presets.Build("J79");
             jc.Intake = new IntakeSpec();
             jc.Intake.Kind = IntakeKind.Cone;
-            IntakeSolution c1 = IntakeSolver.SolveAt(jc.Intake, jc, 11000.0, 2.0, 0.0, 0.0);
+            IntakeSolution c1 = IntakeSolver.SolveAt(jc.Intake, jc, 11000.0, 2.0, 0.0);
             ExpectTrue("M2.0 报捕获受限", c1.CaptureLimited);
             Check("捕获上限 = rho0*max(V0,c0)*A_c", c1.CaptureCapMassFlow,
                 (c1.AmbientPressure / (Gas.R * c1.AmbientTemperature))
@@ -11434,7 +11404,7 @@ namespace JetForge.Test
                 c1.CapturedMassFlow <= c1.CaptureCapMassFlow * 1.001);
 
             // 静止时 V0=0，上限不能算成 0（否则静推力被自己掐死）
-            IntakeSolution st = IntakeSolver.SolveAt(jc.Intake, jc, 0.0, 0.0, 0.0, 0.0);
+            IntakeSolution st = IntakeSolver.SolveAt(jc.Intake, jc, 0.0, 0.0, 0.0);
             ExpectTrue("静止时唇口仍能兜住流量",
                 st.CaptureCapMassFlow > 1.0 && st.CapturedMassFlow > 1.0);
 
