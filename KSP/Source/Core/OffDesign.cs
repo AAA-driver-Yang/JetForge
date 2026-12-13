@@ -182,6 +182,13 @@ namespace JetForge.Core
         public Dictionary<int, double> RpmDesign = new Dictionary<int, double>();
         public double NcDesign = 1.0;
         public double MdotDAir, MdotDCore;
+        /// <summary>
+        /// 设计点自己的换算比 δ = pt1/P0sl 与 √θ = √(Tt1/T0sl)。
+        /// 换算流量律是 "wc → mdot" 的换算，所以必须除以设计点这一份；
+        /// 少除它等于把设计点的**物理**流量当成**换算**流量再换算一遍（海平面约差 13%，
+        /// 巡航高度差 2.8 倍）——那样设计点与变工况永远对不上，见 docs 设计点问题 §1。
+        /// </summary>
+        public double DeltaDesign = 1.0, SqrtThetaDesign = 1.0;
         // 设计点标定出的"每台涡轮占总涡轮功的份额"，非设计点按它分摊需求
         public double ShareHpt = 1.0, ShareIpt = 0.0, ShareLpt = 0.0;
         public bool Ok = true;
@@ -223,7 +230,10 @@ namespace JetForge.Core
         public static DesignConstants DeriveDesignConstants(EngineDesignData d, IntakeInstall install = null)
         {
             DesignConstants c = new DesignConstants();
-            CycleResult r = Cycle.SolveDesignPoint(d, install);
+            // 要站表（设计点的进气道出口总压），所以直接拿 NetworkSolution；
+            // Result 与 Cycle.SolveDesignPoint(d, install) 是同一个对象，数值不变。
+            NetworkSolution solD = EngineNetwork.SolveDesign(d, install);
+            CycleResult r = solD.Result;
             c.Errors.AddRange(r.Errors);
             c.Warnings.AddRange(r.Warnings);
             c.Ok = r.Ok;
@@ -308,6 +318,19 @@ namespace JetForge.Core
             c.DuctEtaIn = Math.Max(Math.Min(1.0 - r.DuctInletLoss, 1.0), 0.70);
             c.DuctEtaCore = Math.Max(Math.Min(1.0 - r.DuctCoreLoss, 1.0), 0.70);
             c.DuctEtaExhaust = Math.Max(Math.Min(1.0 - r.DuctExhaustLoss, 1.0), 0.70);
+
+            // 设计点自己的换算比。pt1 的算法与非设计点 balance 里那一行同源：
+            // 进气道出口总压 × 进口管道效率（见 Solve 的 `pt1 = pt0 * tpr * DuctEtaIn`）。
+            {
+                GasState st1d = solD.Station(Stations.IntakeExit);
+                if (st1d != null && st1d.TotalPressure > 0.0 && st1d.TotalTemperature > 0.0)
+                {
+                    c.DeltaDesign = st1d.TotalPressure * c.DuctEtaIn / P0Sl;
+                    c.SqrtThetaDesign = Math.Sqrt(st1d.TotalTemperature / T0Sl);
+                }
+                if (!(c.DeltaDesign > 1e-6)) c.DeltaDesign = 1.0;
+                if (!(c.SqrtThetaDesign > 1e-6)) c.SqrtThetaDesign = 1.0;
+            }
 
             {
                 double p0d, t0d;
@@ -887,7 +910,13 @@ namespace JetForge.Core
             // ---- 流量：换算流量律，涡轮导向器只当上限 ----
             double delta = pt1 / P0Sl;
             double wcFrac = WcCapacityFrac(nc) / Math.Max(WcCapacityFrac(consts.NcDesign), 1e-3);
-            double mdotAirCorr = consts.MdotDAir * (delta / sqrtTheta) * wcFrac * flowCapScale;
+            // 换算流量 → 物理流量：必须先除以设计点自己的换算比。
+            // MdotDAir 是设计点的**物理**流量，而 (δ/√θ) 是把换算流量还原成物理流量的系数；
+            // 直接乘它等于把物理流量当换算流量再换算一遍。海平面约差 13%，巡航高度差 2.8 倍，
+            // 于是设计点与"同工况变工况"给出相差近 3 倍的流量（docs 设计点问题 §1）。
+            double deltaDesign = consts.DeltaDesign / Math.Max(consts.SqrtThetaDesign, 1e-6);
+            double deltaRatio = (delta / sqrtTheta) / Math.Max(deltaDesign, 1e-6);
+            double mdotAirCorr = consts.MdotDAir * deltaRatio * wcFrac * flowCapScale;
             if (mdotAirCorr <= 0.0)
             {
                 res.Ok = false;
