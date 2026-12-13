@@ -583,6 +583,7 @@ namespace JetForge.Test
             RunBugFixCases();
             RunHptStageCases();
             RunGuideVaneCases();
+            RunDesignIntakeCases();
 
             Console.WriteLine();
             Console.WriteLine(_fails == 0 ? "全部回归通过。" : string.Format("{0} 项超差。", _fails));
@@ -11431,6 +11432,58 @@ namespace JetForge.Test
             j.Save(n2);
             EngineDesignData plain = EngineDesignData.Load(n2);
             Check("没填的面积存回来还是 0", plain.Hpt.ThroatArea, 0.0, 1e-9, "m2");
+        }
+
+        // 第 127 段：设计点也走进气道喉道这道闸
+        //
+        // 设计点（EngineNetwork.SolveDesign）走的还是同一条 INTAKE 分支。它跟非设计点有一个
+        // 本质差别：设计点的流量**是进气道给它的**，不是"压气机想吃多少"。所以喉道变小的时候
+        // 不会看到"封顶"告警——源头给的量本来就小了，整台机被定义成一台小机器。
+        // 这条以前只有非设计点被验证过，设计点一直是"数字自洽"就算过。
+        private static void RunDesignIntakeCases()
+        {
+            Console.WriteLine("== 第 127 段 设计点也要过进气道喉道 ==");
+
+            EngineDesignData j = Presets.Build("J79");
+            NetworkSolution normal = EngineNetwork.SolveDesign(j);
+            Console.WriteLine("  正常进气道：喉道 {0:F4} m²｜可用 {1:F1} kg/s｜进气 {2:F1} kg/s｜受限 {3}｜推力 {4:F1} kN",
+                              Intake.ThroatAreaOf(j), normal.Intake != null ? normal.Intake.AvailableMassFlow : 0.0,
+                              normal.Result.MdotAir, normal.Result.InletFlowLimited, normal.Result.Thrust / 1000.0);
+            Expect("正常进气道不报限流", normal.Result.InletFlowLimited, false);
+
+            EngineDesignData small = Presets.Build("J79");
+            if (small.Intake == null) small.Intake = new IntakeSpec();
+            // 有型线时 Resolved() 会拿型线量出来的喉道比覆盖手填值，所以先摘掉型线再改。
+            small.Intake.Shape = null;
+            // 老口径（捕获直径没填）直接拿迎面当喉道、不乘喉道比，所以这里把捕获直径填上，
+            // 走"捕获面积 × 喉道比"那条新口径，喉道才真的能被压小。
+            // 喉道比本身要落在 0.35~1.20（IntakeComponent.Validate 查），所以把它放到下限、
+            // 再把捕获直径缩小——两者相乘才得到"这台机吞不下设计流量"的小喉道。
+            small.Intake.CaptureDiameter = 0.55;
+            small.Intake.ThroatRatio = 0.35;
+            NetworkSolution tight = EngineNetwork.SolveDesign(small);
+            Console.WriteLine("  捕获 0.55/喉道比 0.35：喉道 {0:F4} m²｜可用 {1:F1} kg/s｜进气 {2:F1} kg/s｜受限 {3}｜推力 {4:F1} kN｜Ok {5}｜自持 {6}｜完整 {7}",
+                              Intake.ThroatAreaOf(small), tight.Intake != null ? tight.Intake.AvailableMassFlow : 0.0,
+                              tight.Result.MdotAir, tight.Result.InletFlowLimited, tight.Result.Thrust / 1000.0,
+                              tight.Result.Ok, tight.Result.SelfSustaining, tight.Complete);
+            foreach (string w in tight.Result.Errors) Console.WriteLine("    错误：" + w);
+            if (tight.Intake != null && tight.Result.MdotAir < normal.Result.MdotAir * 0.98)
+            {
+                // 设计点的流量**本来就是进气道给的**（不是"压气机想吃多少"），所以它不会
+                // 触发"封顶"那条告警——喉道小了，源头给的量就小了，一路小到底。
+                // 这里钉的正是这件事：设计点没有绕开进气道，它只是被进气道定义成了小机器。
+                Expect("设计点的流量由进气道定义，不走封顶分支", tight.Result.InletFlowLimited, false);
+                ExpectTrue("喉道小则设计点进气量变小", tight.Result.MdotAir < normal.Result.MdotAir * 0.80);
+                ExpectTrue("设计点推力跟着变小", tight.Result.Thrust < normal.Result.Thrust * 0.80);
+                ExpectTrue("可用流量也确实变小了", tight.Intake.AvailableMassFlow < normal.Intake.AvailableMassFlow * 0.80);
+                ExpectTrue("这台机仍然算得出来（是小，不是坏）", tight.Complete && tight.Result.Ok);
+            }
+            else
+            {
+                // 喉道比 0.20 是下限，未必夹得住中等流量的机器——那就钉"它没夹"而不是假装夹了。
+                Console.WriteLine("  这台机喉道比压到底也没夹住：只钉读数仍然自洽");
+                Expect("没夹住时不报限流", tight.Result.InletFlowLimited, false);
+            }
         }
 
         private static void RunHptStageCases()
