@@ -127,44 +127,16 @@ namespace JetForge.KSP
         }
 
         /// <summary>
-        /// 迎角与侧滑由**飞行状态**给，不是设计参数：这是"这一刻气流从哪个方向灌进来"。
-        /// 零件自己的轴线与来流速度的夹角即迎角/侧滑——飞机要升力就有迎角，
-        /// 进气道几乎从不正对来流，所以这两个数必须每帧算、不能让人填。
-        /// 零件局部系：+Y 是唇口朝前，X 横向，Z 上下（与网格同约定）。
-        /// 地面上/悬停时来流速度接近 0，角度无意义，清零。
-        /// </summary>
-        public void UpdateFlightAngles()
-        {
-            if (Spec == null || part == null || vessel == null) return;
-            Vector3d v = vessel.srf_velocity;
-            if (v.sqrMagnitude < 1.0) { Spec.AlphaDeg = 0.0; Spec.BetaDeg = 0.0; return; }
-            Vector3d lv = part.transform.InverseTransformDirection(v);
-            double axial = lv.y;          // 沿唇口朝前的速度分量（正常前飞时为正）
-            if (Math.Abs(axial) < 1e-6 && Math.Abs(lv.x) < 1e-6 && Math.Abs(lv.z) < 1e-6) return;
-            // 气流相对零件的横向/上下分量：来流从右前方来 → 侧滑为正，从左前方来 → 为负。
-            double side = -lv.x;
-            double vert = -lv.z;
-            double ref0 = Math.Abs(axial) > 1e-6 ? axial : 1e-6;
-            double alpha = Math.Atan2(vert, ref0) * 180.0 / Math.PI;
-            double beta = Math.Atan2(side, ref0) * 180.0 / Math.PI;
-            Spec.AlphaDeg = Math.Min(Math.Max(alpha, -20.0), 20.0);
-            Spec.BetaDeg = Math.Min(Math.Max(beta, -20.0), 20.0);
-        }
-
-        /// <summary>
         /// KSP 的 PartModule 不是 MonoBehaviour：Unity 的 FixedUpdate 根本不会被调到，
-        /// 要按 KSP 反射的那套名字写 OnFixedUpdate，否则迎角侧滑永远停在 0（那正是本文件
-        /// 之前那个方法名的问题）。
+        /// 要按 KSP 反射的那套名字写 OnFixedUpdate。
         /// </summary>
         public override void OnFixedUpdate()
         {
-            UpdateFlightAngles();
             // 几何只能从编辑器面板改：飞行中没有面板，比指纹是白花的——那一步还要拼
             // 整条型线的字符串（每条截面几十个点），飞行中每秒三次纯属给 GC 添活。
             // 所以指纹只在编辑器里比。
             if (!HighLogic.LoadedSceneIsEditor) return;
-            // 每 15 帧比一次：迎角侧滑每帧都在改 Spec，但它们不在指纹里，
-            // 所以正常情况下这里一直返回"三层都没变"，什么都不重建。
+            // 每 15 帧比一次：正常情况下这里一直返回"三层都没变"，什么都不重建。
             if (++_stampAge < 15) return;
             _stampAge = 0;
             RefreshIfNeeded();

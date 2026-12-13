@@ -140,9 +140,6 @@ namespace JetForge.KSP
             _installStamp = IntakeLink.Stamp(part);
             IntakeInstall ins = IntakeLink.For(part, Design != null ? Design.Tech : TechLevel.Get("1970s"), alt, mach);
             _install = ins != null && ins.Present ? ins : null;
-            IntakeText = _install == null
-                ? Loc.T("无进气道（无限供气）", "no intake (unlimited supply)")
-                : Loc.T("已接入（按设计值）", "connected (design value)");
             return _install;
         }
 

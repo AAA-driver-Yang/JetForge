@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 
@@ -32,8 +32,6 @@ namespace JetForge.Core
             // 锥尖位置：缺省 0 = 老外形（锥尖离唇口 2% 长度），老存档读回来一个顶点都不动
             node.SetValue("coneTipShift", F(sp.ConeTipShift), true);
             node.SetValue("ductBend", F(sp.DuctBendDeg), true);
-            node.SetValue("alpha", F(sp.AlphaDeg), true);
-            node.SetValue("beta", F(sp.BetaDeg), true);
             // 新键：老存档里没有它 = 走 Empirical（缺省），所以读回来还是老曲线，读数不变
             node.SetValue("recoveryModel", sp.Model.ToString(), true);
             // 可调几何：缺省关。老存档没有这个键 → 读回来 false，喉道因子恒 1，读数不变
@@ -62,8 +60,6 @@ namespace JetForge.Core
             sp.LipRadius = D(node, "lipRadius", sp.LipRadius);
             sp.ConeTipShift = D(node, "coneTipShift", sp.ConeTipShift);
             sp.DuctBendDeg = D(node, "ductBend", sp.DuctBendDeg);
-            sp.AlphaDeg = D(node, "alpha", sp.AlphaDeg);
-            sp.BetaDeg = D(node, "beta", sp.BetaDeg);
             sp.Model = ParseModel(node.GetValue("recoveryModel"), sp.Model);
             sp.VariableGeometry = B(node, "variableGeometry", sp.VariableGeometry);
             sp.Shape = ParseProfile(node.GetValue("profile"));

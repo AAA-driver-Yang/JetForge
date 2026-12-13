@@ -46,8 +46,6 @@ namespace JetForge.Core
         public double MassFlowRatio;
         public double SpillageMassFlow;    // 进不来、从唇口外溢掉的
         public double BleedMassFlow;       // 抽走（不参与推力）
-        /// <summary>迎角与侧滑合成出的横向角（度）。0 = 正对来流。</summary>
-        public double CrossflowDeg;
         public double AvailableMassFlow;   // 给发动机的
         public double RequiredMassFlow;    // 按面马赫算"发动机要吃的"
         /// <summary>这台发动机这一面在本次工况能吃多少（多件进气道时的上限，也是"需求"那个数）。</summary>
@@ -83,11 +81,10 @@ namespace JetForge.Core
         public string Describe()
         {
             return string.Format(
-                Loc.T("M{0:F2} TPR={1:F4} 面M={2:F2} 面积[唇{3:F4} 喉{4:F4} 面{5:F4}] 流量[捕获{6:F2} 可用{7:F2} 溢流{8:F2}] {9}{10}", "M{0:F2} | recovery {1:F4} | face Mach {2:F2} | areas lip {3:F4} / throat {4:F4} / engine face {5:F4} m2 | flows captured {6:F2} / available {7:F2} / spilled {8:F2} kg/s | {9}{10}"),
+                Loc.T("M{0:F2} TPR={1:F4} 面M={2:F2} 面积[唇{3:F4} 喉{4:F4} 面{5:F4}] 流量[捕获{6:F2} 可用{7:F2} 溢流{8:F2}] {9}", "M{0:F2} | recovery {1:F4} | face Mach {2:F2} | areas lip {3:F4} / throat {4:F4} / engine face {5:F4} m2 | flows captured {6:F2} / available {7:F2} / spilled {8:F2} kg/s | {9}"),
                 Mach, Tpr, FaceMach, CaptureArea, ThroatArea, FaceArea,
                 CapturedMassFlow, AvailableMassFlow, SpillageMassFlow,
-                ThroatChoked ? Loc.T("喉道壅塞", "throat choked") : (Spilling ? Loc.T("溢流", "spilling") : Loc.T("正常", "nominal")),
-                CrossflowDeg > 0.01 ? string.Format(Loc.T("｜横向角 {0:F0}°", "｜crossflow {0:F0} deg"), CrossflowDeg) : "");
+                ThroatChoked ? Loc.T("喉道壅塞", "throat choked") : (Spilling ? Loc.T("溢流", "spilling") : Loc.T("正常", "nominal")));
         }
     }
 
@@ -194,17 +191,11 @@ namespace JetForge.Core
             // 每 10° 弯约 0.8% 总压损失（S 形进气道是真实存在的坑，不是凑数）
             double bendLoss = BendLoss(bend);
             tpr *= bendLoss;
-            // ---- 横向角：机翼要升力就有迎角，进气道几乎从不正对来流 ----
-            // 缺省 0° 时 crossLoss 正好是 1.0，乘一下读数不变（下面畸变那条同理）。
-            double cross = Intake.CrossflowDeg(spec.AlphaDeg, spec.BetaDeg);
-            double crossLoss = Intake.IncidenceLossFactor(spec.Kind, cross);
-            tpr *= crossLoss;
             // ---- 管道本身的损失：又长又细的进气道真的更吃亏 ----
             // 只有独立零件会给这个数（它知道自己多长）；整机设计里长度是外形参数，
             // 传 1.0 就是老口径，一个数都不动。
             if (GasState.IsFinite(ductLoss) && ductLoss > 0.0 && ductLoss < 1.0) tpr *= ductLoss;
             tpr = Math.Min(Math.Max(tpr, 0.35), 0.999);
-            s.CrossflowDeg = cross;
             s.Tpr = tpr;
             s.Pt2 = pt0 * tpr;
             s.Tt2 = tt0;
@@ -292,8 +283,6 @@ namespace JetForge.Core
             if (s.Unstarted)
                 s.Warn(string.Format(Loc.T("进气道未起动：几何压缩角 {0:F1}° 超过 M{1:F2} 的 θmax {2:F1}°，激波脱体（恢复按正激波 {3:F3}）", "Intake not started: the geometric compression angle {0:F1} deg exceeds theta-max {2:F1} deg at M{1:F2}, the shock has detached (recovery taken as a normal shock, {3:F3})"),
                     Intake.RampHalfAngleDeg(spec.Kind, designMach), mach, Shock.MaxDeflectionDeg(mach), tpr));
-            string incWarn = Intake.IncidenceWarning(spec.Kind, cross, mach);
-            if (incWarn != null) s.Warn(incWarn);
 
             // ---- 畸变：经验指数，只给喘振裕度当输入，不直接改推力 ----
             s.DistortionIndex = DistortionOf(spec, mach);
@@ -388,10 +377,7 @@ namespace JetForge.Core
         {
             if (!GasState.IsFinite(mach) || mach <= 0.0) return 0.0;
             double bend = spec != null ? Math.Min(Math.Max(spec.DuctBendDeg, 0.0), 60.0) : 0.0;
-            // 横向角也进畸变：气流斜着进来，风扇迎风面那一圈先吃到不匀的流场。
-            // 缺省 0° 时为 0，加不加这一项读数一样。
-            double cross = spec != null ? Intake.CrossflowDeg(spec.AlphaDeg, spec.BetaDeg) : 0.0;
-            return Math.Min(Math.Max(0.02 + 0.35 * Math.Max(0.0, mach - 1.0) + 0.004 * bend + 0.010 * cross, 0.0), 0.35);
+            return Math.Min(Math.Max(0.02 + 0.35 * Math.Max(0.0, mach - 1.0) + 0.004 * bend, 0.0), 0.35);
         }
 
         /// <summary>按整机设计取畸变（型式和弯曲都从 `IntakeSpec` 来）。</summary>

@@ -294,12 +294,6 @@ namespace JetForge.KSP
         [KSPField(guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_chain")]
         public string ChainText = "";
 
-        /// <summary>
-        /// 进气道是从哪儿来的：没有独立零件时这里是"无进气道"，姿态恒 0 也就不奇怪了。
-        /// </summary>
-        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_intake_info")]
-        public string IntakeText = "";
-
         [KSPField(isPersistant = true, guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_refresh_rate", guiUnits = "Hz", guiFormat = "F0")]
         public double RealtimeHz = 0.0;
 

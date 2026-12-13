@@ -285,10 +285,7 @@ namespace JetForge.UI
 
             // ---- 实时读数：按机库里的设计高度/马赫算 ----
             GUILayout.Space(2f);
-            IntakeSpec live = _target != null ? _target.ResolvedSpec : sp;
-            Row(string.Format(Loc.T("  迎面马赫按喉道/发动机面面积比反解、迎角 {0:F1}° 侧滑 {1:F1}° 由飞行状态给（{2}）——这三项不在这里设",
-                "  Face Mach is back-solved from the throat / engine-face area ratio, AoA {0:F1}° and sideslip {1:F1}° come from the flight state ({2}) — none of the three is set here"),
-                live.AlphaDeg, live.BetaDeg, _target != null && _target.vessel != null ? Loc.T("飞行状态实时", "live from the flight state") : Loc.T("地面 0°", "0° on the ground")));
+            Row(Loc.T("  迎面马赫按喉道/发动机面面积比反解——这项不在这里设", "  Face Mach is back-solved from the throat / engine-face area ratio — it is not set here"));
 
             GUILayout.Space(6f);
             Row(Loc.T("—— 这件进气道现在是什么样 ——", "— What this intake looks like right now —"));

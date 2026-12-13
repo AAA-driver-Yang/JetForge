@@ -1236,9 +1236,8 @@ namespace JetForge.Diagnostics
                 string p0 = RefreshStamps.IntakePerformance(rp, design.Tech);
                 RefreshStamp s0 = new RefreshStamp(g0, p0, "v1");
 
-                rp.AlphaDeg = 11.0;
-                rp.BetaDeg = -6.0;
-                RefreshPlan angleOnly = RefreshPlan.Compare(s0,
+                rp.BleedFrac = 0.05;
+                RefreshPlan perfOnly = RefreshPlan.Compare(s0,
                     new RefreshStamp(RefreshStamps.IntakeGeometry(rp, 0.8, 1.2),
                                      RefreshStamps.IntakePerformance(rp, design.Tech), "v1"));
 
@@ -1247,9 +1246,9 @@ namespace JetForge.Diagnostics
                     new RefreshStamp(RefreshStamps.IntakeGeometry(rp, 0.8, 1.2),
                                      RefreshStamps.IntakePerformance(rp, design.Tech), "v1"));
 
-                Log(string.Format("  分层刷新：只改迎角侧滑 → {0}｜改喉道截面 → {1}", angleOnly, afterShape));
-                Log(string.Format("  断言：迎角侧滑不触发重建 {0}｜型线收窄触发几何重建 {1}",
-                    angleOnly.Anything ? "不对" : "对",
+                Log(string.Format("  分层刷新：只改抽气比例 → {0}｜改喉道截面 → {1}", perfOnly, afterShape));
+                Log(string.Format("  断言：性能参数不触发几何重建 {0}｜型线收窄触发几何重建 {1}",
+                    perfOnly.Geometry ? "不对" : "对",
                     afterShape.Geometry ? "对" : "不对"));
             }
             catch (Exception e) { Log("分层刷新异常: " + e); }

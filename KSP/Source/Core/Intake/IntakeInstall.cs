@@ -112,7 +112,6 @@ namespace JetForge.Core
         public double Tpr = 1.0, Pt2, Tt2, FaceMach;
         public double CapturedMassFlow, AvailableMassFlow, SpillageMassFlow, BleedMassFlow, InletDrag;
         public double Distortion = 0.02;
-        public double CrossflowDeg;
         public bool ThroatChoked, Spilling, Started = true, Valid;
         public readonly List<string> Warnings = new List<string>();
 
@@ -181,8 +180,6 @@ namespace JetForge.Core
                    .Append(copy.Spec.BleedFrac.ToString("R")).Append('/')
                    .Append(copy.Spec.LipRadius.ToString("R")).Append('/')
                    .Append(copy.Spec.DuctBendDeg.ToString("R")).Append('/')
-                   .Append(copy.Spec.AlphaDeg.ToString("R")).Append('/')
-                   .Append(copy.Spec.BetaDeg.ToString("R")).Append('/')
                    .Append(copy.Spec.Model).Append('/')
                    // 型线必须进签名：自定义件的捕获/喉道/弯曲在 Spec 里是 0（都由型线量出来），
                    // 只看上面那几个字段的话，两条形状完全不同的气道会算出**同一个签名**，
@@ -213,7 +210,7 @@ namespace JetForge.Core
             CapturedMassFlow = 0.0; AvailableMassFlow = 0.0; SpillageMassFlow = 0.0;
             BleedMassFlow = 0.0; InletDrag = 0.0;
             Tpr = 0.0; FaceMach = 0.0; Pt2 = 0.0; Tt2 = 0.0; BleedFrac = 0.0;
-            Distortion = 0.02; CrossflowDeg = 0.0;
+            Distortion = 0.02;
             ThroatChoked = false; Spilling = false; Started = true;
             Warnings.Clear();
             _sumThroatCap = 0.0; _sumCaptured = 0.0; _sumSpill = 0.0; _sumDrag = 0.0; _maxRequired = 0.0; DemandMassFlow = 0.0;
@@ -277,7 +274,6 @@ namespace JetForge.Core
                 wsum += w;
 
                 if (s.DistortionIndex > Distortion) Distortion = s.DistortionIndex;
-                if (s.CrossflowDeg > CrossflowDeg) CrossflowDeg = s.CrossflowDeg;
                 ThroatChoked |= s.ThroatChoked;
                 Spilling |= s.Spilling;
                 Started &= s.Started;
@@ -384,7 +380,6 @@ namespace JetForge.Core
             s.BleedMassFlow = BleedMassFlow;
             s.InletDrag = InletDrag;
             s.DistortionIndex = Distortion;
-            s.CrossflowDeg = CrossflowDeg;
             s.ThroatChoked = ThroatChoked;
             s.Spilling = Spilling;
             s.Started = Started;
