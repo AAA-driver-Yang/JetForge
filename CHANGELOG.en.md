@@ -5,6 +5,37 @@ This file records only what a player can notice. Item-by-item technical detail l
 
 > 中文版见 [CHANGELOG.md](CHANGELOG.md)。
 
+## 1.0.2 — design-point fix, intakes and a set of physics bugs
+
+### Fixed
+
+- **Design point and in-flight readouts differed by 3x**: the corrected-flow law was missing the design
+  point's own conversion ratio, so cruise and high altitude were getting only about a third of the
+  flow. Now the design point and off-design at the same condition differ by 2-10%.
+- **Nozzle choking was judged two different ways**: the critical pressure ratio was hard-coded at 1.893
+  regardless of temperature; it now follows the local gamma, and a throat that is not full is no longer
+  called choked.
+- **Lip area did not cap the captured flow**: capture was limited only by the throat; now the lip is a
+  second ceiling too (with a sonic fallback at rest), and a lip that is too small says how much it wants
+  and how much it can take.
+- **Compressor chart cache fingerprint was incomplete**: changing stage tips or stage loading did not
+  rebuild the chart; the whole design now goes into the fingerprint.
+- **a8 cache key mishandled the sentinel**: -1 and the current setting could be confused for a hit; both
+  are now normalised.
+- **Design point bypassed the intake throat**: a design point with a small throat is now limited by the
+  intake as well.
+
+### Changed
+
+- **Intakes keep pure geometry only**: angle of attack, sideslip, crossflow and bleed, along with their
+  total-pressure-recovery penalties, are gone.
+- **The design wizard no longer lets you type the overall pressure ratio**: OPR is a result of this
+  geometry and this era. The wizard computes it, reports it, and explains what it would take to raise it.
+- **HPT single-stage pressure-ratio limit tightened per era**: 1990s and 2010s go from 2.7 / 3.0 to 2.4;
+  a single stage that cannot take the expansion now errors out and says how many stages are needed.
+- **Turbine guide vanes are a third throat on the core flow**: with an area filled in they clamp the core
+  flow and report the gap; zero means no vanes.
+
 ## 1.0.1 — intake supply, shape sync and overload wear
 
 ### Fixed
