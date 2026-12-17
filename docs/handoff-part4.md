@@ -3,15 +3,29 @@
 这份是**当前状态的完整交接**，读完这一份就能接手；`handoff-part2.md` / `handoff-part3.md` 是历史存档，
 讲的是 §99–§101 那一段架构改建，口径已被本文覆盖，只在追根溯源时看。
 
-写于 2026-11-28，对应主库 `master` 提交 `fdd7834`（镜像库 `git-jet` **故意没同步**：这一轮按要求只落主库），发布版本 **1.0.1**。
+写于 2026-11-28；2026-12-14 更新至发布版本 **1.0.2**（主库分支 `rebuild-1.0.1`，HEAD `3f99c5d`；
+镜像库 `git-jet` 的 `main` = `1cda0c5`，已推到 GitHub `AAA-driver-Yang/JetForge`，历史是 force 覆盖过的）。
 之后又按桌面《1.0.1 Bug 修复与 Phase 3 技术交接》修了五个物理 bug 并把飞行/机库接进同一入口，见 `phase2-mod.md` §289。
 
 ---
 
-## 当前分支（2026-12-13）
+## 当前分支（2026-12-14）
 
-分支 `rebuild-1.0.1`（自 1.0.1 `4066e58` 切出），HEAD `ebb0122`。旧的多轴/积分链路整条归档在
-`failed-test/integrated-chain` 标签上，不再修改。
+分支 `rebuild-1.0.1`（自 1.0.1 `4066e58` 切出），HEAD `3f99c5d`（`release: 1.0.2 — 设计点修正、进气道与一批物理 bug`）。
+旧的多轴/积分链路整条归档在 `failed-test/integrated-chain` 标签上，不再修改。
+
+1.0.2 打包已出（`_release/JetForge-1.0.2.zip`，sha256 见 `GITHUB_RELEASE-1.0.2.md`），六步流水线 6/6 通过。
+发布内容（玩家可见，详见 `CHANGELOG.md` / `CHANGELOG.en.md`）：
+① 设计点换算流量律补上设计点换算比（巡航流量比 0.34 → 0.89~0.98）；
+② 喷管壅塞判定与临界压比跟当地 γ 走；
+③ 唇口面积成为捕获流量第二道上限；
+④ 特性图缓存指纹改用整份设计的字符串指纹；
+⑤ a8 缓存键哨兵值规范化，删掉 `EngineNetwork` 没人传的两个参数；
+⑥ 设计点也走进气道喉道；
+⑦ 进气道只保留纯几何（迎角/侧滑/横流/抽气取消）；
+⑧ 设计向导不再让填 OPR，改为报告这套几何 + 年代算出的 OPR；
+⑨ HPT 单级落压比上限按年代收到 2.4，并报"这个膨胀比至少要几级"；
+⑩ 涡轮导向器成为核心流量的第三道闸（`TurbineSpec.ThroatArea`，填 0 = 不装）。
 
 本轮（§337–§338）修的是设计点那几件"一直觉得不对劲"的事：① 换算流量律补上设计点换算比
 （巡航工况的流量比从 0.34 修到 0.89~0.98）；② 向导不再承诺可填 OPR，改成把"这套几何+这个
@@ -42,12 +56,12 @@ bash tools/run_tests.sh --ci       # 没有 KSP 的机器（CI 用）
 
 | 位置 | 是什么 |
 | --- | --- |
-| `D:/KSP FEAT/JetForge` | 主库（`master`），实际干活的地方 |
-| `D:/KSP FEAT/git-jet` | 镜像库（`main` → `github.com/AAA-driver-Yang/JetForge`），推 GitHub 用 |
+| `D:/KSP FEAT/JetForge` | 主库（当前分支 `rebuild-1.0.1`，HEAD `3f99c5d`），实际干活的地方 |
+| `D:/KSP FEAT/git-jet` | 镜像库（`main` = `1cda0c5` → `github.com/AAA-driver-Yang/JetForge`），推 GitHub 用 |
 | `D:/KSP FEAT/docs/phase2-mod.md` | 开发文档，§1–§338，**25153 行，不在 git 仓里**（只写，不提交） |
 | `D:/KSP FEAT/Kerbal Space Program` | 游戏目录；`GameData/JetForge` 是部署产物，`selftest.log` 是自检日志 |
 
-源码 135 个 `.cs` / 42205 行；回归测试 `JetForge.Test/Program.cs` 11717 行；提交历史 246 条（分支 `rebuild-1.0.1`，自 1.0.1 起）。
+源码 135 个 `.cs` / 42205 行；回归测试 `JetForge.Test/Program.cs` 11724 行；提交历史 247 条（分支 `rebuild-1.0.1`，自 1.0.1 起）。
 
 ```
 KSP/Source/
@@ -67,17 +81,17 @@ KSP/Source/
 
 版本号有**三份，必须一起改**，否则 `make_release.sh` 直接拒出包：
 
-1. `KSP/Source/Core/Version.cs` 的 `Number`（唯一手写的源头）
-2. `KSP/Source/Properties/AssemblyInfo.cs` 的 `AssemblyVersion`/`AssemblyFileVersion`（四段，`1.0.1.0`）
-3. `GameData/JetForge/JetForge.version` 的 `MAJOR/MINOR/PATCH`（CKAN / AVC 读它）
+1. `KSP/Source/Core/Version.cs` 的 `Number`（唯一手写的源头，当前 `1.0.2`）
+2. `KSP/Source/Properties/AssemblyInfo.cs` 的 `AssemblyVersion`/`AssemblyFileVersion`（四段，`1.0.2.0`）
+3. `GameData/JetForge/JetForge.version` 的 `MAJOR/MINOR/PATCH`（CKAN / AVC 读它，当前 `PATCH 2`）
 
 出包产物（`_release/`，**被 `.gitignore` 排除**）：
 
 ```
-JetForge-1.0.1.zip        41 个文件 / 14 张图，玩家下的就是它
-JetForge-1.0.1/           zip 解开的目录（包与部署逐字节比对的右边）
-JetForge-1.0.1.netkan     CKAN 元数据（download 仍是 example.invalid，release_status 仍是 development）
-GITHUB_RELEASE-1.0.1.md   发布说明，里面的 sha256 由脚本写、由闸门核
+JetForge-1.0.2.zip        41 个文件 / 14 张图，玩家下的就是它
+JetForge-1.0.2/           zip 解开的目录（包与部署逐字节比对的右边）
+JetForge-1.0.2.netkan     CKAN 元数据（download 仍是 example.invalid，release_status 仍是 development）
+GITHUB_RELEASE-1.0.2.md   发布说明，里面的 sha256 由脚本写、由闸门核
 ```
 
 **注意**：`make_release.sh` 只会**同步**已存在说明里的 sha256，不会**新建**说明。
@@ -108,14 +122,14 @@ GITHUB_RELEASE-1.0.1.md   发布说明，里面的 sha256 由脚本写、由闸�
 
 | 项 | 值 |
 | --- | --- |
-| 版本 / 发布闸门 | 1.0.1.0 |
+| 版本 / 发布闸门 | 1.0.2.0 |
 | 回归 | **88 段头 / 1850 条断言** |
 | 实机自检 | 490 行，约 65–100 秒，`算错共 0 条` |
 | 判据 | 34 条（5 条要留意） |
 | 模型档案 | 23 条（A 4 / B 7 / C 6 / D 6） |
-| 本地化 | 38 个键中英成对；中文字面量 460 条 / 56 文件（只许减不许增）；半翻 0 处 |
+| 本地化 | 37 个源码键 / 39 条词条中英成对；中文字面量 460 条 / 56 文件（只许减不许增）；半翻 0 处 |
 | 出包 | 41 文件 / 14 张图；包与部署 35 文件逐字节一致 |
-| 文档 | `phase2-mod.md` §1–§324，**24354 行 |
+| 文档 | `phase2-mod.md` §1–§338，**25153 行** |
 
 ## 七、已经交付的（按玩家能感觉到的写）
 
@@ -130,6 +144,12 @@ GITHUB_RELEASE-1.0.1.md   发布说明，里面的 sha256 由脚本写、由闸�
 **1.0.1 修了什么**（提交 `24e0c04` + `4066e58`）：
 多件与对称件进气道只按一件供气（面板写 120、机器只吃 30）、镜像与同款件改一件别的不重建外形、
 "供气"与"进口面最多收"两个数不同源、按玩家要求撤掉过载损伤。
+
+**1.0.2 修了什么**（提交 `3f99c5d`）：设计点换算流量律补设计点换算比（巡航 0.34 → 0.89~0.98）、
+喷管壅塞判定与临界压比跟当地 γ 走、唇口面积成为捕获流量第二道上限、特性图缓存指纹改用整份设计的
+字符串指纹、a8 缓存键哨兵值规范化（删掉 `EngineNetwork` 没人传的两个参数）、设计点也走进气道喉道、
+进气道只保留纯几何（迎角/侧滑/横流/抽气取消）、设计向导改为报告 OPR、HPT 单级落压比上限收到 2.4
+并报最少级数、涡轮导向器成为核心流量第三道闸（`TurbineSpec.ThroatArea`，填 0 = 不装）。
 
 **发布工程**：`RELEASE.md`（A 段自动 / B 段人工）、`tools/make_release.sh`、netkan（当前走
 "自己传包"那一路：`download` 占位 + 真实大小与哈希；给上环境变量 `JETFORGE_NETKAN_KREF="用户/JetForge"`
@@ -291,6 +311,10 @@ bash heredoc 里的中文会被按 cp936 解码（改中文锚点必须写 `.py`
 | 喷管壅塞 / 捕获面积 / 特性图指纹 / 飞行与机库统一入口 | §289 |
 | 非设计点三个旋钮（逐轴转速 / T4 / 喉道） | §290 |
 | 每根轴的功率账（容量 vs 需求）与"转速被什么顶住" | §291 |
+
+> 注意：以下 §290–§338 的逐段进展（多轴、积分链路、自标定、精度档位）是**已归档分支**
+> `failed-test/integrated-chain`（`master` 784be93）上的工作，当前分支 `rebuild-1.0.1` 不包含那些代码，
+> 只作参考。当前分支的实际口径看上面的「当前分支」与「1.0.2 修了什么」。
 
    2026-11-28 的第十九段进展（§310）：把"分法旋钮"换成两台涡轮的面积比。`TurbineArea.FromDesign`
    由设计点反解两片流通面积，`TurbineArea.Split` 解 `(A_l/A_h)²·T4/πT² = T4·(1−ηt·(1−πT^−k))`；
