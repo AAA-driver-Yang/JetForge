@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env bash
+#!/usr/bin/env bash
 # 一整套自动化测试：构建 → 回归 → 实机自检 → 出包 → 发布闸门。
 #
 # 为什么要有它：这四种东西以前是我一条一条手敲的，敲漏一条就会出现
@@ -26,9 +26,10 @@ KSP_DIR="${KSP_DIR:-D:/KSP FEAT/Kerbal Space Program}"
 SELFTEST="$KSP_DIR/GameData/JetForge/selftest.log"
 
 FAILS=0
+FAILED_CHECKS=()
 step() { echo; echo "== $* =="; }
 ok()   { echo "   OK   $*"; }
-bad()  { echo "   FAIL $*"; FAILS=$((FAILS + 1)); }
+bad()  { echo "   FAIL $*"; FAILED_CHECKS+=("$*"); FAILS=$((FAILS + 1)); }
 
 # ---------- 1. 构建 ----------
 step "1/6 构建（mod + 测试）"
@@ -38,8 +39,8 @@ if [ "$CI_MODE" = "1" ]; then
 fi
 if [ "$CI_MODE" != "1" ]; then
 BUILD_OUT=$(dotnet build KSP/JetForge.csproj -c Release -v q --nologo 2>&1)
-if echo "$BUILD_OUT" | grep -qE "error CS"; then
-  echo "$BUILD_OUT" | grep -E "error CS" | head -5
+if [ $? -ne 0 ]; then
+  echo "$BUILD_OUT" | tail -15
   bad "mod 编译失败"
 else
   WARN_N=$(echo "$BUILD_OUT" | grep -cE "warning CS" || true)
@@ -53,8 +54,8 @@ fi
 fi
 
 TEST_OUT=$(dotnet build JetForge.Test/JetForge.Test.csproj -c Release -v q --nologo 2>&1)
-if echo "$TEST_OUT" | grep -qE "error CS"; then
-  echo "$TEST_OUT" | grep -E "error CS" | head -5
+if [ $? -ne 0 ]; then
+  echo "$TEST_OUT" | tail -15
   bad "测试工程编译失败"
 else
   ok "测试工程 0 错"
@@ -65,10 +66,10 @@ if [ "$FAILS" != "0" ]; then
 fi
 
 # ---------- 2. 回归 ----------
-step "2/6 回归与两道闸门"
+step "2/6 静态检查与回归"
 PANEL_OUT=$(python tools/check_panels.py 2>&1)
 if [ $? -eq 0 ]; then
-  ok "$(echo "$PANEL_OUT" | head -1 | sed 's/^OK   //')"
+  ok "$(echo "$PANEL_OUT" | head -1 | sed -E 's/^(OK|PASS) +//')"
 else
   echo "$PANEL_OUT" | head -8
   bad "面板读数太密（一行超过 5 个数）"
@@ -76,7 +77,7 @@ fi
 # 空 catch：物理与状态路径上不许有「吞掉错误」的地方（§167 那次 FormatException 的教训）
 CATCH_OUT=$(python tools/check_catches.py 2>&1)
 if [ $? -eq 0 ]; then
-  ok "$(echo "$CATCH_OUT" | head -1 | sed 's/^OK   //')"
+  ok "$(echo "$CATCH_OUT" | head -1 | sed -E 's/^(OK|PASS) +//')"
 else
   echo "$CATCH_OUT" | head -8
   bad "有静默吞错误的空 catch"
@@ -84,7 +85,7 @@ fi
 # 本地化：中文字面量只许减不许增（双语迁移分十几轮做，边翻边加就永远做不完）
 LOC_OUT=$(python tools/check_loc.py 2>&1)
 if [ $? -eq 0 ]; then
-  ok "$(echo "$LOC_OUT" | head -1 | sed 's/^OK   //')"
+  ok "$(echo "$LOC_OUT" | head -1 | sed -E 's/^(OK|PASS) +//')"
 else
   echo "$LOC_OUT" | head -10
   bad "中文字面量比基线多了"
@@ -93,7 +94,7 @@ fi
 # 键打错编译照样过、游戏里原样显示 #autoLOC_…，只有这道门能拦）
 KEY_OUT=$(python tools/check_loc_keys.py 2>&1)
 if [ $? -eq 0 ]; then
-  ok "$(echo "$KEY_OUT" | head -1 | sed 's/^OK   //')"
+  ok "$(echo "$KEY_OUT" | head -1 | sed -E 's/^(OK|PASS) +//')"
 else
   echo "$KEY_OUT" | head -10
   bad "有 #autoLOC 键在两份词条里对不上"
@@ -102,7 +103,7 @@ fi
 # 不会上屏、改它不会有任何反馈，于是只会越来越旧，最后变成一份假图纸
 UNUSED_OUT=$(python tools/check_loc_unused.py 2>&1)
 if [ $? -eq 0 ]; then
-  ok "$(echo "$UNUSED_OUT" | head -1 | sed 's/^OK   //')"
+  ok "$(echo "$UNUSED_OUT" | head -1 | sed -E 's/^(OK|PASS) +//')"
 else
   echo "$UNUSED_OUT" | head -10
   bad "有本地化词条写了没人用（接上、删掉，或写进 tools/loc_unused_allow.txt）"
@@ -111,7 +112,7 @@ fi
 # 多了 → string.Format 抛 FormatException，被 catch 吞掉就是一行空白（§203）
 FMT_OUT=$(python tools/check_loc_fmt.py 2>&1)
 if [ $? -eq 0 ]; then
-  ok "$(echo "$FMT_OUT" | head -1 | sed 's/^OK   //')"
+  ok "$(echo "$FMT_OUT" | head -1 | sed -E 's/^(OK|PASS) +//')"
 else
   echo "$FMT_OUT" | head -10
   bad "成对字面量的 {n} 对不上"
@@ -120,7 +121,7 @@ fi
 # 只有英文玩家会看到半中半英（Loc.T 成对保证拦不住拼接）。只许降不许升。
 MIX_OUT=$(python tools/check_mixed.py 2>&1)
 if [ $? -eq 0 ]; then
-  ok "$(echo "$MIX_OUT" | head -1 | sed 's/^OK   //')"
+  ok "$(echo "$MIX_OUT" | head -1 | sed -E 's/^(OK|PASS) +//')"
 else
   echo "$MIX_OUT" | head -10
   bad "有句子成了半中半英"
@@ -129,7 +130,7 @@ fi
 # 这类错编译过、中文界面直接变英文，靠"某断言里含某个中文词"碰运气抓。
 PAIR_OUT=$(python tools/check_loc_pairs.py 2>&1)
 if [ $? -eq 0 ]; then
-  ok "$(echo "$PAIR_OUT" | head -1 | sed 's/^OK   //')"
+  ok "$(echo "$PAIR_OUT" | head -1 | sed -E 's/^(OK|PASS) +//')"
 else
   echo "$PAIR_OUT" | head -10
   bad "本地化配对有中文槽被英文占的句子"
@@ -138,7 +139,7 @@ fi
 # 中文那边永远看着正常，英文会在边界处挤成 `limit.Where` / `m,above`。
 JOIN_OUT=$(python tools/check_loc_join.py 2>&1)
 if [ $? -eq 0 ]; then
-  ok "$(echo "$JOIN_OUT" | head -1 | sed 's/^OK   //')"
+  ok "$(echo "$JOIN_OUT" | head -1 | sed -E 's/^(OK|PASS) +//')"
 else
   echo "$JOIN_OUT" | head -10
   bad "英文拼接处缺标点或空格（中文看不出来，只有英文会挤成一句）"
@@ -147,7 +148,7 @@ fi
 # 但会让后来的人以为"这道闸存在"（§235：T4UncooledLimit 写着 1250 K 而没人读）。
 DEAD_OUT=$(python tools/check_dead_fields.py 2>&1)
 if [ $? -eq 0 ]; then
-  ok "$(echo "$DEAD_OUT" | head -1 | sed 's/^OK   //')"
+  ok "$(echo "$DEAD_OUT" | head -1 | sed -E 's/^(OK|PASS) +//')"
 else
   echo "$DEAD_OUT" | head -10
   bad "有只写不读的字段（要么用起来，要么删掉）"
@@ -156,7 +157,7 @@ fi
 # "写好了、编译过、回归过、从来没人调用"，直到有人把级数写成负数才发现它不在链上。
 DEADM_OUT=$(python tools/check_dead_methods.py 2>&1)
 if [ $? -eq 0 ]; then
-  ok "$(echo "$DEADM_OUT" | head -1 | sed 's/^OK   //')"
+  ok "$(echo "$DEADM_OUT" | head -1 | sed -E 's/^(OK|PASS) +//')"
 else
   echo "$DEADM_OUT" | head -10
   bad "有只声明不调用的方法（要么接上，要么删掉；反射调用的进 tools/dead_methods_allow.txt）"
@@ -165,7 +166,7 @@ fi
 # 中文能省就省不是问题（一个字才两格宽），英文 32 字符以上基本就会出画面。
 BTN_OUT=$(python tools/check_loc_btn.py 2>&1)
 if [ $? -eq 0 ]; then
-  ok "$(echo "$BTN_OUT" | head -1 | sed 's/^OK   //')"
+  ok "$(echo "$BTN_OUT" | head -1 | sed -E 's/^(OK|PASS) +//')"
 else
   echo "$BTN_OUT" | head -10
   bad "有按钮文案英文太长，会挤爆窗口"
@@ -175,7 +176,7 @@ fi
 # 排版按中文算的，只有英文玩家被裁（§243）。
 FIT_OUT=$(python tools/check_label_fit.py 2>&1)
 if [ $? -eq 0 ]; then
-  ok "$(echo "$FIT_OUT" | head -1 | sed 's/^OK   //')"
+  ok "$(echo "$FIT_OUT" | head -1 | sed -E 's/^(OK|PASS) +//')"
 else
   echo "$FIT_OUT" | head -10
   bad "有英文文案在固定宽度控件里放不下（会显示不全）"
@@ -184,7 +185,7 @@ fi
 # 但长到七行以上就会盖住它要解释的那个控件。最长的那批文案几乎都是提示（§251）。
 HINT_OUT=$(python tools/check_hint_fit.py 2>&1)
 if [ $? -eq 0 ]; then
-  ok "$(echo "$HINT_OUT" | head -1 | sed 's/^OK   //')"
+  ok "$(echo "$HINT_OUT" | head -1 | sed -E 's/^(OK|PASS) +//')"
 else
   echo "$HINT_OUT" | head -10
   bad "有英文成对文案长得像说明书（悬停提示会盖住控件）"
@@ -193,7 +194,7 @@ fi
 # 都算，两样都没有就是让玩家拿默认值当唯一选择（§257）。
 COVER_OUT=$(python tools/check_hint_cover.py 2>&1)
 if [ $? -eq 0 ]; then
-  ok "$(echo "$COVER_OUT" | head -1 | sed 's/^OK   //')"
+  ok "$(echo "$COVER_OUT" | head -1 | sed -E 's/^(OK|PASS) +//')"
 else
   echo "$COVER_OUT" | head -14
   bad "有可编辑字段没写说明（悬停没有、滑杆右边也没有）"
@@ -203,19 +204,27 @@ fi
 # 会跟着 zip 走，过几个月连自己都分不清哪句是现状（§242）。
 PACK_OUT=$(python tools/check_pack_notes.py 2>&1)
 if [ $? -eq 0 ]; then
-  ok "$(echo "$PACK_OUT" | head -1 | sed 's/^OK   //')"
+  ok "$(echo "$PACK_OUT" | head -1 | sed -E 's/^(OK|PASS) +//')"
 else
   echo "$PACK_OUT" | head -10
   bad "随包文件里还留着开发笔记（改写成现状，或进 tools/pack_notes_allow.txt 说明理由）"
 fi
+if FX_OUT=$(python tools/check_fx.py 2>&1); then
+  ok "$FX_OUT"
+else
+  echo "$FX_OUT"
+  bad "Waterfall / RSE 配置检查失败"
+fi
 REG_OUT=$(dotnet run --project JetForge.Test/JetForge.Test.csproj -c Release --no-build 2>&1)
+REG_STATUS=$?
 REG_TAIL=$(echo "$REG_OUT" | tail -1)
 SECTIONS=$(echo "$REG_OUT" | grep -c "^== 第" || true)
 ASSERTS=$(echo "$REG_OUT" | grep -c "OK$" || true)
-if [ "$REG_TAIL" = "全部回归通过。" ]; then
+if [ "$REG_STATUS" -eq 0 ] && [ "$REG_TAIL" = "全部回归通过。" ]; then
   ok "回归通过（$SECTIONS 个段头、$ASSERTS 条断言）"
 else
   echo "$REG_OUT" | grep -E "超差" | head -10
+  echo "$REG_OUT" | tail -10
   bad "回归没通过：$REG_TAIL"
 fi
 
@@ -280,7 +289,7 @@ if [ "$CI_MODE" = "1" ]; then
 else
 REL_OUT=$(python tools/check_release.py --zip 2>&1)
 if [ $? -eq 0 ]; then
-  ok "$(echo "$REL_OUT" | grep '^OK' | sed 's/^OK   //')"
+  ok "$(echo "$REL_OUT" | grep '^OK' | sed -E 's/^(OK|PASS) +//')"
   echo "$REL_OUT" | grep '^注意' | sed 's/^/   /' | head -3
 else
   echo "$REL_OUT" | head -10
@@ -292,14 +301,14 @@ fi
 # 否则"自检通过"证明的不是玩家手里那份。运行时产物（日志、缩略图、用户设计）放过。
 PD_OUT=$(python tools/check_pack_vs_deploy.py --deploy "$KSP_DIR/GameData/JetForge" 2>&1)
 if [ $? -eq 0 ]; then
-  ok "$(echo "$PD_OUT" | grep '^OK' | sed 's/^OK   //')"
+  ok "$(echo "$PD_OUT" | grep '^OK' | sed -E 's/^(OK|PASS) +//')"
 else
   echo "$PD_OUT" | head -10
   bad "包与部署不一致（自检测的那份不是玩家拿到的那份）"
 fi
 RDY_OUT=$(python tools/check_readiness.py 2>&1)
 if [ $? -eq 0 ]; then
-  ok "$(echo "$RDY_OUT" | grep '^OK' | sed 's/^OK   //')"
+  ok "$(echo "$RDY_OUT" | grep '^OK' | sed -E 's/^(OK|PASS) +//')"
 else
   echo "$RDY_OUT" | head -10
   bad "发布就绪（A 段）没过"
@@ -317,5 +326,6 @@ if [ "$FAILS" = "0" ]; then
   exit 0
 else
   echo "$FAILS 项没通过。"
+  printf "  - %s\\n" "${FAILED_CHECKS[@]}"
   exit 1
 fi

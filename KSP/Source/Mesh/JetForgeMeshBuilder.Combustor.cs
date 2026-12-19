@@ -175,8 +175,7 @@ namespace JetForge
             // 燃烧室段：罐式要多包一圈筒体（真机 J79 有 10 个单罐），环形最瘦
             float yBurn = m.YBurn;
             p.Add(yBurn, m.RCore * BurnerShellFactor(d));
-            float yTurb = (m.YBurnEnd + m.YAb) * 0.5f;
-            p.Add(yTurb, m.RCore * 1.01f);
+            p.Add(m.YTurb, m.RCore * 1.01f);
             // 末点收在喷管起点上。以前这里之后还有一段"机匣一路收到喷管"，
             // 那段越过了喷管起点、半径还比喷管大，两个壳互相穿（见 CoreTailR）。
             p.Add(m.YAb, CoreTailR(m));

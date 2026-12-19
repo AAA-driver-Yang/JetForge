@@ -173,15 +173,15 @@ namespace JetForge.Core
             Sections a = Layout(d);
             double k = d.EffectiveLength / a.Total;
             var sb = new System.Text.StringBuilder();
-            sb.AppendFormat("进气 {0:F2}", a.Front * k);
-            if (a.Fan > 0) sb.AppendFormat("｜风扇 {0:F2}", a.Fan * k);
-            if (a.Gear > 0) sb.AppendFormat("｜减速箱 {0:F2}", a.Gear * k);
-            if (a.Lpc > 0) sb.AppendFormat("｜低压 {0:F2}", a.Lpc * k);
-            if (a.Intercase > 0) sb.AppendFormat("｜中介 {0:F2}", a.Intercase * k);
-            if (a.Hpc > 0) sb.AppendFormat("｜高压 {0:F2}", a.Hpc * k);
-            sb.AppendFormat("｜扩压 {0:F2}｜燃烧 {1:F2}｜涡轮 {2:F2}", a.Diffuser * k, a.Burner * k, (a.Hpt + a.Ipt + a.Lpt) * k);
-            if (a.Afterburner > 0) sb.AppendFormat("｜加力 {0:F2}", a.Afterburner * k);
-            sb.AppendFormat("｜喷管 {0:F2}", a.Nozzle * k);
+            sb.AppendFormat(Loc.T("进气 {0:F2}", "Intake {0:F2}"), a.Front * k);
+            if (a.Fan > 0) sb.AppendFormat(Loc.T("｜风扇 {0:F2}", " | Fan {0:F2}"), a.Fan * k);
+            if (a.Gear > 0) sb.AppendFormat(Loc.T("｜减速箱 {0:F2}", " | Gearbox {0:F2}"), a.Gear * k);
+            if (a.Lpc > 0) sb.AppendFormat(Loc.T("｜低压 {0:F2}", " | LPC {0:F2}"), a.Lpc * k);
+            if (a.Intercase > 0) sb.AppendFormat(Loc.T("｜中介 {0:F2}", " | Intercase {0:F2}"), a.Intercase * k);
+            if (a.Hpc > 0) sb.AppendFormat(Loc.T("｜高压 {0:F2}", " | HPC {0:F2}"), a.Hpc * k);
+            sb.AppendFormat(Loc.T("｜扩压 {0:F2}｜燃烧 {1:F2}｜涡轮 {2:F2}", " | Diffuser {0:F2} | Combustor {1:F2} | Turbines {2:F2}"), a.Diffuser * k, a.Burner * k, (a.Hpt + a.Ipt + a.Lpt) * k);
+            if (a.Afterburner > 0) sb.AppendFormat(Loc.T("｜加力 {0:F2}", " | Afterburner {0:F2}"), a.Afterburner * k);
+            sb.AppendFormat(Loc.T("｜喷管 {0:F2}", " | Nozzle {0:F2}"), a.Nozzle * k);
             return sb.ToString();
         }
     }

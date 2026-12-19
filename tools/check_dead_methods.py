@@ -9,6 +9,7 @@
   这一条必须写理由：以前那份白名单不写理由，于是没人知道那几行是"KSP 回调"还是"忘了删"。
 """
 
+from collections import Counter
 import io
 import os
 import re
@@ -54,7 +55,9 @@ def allowlist():
 
 def main():
     texts = corpus()
-    joined = "\n".join(texts.values())
+    counts = Counter()
+    for text in texts.values():
+        counts.update(re.findall(r"\w+", text))
     decls = {}
     for path, text in texts.items():
         rel = os.path.relpath(path, ROOT).replace("\\", "/")
@@ -66,7 +69,7 @@ def main():
     allowed = allowlist()
     dead = []
     for name, places in decls.items():
-        seen = len(re.findall(r"\b%s\b" % re.escape(name), joined))
+        seen = counts[name]
         if seen - len(places) <= 0:
             dead.append((places[0][0], places[0][1], name))
     dead.sort()

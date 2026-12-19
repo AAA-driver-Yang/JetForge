@@ -13,6 +13,7 @@
 
 用法：`python tools/check_dead_fields.py [--write]`（`--write` 只重排白名单，不自动加条目）
 """
+from collections import Counter
 import io, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -110,10 +111,13 @@ def scan():
                 continue
             decls.setdefault(name, []).append((os.path.relpath(p, ROOT), typ))
 
+    # DECL captures only word characters, so one token pass preserves the word boundaries.
+    counts = Counter()
+    for text in texts.values():
+        counts.update(re.findall(r'\w+', text))
     dead = []
     for name, where in sorted(decls.items()):
-        word = re.compile(r'(?<![\w])' + re.escape(name) + r'(?![\w])')
-        total = sum(len(word.findall(t)) for t in texts.values())
+        total = counts[name]
         if total <= len(where):
             dead.append((name, where[0][0], where[0][1]))
     return dead

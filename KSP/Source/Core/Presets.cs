@@ -105,28 +105,6 @@ namespace JetForge.Core
         }
 
         /// <summary>
-        /// 二分压气机 psi：让设计点总压比落到真机值。这跟阶段一 Python 的 `fit_psi`
-        /// 是同一件事——真机手册给的是总压比，不是"每级负荷系数"，所以只能反着解。
-        /// </summary>
-        public static void FitPsi(EngineDesignData d, double targetOpr)
-        {
-            if (d == null || targetOpr <= 1.0) return;
-            double lo = 0.15, hi = 1.60;
-            for (int i = 0; i < 22; i++)
-            {
-                double mid = 0.5 * (lo + hi);
-                d.Lpc.PsiScale = mid;
-                d.Hpc.PsiScale = mid;
-                CycleResult r = Cycle.SolveDesignPoint(d);
-                if (!r.Ok || r.Opr <= 0.0) { hi = mid; continue; }
-                if (r.Opr < targetOpr) lo = mid; else hi = mid;
-            }
-            double psi = 0.5 * (lo + hi);
-            d.Lpc.PsiScale = psi;
-            d.Hpc.PsiScale = psi;
-        }
-
-        /// <summary>
         /// 按目标流量反解进气口径。流量大致 ∝ 迎风面积，所以每次按 sqrt(比值) 缩，
         /// 迭代三次就够（面积与流量之间有个风扇轮毂比带来的非线性，一次缩不准）。
         /// </summary>
