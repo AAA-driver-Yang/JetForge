@@ -83,7 +83,7 @@ namespace JetForge.Core
             if (design == null) return null;
             EnsureDir(dir);
             string path = Path.Combine(dir, Sanitize(name) + Extension);
-            Snapshot(dir, path);
+            Snapshot(dir, path, DateTime.Now);
             try
             {
                 ConfigNode root = new ConfigNode("JETFORGE_USER");
@@ -254,7 +254,7 @@ namespace JetForge.Core
         /// 这台机器调坏了，想回到「上一版」的时候，原文件已经被覆盖没了。
         /// 只留最近 <see cref="HistoryKeep"/> 份，多了删最旧的——存档目录不该无声长大。
         /// </summary>
-        static void Snapshot(string dir, string path)
+        internal static void Snapshot(string dir, string path, DateTime now)
         {
             LastSnapshotError = null;
             try
@@ -263,19 +263,20 @@ namespace JetForge.Core
                 string folder = HistoryFolder(dir ?? Path.GetDirectoryName(path),
                                               Path.GetFileNameWithoutExtension(path));
                 EnsureDir(folder);
-                // 毫秒必须进文件名。历史快照是按文件名排序的（见 History/Prune 的注释），
-                // 而"存一版、再存一版"在机器上常常落在同一秒里：秒级时间戳 + `-2` 后缀时，
-                // 字典序把 `stamp-2.cfg` 排在 `stamp.cfg` **前面**（'-' < '.'），
-                // 于是"最新的那份"在排序里跑到最旧的位置——回归里那条 1/N 才失败的红就是这么来的。
-                string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff");
-                string dst = Path.Combine(folder, stamp + Extension);
-                int n = 2;
-                while (File.Exists(dst))
+                // Sorting and pruning both use ordinal filenames. A suffix must
+                // sort after the legacy bare ".cfg" and never reuse a pruned number.
+                var culture = System.Globalization.CultureInfo.InvariantCulture;
+                string stamp = now.ToString("yyyyMMdd-HHmmss-fff", culture);
+                string prefix = stamp + "_";
+                int sequence = 0;
+                foreach (string file in Directory.GetFiles(folder, prefix + "*" + Extension))
                 {
-                    dst = Path.Combine(folder, stamp + "-" + n + Extension);
-                    n++;
-                    if (n > 99) break;
+                    string stem = Path.GetFileNameWithoutExtension(file);
+                    if (stem.StartsWith(prefix, StringComparison.Ordinal) &&
+                        int.TryParse(stem.Substring(prefix.Length), out int index))
+                        sequence = Math.Max(sequence, checked(index + 1));
                 }
+                string dst = Path.Combine(folder, prefix + sequence.ToString("D8", culture) + Extension);
                 File.Copy(path, dst);
                 Prune(folder);
             }
@@ -347,7 +348,7 @@ namespace JetForge.Core
             string target = Path.Combine(dir, Sanitize(name) + Extension);
             try
             {
-                Snapshot(dir, target);
+                Snapshot(dir, target, DateTime.Now);
                 File.Copy(snapshotPath, target, true);
                 return target;
             }

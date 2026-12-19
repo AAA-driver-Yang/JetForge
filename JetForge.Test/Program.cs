@@ -7294,10 +7294,6 @@ namespace JetForge.Test
             ExpectEq("历史只留 5 份", UserLibrary.History(dir, hname).Count, 5);
 
             // 「只留 5 份」留的必须是**最近 5 次覆盖**，不是随便 5 份。
-            // 这条以前是软的：快照名用秒级时间戳，同一秒里的第二份靠 `-2` 后缀区分，
-            // 而字典序把 `stamp-2.cfg` 排在 `stamp.cfg` 前面（'-' < '.'），
-            // 于是最旧那份反倒被当成最新留在目录里，1/N 次跑法里那条"恢复后是 Ø0.60"就红一次。
-            // 现在名字带毫秒，字典序就是时间序，这条断言才有意义。
             List<UserDesignEntry> before = UserLibrary.History(dir, hname);
             double newest = 0.0, oldest = 99.0;
             for (int i = 0; i < before.Count; i++)
@@ -7321,6 +7317,20 @@ namespace JetForge.Test
             ExpectEq("恢复前把当前状态也留了底（仍 5 份，最旧那份被挤掉）",
                      UserLibrary.History(dir, hname).Count, 5);
             Console.WriteLine("存档历史：留 5 份｜恢复自 " + System.IO.Path.GetFileNameWithoutExtension(snap));
+
+            // Force identical timestamps through pruning and the 9 -> 10 rollover.
+            string rapid = UserLibrary.Save(dir, "rapid", v2);
+            var frozen = new DateTime(2026, 1, 1, 12, 0, 0);
+            for (int i = 0; i < 14; i++)
+            {
+                System.IO.File.WriteAllText(rapid, i.ToString());
+                UserLibrary.Snapshot(dir, rapid, frozen);
+            }
+            var rapidHistory = UserLibrary.History(dir, "rapid");
+            ExpectEq("同毫秒连续快照保留数", rapidHistory.Count, UserLibrary.HistoryKeep);
+            for (int i = 0; i < rapidHistory.Count; i++)
+                ExpectTrue("同毫秒快照按新到旧 " + i, System.IO.File.ReadAllText(rapidHistory[i].Path) == (13-i).ToString());
+            System.IO.File.Delete(rapid);
 
             // 分享（第 120 段）：Shared 是"交换站"——玩家自己把文件贴出去/拿进来，
             // 模组只管两头。这里钉的是三件事：按字节搬、重名不覆盖、收别人的不砸自己的。
@@ -9587,9 +9597,20 @@ namespace JetForge.Test
             Check("手填长度太小会被抬到下限 m", pin.EffectiveLength, EngineLength.MinLength, 0.5);
 
             // 分段表要真的分段：面板上那行文字不能是空壳。
-            string bd = EngineLength.Breakdown(Presets.Build("J79"));
-            Expect("分段表有内容", bd != null && bd.Length > 10, true);
-            Expect("分段表里看得到喷管那一段", bd != null && bd.IndexOf("喷管") >= 0, true);
+            var lengthDesign = Presets.Build("J79");
+            var originalLanguage = Loc.Current;
+            string bd;
+            try
+            {
+                Loc.Current = Lang.Chinese;
+                bd = EngineLength.Breakdown(lengthDesign);
+                ExpectTrue("中文分段表含进气和喷管", bd.Contains("进气") && bd.Contains("喷管"));
+                Loc.Current = Lang.English;
+                string english = EngineLength.Breakdown(lengthDesign);
+                ExpectTrue("英文分段表含进气和喷管", english.Contains("Intake") && english.Contains("Nozzle"));
+                ExpectTrue("中英文分段数一致", bd.Split('｜').Length == english.Split('|').Length);
+            }
+            finally { Loc.Current = originalLanguage; }
 
             Console.WriteLine("    长度估算：{0}", bd);
         }

@@ -108,7 +108,7 @@ namespace JetForge
             public float YAb;
             /// <summary>喷管起点。有加力时它被加力段往后顶。</summary>
             public float YNoz, YHinge, PetalLength;
-            public float YFanEnd, YLpcEnd, YHpcStart, YComp, YBurnStart, YBurnEnd, YHptEnd, YIptEnd;
+            public float YFanEnd, YLpcEnd, YHpcStart, YComp, YBurnStart, YBurnEnd, YHptEnd, YIptEnd, YTurb;
             public float YBurn => (YBurnStart + YBurnEnd) * 0.5f;
         }
 
@@ -144,6 +144,7 @@ namespace JetForge
             m.YComp = (float)s.YComp;
             m.YBurnStart = (float)s.YBurnStart;
             m.YBurnEnd = (float)s.YBurnEnd;
+            m.YTurb = (float)s.YTurb;
             m.YHptEnd = (float)s.YHptEnd;
             m.YIptEnd = (float)s.YIptEnd;
             if (d != null && NozzleSchedule.CanVary(d.Nozzle))
