@@ -24,16 +24,16 @@ namespace JetForge
             int lpc = d.Lpc != null && d.Lpc.Kind == CompressorKind.Centrifugal ? d.Lpc.Stages : 0;
             int hpc = d.Hpc != null && d.Hpc.Kind == CompressorKind.Centrifugal ? d.Hpc.Stages : 0;
             if (lpc <= 0 && hpc <= 0) return;
-            if (lpc > 0) AddDiskRow(into, m, Mathf.Lerp(m.YCoreStart, m.YOut, 0.18f), d.Lpc);
-            if (hpc > 0) AddDiskRow(into, m, Mathf.Lerp(m.YCoreStart, m.YOut, 0.34f), d.Hpc);
+            if (lpc > 0) AddDiskRow(into, m, m.YCoreStart, m.YLpcEnd, d.Lpc);
+            if (hpc > 0) AddDiskRow(into, m, m.YHpcStart, m.YComp, d.Hpc);
         }
 
-        private static void AddDiskRow(List<Profile> into, Dims m, float yCenter, CompressorSpec spec)
+        private static void AddDiskRow(List<Profile> into, Dims m, float front, float back, CompressorSpec spec)
         {
             int n = Mathf.Clamp(spec.Stages, 1, 4);
-            float half = m.L * 0.026f;
-            float pitch = half * 2.4f;
-            float y0 = yCenter + pitch * (n - 1) * 0.5f;
+            float pitch = (front - back) / n;
+            float half = pitch * .40f;
+            float y0 = front - pitch * .5f;
             for (int i = 0; i < n; i++)
             {
                 float y = y0 - pitch * i;
@@ -258,7 +258,7 @@ namespace JetForge
             MeshAcc acc = new MeshAcc();
             for (int i = 0; i < groups.Count; i++)
             {
-                bool inward = names[i] == Loc.T("喷管内壁", "nozzle inner wall");
+                bool inward = subs[i] == SubInner;
                 foreach (Profile p in groups[i])
                     acc.Revolve(p, Segments, subs[i], inward, flip);
             }
@@ -273,7 +273,7 @@ namespace JetForge
             AddAccessoryDetail(acc, m, d, flip);
             AddIgniterDetail(acc, m, d, flip);
 
-            // 花瓣不并进来：它是会动的（可变喷管收放），单独一个网格由 UpdatePetals 重建
+            // 花瓣不并进来：它是会动的（可变喷管收放），单独一个网格由 UpdatePetals 更新
 
             Mesh mesh = acc.ToMesh("JetForgeBody");
             // 子网格分组结果记录在名字里，供调试与后续材质分配使用

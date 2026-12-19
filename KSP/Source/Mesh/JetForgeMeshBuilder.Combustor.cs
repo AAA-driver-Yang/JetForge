@@ -17,7 +17,7 @@ namespace JetForge
         private static Profile FuelManifoldProfile(Dims m, EngineDesignData d)
         {
             Profile p = new Profile();
-            float y = Mathf.Lerp(m.YCoreStart, m.YAb, 0.545f);
+            float y = m.YBurnStart;
             float r = m.RCore * BurnerShellFactor(d);
             float h = m.L * 0.013f;
             p.Add(y + h, r * 0.999f);
@@ -36,7 +36,7 @@ namespace JetForge
             int n = BurnerCans(d);
             if (n <= 0) n = 8;
             n = Mathf.Clamp(n, 4, 18);
-            float y = Mathf.Lerp(m.YCoreStart, m.YAb, 0.545f);
+            float y = m.YBurnStart;
             float r = m.RCore * BurnerShellFactor(d) * 1.028f;
             float len = m.L * 0.020f;
             float half = m.L * 0.006f;
@@ -68,8 +68,9 @@ namespace JetForge
         private static Profile BypassDuctRing(Dims m)
         {
             Profile p = new Profile();
-            p.Add(m.YBypass, m.RBypass * 0.985f);
-            p.Add(m.YBypass, m.RCore * 1.02f);
+            // Rolled trailing edge, leaving the bypass annulus open.
+            p.Add(m.YBypass + m.L * .035f, m.RBypass * .978f);
+            p.Add(m.YBypass - m.L * .006f, m.RBypass * .985f);
             return p;
         }
         private static Profile NacelleBandProfile(Dims m)
@@ -98,7 +99,7 @@ namespace JetForge
         /// <summary>机匣上"冷变热"的站位：燃烧室起点。再往后的机匣挨着火焰筒和涡轮，会烧出回火色。</summary>
         private static float CoreSplitY(Dims m)
         {
-            return Mathf.Lerp(m.YCoreStart, m.YAb, 0.60f);
+            return m.YBurn;
         }
 
         /// <summary>
@@ -136,9 +137,9 @@ namespace JetForge
 
                 float t = Mathf.Approximately(pt.x, prev.x) ? 0f : (y - prev.x) / (pt.x - prev.x);
                 float ry = Mathf.Lerp(prev.y, pt.y, t);
-                front.Add(y, ry);
+                front.Points[front.Points.Count - 1] = new Vector2(y, ry);
                 rear.Add(y, ry);
-                rear.Add(pt.x, pt.y);
+                if (!Mathf.Approximately(y, pt.x)) rear.Add(pt.x, pt.y);
                 put = true;
             }
             if (!put || front.Points.Count < 2 || rear.Points.Count < 2) { front = src; rear = null; return; }
@@ -167,14 +168,14 @@ namespace JetForge
             Profile p = new Profile();
             float rStart = m.HasFan ? m.RCore * 0.96f : m.RIn * 0.92f;
             p.Add(m.YCoreStart, rStart);
-            p.Add(m.YCoreStart - m.L * 0.05f, m.RCore);
+            p.Add(Mathf.Lerp(m.YCoreStart, m.YComp, 0.22f), m.RCore);
             // 压气机段略微收缩（真实机匣是前粗后细）
-            float yComp = Mathf.Lerp(m.YCoreStart, m.YAb, 0.45f);
+            float yComp = m.YComp;
             p.Add(yComp, m.RCore * 0.97f);
             // 燃烧室段：罐式要多包一圈筒体（真机 J79 有 10 个单罐），环形最瘦
-            float yBurn = Mathf.Lerp(m.YCoreStart, m.YAb, 0.60f);
+            float yBurn = m.YBurn;
             p.Add(yBurn, m.RCore * BurnerShellFactor(d));
-            float yTurb = Mathf.Lerp(m.YCoreStart, m.YAb, 0.80f);
+            float yTurb = (m.YBurnEnd + m.YAb) * 0.5f;
             p.Add(yTurb, m.RCore * 1.01f);
             // 末点收在喷管起点上。以前这里之后还有一段"机匣一路收到喷管"，
             // 那段越过了喷管起点、半径还比喷管大，两个壳互相穿（见 CoreTailR）。
@@ -205,6 +206,16 @@ namespace JetForge
         {
             Profile p = new Profile();
             float r = AbRadius(m, d);
+            if (m.PetalLength > 0)
+            {
+                // Rise from the mid-duct to the sleeve without a neck at the seam.
+                float shoulder = m.YAb - .44f * m.AbLen;
+                p.Add(m.YAb, m.RTail);
+                AddShoulder(p, m.YAb, m.YAb - .18f * m.AbLen, m.RTail, r);
+                p.Add(shoulder, r);
+                AddShoulder(p, shoulder, m.YNoz, r, m.RBarrel);
+                return p;
+            }
             p.Add(m.YAb, m.RCore * 1.06f);
             p.Add(m.YAb - m.AbLen * 0.16f, r);
             p.Add(m.YNoz + m.AbLen * 0.12f, r * 1.01f);
@@ -262,6 +273,14 @@ namespace JetForge
             Profile p = new Profile();
             float rRoot = m.HasAb ? m.RNoz * 1.05f : CoreTailR(m);
             float yStart = m.YNoz;
+            if (m.PetalLength > 0)
+            {
+                float band = (m.YNoz - m.YHinge) * .10f;
+                return p.Add(m.YHinge + band, m.RBarrel)
+                        .Add(m.YHinge + band * .8f, m.RBarrel * 1.025f)
+                        .Add(m.YHinge + band * .12f, m.RBarrel * 1.025f)
+                        .Add(m.YHinge, m.RBarrel);
+            }
             p.Add(yStart + m.L * 0.030f, rRoot * 1.005f);
             p.Add(yStart + m.L * 0.012f, rRoot * 1.055f);
             p.Add(yStart - m.L * 0.004f, rRoot * 1.085f);   // 外翻唇
@@ -270,25 +289,36 @@ namespace JetForge
             return p;
         }
 
-        /// <summary>尾喷管：收敛锥 + 喷口外翻唇边；收扩喷管会先缩到喉道再扩出去。</summary>
+        // Both the actuator seat and the section view start where the shoulder flattens.
+        private static float BarrelStart(Dims m) => Mathf.Lerp(m.YNoz, m.YHinge, .56f);
+
+        private static void AddShoulder(Profile p, float y0, float y1, float r0, float r1)
+        {
+            // Cluster rings near the tangencies to keep the lathe's end normals nearly radial.
+            const int steps = 14;
+            for (int i = 1; i <= steps; i++)
+            {
+                float u = .5f - .5f * Mathf.Cos(Mathf.PI * i / steps);
+                p.Add(Mathf.Lerp(y0, y1, u), Mathf.SmoothStep(r0, r1, u));
+            }
+        }
+
+        /// <summary>固定收敛锥或可调喷口的扩肩、直筒和铰环。</summary>
         private static Profile NozzleProfile(Dims m, EngineDesignData d)
         {
             Profile p = new Profile();
             float yStart = m.YNoz;
             float rThroat = m.RNoz * 0.94f;
             float rRoot = m.HasAb ? m.RNoz * 1.05f : CoreTailR(m);
-            p.Add(yStart, rRoot);
-            p.Add(yStart - m.L * 0.001f, rRoot * 0.995f);
-
-            if (d.Nozzle == NozzleKind.ConvergingDiverging || d.Nozzle == NozzleKind.Variable)
+            p.Add(yStart, m.HasAb && m.PetalLength > 0 ? m.RBarrel : rRoot);
+            if (m.PetalLength > 0)
             {
-                p.Add(Mathf.Lerp(yStart, m.YOut, 0.55f), rThroat);
-                float rExit = NozzleExitR(m, d);
-                p.Add(m.YOut + m.L * 0.01f, rExit / 1.01f);
-                p.Add(m.YOut, rExit);
+                if (!m.HasAb) AddShoulder(p, yStart, BarrelStart(m), rRoot, m.RBarrel);
+                p.Add(m.YHinge, m.RBarrel);
             }
             else
             {
+                p.Add(yStart - m.L * 0.001f, rRoot * 0.995f);
                 p.Add(m.YOut + m.L * 0.01f, rThroat);
                 p.Add(m.YOut, rThroat * 0.99f);
             }
@@ -299,8 +329,7 @@ namespace JetForge
         private static float NozzleExitR(Dims m, EngineDesignData d)
         {
             float rThroat = m.RNoz * 0.94f;
-            if (d.Nozzle == NozzleKind.ConvergingDiverging) return rThroat * 1.22f;
-            if (d.Nozzle == NozzleKind.Variable) return rThroat * 1.02f;
+            if (m.RBarrel > 0) return m.RBarrel;
             return rThroat * 0.99f;
         }
 
@@ -328,9 +357,24 @@ namespace JetForge
             p.Add(yBack, 0.012f);
             p.Add(yBack, rRoot * 0.96f);
             p.Add(m.YNoz, rRoot);
-            p.Add(m.YNoz - m.L * 0.02f, Mathf.Lerp(rRoot, rExit, 0.35f));
-            p.Add(m.YOut + m.L * 0.03f, Mathf.Lerp(rRoot, rExit, 0.78f));
-            p.Add(m.YOut, rExit * 0.985f);
+            if (m.PetalLength > 0)
+            {
+                float throatY = m.YNoz, throatR = rRoot;
+                if (d.Nozzle == NozzleKind.ConvergingDiverging)
+                {
+                    throatY = Mathf.Lerp(m.YNoz, m.YHinge, .16f);
+                    throatR *= .92f;
+                    p.Add(throatY, throatR);
+                }
+                AddShoulder(p, throatY, Mathf.Lerp(m.YNoz, m.YHinge, .68f), throatR, m.RBarrel * .93f);
+                // Cover the gap between the circular shell and the polygonal leaf roots.
+                p.Add(m.YHinge, (m.RBarrel - PetalWall(m)) * Mathf.Cos(Mathf.PI / PetalsOf(d)));
+                return p.Add(m.YHinge, m.RBarrel);
+            }
+            float end = rExit;
+            p.Add(Mathf.Lerp(m.YNoz, m.YHinge, 0.56f), Mathf.Min(m.RNoz * 0.91f, Mathf.Lerp(rRoot, end, 0.55f)));
+            p.Add(m.YHinge, end - Mathf.Max(0.002f, rExit * 0.018f));
+            p.Add(m.YHinge, end);
             return p;
         }
 
@@ -345,19 +389,20 @@ namespace JetForge
         {
             if (d == null) return;
             if (d.Hpt != null && d.Hpt.Stages > 0)
-                AddTurbineRow(into, m, Mathf.Lerp(m.YCoreStart, m.YAb, 0.74f), d.Hpt, 1.045f, 0.019f);
+                AddTurbineRow(into, m, m.YBurnEnd, m.YHptEnd, d.Hpt, 1.045f, 0.019f);
             if (m.HasIpt && d.Ipt != null && d.Ipt.Stages > 0)
-                AddTurbineRow(into, m, Mathf.Lerp(m.YCoreStart, m.YAb, 0.84f), d.Ipt, 1.065f, 0.017f);
+                AddTurbineRow(into, m, m.YHptEnd, m.YIptEnd, d.Ipt, 1.065f, 0.017f);
             if (d.Lpt != null && d.Lpt.Stages > 0)
-                AddTurbineRow(into, m, Mathf.Lerp(m.YCoreStart, m.YAb, 0.93f), d.Lpt, 1.095f, 0.021f);
+                AddTurbineRow(into, m, m.YIptEnd, m.YAb, d.Lpt, 1.095f, 0.021f);
         }
 
-        private static void AddTurbineRow(List<Profile> into, Dims m, float yCenter, TurbineSpec spec,
+        private static void AddTurbineRow(List<Profile> into, Dims m, float front, float back, TurbineSpec spec,
                                           float bump, float half)
         {
-            int n = Mathf.Clamp(spec.Stages, 1, 4);
-            float pitch = half * 2.35f;
-            float y0 = yCenter + pitch * (n - 1) * 0.5f;
+            int n = Mathf.Clamp(spec.Stages, 1, 16);
+            float pitch = (front - back) / n;
+            half = Mathf.Min(half, pitch * .32f);
+            float y0 = front - pitch * .5f;
             for (int i = 0; i < n; i++)
             {
                 float y = y0 - pitch * i;
@@ -386,8 +431,8 @@ namespace JetForge
         {
             Profile p = new Profile();
             float rHub = m.RFan * (float)Mathf.Clamp((float)d.Fan.HubTipRatio, 0.2f, 0.75f);
-            p.Add(m.YFan + m.L * 0.075f, 0.005f);
-            p.Add(m.YFan + m.L * 0.04f, rHub * 0.55f);
+            p.Add(Mathf.Lerp(m.YFan, m.YIn, .78f), 0.005f);
+            p.Add(Mathf.Lerp(m.YFan, m.YIn, .43f), rHub * 0.55f);
             p.Add(m.YFan + m.L * 0.004f, rHub);
             p.CapEnd = false;
             return p;
@@ -413,10 +458,10 @@ namespace JetForge
                 p.Add(m.YAb, 0.02f);
                 return p;
             }
-            p.Add(m.YOut + m.L * 0.21f, m.RCore * 0.54f);
-            p.Add(m.YOut + m.L * 0.12f, m.RCore * 0.40f);
-            p.Add(m.YOut, m.RCore * 0.13f);
-            p.Add(m.YOut - m.L * 0.018f, 0.012f);
+            p.Add(m.YBurnEnd, m.RCore * 0.54f);
+            p.Add(m.YNoz, m.RCore * 0.40f);
+            p.Add(Mathf.Lerp(m.YNoz, m.YHinge, .74f), m.RCore * 0.13f);
+            p.Add(m.YHinge, 0.012f);
             return p;
         }
     }

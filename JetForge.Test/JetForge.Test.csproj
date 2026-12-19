@@ -27,10 +27,13 @@
     <Compile Include="..\KSP\Source\Core\ModelLedger.cs" Link="Core\ModelLedger.cs" />
     <Compile Include="..\KSP\Source\Core\Loc.cs" Link="Core\Loc.cs" />
     <Compile Include="..\KSP\Source\Core\WizardUndo.cs" Link="Core\WizardUndo.cs" />
+    <Compile Include="..\KSP\Source\Core\DesignTabs.cs" Link="Core\DesignTabs.cs" />
     <Compile Include="..\KSP\Source\Core\DesignUndo.cs" Link="Core\DesignUndo.cs" />
     <Compile Include="..\KSP\Source\Core\HintIndex.cs" Link="Core\HintIndex.cs" />
     <Compile Include="..\KSP\Source\Core\Cycle.cs" Link="Core\Cycle.cs" />
     <Compile Include="..\KSP\Source\Core\OffDesign.cs" Link="Core\OffDesign.cs" />
+    <Compile Include="..\KSP\Source\Core\OffDesign.Maps.cs" Link="Core\OffDesign.Maps.cs" />
+    <Compile Include="..\KSP\Source\Core\OffDesign.Twin.cs" Link="Core\OffDesign.Twin.cs" />
     <Compile Include="..\KSP\Source\Core\OffDesign.Shaft.cs" Link="Core\OffDesign.Shaft.cs" />
     <Compile Include="..\KSP\Source\Core\Criteria.cs" Link="Core\Criteria.cs" />
     <Compile Include="..\KSP\Source\Core\Criteria.Compressor.cs" Link="Core\Criteria.Compressor.cs" />
@@ -51,6 +54,7 @@
     <Compile Include="..\KSP\Source\Core\DesignCompare.cs" Link="Core\DesignCompare.cs" />
     <Compile Include="..\KSP\Source\Core\Presets.cs" Link="Core\Presets.cs" />
     <Compile Include="..\KSP\Source\Core\Spool.cs" Link="Core\Spool.cs" />
+    <Compile Include="..\KSP\Source\FX\EngineSoundState.cs" Link="FX\EngineSoundState.cs" />
     <Compile Include="..\KSP\Source\Core\StockBridge.cs" Link="Core\StockBridge.cs" />
     <Compile Include="..\KSP\Source\Core\Windmill.cs" Link="Core\Windmill.cs" />
     <Compile Include="..\KSP\Source\Core\Afterburner.cs" Link="Core\Afterburner.cs" />
@@ -58,6 +62,7 @@
     <Compile Include="..\KSP\Source\Core\NozzleSchedule.cs" Link="Core\NozzleSchedule.cs" />
     <Compile Include="..\KSP\Source\Core\FanMap.cs" Link="Core\FanMap.cs" />
     <Compile Include="..\KSP\Source\Core\CompressorMap.cs" Link="Core\CompressorMap.cs" />
+    <Compile Include="..\KSP\Source\Core\Centrifugal.cs" Link="Core\Centrifugal.cs" />
     <Compile Include="..\KSP\Source\Core\Defects.cs" Link="Core\Defects.cs" />
     <Compile Include="..\KSP\Source\Core\Surge.cs" Link="Core\Surge.cs" />
     <Compile Include="..\KSP\Source\Core\Filter.cs" Link="Core\Filter.cs" />
@@ -97,6 +102,7 @@
     <Compile Include="..\KSP\Source\Core\Intake\IntakeProfile.Presets.cs" Link="Core\Intake\IntakeProfile.Presets.cs" />
     <Compile Include="..\KSP\Source\Core\Intake\IntakeProfile.Mirror.cs" Link="Core\Intake\IntakeProfile.Mirror.cs" />
     <Compile Include="..\KSP\Source\Core\Intake\IntakeProfile.Geometry.cs" Link="Core\Intake\IntakeProfile.Geometry.cs" />
+    <Compile Include="..\KSP\Source\Core\Intake\IntakeProfile.Editing.cs" Link="Core\Intake\IntakeProfile.Editing.cs" />
     <Compile Include="..\KSP\Source\Core\FuelSchedule.cs" Link="Core\FuelSchedule.cs" />
     <Compile Include="..\KSP\Source\Core\FuelLoop.cs" Link="Core\FuelLoop.cs" />
     <!-- 高空再起动窗口：熄火之后"还能不能点着"的判据，纯 Core，进回归。 -->

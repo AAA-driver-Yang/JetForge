@@ -25,14 +25,26 @@ namespace JetForge.Core
         public double MdotAir, Opr, T4, Bpr;
         /// <summary>各轴转速读成一句话（"低压 99.9%｜高压 98.4%"），因为单轴机没有 N2、三轴机有三个，写死一列必然有一半是空的。</summary>
         public string Spool = "";
+        public TwinBalance Twin;
+
+        private string PowerLine()
+        {
+            if (!Twin.Attempted) return "";
+            if (!Twin.Converged) return Loc.T("\n双轴匹配未收敛，显示原循环估算值。", "\nTwin-spool matching failed. Showing the baseline estimate.");
+            string status = Twin.Balanced ? Loc.T("双轴平衡", "Balanced") : Loc.T("超出限制，仅供估算", "Limit exceeded, estimate only");
+            return "\n" + status + string.Format(Loc.T("   ·   低压轴 {0:F2} MW（残差 {1:F3}%）   ·   高压轴 {2:F2} MW（残差 {3:F3}%）",
+                "   ·   LP load {0:F2} MW (error {1:F3}%)   ·   HP load {2:F2} MW (error {3:F3}%)"),
+                Twin.LowLoad / 1e6, Twin.LowResidual * 100, Twin.HighLoad / 1e6, Twin.HighResidual * 100);
+        }
         public string Note = "";
 
         public string Line()
         {
-            if (!Ok)
-                return string.Format("{0,5:F0} m｜Ma{1:F2}｜油门 {2,3:F0}%　算不出来：{3}", Alt, Mach, Throttle * 100.0, Note);
-            return string.Format("{0,5:F0} m｜Ma{1:F2}｜油门 {2,3:F0}%　净推力 {3,7:F2} kN｜耗油率 {4:F4} kg/(N·h)｜进气 {5,6:F1} kg/s｜压比 {6,5:F2}｜涡轮前 {7,4:F0} K｜{8}",
-                Alt, Mach, Throttle * 100.0, NetThrust, Sfc, MdotAir, Opr, T4, Spool);
+            string conditions = string.Format(Loc.T("{0:F0} m   ·   马赫数 {1:F2}   ·   油门 {2:P0}", "{0:F0} m   ·   Mach {1:F2}   ·   Throttle {2:P0}"), Alt, Mach, Throttle);
+            if (!Ok) return conditions + "   ·   " + Note;
+            return conditions + string.Format(Loc.T("   ·   净推力 {0:F2} kN   ·   耗油率 {1:F4} kg/(N·h)\n进气量 {2:F1} kg/s   ·   总压比 {3:F2}   ·   T4 {4:F0} K",
+                "   ·   Net thrust {0:F2} kN   ·   SFC {1:F4} kg/(N·h)\nAirflow {2:F1} kg/s   ·   OPR {3:F2}   ·   T4 {4:F0} K"),
+                NetThrust, Sfc, MdotAir, Opr, T4) + (string.IsNullOrEmpty(Spool) ? "" : "   ·   " + Spool) + PowerLine();
         }
     }
 
@@ -42,19 +54,21 @@ namespace JetForge.Core
         public static BenchRow Point(EngineDesignData d, double alt, double mach, double throttle, IntakeInstall install = null)
         {
             BenchRow row = new BenchRow { Alt = alt, Mach = mach, Throttle = throttle };
-            if (d == null) { row.Note = "没有设计"; return row; }
+            if (d == null) { row.Note = Loc.T("未选择设计", "No design selected"); return row; }
 
-            DesignConstants consts = OffDesign.DeriveDesignConstants(d);
+            IntakeInstall snapshot = install != null ? install.ForSampling() : null;
+            DesignConstants consts = OffDesign.DeriveDesignConstants(d, snapshot);
             if (consts == null || !consts.Ok)
             {
-                row.Note = "设计点本身不成立，先修设计再上台架";
+                row.Note = Loc.T("无法计算设计点", "Invalid design point");
                 return row;
             }
 
-            OffDesignResult r = OffDesign.Solve(d, alt, mach, throttle, 0.0, consts, 40, -1.0, 0.0, 1.0, 0, install);
-            if (r == null) { row.Note = "求解没返回结果"; return row; }
+            OffDesignResult r = OffDesign.Solve(d, alt, mach, throttle, 0.0, consts, 40, -1.0, 0.0, 1.0, 0, snapshot);
+            if (r == null) { row.Note = Loc.T("无求解结果", "No solution"); return row; }
 
             row.Ok = r.Ok;
+            row.Twin = r.Twin;
             row.NetThrust = r.NetThrust / 1000.0;
             row.GrossThrust = r.Thrust / 1000.0;
             row.Sfc = r.Sfc;
@@ -74,9 +88,9 @@ namespace JetForge.Core
                     if (kv.Key == null || !kv.Key.EndsWith("%")) continue;
                     parts.Add(string.Format("{0} {1:F1}%", kv.Key.Substring(0, kv.Key.Length - 1), kv.Value));
                 }
-                row.Spool = string.Join("｜", parts.ToArray());
+                row.Spool = string.Join("   ·   ", parts.ToArray());
             }
-            if (!r.Ok) row.Note = r.Errors != null && r.Errors.Count > 0 ? r.Errors[0] : "求解失败";
+            if (!r.Ok) row.Note = r.Errors != null && r.Errors.Count > 0 ? r.Errors[0] : Loc.T("求解失败", "Calculation failed");
             return row;
         }
 

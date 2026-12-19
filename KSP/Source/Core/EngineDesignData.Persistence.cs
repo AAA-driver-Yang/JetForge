@@ -171,10 +171,16 @@ namespace JetForge.Core
             n.SetValue("shaft", c.Shaft.ToString(), true);
             n.SetValue("hubTip", F(c.HubTipRatio), true);
             n.SetValue("kind", c.Kind.ToString(), true);
+            n.SetValue("eyeRatio", F(c.EyeRatio), true);
+            n.SetValue("backsweep", F(c.BacksweepDeg), true);
+            n.SetValue("impellerBlades", F(c.ImpellerBlades), true);
+            n.SetValue("prewhirl", F(c.PrewhirlDeg), true);
+            n.SetValue("diffuserRecovery", F(c.DiffuserRecovery), true);
             n.SetValue("stageTip", JoinList(c.StageTip), true);
             n.SetValue("stagePsi", JoinList(c.StagePsi), true);
             // 可调静子：只写"关掉"的那一种。老存档没有这个键 = 有静子，
             // 与缺省一致，也就不会因为多写一个键把老文件变成另一台机器。
+            if (c.VigvClosure > 0) n.SetValue("vigvClosure", F(c.VigvClosure), true);
             if (!c.Vigv) n.SetValue("vigv", "0", true);
             // 中间级放气：同样只写"跟缺省不一样"的那一种。
             // 缺省 = 有这套机构、按转速自动开阀——老存档没有这两个键，读回来就是它。
@@ -308,11 +314,16 @@ namespace JetForge.Core
                 Shaft = (int)GetD(n, "shaft", 1),
                 HubTipRatio = GetD(n, "hubTip", 0.75),
                 Kind = ParseKind(n.GetValue("kind"), def.Kind),
+                EyeRatio = GetD(n, "eyeRatio", def.EyeRatio),
+                BacksweepDeg = GetD(n, "backsweep", def.BacksweepDeg),
+                ImpellerBlades = (int)GetD(n, "impellerBlades", def.ImpellerBlades),
+                PrewhirlDeg = GetD(n, "prewhirl", def.PrewhirlDeg),
+                DiffuserRecovery = GetD(n, "diffuserRecovery", def.DiffuserRecovery),
                 StageTip = SplitList(n.GetValue("stageTip")),
                 StagePsi = SplitList(n.GetValue("stagePsi")),
                 Bleed = GetB(n, "bleed", true),
                 BleedFrac = GetD(n, "bleedFrac", 0.0),
-                Vigv = GetB(n, "vigv", true)
+                VigvClosure = GetD(n, "vigvClosure", 0), Vigv = GetB(n, "vigv", true)
             };
         }
 

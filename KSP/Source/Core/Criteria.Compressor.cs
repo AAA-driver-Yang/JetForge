@@ -27,7 +27,7 @@ namespace JetForge.Core
             // 判据用叶尖**线速度**而非当地马赫：设计转速是按海平面声速定的，
             // 11 km 声速掉到 295 m/s，同一个 U 的当地马赫自然涨到 1.4——那是真实的，
             // 不是设计缺陷。用当地马赫比限值只会在高空刷出一片假报警。
-            double uLim = mLim * Gas.SoundSpeed(OffDesign.T0Sl);
+            double uLim = kind == "radial" ? Centrifugal.RimLimit(tech) : mLim * Gas.SoundSpeed(OffDesign.T0Sl);
             string lvl = u > uLim * 1.10 ? Level.Fail : (u > uLim ? Level.Warn : Level.Ok);
             o.Add(new Finding(string.Format("{0}.tip_speed", name), lvl,
                 string.Format(Loc.T("{0} 叶尖线速度 {1:F0} m/s（设计上限 {2:F0}，当地叶尖马赫 {3:F2}）", "{0} tip speed {1:F0} m/s (limit {2:F0}, local tip Mach {3:F2})"),
@@ -42,7 +42,7 @@ namespace JetForge.Core
                     nPct, tech.OverspeedLimit * 100.0, "%", name));
             }
 
-            if (kind == "turb") return o;
+            if (kind == "turb" || kind == "radial") return o;
 
             double phi = FlowCoefficient(mdot, t, p, tipDiameter, hubTipRatio, u);            double phiStall = kind == "fan" ? tech.StallPhiFan : tech.StallPhi;
             double sm = phi / phiStall - 1.0;

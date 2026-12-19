@@ -84,16 +84,16 @@ namespace JetForge.Core
             if (d.Nozzle == NozzleKind.Converging)
             {
                 o.Add(new Finding("nozzle.vector_conflict", Level.Fail,
-                    Loc.T("矢量喷口配固定收敛喷管：收敛喷管没有可动段，偏不了。改成可变或收扩", "Vectoring with a fixed converging nozzle: there is no moving section to deflect. Switch to variable or converging-diverging")));
+                    Loc.T("固定收敛喷管无法偏转。请关闭推力矢量，或选择可变面积或收扩喷管。", "A fixed convergent nozzle cannot deflect. Disable vectoring or choose a variable-area or C-D nozzle.")));
                 return o;
             }
             double deg = d.GimbalMaxDeg;
             if (deg < 2.0)
                 o.Add(new Finding("nozzle.gimbal", Level.Warn,
-                    string.Format(Loc.T("最大偏转 {0:F1}°：小于 2° 基本感觉不到，只在配平上有用", "Max deflection {0:F1} deg: under 2 deg you barely feel it, only good for trim"), deg)));
+                    string.Format(Loc.T("最大偏转角仅 {0:F1}°，侧向推力有限。", "Maximum deflection of {0:F1}° provides limited lateral thrust."), deg)));
             else if (deg > 22.0)
                 o.Add(new Finding("nozzle.gimbal", Level.Warn,
-                    string.Format(Loc.T("最大偏转 {0:F1}°：超过 22° 只有试验机做到过，作动筒与喷管重量会明显增加", "Max deflection {0:F1} deg: past 22 deg only test aircraft managed it, and actuators plus nozzle get noticeably heavier"), deg)));
+                    string.Format(Loc.T("最大偏转角 {0:F1}° 超过建议值 22°。", "Maximum deflection of {0:F1}° exceeds the recommended 22°."), deg)));
             else
                 o.Add(new Finding("nozzle.gimbal", Level.Ok,
                     string.Format(Loc.T("最大偏转 {0:F0}°：偏满时轴向推力只剩 {1:P1}、侧向 {2:P1}", "Max deflection {0:F0} deg: at full deflection axial thrust is down to {1:P1} and lateral is {2:P1}"),
@@ -119,14 +119,13 @@ namespace JetForge.Core
             if (atCruise.CanLight)
             {
                 o.Add(new Finding("start.relight", Level.Ok,
-                    string.Format(Loc.T("空中再起动：11 km/Ma0.9 熄火后点得着（风车转速 {0:F0}%，进气总压 {1:F1} kPa，门槛 {2:F0}）。这一档的点火高度上限约 {3:F0} m", "Air relight: after a flameout at 11 km/Ma0.9 it lights (windmill {0:F0}%, intake total pressure {1:F1} kPa, threshold {2:F0}). This control tier tops out near {3:F0} m"),
+                    string.Format(Loc.T("11 km、马赫数 0.9 时可再点火。风车转速 {0:F0}%，进气总压 {1:F1} kPa（下限 {2:F0} kPa），预计高度上限 {3:F0} m。", "Relight available at 11 km and Mach 0.9. Windmilling speed {0:F0}%, inlet total pressure {1:F1} kPa (minimum {2:F0} kPa), estimated ceiling {3:F0} m."),
                         atCruise.WindmillSpool * 100.0, atCruise.FacePressureKPa, atCruise.MinPressureKPa, ceiling)));
             }
             else
             {
                 o.Add(new Finding("start.relight", Level.Warn,
-                    string.Format(Loc.T("空中再起动：11 km/Ma0.9 熄火后点不着——{0}。这一档的点火高度上限约 {1:F0} m，高过它熄火就只能滑翔到下面去再点", "Air relight: it will NOT light after a flameout at 11 km/Ma0.9 — {0}. This control tier tops out near {1:F0} m; above that a flameout means gliding down before you try again"),
-                        atCruise.Reason, ceiling)));
+                    Loc.T("11 km、马赫数 0.9 时无法再点火。", "Relight unavailable at 11 km and Mach 0.9. ") + atCruise.Reason));
             }
             return o;
         }

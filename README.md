@@ -4,7 +4,7 @@
 再由部件网络算出推力、耗油率、各轴转速与工作点，而不是"填性能反推曲线"。
 
 玩家文档在 [`INSTALL.md`](INSTALL.md)（安装与首次使用，英文版 [`INSTALL.en.md`](INSTALL.en.md)）
-与 `GameData/JetForge/README.md`（随发布包一起走）。逐项技术记录在 `docs/phase2-mod.md`（不在仓库里，只随开发进行）。
+与 `GameData/JetForge/README.md`（随发布包一起走）。逐项技术记录在 `docs/phase2-mod.md`（开发文档，不随安装包分发）。
 
 要发布？照 [`RELEASE.md`](RELEASE.md) 的清单走：A 段一条命令自动查（`python tools/check_readiness.py`），
 B 段只能人做（截图、英文审校、真地址与 stable、CKAN 提交）。
@@ -26,6 +26,8 @@ B 段只能人做（截图、英文审校、真地址与 stable、CKAN 提交）
 | `JetForge.Test/` | 回归工程（段数见 `dotnet run` 末行，不引用 UnityEngine） |
 | `tools/` | 十九道闸门、贴图/音效生成器、发布打包与备份脚本（分类见 [`tools/README.md`](tools/README.md)） |
 | `proto/` | 最早的 Python 原型（移植到 C# 之前的参照实现，不参与构建） |
+| `docs/` | 开发记录与技术文档 |
+| `photo/` | 模组展示图片 |
 | `screenshots/` | 界面截图（SpaceDock 介绍栏直接引这里的 raw 地址） |
 
 发布相关另有两份：`RELEASE.md`（发布清单，A 段自动、B 段人工）与 `SPACEDOCK.md`（商店页介绍底稿）。

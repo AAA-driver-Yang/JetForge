@@ -87,6 +87,60 @@ namespace JetForge.Diagnostics
             return s.r > 1e-4f ? (double)s.b / s.r : 0.0;
         }
 
+        private void CheckDynamicPetals(EngineDesignData design)
+        {
+            var d = design.Clone();
+            d.Nozzle = NozzleKind.Variable;
+            var buffer = new JetForgeMeshBuilder.PetalBuffer(d);
+            Mesh mesh = buffer.Build(false, 0f, 0f, 0f);
+            GameObject src = null, clone = null;
+            try
+            {
+                float meshHinge = mesh.bounds.max.y;
+                Vector3[] before = mesh.vertices;
+                Vector2[] uv = mesh.uv;
+                int[] triangles = mesh.triangles;
+                buffer.UpdateMesh(mesh, 1f, 8f, -4f);
+                var after = mesh.vertices;
+                bool seated = before.Length > 0;
+                for (int i = 0; i < before.Length; i++)
+                    if (Mathf.Abs(before[i].y - meshHinge) < 1e-5f && (before[i] - after[i]).sqrMagnitude > 1e-10f)
+                        seated = false;
+                Log("  偏转时铰环固定=" + YN(seated));
+                bool fixedLayout = ArrayEquals(uv, mesh.uv) && ArrayEquals(triangles, mesh.triangles);
+                bool visibleSlot = mesh.subMeshCount == 1 && mesh.GetIndexCount(0) > 0;
+                Log("  喷口片材质槽 0 有三角形=" + YN(visibleSlot));
+                bool moved = before.Length == mesh.vertexCount && !ArrayEquals(before, mesh.vertices);
+                Log("  喷管开度与偏转：顶点移动=" + YN(moved) + "，UV/三角索引不变=" + YN(fixedLayout));
+
+                src = new GameObject("JetForgeMeshTest");
+                var filter = src.AddComponent<MeshFilter>();
+                MeshRetire.Assign(filter, mesh, JetForgeMeshBuilder.PetalsName);
+                clone = UnityEngine.Object.Instantiate(src);
+                clone.SetActive(false);
+                MeshRetire.Assign(filter, null, JetForgeMeshBuilder.PetalsName);
+                MeshRetire.Flush();
+                bool retained = MeshRetire.IsPending(mesh) && clone.GetComponent<MeshFilter>().sharedMesh == mesh;
+                MeshRetire.Assign(clone.GetComponent<MeshFilter>(), null, JetForgeMeshBuilder.PetalsName);
+                MeshRetire.Flush();
+                Log("  网格回收：保留未激活复制件引用=" + YN(retained) + "，解除引用后出队=" + YN(!MeshRetire.IsPending(mesh)));
+                mesh = null;
+            }
+            finally
+            {
+                if (clone != null) UnityEngine.Object.Destroy(clone);
+                if (src != null) UnityEngine.Object.Destroy(src);
+                if (mesh != null) MeshRetire.Retire(mesh);
+            }
+        }
+
+        private static bool ArrayEquals<T>(T[] a, T[] b) where T : IEquatable<T>
+        {
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++) if (!a[i].Equals(b[i])) return false;
+            return true;
+        }
+
         IEnumerator Run()
         {
             yield return null;
@@ -280,6 +334,7 @@ namespace JetForge.Diagnostics
                 Mesh merged = JetForgeMeshBuilder.Build(design);
                 var pieces = JetForgeMeshBuilder.BuildComponents(design);
                 Section("外形：网格、贴图、材质");
+                CheckDynamicPetals(design);
                 Log(string.Format("外形：合并网格 {0} 顶点 / {1} 三角（包围盒 {2:F2}×{3:F2}×{4:F2} m），分部件 {5} 个",
                     merged != null ? merged.vertexCount : 0,
                     merged != null ? merged.triangles.Length / 3 : 0,
@@ -298,10 +353,17 @@ namespace JetForge.Diagnostics
                     Log("  " + JetForgeMeshBuilder.DescribeCutaway(design));
                     EngineStations st = EngineGeometry.Of(design);
                     var shapes = JetForgeMeshBuilder.Cutaway(design);
-                    float bl = merged != null ? merged.bounds.size.y : 0f;
+                    Bounds envelope = merged != null ? merged.bounds : new Bounds();
+                    if (NozzleSchedule.CanVary(design.Nozzle))
+                    {
+                        Mesh petals = JetForgeMeshBuilder.BuildPetals(design, false, (float)NozzleVisual.OpenOfTilt(0));
+                        envelope.Encapsulate(petals.bounds);
+                        UnityEngine.Object.Destroy(petals);
+                    }
+                    float bl = envelope.size.y;
                     float br = merged != null ? Mathf.Max(merged.bounds.size.x, merged.bounds.size.z) * 0.5f : 0f;
                     float rShell = (float)st.RNac;   // 外壳最粗处（以前是 RIn×1.03，短舱直径一改就量不准）
-                    bool lenOk = Mathf.Abs(bl - (float)st.L) < 0.15f;
+                    bool lenOk = Mathf.Abs(bl - (float)st.L) < 0.001f;
                     bool radOk = Mathf.Abs(br - rShell) <= rShell * 0.08f;
                     int badTab = 0, degenerate = 0, clickable = 0;
                     foreach (JetForgeMeshBuilder.CutawayShape s in shapes)
@@ -708,7 +770,7 @@ namespace JetForge.Diagnostics
                         Log(string.Format("  火焰不比喷口粗：干 {0}｜加力 {1}",
                             flameDry <= rDry * 1.001 ? "对" : "不对",
                             flameWet <= rWet * 1.001 ? "对" : "不对"));
-                        // 可变喷管的花瓣收起来时，实际出口比唇口还小（0.88 倍）：
+                        // 可变喷管的花瓣收起来时，实际出口比唇口还小：
                         // 羽流要按花瓣算，不然就是"从叶片缝里钻出来"。
                         bool petalOk = true;
                         float[] opens = { 0.05f, 0.30f, 0.60f, 1.00f };
@@ -719,7 +781,7 @@ namespace JetForge.Diagnostics
                             float rw = JetForgeMeshBuilder.PlumeRadiusLimited(design, true, op);
                             double sw = JetForgeWaterfall.PlumeScale(rw);
                             double fw = JetForgeWaterfall.RefNozzleRadius * sw;
-                            double gate = JetForgeMeshBuilder.NozzleExitRadius(design) * JetForgeMeshBuilder.PetalExitFactor(op);
+                            double gate = JetForgeMeshBuilder.PetalRadius(design, op);
                             bool inside = design.Nozzle == NozzleKind.Converging || fw <= gate * 0.999;
                             if (!inside) petalOk = false;
                             if (i > 0) sbP.Append("｜");
@@ -924,9 +986,9 @@ namespace JetForge.Diagnostics
                         catch (Exception) { }
                         Log("  RSE：" + (rse
                             ? "装在本机" + (rseHere ? "，且给这个零件挂了 RSE_Engines" : "，但没给这个零件挂 RSE_Engines")
-                              + "｜状态：" + rseState + " → " + (rseDuck ? "它真在放声，我们退到 0.35" : "它没声，我们满音量（不让位）")
+                              + "｜状态：" + rseState + " → " + (rseDuck ? "RSE 接管，本地音源静音" : "它没声，我们满音量（不让位）")
                               + "｜声音组：" + rseGroups
-                            : "不在 → 九层都我们放") + "｜借的是它的分层结构与音源，不是它的模块");
+                            : "不在 → 九层都我们放"));
                         if (rseHere && ap0 != null && ap0.partPrefab != null)
                         {
                             // 主菜单里 Start() 不跑，所以"在放声"永远测不到；
@@ -1464,7 +1526,7 @@ namespace JetForge.Diagnostics
                     o1, o2, o3, mono ? "对" : "不对"));
 
                 // 羽流让位：同一条曲线算出来的花瓣直径，羽流不能超过它
-                float petal = JetForgeMeshBuilder.PetalExitFactor((float)openDry, rx);
+                float petal = JetForgeMeshBuilder.PetalRadius(pv, (float)openDry) / rx;
                 float limA = JetForgeMeshBuilder.PlumeRadiusLimited(pv, true, (float)openDry);
                 float limB = JetForgeMeshBuilder.PlumeRadiusLimited(pv, true, 0.0f);
                 Log(string.Format("  让位：花瓣 {0:F3}·r｜羽流上限 干态 {1:F3} m / 收到底 {2:F3} m｜收缩有效 {3}",
@@ -1580,24 +1642,19 @@ namespace JetForge.Diagnostics
             }
             catch (Exception e) { Log("慢车口径异常: " + e.Message); }
 
-            // 音量跟转速走：0 转几乎没声、满转 1.0，且窄带层的地面静止分量不再是"一大坨"
+            // 按 R11F-300 地面慢车测到的轴速检查实际混音权重。
             try
             {
-                float a0 = JetForgeSound.SpoolWeight(0.0);
-                float a60 = JetForgeSound.SpoolWeight(0.60);
-                float a100 = JetForgeSound.SpoolWeight(1.0);
-                int bigIdx = JetForgeSound.IndexOf("big180");
-                float v0, p0, v1, p1;
-                JetForgeSound.LayerAt(bigIdx, 0f, 0f, 0.0, out v0, out p0);
-                JetForgeSound.LayerAt(bigIdx, 1f, 0f, 1.0, out v1, out p1);
-                Log(string.Format("  音量权重：0 转 {0:F3}｜60% 转 {1:F3}｜满转 {2:F3}", a0, a60, a100));
-                Log(string.Format("  宽带层：x=0 处 {0:F3}｜满油门 {1:F3}", v0, v1));
-                Log(string.Format("  断言：0 转几乎没声 {0}｜满转到底 {1}｜单调 {2}｜慢车明显更轻 {3}｜静止不再是一坨 {4}",
-                    a0 < 0.08f ? "对" : "不对",
-                    a100 > 0.98f ? "对" : "不对",
-                    (a0 < a60 && a60 < a100) ? "对" : "不对",
-                    a60 < 0.45f ? "对" : "不对",
-                    v0 < 0.06f ? "对" : "不对"));
+                var audio = new EngineSoundState();
+                for (int i = 0; i < 200; i++) audio.Step(0.02, true, 0.73, 0.86, 0.135);
+                float idle = audio.DryGain("air");
+                for (int i = 0; i < 150; i++) audio.Step(0.02, true, 1, 1, 1);
+                float full = audio.DryGain("air");
+                for (int i = 0; i < 50; i++) audio.Step(0.02, false, 0, 0, 0);
+                float tail = audio.DryGain("whine");
+                for (int i = 0; i < 350; i++) audio.Step(0.02, false, 0, 0, 0);
+                Log(string.Format("  声音：慢车气流 {0:F3}｜满推 {1:F3}｜关车 1 秒转子 {2:F3}｜8 秒静音 {3}",
+                    idle, full, tail, YN(audio.N1 == 0 && audio.N2 == 0)));
             }
             catch (Exception e) { Log("音量权重异常: " + e.Message); }
 

@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Diagnostics;
-using System.Threading;
 
 namespace JetForge.Core
 {
@@ -27,10 +26,33 @@ namespace JetForge.Core
         string Describe();
     }
 
-    /// <summary>
-    /// 老路子：预解两张表，干湿之间按加力比例线性混合。
-    /// 留着它有两个用处：①简单模式还在用网格；②回归里要能对照"新旧两条路差多少"。
-    /// </summary>
+    // 旧网格和测试采样器没有节流，三种请求都可直接插值。保留 ICycleSampler 的兼容性。
+    public static class CycleSampling
+    {
+        public static PerformanceGrid.Sample SampleLive(this ICycleSampler sampler, double throttle, double alt,
+                                                        double mach, double abFrac, double a8Frac = -1.0)
+        {
+            return sampler.Sample(throttle, alt, mach, abFrac, a8Frac);
+        }
+
+        public static PerformanceGrid.Sample SampleExact(this ICycleSampler sampler, double throttle, double alt,
+                                                         double mach, double abFrac, double a8Frac = -1.0)
+        {
+            var rt = sampler as RealtimeSampler;
+            return rt != null ? rt.SampleExact(throttle, alt, mach, abFrac, a8Frac)
+                              : sampler.Sample(throttle, alt, mach, abFrac, a8Frac);
+        }
+
+        public static PerformanceGrid.Sample SampleReference(this ICycleSampler sampler, double alt, double mach,
+                                                             double abFrac, double a8Frac = -1.0)
+        {
+            var rt = sampler as RealtimeSampler;
+            return rt != null ? rt.SampleReference(alt, mach, abFrac, a8Frac)
+                              : sampler.Sample(1.0, alt, mach, abFrac, a8Frac);
+        }
+    }
+
+    /// <summary>预解网格，干湿之间按加力比例线性混合。</summary>
     public sealed class GridSampler : ICycleSampler
     {
         public PerformanceGrid Dry;
@@ -65,25 +87,34 @@ namespace JetForge.Core
     }
 
     /// <summary>
-    /// 现算：每个刷新周期直接跑一次 <see cref="OffDesign.Solve"/>。
-    ///
-    /// 两条硬约束：
-    /// ① **不能每帧算**。一次 Solve 在 12 次迭代量级、几十次气体性质调用，每帧跑会吃掉帧率。
-    ///    所以按 <see cref="Hz"/> 节流，两次之间返回上一次的结果。
-    /// ② **能在别的线程算就别的线程算**。Core 里没有 UnityEngine 调用，是纯数值，
-    ///    所以这条链路天生可以搬。搬过去的代价是"结果会晚一到两帧"，
-    ///    而发动机转子的时间常数是秒级——晚两帧完全听不出来。
-    ///
-    /// 线程挂了怎么办：任何异常都记下来并把 <see cref="Threaded"/> 关掉，
-    /// 退回同步算。**不允许"线程死了以后就再也没有读数"这种静默失败。**
+    /// 实时工作点、精确采样和面板参考值分别管理。只有实时工作点受 Hz 和容差影响。
     /// </summary>
     public sealed class RealtimeSampler : ICycleSampler
     {
         private readonly EngineDesignData _design;
         private readonly DesignConstants _consts;
         private readonly int _maxIter;
+        // Only the live gas path sees the previous physics step's restriction.
+        private double _restriction = 1, _lastRestriction = 1;
+        public void SetRestriction(double scale)
+        {
+            lock (_lock) _restriction = Math.Max(.70, Math.Min(1, scale));
+        }
         /// <summary>机上装的独立进气道合计口径（没装为 null）。</summary>
-        public IntakeInstall Install;
+        private IntakeInstall _install, _auxInstall;
+        public IntakeInstall Install
+        {
+            get { return _install; }
+            set
+            {
+                lock (_lock)
+                {
+                    if (_install == value) return;
+                    _install = value;
+                    Invalidate();
+                }
+            }
+        }
         private readonly object _lock = new object();
 
         private PerformanceGrid.Sample _last = new PerformanceGrid.Sample();
@@ -120,53 +151,71 @@ namespace JetForge.Core
 
         public PerformanceGrid.Sample Sample(double throttle, double alt, double mach, double abFrac, double a8Frac = -1.0)
         {
-            PerformanceGrid.Sample hit;
-            if (TryGetCached(throttle, alt, mach, abFrac, a8Frac, out hit)) return hit;
-
-            // 刷新率在这里生效：值变了但还没到下次该算的时候，就先给上一次的数。
-            // 这一句是"能不能每帧算"的闸门——没有它，一条油门拉杆能把帧率拉下来。
-            double nowMs = Clock.Elapsed.TotalMilliseconds;
-            if (Hz > 0.0 && _hasLast && nowMs - _lastSolveMs < 1000.0 / Hz)
+            lock (_lock)
             {
-                lock (_lock) { return _last; }
-            }
+                double area = a8Frac >= 0.0 ? a8Frac : abFrac;
+                if (_hasLast && Hz > 0.0 && NowMs() - _lastSolveMs < 1000.0 / Hz) return _last;
+                if (_hasLast && Math.Abs(_restriction - _lastRestriction) < .001 && UseToleranceCache && _last.Valid
+                    && Math.Abs(throttle - _lastKeyT) <= TolThrottle
+                    && Math.Abs(alt - _lastKeyA) <= TolAlt && Math.Abs(mach - _lastKeyM) <= TolMach
+                    && Math.Abs(abFrac - _lastKeyAb) <= TolAb && Math.Abs(area - _lastKeyA8) <= TolAb)
+                    return _last;
 
-            PerformanceGrid.Sample fresh = SolveNow(throttle, alt, mach, abFrac, a8Frac);
-            lock (_lock) { _last = fresh; _hasLast = true; }
-            return fresh;
+                _last = SolveNow(throttle, alt, mach, abFrac, a8Frac, true);
+                _lastRestriction = _restriction;
+                _lastKeyT = throttle;
+                _lastKeyA = alt;
+                _lastKeyM = mach;
+                _lastKeyAb = abFrac;
+                _lastKeyA8 = area;
+                _lastSolveMs = NowMs();
+                _hasLast = true;
+                return _last;
+            }
         }
 
         private static readonly Stopwatch Clock = Stopwatch.StartNew();
-        private double _lastSolveMs;
+        internal Func<double> NowMs = () => Clock.Elapsed.TotalMilliseconds;
+        private double _lastSolveMs, _referenceMs;
+        private PerformanceGrid.Sample _reference;
 
-        private bool TryGetCached(double throttle, double alt, double mach, double abFrac, double a8Frac, out PerformanceGrid.Sample s)
+        public PerformanceGrid.Sample SampleExact(double throttle, double alt, double mach, double abFrac, double a8Frac = -1.0)
         {
-            s = null;
-            if (!UseToleranceCache) return false;
+            lock (_lock) { return SolveNow(throttle, alt, mach, abFrac, a8Frac); }
+        }
+
+        // 仅供原版 maxThrust 显示。命中真实满油门工作点时连参考求解也可以省掉。
+        public PerformanceGrid.Sample SampleReference(double alt, double mach, double abFrac, double a8Frac = -1.0)
+        {
             lock (_lock)
             {
-                if (!_hasLast || double.IsNaN(_lastKeyT)) return false;
-                if (Math.Abs(throttle - _lastKeyT) > TolThrottle) return false;
-                if (Math.Abs(alt - _lastKeyA) > TolAlt) return false;
-                if (Math.Abs(mach - _lastKeyM) > TolMach) return false;
-                if (Math.Abs(abFrac - _lastKeyAb) > TolAb) return false;
-                // a8Frac 传负数是"没指定、跟随 abFrac"的哨兵。以前哨兵时不比较，
-                // 可存进去的又是原始哨兵值——同一个输入永远不命中，换档位反而可能命中。
-                double wantA8 = a8Frac >= 0.0 ? a8Frac : abFrac;
-                if (Math.Abs(wantA8 - _lastKeyA8) > TolAb) return false;
-                s = _last;
-                return true;
+                if (_hasLast && _lastRestriction == 1 && _lastKeyT == 1.0 && _lastKeyA == alt && _lastKeyM == mach
+                    && _lastKeyAb == abFrac && _lastKeyA8 == (a8Frac >= 0.0 ? a8Frac : abFrac))
+                    return _last;
+                if (_reference == null || NowMs() - _referenceMs >= 250.0)
+                {
+                    _reference = SolveNow(1.0, alt, mach, abFrac, a8Frac);
+                    _referenceMs = NowMs();
+                }
+                return _reference;
             }
         }
 
-        private PerformanceGrid.Sample SolveNow(double throttle, double alt, double mach, double abFrac, double a8Frac = -1.0)
+        private PerformanceGrid.Sample SolveNow(double throttle, double alt, double mach, double abFrac, double a8Frac, bool live = false)
         {
             var sw = Stopwatch.StartNew();
             PerformanceGrid.Sample s = new PerformanceGrid.Sample();
             try
             {
+                if (!live && _auxInstall == null && Install != null) _auxInstall = Install.ForSampling();
                 OffDesignResult o = OffDesign.Solve(_design, alt, mach, throttle, abFrac, _consts, _maxIter,
-                                                    -1.0, 0.0, 1.0, 0, Install, a8Frac);
+                                                    -1.0, 0.0, live ? _restriction : 1.0, 0, live ? Install : _auxInstall, a8Frac);
+                if (o.Converged && !o.Windmill)
+                {
+                    s.Twin = o.Twin;
+                    s.Low = o.Lpc;
+                    s.High = o.Hpc;
+                }
                 s.Thrust = o.Ok ? o.NetThrust : 0.0;
                 s.Sfc = o.Ok ? o.Sfc : 0.0;
                 s.MassFlow = o.MdotAir;
@@ -178,9 +227,11 @@ namespace JetForge.Core
                 s.N3 = o.N3Pct;
                 s.Egt = o.T5;
                 s.T7 = o.T7;
+                if (_consts != null && _consts.A8 > 0 && o.A8Used > 0)
+                    s.NozzleAreaRatio = o.A8Used / _consts.A8;
                 s.T4 = o.T4;
                 // 剩余功率：推力变化的快慢由它决定（见 SpoolDynamics），所以跟着采样点一起带出去。
-                s.WComp = o.WComp;
+                s.WComp = o.SpoolReferencePower;
                 s.SurplusW = SpoolDynamics.HeadroomW(o);
                 s.Valid = o.Ok && o.NetThrust > 0.0;
                 if (!o.Ok && o.Errors.Count > 0) LastError = o.Errors[0];
@@ -193,16 +244,14 @@ namespace JetForge.Core
             }
             sw.Stop();
             LastMs = sw.Elapsed.TotalMilliseconds;
-            _lastSolveMs = Clock.Elapsed.TotalMilliseconds;
             SolveCount++;
-            lock (_lock) { _lastKeyT = throttle; _lastKeyA = alt; _lastKeyM = mach; _lastKeyAb = abFrac; _lastKeyA8 = a8Frac >= 0.0 ? a8Frac : abFrac; }
             return s;
         }
 
         /// <summary>设计换了（玩家在 VAB 里改了参数）：把手里的缓存作废。</summary>
         public void Invalidate()
         {
-            lock (_lock) { _hasLast = false; _lastKeyT = double.NaN; }
+            lock (_lock) { _restriction = _lastRestriction = 1; _hasLast = false; _reference = null; _auxInstall = null; _lastKeyT = double.NaN; }
         }
 
         public string Describe()

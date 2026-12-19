@@ -100,7 +100,18 @@ namespace JetForge
             List<CutawayShape> list = new List<CutawayShape>();
             if (d == null) return list;
             Dims m = Measure(d);
-            float t = Mathf.Max(m.L * 0.010f, 0.004f);
+            float t = Mathf.Max(m.RCore * .065f, .002f);
+            int shafts = Mathf.Clamp(d.ShaftCount, 1, 3);
+            float shaft = m.RCore * .055f;
+            for (int i = 0; i < shafts; i++)
+            {
+                float start = i == 0 ? m.YFan : i == shafts - 1 ? m.YHpcStart : m.YCoreStart;
+                float end = i == 0 ? m.YAb : i == shafts - 1 ? m.YHptEnd : m.YIptEnd;
+                list.Add(Shape(Loc.T("同轴转子", "Shafts"), DesignTabs.General,
+                    new Color32((byte)(128 + 31*i), (byte)(167 - 15*i), (byte)(190 - 34*i), 255),
+                    string.Format(Loc.T("第 {0} 轴 · 轴段 {1:F2} m", "Spool {0} · span {1:F2} m"), i+1, start-end),
+                    Box(start, end, shaft * (i + .18f), shaft * (i + .92f))));
+            }
 
             IntakeSpec sp = d.Intake != null ? d.Intake.Resolved() : new IntakeSpec().Resolved();
 
@@ -118,11 +129,15 @@ namespace JetForge
                 Profile ip = new Profile();
                 for (int i = 0; i < ish.Duct.Count; i++)
                     ip.Add((float)ish.Duct[i].Y, Mathf.Max((float)ish.Duct[i].R, 0.004f));
-                list.Add(Shape(Loc.T("进气道（兜底外形）", "Intake (fallback shape)"), DesignTabs.General, new Color32(122, 128, 136, 255),
+                list.Add(Shape(Loc.T("进气口", "Inlet"), DesignTabs.General, new Color32(122, 128, 136, 255),
                     string.Format(Loc.T("{0}｜捕获半径 {1:F3} m｜喉道半径 {2:F3} m｜发动机面半径 {3:F3} m｜装了进气道零件时以零件为准",
                         "{0} | capture R {1:F3} m | throat R {2:F3} m | engine face R {3:F3} m | an intake part overrides this"),
                         IntakeSpec.KindName(sp.Kind), ish.RCapture, ish.RThroat, ish.RFace),
                     Band(ip, t)));
+                Profile lip = IntakeLipProfile(m, d);
+                lip.Add(m.YIn - (m.YIn - m.YFan)*.30f, (float)ish.RCapture);
+                list.Add(Shape(Loc.T("进气唇口", "Intake lip"), DesignTabs.General,
+                    new Color32(193,208,218,255), string.Format("R {0:F3} m",ish.LipRadius), lip.Points));
                 if (ish.HasCenterBody)
                 {
                     List<Vector2> cb = new List<Vector2>();
@@ -145,72 +160,50 @@ namespace JetForge
             // ④ 风扇：叶根到叶尖的一排叶片
             if (m.HasFan)
             {
-                float chord = Mathf.Clamp(m.L * 0.070f, 0.05f, 0.20f);
-                list.Add(Shape(Loc.T("风扇", "Fan"), DesignTabs.Fan, new Color32(92, 122, 152, 255),
-                    string.Format(Loc.T("直径 {0:F2} m｜{1} 片｜压比 {2:F2}", "diameter {0:F2} m | {1} blades | pressure ratio {2:F2}"),
-                        m.RFan * 2f, BladesOf(d), d.Fan.PressureRatio),
-                    Box(m.YFan + chord * 0.5f, m.YFan - chord * 0.5f,
-                        m.RFan * Mathf.Clamp((float)d.Fan.HubTipRatio, 0.2f, 0.75f), m.RFan * 0.962f)));
-            }
-
-            // ⑤ 压气机：LPC / HPC 各占一段，段内按叶尖直径画
-            float yCompEnd = Mathf.Lerp(m.YCoreStart, m.YAb, 0.45f);
-            float yBurn = Mathf.Lerp(m.YCoreStart, m.YAb, 0.60f);
-            float split = d.Lpc.Stages > 0 && d.Hpc.Stages > 0
-                ? Mathf.Lerp(m.YCoreStart, yCompEnd, 0.45f) : m.YCoreStart;
-            if (d.Lpc.Stages > 0)
-                AddCompShape(list, m, Loc.T("低压压气机 LPC", "LP compressor LPC"), d.Lpc, m.YCoreStart, split, new Color32(88, 118, 148, 255));
-            if (d.Hpc.Stages > 0)
-                AddCompShape(list, m, Loc.T("高压压气机 HPC", "HP compressor HPC"), d.Hpc, split, yCompEnd, new Color32(104, 134, 164, 255));
-
-            // ⑥ 燃烧室：罐式画一圈罐子，环形/罐环/短环形画一圈筒
-            {
-                float rShell = m.RCore * BurnerShellFactor(d) * 0.95f;
-                float yFront = yBurn + m.L * 0.030f, yBack = yBurn - m.L * 0.030f;
-                int cans = BurnerCans(d);
-                string info = string.Format(Loc.T("{0}｜L/H {1:F2}｜ΔP/P {2:F3}", "{0} | L/H {1:F2} | dP/P {2:F3}"),
-                    BurnerTypeName(d),
-                    d.Burner.LinerLd > 0.0 ? d.Burner.LinerLd : 0.0,
-                    0.0);
-                if (d.Burner.Kind == BurnerKind.Can && cans > 1)
+                string fan = Loc.T("风扇", "Fan");
+                float hub = m.RFan * Mathf.Clamp((float)d.Fan.HubTipRatio, .2f, .75f);
+                int stages = Mathf.Clamp(d.Fan.Stages, 1, 16);
+                for (int i = 0; i < stages; i++)
+                    Stage(list, fan, DesignTabs.Fan, m.YFan, m.YFanEnd, i, stages, hub, m.RFan * .962f,
+                        shaft, new Color32(94, 176, 198, 255), false, false,
+                        string.Format(Loc.T("直径 {0:F2} m · {1} 片", "Diameter {0:F2} m · {1} blades"), m.RFan * 2, BladesOf(d)));
+                Profile spin = SpinnerProfile(m, d);
+                spin.Add(m.YFan, shaft);
+                list.Add(Shape(fan, DesignTabs.Fan, new Color32(118, 145, 166, 255),
+                    Loc.T("风扇整流锥", "Spinner"), spin.Points));
+                if (m.YFanEnd > m.YCoreStart)
                 {
-                    // 剖面上只看得见"一圈罐子里被切到的两个"。画成两个椭圆块，
-                    // 比画一整圈环诚实：罐式的外径起伏就是这个样子。
-                    float rc = (rShell + m.RCore * 0.42f) * 0.5f;
-                    float rr = (rShell - m.RCore * 0.42f) * 0.45f;
-                    for (int k = 0; k < 2; k++)
-                    {
-                        List<Vector2> can = new List<Vector2>();
-                        int seg = 16;
-                        float rMid = k == 0 ? rc + rr : rc - rr * 0.6f;
-                        for (int i = 0; i < seg; i++)
-                        {
-                            float a = Mathf.PI * 2f * i / seg;
-                            can.Add(new Vector2(
-                                Mathf.Lerp(yFront, yBack, 0.5f + 0.5f * Mathf.Cos(a)),
-                                rMid + rr * Mathf.Sin(a)));
-                        }
-                        list.Add(Shape(string.Format(Loc.T("燃烧室（{0} 罐）", "Combustor ({0} cans)"), cans), DesignTabs.Burner, new Color32(178, 110, 66, 255),
-                            string.Format(Loc.T("{0}｜{1} 罐｜L/H {2:F2}", "{0} | {1} cans | L/H {2:F2}"), Loc.T("罐式", "can"), cans,
-                                d.Burner.LinerLd > 0.0 ? d.Burner.LinerLd : 3.0), can));
-                    }
+                    string gear = Loc.T("减速箱", "Gearbox");
+                    for (int i = 0; i < 3; i++)
+                        list.Add(Shape(gear, DesignTabs.Fan, new Color32(212, 169, 92, 255),
+                            string.Format(Loc.T("减速比 {0:F2}", "Gear ratio {0:F2}"), d.Fan.GearRatio),
+                            Box(m.YFanEnd, m.YCoreStart, shaft + hub * .25f*i, shaft + hub * (.25f*i + .21f))));
                 }
-                else
-                {
-                    list.Add(Shape(string.Format(Loc.T("燃烧室（{0}）", "Combustor ({0})"), BurnerTypeName(d)), DesignTabs.Burner, new Color32(178, 110, 66, 255), info,
-                        Box(yFront, yBack, m.RCore * 0.42f, rShell)));
-                }
+                if (m.HighBypass)
+                    list.Add(Shape(Loc.T("外涵出口", "Bypass outlet"), DesignTabs.Fan,
+                        new Color32(112, 175, 186, 255), Loc.T("外涵喷口", "Bypass nozzle"), Band(BypassDuctRing(m), t)));
             }
+            AddCompShape(list, m, Loc.T("低压压气机 LPC", "LP compressor LPC"), d.Lpc, m.YCoreStart, m.YLpcEnd, new Color32(87, 162, 204, 255));
+            AddCompShape(list, m, Loc.T("高压压气机 HPC", "HP compressor HPC"), d.Hpc, m.YHpcStart, m.YComp, new Color32(104, 139, 204, 255));
 
-            // ⑦ 涡轮：每级一环，级数看得出来
-            AddTurbShape(list, m, Loc.T("高压涡轮 HPT", "HP turbine HPT"), d.Hpt, 0.755f, new Color32(160, 96, 92, 255));
-            if (m.HasIpt) AddTurbShape(list, m, Loc.T("中压涡轮 IPT", "IP turbine IPT"), d.Ipt, 0.815f, new Color32(150, 92, 96, 255));
-            AddTurbShape(list, m, Loc.T("低压涡轮 LPT", "LP turbine LPT"), d.Lpt, 0.875f, new Color32(142, 88, 100, 255));
+            float r = m.RCore, shell = r * BurnerShellFactor(d);
+            float linerHub = .34f * r;
+            var inner = new Profile().Add(m.YComp,linerHub*1.6f).Add(m.YBurnStart,linerHub)
+                .Add(m.YBurnEnd,linerHub).Add(m.YAb,linerHub*1.33f);
+            list.Add(Shape(Loc.T("内机匣", "Inner casing"), DesignTabs.Burner,
+                new Color32(145,155,173,255), Loc.T("燃烧室内环", "Combustor inner annulus"), Band(inner,t)));
+            Profile diffuser = new Profile().Add(m.YComp, .88f*r).Add(m.YBurnStart, shell*.96f);
+            list.Add(Shape(Loc.T("扩压器", "Diffuser"), DesignTabs.Burner, new Color32(162, 174, 186, 255),
+                string.Format("{0:F3} m", m.YComp - m.YBurnStart), Band(diffuser,t)));
+            AddLiner(list, m, d, shell, t);
 
-            // ⑧ 加力段：筒体 + 三道火焰稳定器
+            AddTurbShape(list, m, Loc.T("高压涡轮 HPT", "HP turbine HPT"), d.Hpt, m.YBurnEnd, m.YHptEnd, new Color32(222, 120, 87, 255));
+            AddTurbShape(list, m, Loc.T("中压涡轮 IPT", "IP turbine IPT"), d.Ipt, m.YHptEnd, m.YIptEnd, new Color32(197, 108, 94, 255));
+            AddTurbShape(list, m, Loc.T("低压涡轮 LPT", "LP turbine LPT"), d.Lpt, m.YIptEnd, m.YAb, new Color32(180, 105, 118, 255));
+
             if (m.HasAb)
             {
-                list.Add(Shape(Loc.T("加力燃烧室", "Afterburner"), DesignTabs.Afterburner, new Color32(136, 112, 96, 255),
+                list.Add(Shape(Loc.T("加力燃烧室", "Afterburner"), DesignTabs.Exhaust, new Color32(136, 112, 96, 255),
                     string.Format(Loc.T("长 {0:F2} m｜{1}｜限温 {2:F0} K", "length {0:F2} m | {1} | temp limit {2:F0} K"), m.AbLen,
                         AfterburnerTypeName(d), d.Afterburner.ExitTemp),
                     Band(AbDuctProfile(m, d), t * 0.9f)));
@@ -219,15 +212,16 @@ namespace JetForge
                 for (int i = 0; i < 3; i++)
                 {
                     float y = m.YAb - m.AbLen * (0.26f + 0.16f * i);
-                    list.Add(Shape(Loc.T("火焰稳定器", "Flame holder"), DesignTabs.Afterburner, new Color32(190, 158, 122, 255),
+                    list.Add(Shape(Loc.T("火焰稳定器", "Flame holder"), DesignTabs.Exhaust, new Color32(190, 158, 122, 255),
                         Loc.T("加力段的 V 形环：燃气在这里二次燃烧", "V-shaped ring in the afterburner where the gas burns again"),
                         Box(y + m.AbLen * 0.015f, y - m.AbLen * 0.015f, rHold * 0.94f, rHold)));
                 }
             }
 
             // ⑨ 尾喷管
-            list.Add(Shape(Loc.T("尾喷管", "Exhaust nozzle"), DesignTabs.General, new Color32(120, 106, 100, 255),
-                string.Format(Loc.T("{0}｜出口 R{1:F3} m", "{0} | exit R{1:F3} m"), NozzleTypeName(d), NozzleExitR(m, d)),
+            list.Add(Shape(Loc.T("尾喷管", "Exhaust nozzle"), DesignTabs.Exhaust, new Color32(120, 106, 100, 255),
+                string.Format(m.PetalLength > 0 ? Loc.T("{0}｜直筒 R{1:F3} m", "{0} | barrel R{1:F3} m")
+                    : Loc.T("{0}｜出口 R{1:F3} m", "{0} | exit R{1:F3} m"), NozzleTypeName(d), NozzleExitR(m, d)),
                 Band(NozzleProfile(m, d), t * 0.85f)));
 
             // ⑩ 排气锥（实心，从内通道底收到尖）
@@ -236,8 +230,24 @@ namespace JetForge
                 List<Vector2> poly = new List<Vector2>();
                 for (int i = 0; i < tc.Points.Count; i++) poly.Add(tc.Points[i]);
                 poly.Add(new Vector2(tc.Points[tc.Points.Count - 1].x, 0.004f));
-                list.Add(Shape(Loc.T("排气锥", "Tail cone"), DesignTabs.General, new Color32(104, 96, 92, 255),
+                list.Add(Shape(Loc.T("排气锥", "Tail cone"), DesignTabs.Exhaust, new Color32(104, 96, 92, 255),
                     Loc.T("把内通道封底，燃气只能从外圈走", "Closes off the inner duct so the gas can only leave through the outer ring"), poly));
+            }
+            if (m.PetalLength > 0)
+            {
+                var tip = new PetalTip(m, (float)NozzleVisual.IdleOpening, 0, 0);
+                string name = Loc.T("调节片", "Nozzle petals");
+                string info = string.Format(Loc.T("{0} 片 · 弦长 {1:F3} m · 慢车 / 全开 R{2:F3} / {3:F3} m",
+                    "{0} petals · chord {1:F3} m · idle / open R{2:F3} / {3:F3} m"), PetalsOf(d), m.PetalLength, tip.Radius, m.RBarrel);
+                var leaf = new Profile().Add(m.YHinge, m.RBarrel).Add(tip.Center.y, tip.Radius);
+                list.Add(Shape(name, DesignTabs.Exhaust, new Color32(200, 156, 115, 255), info, Band(leaf, t*.7f)));
+                for (int i = 0; i < 4; i++)
+                    list.Add(Shape(Loc.T("全开位置", "Fully open"), DesignTabs.Exhaust, new Color32(129, 184, 209, 255), info,
+                        Box(m.YHinge - m.PetalLength * (i+.32f)/4, m.YHinge - m.PetalLength * (i+1)/4,
+                            m.RBarrel-t*.45f, m.RBarrel)));
+                if (DetailSpec.Accessories(d.Detail))
+                    list.Add(Shape(name, DesignTabs.Exhaust, new Color32(181, 189, 194, 255), info,
+                        Box(BarrelStart(m),m.YHinge,m.RBarrel,m.RBarrel*1.04f)));
             }
             return list;
         }
@@ -247,30 +257,88 @@ namespace JetForge
         {
             if (c == null || c.Stages <= 0) return;
             if (yFront - yBack < 1e-4f) return;
-            float rTip = Mathf.Max((float)c.TipDiameter * 0.5f, m.RCore * 0.30f);
-            float rHub = rTip * Mathf.Clamp((float)c.HubTipRatio, 0.25f, 0.85f);
-            list.Add(Shape(name, DesignTabs.Compressor, fill,
-                string.Format(Loc.T("{0} 级｜叶尖 R{1:F3}｜轮毂比 {2:F2}｜{3}", "{0} stages | tip R{1:F3} | hub/tip {2:F2} | {3}"),
-                    c.Stages, rTip, c.HubTipRatio, CompressorName(c)),
-                Box(yFront, yBack, rHub, rTip)));
+            int n = Mathf.Min(c.Stages, 64);
+            for (int i = 0; i < n; i++)
+            {
+                float taper = c.HasStageEdit() || c.Radial ? 1f : 1f - .10f * i / Mathf.Max(1, n - 1);
+                float tip = (float)c.TipOf(i) * .5f * taper;
+                float hub = Mathf.Min(.91f*tip, (float)(c.TipDiameter * .5 * c.HubTipRatio) * (1 + .16f*i/Mathf.Max(1,n-1)));
+                Stage(list, name, DesignTabs.Compressor, yFront, yBack, i, n, hub, tip, m.RCore*.055f,
+                    fill, false, c.Radial, CompressorName(c));
+            }
         }
 
-        private static void AddTurbShape(List<CutawayShape> list, Dims m, string name, TurbineSpec t,
-            float frac, Color32 fill)
+        private static void AddTurbShape(List<CutawayShape> list, Dims m, string name, TurbineSpec spec,
+            float front, float back, Color32 fill)
         {
-            if (t == null || t.Stages <= 0) return;
-            float y = Mathf.Lerp(m.YCoreStart, m.YAb, frac);
-            float rTip = Mathf.Max((float)t.TipDiameter * 0.5f, m.RCore * 0.45f);
-            float rHub = rTip * Mathf.Clamp((float)t.HubTipRatio, 0.25f, 0.85f);
-            int rows = Mathf.Min(t.Stages, 4);
-            float pitch = Mathf.Max(m.L * 0.011f, 0.006f);
-            for (int i = 0; i < rows; i++)
+            if (spec == null || spec.Stages <= 0) return;
+            int n = Mathf.Min(spec.Stages, 16);
+            for (int i = 0; i < n; i++)
             {
-                float yy = y + (rows - 1) * pitch * 0.5f - i * pitch;
-                list.Add(Shape(name, DesignTabs.Turbine, fill,
-                    string.Format(Loc.T("{0} 级｜叶尖 R{1:F3}｜ψ {2:F2}", "{0} stages | tip R{1:F3} | psi {2:F2}"), t.Stages, rTip, t.PsiScale),
-                    Box(yy + pitch * 0.32f, yy - pitch * 0.32f, rHub, rTip)));
+                float tip = (float)spec.TipOf(i)*.5f;
+                Stage(list, name, DesignTabs.Turbine, front, back, i, n, tip*(float)spec.HubTipRatio, tip,
+                    m.RCore*.055f, fill, true, false, string.Format("ψ {0:F2}", spec.PsiOf(i)));
             }
+        }
+
+        private static void Stage(List<CutawayShape> list, string name, int tab, float front, float back,
+            int i, int count, float hub, float tip, float shaft, Color32 color, bool turbine, bool radial, string detail)
+        {
+            float pitch = (front-back)/count;
+            float y = front - pitch*i;
+            string info = string.Format(Loc.T("第 {0}/{1} 级 · 叶尖 R{2:F3} m · {3}", "Stage {0}/{1} · tip R{2:F3} m · {3}"),
+                i+1, count, tip, detail);
+            float c = y - pitch * (turbine ? .69f : .32f);
+            float h = .19f*pitch;
+            float root = Mathf.Min(hub*.84f, shaft*(tab == DesignTabs.Fan ? 1 : 3));
+            var disk = new Profile().Add(c+h,root).Add(c+h*.56f,hub*.80f).Add(c+pitch*.28f,hub)
+                .Add(c-pitch*.28f,hub).Add(c-h*.56f,hub*.80f).Add(c-h,root);
+            list.Add(Shape(name,tab,new Color32(103,117,132,255),info,disk.Points));
+            if (radial)
+            {
+                var wheel = new Profile().Add(y,hub).Add(c,hub).Add(y-.64f*pitch,tip)
+                    .Add(y-.9f*pitch,tip).Add(y-.74f*pitch,hub*.72f).Add(c,root);
+                list.Add(Shape(name,tab,color,info,wheel.Points));
+                return;
+            }
+            float lean = (turbine ? -.11f : .14f)*pitch;
+            var blade = new Profile().Add(c+h,hub).Add(c+h*.63f-lean,tip)
+                .Add(c-h*.63f-lean,tip).Add(c-h,hub);
+            list.Add(Shape(name,tab,color,info,blade.Points));
+            float v = y - pitch * (turbine ? .26f : .78f);
+            var vane = new Profile().Add(v+h*.7f,tip).Add(v-h*.7f,tip)
+                .Add(v-h*.38f-lean*.60f,hub*1.02f).Add(v+h*.38f-lean*.60f,hub*1.02f);
+            list.Add(Shape(name,tab,new Color32(168,183,195,255),info+Loc.T(" · 静叶", " · stator"),vane.Points));
+        }
+
+        private static void AddLiner(List<CutawayShape> list, Dims m, EngineDesignData d, float shell, float t)
+        {
+            float a = m.YBurnStart, b = m.YBurnEnd, len = a-b;
+            string name = BurnerTypeName(d);
+            string info = string.Format(Loc.T("燃烧室 · 长 {0:F3} m · 出口 {1:F0} K", "Combustor · length {0:F3} m · exit {1:F0} K"),
+                len, d.Burner.ExitTemp);
+            int cans = BurnerCans(d);
+            if (cans > 1) info += string.Format(Loc.T(" · {0} 罐", " · {0} cans"), cans);
+            float mid = shell*.64f;
+            float span = shell * (d.Burner.Kind == BurnerKind.Can ? .21f : .28f);
+            var body = new Profile().Add(a,mid).Add(a-len*.16f,mid+span).Add(a-len*.66f,mid+span*.97f)
+                .Add(b,mid+span*.68f).Add(b,mid-span*.65f).Add(a-len*.6f,mid-span)
+                .Add(a-len*.16f,mid-span);
+            list.Add(Shape(name,DesignTabs.Burner,new Color32(145,73,46,255),info,body.Points));
+            foreach (int side in new[] { -1, 1 })
+            {
+                var wall = new Profile().Add(a,mid).Add(a-len*.16f,mid+side*span)
+                    .Add(a-len*.64f,mid+side*span).Add(b,mid+side*span*.67f);
+                list.Add(Shape(name,DesignTabs.Burner,new Color32(240,171,98,255),info,Band(wall,t*.65f)));
+                for (int j = 0; j < 5; j++)
+                {
+                    float pos = a-len*(.24f+.09f*j);
+                    list.Add(Shape(name,DesignTabs.Burner,new Color32(54,52,50,255),info,
+                        Box(pos,pos-.028f*len,mid+side*span-t*.8f,mid+side*span+t*.18f)));
+                }
+            }
+            list.Add(Shape(name,DesignTabs.Burner,new Color32(239,202,136,255),Loc.T("燃油喷嘴", "Fuel injector"),
+                Box(a+len*.065f,a-len*.23f,mid-t,mid+t)));
         }
 
         private static int BurnerCans(EngineDesignData d)

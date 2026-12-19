@@ -179,7 +179,7 @@ namespace JetForge.Core
                 // 只是拿解算器在同一转速上取一次数，推力与油耗不用（火已经灭了）。
                 if (sampler != null)
                 {
-                    PerformanceGrid.Sample cs = sampler.Sample(spool, alt, mach, 0.0);
+                    PerformanceGrid.Sample cs = sampler.SampleLive(spool, alt, mach, 0.0);
                     if (cs.Valid)
                     {
                         r.Sample = cs;
@@ -221,7 +221,7 @@ namespace JetForge.Core
                 a8Frac = ab.AreaFrac;
             }
             PerformanceGrid.Sample s = sampler != null
-                ? sampler.Sample(spool, alt, mach, abFrac, a8Frac)
+                ? sampler.SampleLive(spool, alt, mach, abFrac, a8Frac)
                 : new PerformanceGrid.Sample();
             r.AbFrac = abFrac;
             r.AbAreaFrac = a8Frac;

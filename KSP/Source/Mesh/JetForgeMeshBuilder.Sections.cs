@@ -35,9 +35,9 @@ namespace JetForge
             // 最粗处：玩家填的「短舱直径」就在这一处生效（§275）。以前这个数被拿去抬进气口半径，
             // 外皮又是那个半径的 1.03 倍，填 2.15 量出来 2.21，填小了还被 Math.Max 吃掉。
             float rOut = Mathf.Max(m.RNac, rLip);
-            p.Add(m.YIn - m.L * 0.028f, rLip);
-            p.Add(m.YIn - m.L * 0.055f, rOut);
-            p.Add(m.YIn - m.L * 0.062f, rOut * 0.995f);
+            p.Add(m.YIn - Mathf.Min(m.L * .028f, (m.YIn - m.YFan) * .4f), rLip);
+            p.Add(Mathf.Lerp(m.YIn, m.YFan, .55f), rOut);
+            p.Add(Mathf.Lerp(m.YIn, m.YFan, .70f), rOut * 0.995f);
             // 风扇那一站：短舱不服（玩家把短舱填得比风扇罩粗很多）就别在这儿硬掐回风扇罩，
             // 否则进气口后面会有一段陡收缩，看着像被捏了一下（§275）。
             p.Add(m.YFan, m.HasFan
@@ -56,26 +56,33 @@ namespace JetForge
                 return p;
             }
 
+            if (m.HasAb && m.PetalLength > 0)
+            {
+                // End the nacelle at the reheat duct inlet so it cannot cut through the flare.
+                p.Add(Mathf.Lerp(m.YFan, m.YAb, .58f), Mathf.Max(m.RTail, m.HasFan ? m.RFan * .92f : m.RCore * 1.10f));
+                return p.Add(m.YAb, m.RTail);
+            }
+
             if (m.HasFan)
             {
                 // 低涵道：外壳一直包到尾部，末端收口，露出后面的喷管。
                 float yMid = Mathf.Lerp(m.YFan, m.YOut, 0.55f);
                 p.Add(yMid, m.RFan * 0.92f);
-                float yTail = m.YOut + m.L * 0.16f;
+                float yTail = m.YNoz + m.L * .052f;
                 float rTail = Mathf.Max(m.RNoz * 1.10f, m.RCore * 1.03f);
                 p.Add(yTail, rTail);
                 float rEnd = Mathf.Max(m.RNoz * 1.04f, m.RCore * 0.99f);
-                p.Add(m.YOut + m.L * 0.12f, rEnd);
-                FoldEdge(p, m.YOut + m.L * 0.12f, rEnd, m.L * 0.040f, 0.022f);
+                p.Add(m.YNoz + m.L * .012f, rEnd);
+                FoldEdge(p, m.YNoz + m.L * .012f, rEnd, m.L * 0.040f, 0.022f);
                 return p;
             }
 
             // 涡喷：一根筒子，尾部同样收口，让喷管露在外面
             p.Add(Mathf.Lerp(m.YFan, m.YOut, 0.5f), m.RCore * 1.10f);
-            p.Add(m.YOut + m.L * 0.16f, m.RNoz * 1.06f);
+            p.Add(m.YNoz + m.L * .052f, m.RNoz * 1.06f);
             float rEndJ = m.RNoz * 1.00f;
-            p.Add(m.YOut + m.L * 0.12f, rEndJ);
-            FoldEdge(p, m.YOut + m.L * 0.12f, rEndJ, m.L * 0.036f, 0.024f);
+            p.Add(m.YNoz + m.L * .012f, rEndJ);
+            FoldEdge(p, m.YNoz + m.L * .012f, rEndJ, m.L * 0.036f, 0.024f);
             return p;
         }
 
@@ -124,12 +131,14 @@ namespace JetForge
             float lip = (float)Math.Max(shape.LipRadius, 0.002);
             float y = m.YIn;
 
-            p.Add(y + m.L * 0.022f, rt);                              // 内唇起点（喉道侧）
-            p.Add(y + m.L * 0.016f, Mathf.Lerp(rt, rc, 0.45f));
-            p.Add(y + m.L * 0.008f + lip * 0.35f, rc - lip * 0.15f);   // 前缘内侧
-            p.Add(y + m.L * 0.002f, rc);                               // 最前一点（唇口）
-            p.Add(y - m.L * 0.010f - lip * 0.35f, rc + lip * 0.85f);
-            p.Add(y - m.L * 0.028f, Mathf.Max(rc + lip * 0.60f, m.RIn * 1.02f)); // 外唇，交给短舱
+            float depth = Mathf.Min(m.L * .028f, (m.YIn - m.YFan) * .4f);
+            p.Add(y - depth, rt);
+            p.Add(y - depth * .45f, Mathf.Lerp(rt, rc, .58f));
+            p.Add(y - depth * .12f, rc - lip * .22f);
+            p.Add(y, rc);
+            p.Add(y - depth * .18f, rc + lip * .56f);
+            p.Add(y - depth * .55f, rc + lip * .85f);
+            p.Add(y - depth, m.RIn * 1.02f);
             return p;
         }
 
@@ -173,17 +182,17 @@ namespace JetForge
         {
             if (!m.HasFan) return;
             int blades = BladesOf(d);
-            float rHub = m.RFan * 0.30f;
+            float rHub = m.RFan * Mathf.Clamp((float)d.Fan.HubTipRatio, .2f, .75f);
             float rTip = m.RFan * 0.962f;
-            float yLead = m.YFan + m.L * 0.010f;
-            float chord = Mathf.Clamp(m.L * 0.070f, 0.05f, 0.20f);
+            float yLead = m.YFan;
+            float chord = (m.YFan - m.YFanEnd) * .70f / Mathf.Max(1, d.Fan.Stages);
             float[] frac = { 0f, 0.55f, 1f };
 
+            Vector3[] lead = new Vector3[3], trail = new Vector3[3];
             for (int i = 0; i < blades; i++)
             {
                 float a = (i + 0.5f) / blades * Mathf.PI * 2f;
-                Vector3[] lead = new Vector3[3];
-                Vector3[] trail = new Vector3[3];
+
                 for (int k = 0; k < 3; k++)
                 {
                     float t = frac[k];

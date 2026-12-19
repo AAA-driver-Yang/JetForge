@@ -97,7 +97,7 @@ namespace JetForge
             public bool HasFan, HasAb, HasIpt;
             public float RNoz;
             /// <summary>核心机匣尾端（喷管根部）半径。</summary>
-            public float RTail;
+            public float RTail, RBarrel;
             /// <summary>高涵道（BPR &gt; 2.5）：短而粗的风扇舱 + 露在外面的细核心机，跟军机那种"一根筒子"是两回事。</summary>
             public bool HighBypass;
             public float YBypass;           // 外涵喷口（风扇舱后缘）位置
@@ -107,7 +107,9 @@ namespace JetForge
             /// <summary>加力段起点（涡轮出口）。没有加力时等于喷管起点。</summary>
             public float YAb;
             /// <summary>喷管起点。有加力时它被加力段往后顶。</summary>
-            public float YNoz;
+            public float YNoz, YHinge, PetalLength;
+            public float YFanEnd, YLpcEnd, YHpcStart, YComp, YBurnStart, YBurnEnd, YHptEnd, YIptEnd;
+            public float YBurn => (YBurnStart + YBurnEnd) * 0.5f;
         }
 
         /// <summary>
@@ -128,6 +130,7 @@ namespace JetForge
             m.RNac = (float)s.RNac;
             m.RNoz = (float)s.RNoz;
             m.RTail = (float)s.RTail;
+            m.RBarrel = (float)s.RBarrel;
             m.YFan = (float)s.YFan;
             m.YCoreStart = (float)s.YCoreStart;
             m.YBypass = (float)s.YBypass;
@@ -135,6 +138,17 @@ namespace JetForge
             m.AbLen = (float)s.AbLen;
             m.YAb = (float)s.YAb;
             m.YNoz = (float)s.YNoz;
+            m.YFanEnd = (float)s.YFanEnd;
+            m.YLpcEnd = (float)s.YLpcEnd;
+            m.YHpcStart = (float)s.YHpcStart;
+            m.YComp = (float)s.YComp;
+            m.YBurnStart = (float)s.YBurnStart;
+            m.YBurnEnd = (float)s.YBurnEnd;
+            m.YHptEnd = (float)s.YHptEnd;
+            m.YIptEnd = (float)s.YIptEnd;
+            if (d != null && NozzleSchedule.CanVary(d.Nozzle))
+                m.PetalLength = (float)NozzleVisual.InstalledLength(m.RBarrel, m.YNoz - m.YOut, d.PetalLengthFrac);
+            m.YHinge = m.YOut + m.PetalLength;
             m.HasFan = s.HasFan;
             m.HasAb = s.HasAb;
             m.HasIpt = s.HasIpt;
@@ -174,15 +188,33 @@ namespace JetForge
         /// <summary>羽流不许越过花瓣：可变喷管收起来时，实际出口比唇口还小。</summary>
         public static float PlumeRadiusLimited(EngineDesignData d, bool ab, float openFrac)
         {
-            float r = PlumeRadius(d, ab);
-            if (d == null || d.Nozzle == NozzleKind.Converging) return r;
+            if (d == null || !NozzleSchedule.CanVary(d.Nozzle)) return PlumeRadius(d, ab);
             Dims m = Measure(d);
-            // 花瓣装在核心喷管上：只有从核心出来的那根羽流受它约束。
-            // 大涵道干态的羽流是外涵那股冷气流，跟核心喷管的花瓣没有关系。
-            if (!ab && m.HighBypass) return r;
-            float petal = PetalExitFactor(openFrac, NozzleExitR(m, d));
-            // 0.94 而不是 0.96：花瓣之间的缝里也能看到一点羽流，玩家捡的就是这条缝。
-            return Mathf.Min(r, r * petal * 0.94f);
+            var tip = new PetalTip(m, openFrac, 0, 0);
+            // Inscribed circle clears the flat faces and recessed seals.
+            return Mathf.Max(0, tip.Radius - PetalWall(m)) * Mathf.Cos(Mathf.PI / PetalsOf(d));
+        }
+
+        private static float PetalWall(Dims m) => Mathf.Max(.002f, m.RBarrel * .018f);
+
+        private struct PetalTip
+        {
+            internal readonly Vector3 Center;
+            internal readonly Quaternion Rotation;
+            internal readonly float Radius;
+
+            internal PetalTip(Dims m, float open, float pitch, float yaw)
+            {
+                float tilt = (float)NozzleVisual.TiltOf(open) * Mathf.Deg2Rad;
+                Radius = m.RBarrel + m.PetalLength * Mathf.Sin(tilt);
+                Rotation = GimbalRot(pitch, yaw);
+                Center = Vector3.up * m.YHinge + Rotation * Vector3.down * (m.PetalLength * Mathf.Cos(tilt));
+            }
+
+            internal Vector3 Point(float angle, float inset = 0)
+            {
+                return Center + Rotation * RingPoint(0, Radius - inset, angle);
+            }
         }
 
         /// <summary>进气唇口内缘半径（正面看进去，这是第一个会挡住叶尖的东西）。</summary>
@@ -219,7 +251,7 @@ namespace JetForge
         public static float TailConeTipY(EngineDesignData d)
         {
             Dims m = Measure(d);
-            return m.HasAb ? m.YAb : m.YOut - m.L * 0.018f;
+            return m.HasAb ? m.YAb : m.YHinge;
         }
 
         /// <summary>
@@ -237,124 +269,105 @@ namespace JetForge
             return Core.NozzleVisual.CountOf(d);
         }
 
-        /// <summary>
-        /// 花瓣喷口的开口程度 → 出口半径的那条映射。
-        /// 0 = 收到底（低油门/干态收油门时喉道最小），1 = 开到最大（加力全开）。
-        /// 真机可调喷管就是这么动的：A8 随油门和加力开关变，叶片跟着张开。
-        /// </summary>
-        public static float PetalExitFactor(float openFrac)
-        {
-            return PetalExitFactor(openFrac, 1.0f);
-        }
+        // Nominal factors retained for callers without an installed design.
+        public static float PetalExitFactor(float openFrac) => PetalExitFactor(openFrac, 1f);
 
-        /// <summary>同一个几何的唯一出口：羽流要让开花瓣时调这里，别自己再写一条曲线。</summary>
         public static float PetalExitFactor(float openFrac, float rExit)
         {
-            return (float)Core.NozzleVisual.ExitFactor(openFrac, rExit);
+            return (float)NozzleVisual.ExitFactor(openFrac, rExit);
         }
 
-        private static void AddNozzlePetals(MeshAcc acc, Dims m, EngineDesignData d, bool flip, float openFrac,
-                                           float pitchDeg, float yawDeg)
+        // Installed chord can be shorter than the nominal design on compact engines.
+        public static float PetalRadius(EngineDesignData d, float open)
         {
-            if (d.Nozzle == NozzleKind.Converging) return;
-            float rExit = NozzleExitR(m, d);
-            // 铰链环在出口唇前一点：真机叶片是挂在环形作动环上的，不是从唇口"长"出来的。
-            float y0 = m.YOut + m.L * 0.030f;
-            float r0 = rExit * 0.975f;
-            // 片数与长度都是设计参数（0/1.0 = 老口径 16 片、0.48·R）。
-            int petals = PetalsOf(d);
-            float len = (float)Core.NozzleVisual.PetalLength(rExit, d.PetalLengthFrac);
-            float tilt = (float)(Core.NozzleVisual.TiltOf(openFrac) * Math.PI / 180.0);
-            float y1 = y0 - len * Mathf.Cos(tilt);
-            float r1 = r0 + len * Mathf.Sin(tilt);
-            float step = Mathf.PI * 2f / Mathf.Max(4, petals);
-            float halfArc = step * 0.43f;          // 留缝，才看得出是一片一片的
-            // 叶片要**有厚度**。上一版是一片零厚度的四边形，双面网格一开，从侧面看就是
-            // 一张纸——玩家说的"像被撕开的铁皮"就是这个。真叶片是 2~4 mm 的耐热合金板，
-            // 按喷口尺度取 1.8% 出口半径（0.26 m 的喷口 → 4.7 mm）。
-            float thick = Mathf.Max(0.002f, rExit * 0.018f);
-            // 三个轴向站：铰链、中段、梢部。中段微鼓，叶片才有弧度（直板看着像刀片）。
-            const int Stations = 3;
-            for (int i = 0; i < petals; i++)
+            Dims m = Measure(d);
+            return m.PetalLength > 0 ? new PetalTip(m, open, 0, 0).Radius : NozzleExitR(m, d);
+        }
+
+        internal static double FlightOpening(EngineDesignData d, double area, double nc, double actuator, double spool)
+        {
+            Dims m = Measure(d);
+            return NozzleVisual.PetalOpening(m.RBarrel, m.PetalLength, d.Nozzle, area, nc, actuator, spool);
+        }
+
+        internal sealed class PetalBuffer
+        {
+            private readonly MeshAcc _acc = new MeshAcc();
+            private readonly Dims _dims;
+            internal readonly int Count;
+
+            internal void PositionExhaust(Transform host, Transform petals, float open, float pitch, float yaw)
             {
-                float a = step * i;
-                float a0 = a - halfArc, a1 = a + halfArc;
-                Vector3[] outer = new Vector3[Stations * 2];
-                Vector3[] inner = new Vector3[Stations * 2];
-                Vector3[] nOut = new Vector3[Stations * 2];
-                for (int s = 0; s < Stations; s++)
+                Transform exhaust = ExhaustTransform(host);
+                var tip = new PetalTip(_dims, open, pitch, yaw);
+                exhaust.position = petals.TransformPoint(tip.Center);
+                exhaust.rotation = petals.rotation * tip.Rotation * Quaternion.FromToRotation(Vector3.forward, Vector3.down);
+            }
+
+            internal PetalBuffer(EngineDesignData d) { _dims = Measure(d); Count = PetalsOf(d); }
+
+            internal Mesh Build(bool flip, float open, float pitch, float yaw)
+            {
+                AddNozzlePetals(_acc, _dims, Count, flip, open, pitch, yaw);
+                return _acc.ToMesh(PetalsName, true);
+            }
+
+            internal void UpdateMesh(Mesh mesh, float open, float pitch, float yaw)
+            {
+                _acc.PositionsOnly = true;
+                _acc.V.Clear();
+                _acc.N.Clear();
+                AddNozzlePetals(_acc, _dims, Count, false, open, pitch, yaw);
+                // ToMesh 的后半段是反法线背面，必须保持同一顶点布局。
+                int front = _acc.V.Count;
+                for (int i = 0; i < front; i++)
                 {
-                    float t = s / (float)(Stations - 1);
-                    float bulge = 1f + 0.012f * Mathf.Sin(t * Mathf.PI);   // 中段 1.2% 外鼓
-                    float ys = Mathf.Lerp(y0, y1, t);
-                    float rs = Mathf.Lerp(r0, r1, t) * bulge;
-                    Vector3 pA = RingPoint(ys, rs, a0);
-                    Vector3 pB = RingPoint(ys, rs, a1);
-                    Vector3 nrm = new Vector3(Mathf.Cos(a), -0.10f, Mathf.Sin(a)).normalized;
-                    if (Mathf.Abs(pitchDeg) > 0.01f || Mathf.Abs(yawDeg) > 0.01f)
-                    {
-                        pA = GimbalPoint(pA, y0, pitchDeg, yawDeg);
-                        pB = GimbalPoint(pB, y0, pitchDeg, yawDeg);
-                        nrm = GimbalDir(nrm, pitchDeg, yawDeg);
-                    }
-                    outer[s * 2] = pA; outer[s * 2 + 1] = pB;
-                    nOut[s * 2] = nrm; nOut[s * 2 + 1] = nrm;
-                    Vector3 inw = -nrm;
-                    inner[s * 2] = pA + inw * thick;
-                    inner[s * 2 + 1] = pB + inw * thick;
+                    _acc.V.Add(_acc.V[i]);
+                    _acc.N.Add(-_acc.N[i]);
                 }
-                // UV：周向按弧长、轴向按 t，跟着世界尺寸走（0.5 m 一张，与其它部件一致）
-                for (int s = 0; s < Stations - 1; s++)
-                {
-                    float ts = s / (float)(Stations - 1), tn = (s + 1) / (float)(Stations - 1);
-                    Vector2 uv00 = new Vector2(a0 * r0 / UvWorldSize, Mathf.Lerp(y0, y1, ts) / UvWorldSize);
-                    Vector2 uv01 = new Vector2(a1 * r0 / UvWorldSize, Mathf.Lerp(y0, y1, ts) / UvWorldSize);
-                    Vector2 uv11 = new Vector2(a1 * r0 / UvWorldSize, Mathf.Lerp(y0, y1, tn) / UvWorldSize);
-                    Vector2 uv10 = new Vector2(a0 * r0 / UvWorldSize, Mathf.Lerp(y0, y1, tn) / UvWorldSize);
-                    // 外表面
-                    acc.AddQuad(outer[s * 2], outer[s * 2 + 1], outer[(s + 1) * 2 + 1], outer[(s + 1) * 2],
-                                nOut[s * 2], nOut[s * 2 + 1], nOut[(s + 1) * 2 + 1], nOut[(s + 1) * 2],
-                                uv00, uv01, uv11, uv10, SubHot, flip);
-                    // 内表面（法线朝里）
-                    Vector3 in0 = -nOut[s * 2], in1 = -nOut[s * 2 + 1];
-                    Vector3 in2 = -nOut[(s + 1) * 2 + 1], in3 = -nOut[(s + 1) * 2];
-                    acc.AddQuad(inner[(s + 1) * 2], inner[(s + 1) * 2 + 1], inner[s * 2 + 1], inner[s * 2],
-                                in3, in2, in1, in0, uv10, uv11, uv01, uv00, SubHot, flip);
-                }
-                // 两条侧边 + 梢部封口：把两层连起来，侧后方看过去才是一块板
-                for (int s = 0; s < Stations - 1; s++)
-                {
-                    for (int edge = 0; edge < 2; edge++)
-                    {
-                        int e = s * 2 + edge, f = (s + 1) * 2 + edge;
-                        Vector3 side = edge == 0
-                            ? new Vector3(-Mathf.Sin(a0), 0f, Mathf.Cos(a0))
-                            : new Vector3(Mathf.Sin(a1), 0f, -Mathf.Cos(a1));
-                        acc.AddQuad(outer[e], inner[e], inner[f], outer[f],
-                                    side, side, side, side,
-                                    new Vector2(0f, 0f), new Vector2(1f, 0f),
-                                    new Vector2(1f, 1f), new Vector2(0f, 1f), SubHot, flip);
-                    }
-                }
-                int tip = (Stations - 1) * 2;
-                Vector3 tipN = new Vector3(Mathf.Cos(a) * Mathf.Cos(tilt), -Mathf.Sin(tilt), Mathf.Sin(a) * Mathf.Cos(tilt)).normalized;
-                acc.AddQuad(outer[tip], outer[tip + 1], inner[tip + 1], inner[tip],
-                            tipN, tipN, tipN, tipN,
-                            new Vector2(0f, 0f), new Vector2(1f, 0f),
-                            new Vector2(1f, 1f), new Vector2(0f, 1f), SubHot, flip);
+                mesh.SetVertices(_acc.V);
+                mesh.SetNormals(_acc.N);
+                mesh.RecalculateTangents();
+                mesh.RecalculateBounds();
             }
         }
 
-        /// <summary>绕喷口铰链环转一点——视觉上的矢量偏转。</summary>
-        private static Vector3 GimbalPoint(Vector3 p, float y0, float pitchDeg, float yawDeg)
+        // The independent renderer owns one material, so every face uses slot 0.
+        private static void PetalFace(MeshAcc acc, Vector3 a, Vector3 b, Vector3 c, Vector3 d,
+                                      bool flip, float width = 1f)
         {
-            Vector3 pivot = new Vector3(0f, y0, 0f);
-            return pivot + GimbalRot(pitchDeg, yawDeg) * (p - pivot);
+            Vector3 n = Vector3.Cross(c - a, d - b).normalized;
+            acc.AddQuad(a, b, c, d, n, n, n, n, Vector2.up, new Vector2(width, 1f),
+                        new Vector2(width, 0f), Vector2.zero, 0, flip);
         }
 
-        private static Vector3 GimbalDir(Vector3 v, float pitchDeg, float yawDeg)
+        private static void AddNozzlePetals(MeshAcc acc, Dims m, int petals, bool flip, float openFrac,
+                                            float pitchDeg, float yawDeg)
         {
-            return GimbalRot(pitchDeg, yawDeg) * v;
+            if (m.PetalLength <= 0) return;
+            var end = new PetalTip(m, openFrac, pitchDeg, yawDeg);
+            float step = Mathf.PI * 2f / petals;
+            float halfArc = step * .455f;
+            float thick = PetalWall(m);
+            for (int i = 0; i < petals; i++)
+            {
+                float a = step * i - halfArc, b = step * i + halfArc;
+                // Only the tip plane vectors. Both edges of each root stay on the hinge.
+                Vector3 rootA = RingPoint(m.YHinge, m.RBarrel, a);
+                Vector3 rootB = RingPoint(m.YHinge, m.RBarrel, b);
+                Vector3 tipA = end.Point(a), tipB = end.Point(b);
+                Vector3 innerA = RingPoint(m.YHinge, m.RBarrel - thick, a);
+                Vector3 innerB = RingPoint(m.YHinge, m.RBarrel - thick, b);
+                Vector3 lipA = end.Point(a, thick), lipB = end.Point(b, thick);
+                PetalFace(acc, rootA, rootB, tipB, tipA, flip);
+                PetalFace(acc, innerB, innerA, lipA, lipB, flip);
+                PetalFace(acc, innerA, rootA, tipA, lipA, flip);
+                PetalFace(acc, rootB, innerB, lipB, tipB, flip);
+                PetalFace(acc, tipA, tipB, lipB, lipA, flip);
+                // Recessed strip bridges to the next leaf, even while vectoring.
+                PetalFace(acc, innerB, RingPoint(m.YHinge, m.RBarrel - thick, a + step),
+                          end.Point(a + step, thick), lipB, flip, .08f);
+            }
         }
 
         /// <summary>
@@ -367,10 +380,7 @@ namespace JetForge
         }
 
         /// <summary>
-        /// 花瓣单独一个网格（不并进机身）。
-        ///
-        /// 并进去的话想让它动就得整台机器重建——那是每帧 3000 个三角。
-        /// 单独一个 16 片的网格只有 128 顶点，改开口程度直接重建它，代价可以忽略。
+        /// 独立构建一份花瓣。飞行中由 PetalState 持有动态缓冲。
         /// </summary>
         public static Mesh BuildPetals(EngineDesignData d, bool flip, float openFrac)
         {
@@ -379,19 +389,16 @@ namespace JetForge
 
         public static Mesh BuildPetals(EngineDesignData d, bool flip, float openFrac, float pitchDeg, float yawDeg)
         {
-            Dims m = Measure(d);
-            MeshAcc acc = new MeshAcc();
-            AddNozzlePetals(acc, m, d, flip, openFrac, pitchDeg, yawDeg);
-            Mesh mesh = acc.ToMesh("JetForgePetals");
-            mesh.name = "JetForgePetals";
-            return mesh;
+            return new PetalBuffer(d).Build(flip, openFrac, pitchDeg, yawDeg);
         }
 
         public const string PetalsName = "JetForgePetals";
 
-        /// <summary>花瓣开口程度的缓存：变了才重建网格。</summary>
+        /// <summary>克隆件不继承可写缓冲，首次更新必须获得自己的网格。</summary>
         public sealed class PetalState : MonoBehaviour
         {
+            [NonSerialized] internal PetalBuffer Buffer;
+            [NonSerialized] internal Mesh Owned;
             public float Open = -1f;
             public float Pitch = -999f;
             public float Yaw = -999f;
@@ -414,20 +421,26 @@ namespace JetForge
         public static void UpdatePetals(Part part, EngineDesignData d, float openFrac, float pitchDeg, float yawDeg)
         {
             if (part == null || d == null) return;
-            if (d.Nozzle == NozzleKind.Converging) return;
             try
             {
                 Transform host = HostFor(part);
                 Transform t = host != null ? host.Find(PetalsName) : null;
+                if (d.Nozzle == NozzleKind.Converging)
+                {
+                    if (t != null) t.gameObject.SetActive(false);
+                    return;
+                }
+                // A fixed nozzle has moved the FX anchor to the thrust station.
+                // Returning to the same leaf design must restore its lip even at unchanged angles.
+                bool reactivated = t != null && !t.gameObject.activeSelf;
+                if (reactivated) t.gameObject.SetActive(true);
                 if (t == null)
                 {
                     GameObject go = new GameObject(PetalsName);
                     AlignToPart(go.transform, part, host);
                     go.AddComponent<MeshFilter>();
                     MeshRenderer mr = go.AddComponent<MeshRenderer>();
-                    Material[] mats = PickMaterials(part);
-                    if (mats != null && mats.Length > SubHot) mr.sharedMaterial = mats[SubHot];
-                    else if (mats != null && mats.Length > 0) mr.sharedMaterial = mats[0];
+                    mr.sharedMaterial = PetalMaterial(part);
                     mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
                     t = go.transform;
                 }
@@ -444,19 +457,31 @@ namespace JetForge
                     try { sig = DesignSignature.Of(d); } catch { sig = ""; }
                     ps.Design = d;
                 }
-                if (Mathf.Abs(ps.Open - openFrac) < 0.004f
+                MeshFilter mf = t.GetComponent<MeshFilter>();
+                if (mf == null) mf = t.gameObject.AddComponent<MeshFilter>();
+                bool rebuild = ps.Buffer == null || ps.Owned == null || mf.sharedMesh != ps.Owned
+                    || ps.Sig != sig || ps.Buffer.Count != PetalsOf(d);
+                if (!reactivated && !rebuild && Mathf.Abs(ps.Open - openFrac) < 0.0006f
                     && Mathf.Abs(ps.Pitch - pitchDeg) < 0.05f
-                    && Mathf.Abs(ps.Yaw - yawDeg) < 0.05f
-                    && ps.Sig == sig) return;
+                    && Mathf.Abs(ps.Yaw - yawDeg) < 0.05f) return;
+                if (rebuild)
+                {
+                    MeshRenderer renderer = t.GetComponent<MeshRenderer>();
+                    if (renderer == null) renderer = t.gameObject.AddComponent<MeshRenderer>();
+                    renderer.sharedMaterial = PetalMaterial(part);
+                    renderer.enabled = true;
+                    var buffer = new PetalBuffer(d);
+                    Mesh mesh = buffer.Build(false, openFrac, pitchDeg, yawDeg);
+                    MeshRetire.Assign(mf, mesh, PetalsName);
+                    ps.Buffer = buffer;
+                    ps.Owned = mesh;
+                }
+                else ps.Buffer.UpdateMesh(ps.Owned, openFrac, pitchDeg, yawDeg);
+                ps.Buffer.PositionExhaust(host, t, openFrac, pitchDeg, yawDeg);
                 ps.Open = openFrac;
                 ps.Pitch = pitchDeg;
                 ps.Yaw = yawDeg;
                 ps.Sig = sig;
-                MeshFilter mf = t.GetComponent<MeshFilter>();
-                if (mf == null) mf = t.gameObject.AddComponent<MeshFilter>();
-                // 旧网格可能正被 ALT 复制/对称件共用，不能立刻销毁（见 MeshRetire 的注释）
-                if (mf.sharedMesh != null) MeshRetire.Retire(mf.sharedMesh);
-                mf.sharedMesh = BuildPetals(d, false, openFrac, pitchDeg, yawDeg);
             }
             catch (Exception ex)
             {

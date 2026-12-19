@@ -195,6 +195,11 @@ namespace JetForge.KSP
                 GridAb = HasAfterburner() ? GridFactory.BuildCached(Design, Consts, 1.0, _install) : null;
                 Sampler = new GridSampler(Grid, GridAb);
             }
+            // 只在重建采样器时计算一次签名。网格插值足够便宜，直接在本机建表。
+            _scheduleRefresh = new FuelScheduleRefresh(Sampler is RealtimeSampler
+                ? DesignSignature.Of(Design) + "|" + DesignSignature.Of(Consts) + "|" + (_install?.Signature ?? "")
+                : null);
+            _fuelLoopInit = false;
             GridDirty = false;
             ChainText = UseSimple ? Loc.T("简单模式网格", "simple grid")
                       : UseRealtime ? Loc.T("实时解算（每帧求解）", "live solve (per frame)")

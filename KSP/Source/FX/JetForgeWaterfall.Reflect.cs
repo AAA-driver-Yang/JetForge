@@ -60,7 +60,9 @@ namespace JetForge.FX
         private static bool ApplyOffsets(PartModule mod, Vector3 s, Vector3 hazeS, bool zeroPosition)
         {
             bool wrote = false;
-            foreach (object fx in FxList(mod))
+            IList effects = FxList(mod);
+            if (effects == null) return false;
+            foreach (object fx in effects)
             {
                 try
                 {
@@ -137,26 +139,23 @@ namespace JetForge.FX
                 if (so != null) so.Invoke(ctrl, new object[] { true });
                 else SetField(t, ctrl, "_overridden", true);
 
-                // 直接调 Set(float) 把值写进 values[]；属性那条路依赖上一条的副作用，
-                // 多留一条兜底不吃亏（两个都存在，先走 Set）。
-                MethodInfo set = t.GetMethod("Set",
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
-                    null, new Type[] { typeof(float) }, null);
-                if (set != null) set.Invoke(ctrl, new object[] { (float)level });
+                // Keep the stored override and the sampled value in sync.
+                PropertyInfo pv = t.GetProperty("overrideValue",
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                if (pv != null && pv.CanWrite) pv.SetValue(ctrl, (float)level, null);
                 else
                 {
-                    PropertyInfo pv = t.GetProperty("overrideValue",
-                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                    if (pv != null && pv.CanWrite) pv.SetValue(ctrl, (float)level, null);
-                    else SetField(t, ctrl, "_overrideValue", (float)level);
+                    MethodInfo set = t.GetMethod("Set", new Type[] { typeof(float) });
+                    if (set == null) return false;
+                    set.Invoke(ctrl, new object[] { (float)level });
                 }
             }
-            catch (Exception e) { Note = "灌比例失败：" + e.Message; return false; }
+            catch (Exception e) { _throttleCtrl[slot] = null; Note = "灌比例失败：" + e.Message; return false; }
 
             // 读回 values[0]：模板曲线读的就是它（不是 overrideValue）。
-            // 只有它变了才算成功；读不到数组就认"Set 没抛异常"。
+            // 初始化完成前数组可能尚未创建，等下一帧重试。
             double got = ReadValues0(ctrl);
-            if (double.IsNaN(got)) return true;
+            if (double.IsNaN(got)) { _throttleCtrl[slot] = null; return false; }
             return Math.Abs(got - level) <= 0.02;
         }
 
@@ -284,30 +283,6 @@ namespace JetForge.FX
                 return string.Format("{0}：{1} 个（{2}）", moduleId, cs.Length, sb);
             }
             catch (Exception e) { return moduleId + "：读 config 抛了 " + e.Message; }
-        }
-
-        private static void SetEnabled(PartModule mod, bool enabled)
-        {
-            ApplyEnabled(mod, enabled);
-        }
-
-        /// <summary>返回是否真的调到了至少一个 FX（FX 表为空 = 模块还没 Start，办不到）。</summary>
-        private static bool ApplyEnabled(PartModule mod, bool enabled)
-        {
-            if (mod == null) return false;
-            bool wrote = false;
-            foreach (object fx in FxList(mod))
-            {
-                try
-                {
-                    MethodInfo m = fx.GetType().GetMethod("SetEnabled",
-                        BindingFlags.Instance | BindingFlags.Public);
-                    if (m != null) { m.Invoke(fx, new object[] { enabled }); wrote = true; }
-                }
-                // 探测豁免：反射开关键，没有就是没有
-                catch { }
-            }
-            return wrote;
         }
 
         private static IList FxList(PartModule mod)

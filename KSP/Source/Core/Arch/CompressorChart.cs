@@ -112,6 +112,15 @@ namespace JetForge.Core
         /// 桩效应给到 `0.25·(1−Nc)`（Nc 0.7 时 0.78，Nc 0.5 时 0.70——真机上可调静子把低转速喘振流量压掉一到两成）。
         /// </summary>
         public bool Vigv;
+        private double closure;
+        // Shift the entire line with effective stator opening, preserving the design anchor.
+        public double ReferenceFlow(double nc)
+        {
+            return DesignWc * nc * (1 - closure * Math.Min(1, Math.Max(0, 2 * (1 - nc))));
+        }
+        internal Centrifugal.Group Radial;
+        public bool IsCentrifugal => Radial != null;
+        public double EyeDiameter;
 
         /// <summary>各换算转速线（0.50~1.05，步长 0.05，共 12 条）。</summary>
         public List<SpeedLine> Lines = new List<SpeedLine>();
@@ -126,7 +135,8 @@ namespace JetForge.Core
         {
             get
             {
-                double a = Math.PI * 0.25 * TipDiameter * TipDiameter;
+                double d = IsCentrifugal ? EyeDiameter : TipDiameter;
+                double a = Math.PI * 0.25 * d * d;
                 return a * Math.Max(1.0 - HubTipRatio * HubTipRatio, 1e-6);
             }
         }
@@ -209,6 +219,7 @@ namespace JetForge.Core
         public double PressureRatioAt(double nc, double phi)
         {
             if (nc <= 1e-6 || phi <= 1e-6) return 1.0;
+            if (Radial != null) return PointAt(nc, phi).Pr;
             double psi = PsiDesign * (1.0 + Slope * (1.0 - phi / DesignPhi));
             if (psi < 0.0) psi = 0.0;
             double u = nc * DesignTipSpeed;
@@ -221,12 +232,17 @@ namespace JetForge.Core
         /// <summary>给定换算转速与流量系数时的换算流量。</summary>
         public double FlowAt(double nc, double phi)
         {
-            return DesignWc * nc * phi / Math.Max(DesignPhi, 1e-6);
+            return ReferenceFlow(nc) * phi / Math.Max(DesignPhi, 1e-6);
         }
 
         /// <summary>给定换算转速与流量系数时的一点。</summary>
         public MapPoint PointAt(double nc, double phi)
         {
+            if (Radial != null)
+            {
+                double rise;
+                return Radial.Point(nc, phi, out rise);
+            }
             // 效率随偏离设计点变差：这里用一个碗形，设计点取 1.0。
             double dn = (nc - 1.0) / 0.5;
             double dp = (phi - DesignPhi) / Math.Max(DesignPhi, 1e-3);
@@ -239,7 +255,7 @@ namespace JetForge.Core
         private void BuildLines()
         {
             Lines.Clear();
-            for (int i = 0; i <= 11; i++)
+            for (int i = IsCentrifugal ? -3 : 0; i <= 11; i++)
             {
                 double nc = 0.50 + 0.05 * i;
                 SpeedLine ln = new SpeedLine();
@@ -247,9 +263,15 @@ namespace JetForge.Core
                 // 可调静子只在偏离设计转速时起作用：设计点叶片本来就在设计角度上。
                 double stall = Vigv ? Math.Max(PhiStall - (1.0 - nc) * 0.40, 0.55) : PhiStall;
                 double choke = Vigv ? PhiChoke + (1.0 - nc) * 0.12 : PhiChoke;
+                if (Radial != null)
+                {
+                    stall = Radial.Surge(nc);
+                    choke = Radial.Choke(nc, DesignWc);
+                    if (choke <= stall) continue;
+                }
                 ln.Surge = PointAt(nc, stall);
                 ln.Choke = PointAt(nc, choke);
-                const int steps = 12;
+                int steps = IsCentrifugal ? 24 : 12;
                 for (int k = 0; k <= steps; k++)
                 {
                     double phi = stall + (choke - stall) * k / steps;
@@ -280,6 +302,7 @@ namespace JetForge.Core
         public MapPoint SurgeAt(double nc)
         {
             if (Lines.Count == 0) return new MapPoint(nc, 0.0, 1.0, DesignEta);
+            if (Radial != null && nc >= NcMin && nc <= NcMax) return PointAt(nc, Radial.Surge(nc));
             if (nc <= Lines[0].Nc) return Lines[0].Surge;
             if (nc >= Lines[Lines.Count - 1].Nc) return Lines[Lines.Count - 1].Surge;
             for (int i = 0; i < Lines.Count - 1; i++)
@@ -300,6 +323,7 @@ namespace JetForge.Core
         public MapPoint ChokeAt(double nc)
         {
             if (Lines.Count == 0) return new MapPoint(nc, 0.0, 1.0, DesignEta);
+            if (Radial != null && nc >= NcMin && nc <= NcMax) return PointAt(nc, Radial.Choke(nc, DesignWc));
             if (nc <= Lines[0].Nc) return Lines[0].Choke;
             if (nc >= Lines[Lines.Count - 1].Nc) return Lines[Lines.Count - 1].Choke;
             for (int i = 0; i < Lines.Count - 1; i++)
@@ -398,9 +422,28 @@ namespace JetForge.Core
 // 拿常数 φ 去夹会在那些线上夹出图上不存在的位置（第 99 段就是这么抓到的）。
             MapPoint s = SurgeAt(n), k = ChokeAt(n);
             if (s.Wc > 0.0 && k.Wc > s.Wc) wc = wc < s.Wc ? s.Wc : (wc > k.Wc ? k.Wc : wc);
-            double phi = wc / Math.Max(DesignWc * n, 1e-9);
+            double phi = wc / Math.Max(ReferenceFlow(n), 1e-9);
             MapPoint p = PointAt(n, phi);
             return new MapPoint(nc, wc, p.Pr, p.Eta);
+        }
+
+        // Caller supplies the local corrected ratio. Keep pressure from the
+        // solved component separate from the efficiency interpolated on the synthetic map.
+        public bool TryOperatingPoint(NetworkSolution solution, bool low, double nc, out MapPoint point)
+        {
+            point = default(MapPoint);
+            if (solution == null || !solution.Complete || !(nc >= NcMin && nc <= NcMax) || !(DesignWc > 0)) return false;
+            GasState input = low ? solution.LpcInlet : solution.HpcInlet;
+            GasState output = solution.Station(low ? Stations.LpcExit : Stations.HpcExit);
+            if (input == null || output == null || !(input.TotalPressure > 0)) return false;
+            double wc = input.MassFlow * Math.Sqrt(input.TotalTemperature / T0Ref) * P0Ref / input.TotalPressure;
+            double phi = wc / ReferenceFlow(nc);
+            double pr = output.TotalPressure / input.TotalPressure;
+            if (!(phi >= (IsCentrifugal ? .6 : .75) && phi <= 1.30 && pr > 1 && GasState.IsFinite(pr))) return false;
+            ChartFlags flags;
+            MapPoint lookup = Query(nc, wc, out flags);
+            point = new MapPoint(nc, wc, pr, flags == ChartFlags.None ? lookup.Eta : double.NaN);
+            return true;
         }
 
         /// <summary>
@@ -467,12 +510,13 @@ namespace JetForge.Core
         public double[] StageSurgeMargins(MapPoint op, int stages, bool vigv)
         {
             if (stages <= 0 || op.Wc <= 0.0 || DesignWc <= 0.0) return new double[0];
-            double phi = op.Wc / Math.Max(DesignWc * Math.Max(op.Nc, 1e-3), 1e-9);
+            double phi = op.Wc / Math.Max(ReferenceFlow(Math.Max(op.Nc, 1e-3)), 1e-9);
             double spread = 0.30 * Math.Max(0.0, 1.0 - op.Nc);
             if (spread > 0.30) spread = 0.30;
-            if (vigv) spread *= 0.35;
+            if (IsCentrifugal) spread = 0;
+            else if (vigv) spread *= 0.35;
             // 低转速时单级喘振边界放宽：50% 转速放宽 0.05，设计转速不放宽。
-            double stall = PhiStall - 0.10 * Math.Max(0.0, 1.0 - op.Nc);
+            double stall = IsCentrifugal ? Radial.Surge(op.Nc) : PhiStall - 0.10 * Math.Max(0.0, 1.0 - op.Nc);
             double[] m = new double[stages];
             for (int i = 0; i < stages; i++)
             {
@@ -487,16 +531,18 @@ namespace JetForge.Core
         public double[] StageChokeMargins(MapPoint op, int stages, bool vigv)
         {
             if (stages <= 0 || op.Wc <= 0.0 || DesignWc <= 0.0) return new double[0];
-            double phi = op.Wc / Math.Max(DesignWc * Math.Max(op.Nc, 1e-3), 1e-9);
+            double phi = op.Wc / Math.Max(ReferenceFlow(Math.Max(op.Nc, 1e-3)), 1e-9);
             double spread = 0.30 * Math.Max(0.0, 1.0 - op.Nc);
             if (spread > 0.30) spread = 0.30;
-            if (vigv) spread *= 0.35;
+            if (IsCentrifugal) spread = 0;
+            else if (vigv) spread *= 0.35;
             double[] m = new double[stages];
             for (int i = 0; i < stages; i++)
             {
                 double u = stages == 1 ? 0.0 : 2.0 * i / (stages - 1) - 1.0;
                 double phiI = phi + spread * u;
-                m[i] = phiI > 1e-6 ? (PhiChoke / phiI - 1.0) * 100.0 : 999.0;
+                double choke = IsCentrifugal ? Radial.Choke(op.Nc, DesignWc) : PhiChoke;
+                m[i] = phiI > 1e-6 ? (choke / phiI - 1.0) * 100.0 : 999.0;
             }
             return m;
         }
@@ -588,8 +634,10 @@ namespace JetForge.Core
         public static CompressorChart DesignChart(EngineDesignData d, bool low, TechLevel tech)
         {
             if (d == null) return null;
+            CompressorSpec spec = low ? d.Lpc : d.Hpc;
+            if (spec == null || spec.Stages <= 0) return null;
             ChartHolder h = DesignCache.GetValue(d, delegate (EngineDesignData _) { return new ChartHolder(); });
-            string sig = Signature(d, low, tech);
+            string sig = Signature(d, tech);
             if (!string.Equals(sig, h.Sig, System.StringComparison.Ordinal))
             {
                 // 设计变了：旧图作废（功率/流量口径全变了，留着比没有更坏）
@@ -604,20 +652,10 @@ namespace JetForge.Core
             {
                 NetworkSolution des = EngineNetwork.SolveDesign(d);
                 if (des == null) return null;
-                GasState inState = null, outState = null;
-                if (low)
-                {
-                    if (!des.StationTable.TryGetValue(Stations.IntakeExit, out inState)) return null;
-                    if (!des.StationTable.TryGetValue(Stations.LpcExit, out outState)) return null;
-                    h.Lpc = ForLowPressureCompressor(d, inState, outState, tech);
-                    return h.Lpc;
-                }
-                if (!des.StationTable.TryGetValue(Stations.HpcExit, out outState)) return null;
-                if (!des.StationTable.TryGetValue(Stations.LpcExit, out inState)
-                    && !des.StationTable.TryGetValue(Stations.FanExit, out inState))
-                    des.StationTable.TryGetValue(Stations.IntakeExit, out inState);
-                h.Hpc = ForHighPressureCompressor(d, inState, outState, tech);
-                return h.Hpc;
+                // Both maps share one design solve. Use actual inlet states, never the unsplit fan flow.
+                h.Lpc = ForLowPressureCompressor(d, des.LpcInlet, des.Station(Stations.LpcExit), tech);
+                h.Hpc = ForHighPressureCompressor(d, des.HpcInlet, des.Station(Stations.HpcExit), tech);
+                return low ? h.Lpc : h.Hpc;
             }
             // 探测豁免：建基准图失败只能返回 null——下游如实说"这次没有图"，不会编裕度；这里再喊一遍
             // 就是同一件事报两次（设计点求解自己的错已进 Result.Errors）。
@@ -630,10 +668,10 @@ namespace JetForge.Core
         /// 以前是十几个字段加权求和——只认第一级叶尖、漏了逐级叶尖/逐级 psi/型式/设计压比，
         /// 而且加权求和本身会撞（不同的设计算出同一个数）。现在整份设计进指纹。
         /// </summary>
-        private static string Signature(EngineDesignData d, bool low, TechLevel tech)
+        private static string Signature(EngineDesignData d, TechLevel tech)
         {
             if (d == null) return "";
-            return (low ? "L|" : "H|") + DesignSignature.Of(d) + "|" + DesignSignature.Of(tech);
+            return DesignSignature.Of(d) + "|" + DesignSignature.Of(tech);
         }
 
         private static CompressorChart BuildFor(EngineDesignData d, CompressorSpec spec,
@@ -658,6 +696,25 @@ namespace JetForge.Core
             double delta = inlet.TotalPressure / P0Ref;
             m.DesignWc = inlet.MassFlow * Math.Sqrt(theta) / Math.Max(delta, 1e-6);
 
+            if (spec.Radial)
+            {
+                double p, t, pt, tt, rpm;
+                Gas.Isa(d.DesignAlt, out p, out t);
+                Gas.Total(p, t, d.DesignMach, out pt, out tt);
+                if (!Cycle.DesignShaftSpeeds(d, tt).TryGetValue(spec.Shaft, out rpm) || rpm <= 0) return null;
+                m.DesignN = rpm;
+                m.DesignTipSpeed = Cycle.TipSpeed(m.TipDiameter, rpm);
+                m.EyeDiameter = spec.EyeDiameter;
+                m.Radial = new Centrifugal.Group(spec, inlet, tech ?? d.Tech, rpm, etaPol);
+                m.PhiStall = m.Radial.StallPhi;
+                m.PhiChoke = m.Radial.Choke(1, m.DesignWc);
+                m.DesignEta = m.PointAt(1, 1).Eta;
+                if (!(m.DesignEta > 0 && m.PhiChoke > 1)) return null;
+                m.AxialVelocityDesign = inlet.MassFlow * Gas.R * m.DesignTt / (inlet.TotalPressure * m.AnnulusArea);
+                m.BuildLines();
+                return m.Lines.Count >= 2 ? m : null;
+            }
+
             double rho = inlet.TotalPressure / (Gas.R * m.DesignTt);
             double va = inlet.MassFlow / Math.Max(rho * m.AnnulusArea, 1e-9);
             // 只把这个绝对值留在读数里（`AnnulusAxialVelocity` 会用到），
@@ -672,7 +729,8 @@ namespace JetForge.Core
             m.Slope = m.SlopeForSurgePrRatio();
             // 可调静子：只有轴流、级数 ≥ 4 的机器才算数。离心级与两级小压气机没有这套作动机构，
             // 给它们开这个口子等于凭空多出喘振裕度，比不给更糟。
-            m.Vigv = spec.Vigv && spec.Stages >= 4 && spec.Kind == CompressorKind.Axial;
+            m.Vigv = spec.Vigv && (spec.Stages >= 4 || (spec.Stages >= 3 && spec.VigvClosure > 0)) && spec.Kind == CompressorKind.Axial;
+            if (m.Vigv && spec.VigvClosure > 0) m.closure = Math.Min(.65, spec.VigvClosure);
 
             m.BuildLines();
             return m;

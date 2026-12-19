@@ -131,6 +131,15 @@ namespace JetForge
             return _engineMats;
         }
 
+        private static Material _petalMat;
+        private static Material PetalMaterial(Part part)
+        {
+            if (_petalMat == null)
+                _petalMat = LoadTex("JetForge_Petal", false) != null
+                    ? BuildSurface(part, "JetForge_Petal", .29f) : PickMaterials(part)[SubHot];
+            return _petalMat;
+        }
+
         private static Material BuildSurface(Part part, string baseName, float shininess)
         {
             // 优先用自带法线的那个 shader。

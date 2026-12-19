@@ -222,10 +222,29 @@ namespace JetForge.Core
             {
                 double rpm = ctx.ShaftRpm(_spec.Shaft);
                 double u = Cycle.TipSpeed(_spec.TipOf(i), rpm);
-                double psi = tech.CompressorPsi * _spec.PsiOf(i) * CompressorPhysics.PsiFactor(_spec.Kind);
-                double piS = Cycle.StagePi(u, tt, etaPol, psi);
                 double tPrev = tt;
-                tt = tPrev + Cycle.StageDTComp(u, tPrev, psi);
+                double piS;
+                if (_spec.Radial)
+                {
+                    var wheel = new Centrifugal.Wheel(_spec, i);
+                    double choke = Gas.ChokedFlow(wheel.Area, pt, tt, Gas.Gamma(tt));
+                    double allowance = .88 * choke / Math.Max(mdot, 1e-9);
+                    r.Put("eye_limit", Math.Min(allowance, r.Get("eye_limit", 1)));
+                    double cm1 = wheel.Velocity(Math.Min(mdot, choke), tt, pt);
+                    var stage = wheel.Solve(u, tt, cm1, etaPol);
+                    piS = stage.PressureRatio;
+                    tt += stage.Rise;
+                    r.Put("slip", wheel.Slip);
+                    r.Put("diffuser_ratio", stage.DiffuserRatio);
+                    if (!(stage.Work > 0 && piS > 1))
+                        r.Fail(Loc.T("离心级未产生有效压升。请检查转速、预旋和后弯角。", "No centrifugal pressure rise. Check speed, prewhirl and backsweep."));
+                }
+                else
+                {
+                    double psi = tech.CompressorPsi * _spec.PsiOf(i);
+                    piS = Cycle.StagePi(u, tt, etaPol, psi);
+                    tt += Cycle.StageDTComp(u, tPrev, psi);
+                }
                 // 功 = ∫ mdot·Cp(T)·dT。按级取进口/出口温度的中点比热（中点法），
                 // 而不是拿压气机出口那一级的高温比热去乘总温升——后者等于把每一级
                 // 的功都按最热的那一级算，整台机虚高百分之几。
@@ -260,6 +279,12 @@ namespace JetForge.Core
 
         public override void Validate(EngineDesignData d, List<string> errors)
         {
+            if (_spec.Radial && !(_spec.EyeRatio >= .55 && _spec.EyeRatio <= .90 &&
+                _spec.ImpellerBlades >= 8 && _spec.ImpellerBlades <= 32 &&
+                _spec.BacksweepDeg >= 0 && _spec.BacksweepDeg <= 50 &&
+                _spec.PrewhirlDeg >= -20 && _spec.PrewhirlDeg <= 30 &&
+                _spec.DiffuserRecovery >= .60 && _spec.DiffuserRecovery <= .98f))
+                errors.Add(_name + Loc.T(" 离心叶轮参数超出范围。", " has invalid impeller parameters."));
             if (_spec.Stages < 0) errors.Add(_name + Loc.T(" 级数为负", " has a negative stage count"));
             if (_spec.Stages > 20) errors.Add(_name + Loc.T(" 级数超过 20（不是发动机，是一台风机）", " has more than 20 stages (that is a fan, not an engine)"));
         }
@@ -448,7 +473,7 @@ namespace JetForge.Core
                 // 把"为什么只能这么多"写清楚：不是叶尖速度不够，是单级压比顶到天花板了。
                 r.Put("pr_bound", 1.0);
                 r.Warn(string.Format(Loc.T(
-                    Loc.T("{0} 的单级落压比顶到 {1:F2} 的极限：这一级的功被压比卡住，不是叶尖速度不够", "{0} is at the {1:F2} per-stage pressure limit: this stage is capped by pressure ratio, not by tip speed"),
+                    Loc.T("{0} 单级落压比已达上限 {1:F2}，限制涡轮输出功率。", "{0} has reached its stage pressure ratio limit of {1:F2}, limiting turbine power."),
                     "{0} is at the {1:F2} per-stage pressure limit: this stage is capped by pressure ratio, not by tip speed"),
                     _name, tech.TurbStagePrMax));
             }

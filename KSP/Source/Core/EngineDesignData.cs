@@ -8,19 +8,11 @@ namespace JetForge.Core
     public enum CompressorKind { Axial, Centrifugal }
 
     /// <summary>
-    /// 轴流级与离心级在同一个欧拉框架下的差别。全是系数，不是新公式：
-    /// 单级做功 ΔT ∝ ψU²，离心叶轮的 ψ 是轴流的两倍上下（0.6~0.7 对 0.3~0.35）；
-    /// 代价是通流面积小、多变效率低一点，而且真机很少连排超过 2 级。
+    /// Common compressor limits. Centrifugal wheel aerodynamics are in Centrifugal.cs.
     /// </summary>
     public static class CompressorPhysics
     {
-        public const double CentrifugalPsiFactor = 1.90;
         public const double CentrifugalEtaDelta = -0.015;
-
-        public static double PsiFactor(CompressorKind k)
-        {
-            return k == CompressorKind.Centrifugal ? CentrifugalPsiFactor : 1.0;
-        }
 
         public static double EtaDelta(CompressorKind k)
         {
@@ -76,6 +68,15 @@ namespace JetForge.Core
         /// <summary>压气机形式。离心级靠叶轮做功，每级压比高得多，但通流面积小、级数上不去。</summary>
         public CompressorKind Kind = CompressorKind.Axial;
 
+        // For centrifugal groups TipOf(i) is D2. HubTipRatio applies at the eye.
+        public double EyeRatio = .78;
+        public double BacksweepDeg = 22;
+        public int ImpellerBlades = 16;
+        public double PrewhirlDeg = 0;
+        public double DiffuserRecovery = .85;
+        public bool Radial => Stages > 0 && Kind == CompressorKind.Centrifugal;
+        public double EyeDiameter => TipOf(0) * EyeRatio;
+
         /// <summary>
         /// 有没有可调静子（VIGV / VSV）。
         ///
@@ -88,6 +89,8 @@ namespace JetForge.Core
         /// 离心级与两级小压气机一般没有这套作动机构，给它们装上等于凭空多出裕度。
         /// </summary>
         public bool Vigv = true;
+        // Effective fractional capacity reduction at 50% corrected speed, zero for legacy designs.
+        public double VigvClosure;
 
         /// <summary>
         /// 有没有中间级放气。
@@ -407,7 +410,7 @@ namespace JetForge.Core
         /// </summary>
         public int PetalCount = 0;
         /// <summary>
-        /// 花瓣长度相对出口半径的倍数（1.0 = 基准 0.48·R，见 `NozzleVisual.LengthFactor`）。
+        /// 花瓣长度相对出口半径的倍数（1.0 = 基准 0.78·R，受喷管长度限制，见 `NozzleVisual.LengthFactor`）。
         /// 长叶片能把同一喉道撑开更大的出口，但叶片更重、根部弯矩更大、也更容易颤振。
         /// </summary>
         public double PetalLengthFrac = 1.0;
@@ -479,13 +482,25 @@ namespace JetForge.Core
             }
         }
 
+        // Keep the outer diameter for the casing. The splitter and intake see
+        // the first group only, and the eye rather than the rim of a radial wheel.
+        public double CoreFlowDiameter
+        {
+            get
+            {
+                if (CoreInletDiameter > 0 || !(Lpc.Radial || Hpc.Radial)) return CoreInletD;
+                var front = Lpc.Stages > 0 ? Lpc : Hpc;
+                return front.Radial ? front.EyeDiameter : front.TipOf(0);
+            }
+        }
+
         /// <summary>涵道比：由风扇面积 / 核心机进口面积给出，不是玩家输入。涡喷恒为 0。</summary>
         public double BypassRatio()
         {
             if (!HasFan) return 0.0;
             if (OverrideBpr > 0.0) return OverrideBpr;
             double dFan = Fan.Diameter;
-            double dCore = Math.Min(CoreInletD, dFan * 0.95);
+            double dCore = Math.Min(CoreFlowDiameter, dFan * 0.95);
             if (dCore <= 0.0) return 0.0;
             return Math.Max((dFan * dFan - dCore * dCore) / (dCore * dCore), 0.0);
         }
@@ -498,7 +513,7 @@ namespace JetForge.Core
         public double EngineFaceDiameter()
         {
             if (HasFan) return Fan.Diameter;
-            double dc = CoreInletD;
+            double dc = CoreFlowDiameter;
             return dc > 0.0 ? dc : Math.Max(InletDiameter * 0.7, 0.05);
         }
 

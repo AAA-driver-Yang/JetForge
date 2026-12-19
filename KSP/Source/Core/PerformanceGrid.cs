@@ -52,7 +52,10 @@ namespace JetForge.Core
 
         public sealed class Sample
         {
+            public TwinBalance Twin;
+            public CompressorReading Low, High;
             public double Thrust, Sfc, MassFlow, MdotCore, ThrustCore, FuelFlow, N1, N2, N3, Egt, T7;
+            public double NozzleAreaRatio; // installed A8 / dry design A8, zero for legacy grids
             /// <summary>
             /// 涡轮前温度（K）。控制系统的限温闸要读它，所以它必须跟着采样点一起出来。
             /// 以前 Sample 里没有这个数，控制器只能拿 EGT 当替身——那差着 300 K，限温会限错地方。

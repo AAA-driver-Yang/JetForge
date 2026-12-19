@@ -148,36 +148,10 @@ namespace JetForge.KSP
             return _risk;
         }
 
-        [KSPEvent(guiName = "#autoLOC_JF_e_open_designer", guiActive = true, guiActiveEditor = true, guiActiveUnfocused = true, unfocusedRange = 8f)]
+        [KSPEvent(guiName = "#autoLOC_JF_e_open_designer", guiActive = false, guiActiveEditor = true)]
         public void OpenDesigner()
         {
-            // 飞行中改设计是没有意义的：外形要重建、性能网格要重跑，而这时飞机已经在天上，
-            // 玩家改完看到的是"读数变了但飞机还在按旧参数飞"。编辑器里改才是设计，飞行中改是作弊。
-            if (!HighLogic.LoadedSceneIsEditor)
-            {
-                ScreenMessages.PostScreenMessage(Loc.T("发动机设计器只能在机库里用。飞行中改设计不会重建外形，先回机库。", "The designer only works in the VAB/SPH. Changing a design in flight does not rebuild the mesh; go back to the hangar first."),
-                                                 4f, ScreenMessageStyle.UPPER_CENTER);
-                return;
-            }
-            JetForgeDesignerWindow.Open(this);
-        }
-
-        [KSPEvent(guiName = "#autoLOC_JF_e_rebuild_grid", guiActive = true, guiActiveEditor = true)]
-        public void RebuildGridEvent()
-        {
-            GridDirty = true;
-            Consts = null;
-            SimpleConsts = null;
-            EnsureReady();
-            LastReport = EvaluateReport();
-            // 故障门槛从设计与判据里量出来（不再写死四个数）。设计改了就在这条路上重算。
-            Defects.Configure(_defect, Defects.For(Design, LastReport));
-        }
-
-        [KSPAction("#autoLOC_JF_e_open_designer")]
-        public void OpenDesignerAction(KSPActionParam p)
-        {
-            OpenDesigner();
+            if (HighLogic.LoadedSceneIsEditor) JetForgeDesignerWindow.Open(this);
         }
 
         /// <summary>设计器改完参数后回调（残酷模式）。</summary>
@@ -234,6 +208,7 @@ namespace JetForge.KSP
             RefreshMass();
             // 外形重建了，喷口位置与口径也跟着变，尾焰挂点必须一起重建。
             AttachPlume();
+            if (HighLogic.LoadedSceneIsFlight) AttachSound();
             // 设计与判据变了，故障门槛跟着重算：玩家改完裕度，抗造程度也该变。
             LastReport = EvaluateReport();
             Defects.Configure(_defect, Defects.For(Design, LastReport));
@@ -271,6 +246,26 @@ namespace JetForge.KSP
             }
         }
 
+        private IEnumerable<ModuleJetForgeEngine> SameTypePeers()
+        {
+            List<Part> parts = EditorLogic.fetch != null && EditorLogic.fetch.ship != null
+                ? EditorLogic.fetch.ship.parts : vessel != null ? vessel.parts : null;
+            string type = part != null && part.partInfo != null ? part.partInfo.name : null;
+            if (parts == null || string.IsNullOrEmpty(type)) yield break;
+            foreach (Part p in parts)
+            {
+                if (p == null || p == part || p.partInfo == null || p.partInfo.name != type) continue;
+                var engine = p.FindModuleImplementing<ModuleJetForgeEngine>();
+                if (engine != null) yield return engine;
+            }
+        }
+
+        internal bool HasSameTypePeer()
+        {
+            foreach (var peer in SameTypePeers()) return true;
+            return false;
+        }
+
         /// <summary>
         /// 把这一台的设计**无条件**推给同型的所有 JetForge 发动机。
         ///
@@ -284,19 +279,11 @@ namespace JetForge.KSP
             int n = 0;
             try
             {
-                List<Part> all = null;
-                if (EditorLogic.fetch != null && EditorLogic.fetch.ship != null) all = EditorLogic.fetch.ship.parts;
-                else if (vessel != null) all = vessel.parts;
-                if (all == null || Design == null) return 0;
-                string mine = part != null && part.partInfo != null ? part.partInfo.name : null;
-                for (int i = 0; i < all.Count; i++)
+                if (UseSimple ? SimpleCfg == null : Design == null) return 0;
+                foreach (var m in SameTypePeers())
                 {
-                    Part p = all[i];
-                    if (p == null || p == part) continue;
-                    if (mine != null && (p.partInfo == null || p.partInfo.name != mine)) continue;
-                    ModuleJetForgeEngine m = p.FindModuleImplementing<ModuleJetForgeEngine>();
-                    if (m == null) continue;
-                    m.ApplyDesign(Design.Clone(), false, false);
+                    if (UseSimple) m.ApplySimpleDesign(SimpleCfg.Clone(), true, false);
+                    else m.ApplyDesign(Design.Clone(), true, false);
                     n++;
                 }
                 if (n > 0) Debug.Log("[JetForge] 点名同步：" + n + " 台同型发动机改成了这一台的设计");
@@ -335,6 +322,7 @@ namespace JetForge.KSP
             RefreshThrustTransforms(MeshDesignFromSimple(SimpleCfg));
             RefreshMass();
             AttachPlume();
+            if (HighLogic.LoadedSceneIsFlight) AttachSound();
 
             if (propagate)
             {

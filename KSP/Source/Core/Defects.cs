@@ -282,7 +282,7 @@ namespace JetForge.Core
         public static void Step(Risk risk, DefectRuntime rt, double dt,
                                 double throttle, double t4, double t4Limit,
                                 double far, double alt,
-                                double gLoad = 0.0, bool surging = false)
+                                double gLoad = 0.0, bool surging = false, bool mapped = false)
         {
             if (rt == null) return;
             rt.JustBlownOut = false;
@@ -313,7 +313,7 @@ namespace JetForge.Core
             //    所以这里用一个"功率门槛"而不是全程概率——否则玩家慢车也在抖，没法开。
             bool highPower = throttle > 0.55;
             bool hotEnough = t4 > t4Limit * 0.80;
-            if (risk.Surge > 0.05 && highPower && hotEnough)
+            if (!mapped && risk.Surge > 0.05 && highPower && hotEnough)
             {
                 if (rt.SurgeTimer > 0.0)
                 {

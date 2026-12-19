@@ -183,6 +183,7 @@ namespace JetForge.Core
                    // 只看上面那几个字段的话，两条形状完全不同的气道会算出**同一个签名**，
                    // 于是共用同一张性能网格——玩家改了形状，推力一点不动，而且没有任何报错。
                    .Append(IntakeSpecCodec.ProfileToString(copy.Spec.Shape)).Append('/')
+                   .Append(copy.Length.ToString("R")).Append('/')
                    .Append(copy.MaxMach.ToString("R")).Append('/')
                    .Append(copy.SupplyStamp ?? "").Append(';');
             }
@@ -197,6 +198,12 @@ namespace JetForge.Core
         /// 不含工况——表本身就是跨工况的。
         /// </summary>
         public string Signature { get { return Present ? _signature : ""; } }
+
+        // 调度和参考求解也会写 Last、Warnings 等运行状态，不能覆盖飞行仪表。
+        internal IntakeInstall ForSampling()
+        {
+            return Present ? Aggregate(_units, _tech, Altitude, Mach) : None;
+        }
 
         /// <summary>按给定工况重算这一组进气道的合计解。</summary>
         public void Refresh(double alt, double mach)

@@ -31,6 +31,7 @@ namespace JetForge.UI
         private ModuleJetForgeEngine _target;
         private EngineDesignData _design;
 
+        private Vector2 _scroll;
         private View _view = View.Point;
         private double _alt;
         private double _mach;
@@ -60,6 +61,7 @@ namespace JetForge.UI
             _design = target != null && target.Design != null ? target.Design.Clone() : null;
             _alt = _design != null ? _design.DesignAlt : 0.0;
             _mach = _design != null ? _design.DesignMach : 0.0;
+            _scroll = Vector2.zero;
             _rows.Clear();
             _note = "";
             _visible = true;
@@ -67,7 +69,8 @@ namespace JetForge.UI
 
         private void Run()
         {
-            if (_design == null) { _note = Loc.T("没有接上发动机", "No engine attached"); return; }
+            if (_design == null) { _note = Loc.T("未选择发动机", "No engine selected"); return; }
+            _scroll = Vector2.zero;
             _rows.Clear();
             try
             {
@@ -86,11 +89,11 @@ namespace JetForge.UI
                         _rows.AddRange(EngineBench.Sweep(_design, false, Install()));
                         break;
                 }
-                _note = _rows.Count == 0 ? Loc.T("这一组没算出来", "This set did not solve") : "";
+                _note = _rows.Count == 0 ? Loc.T("无测试结果", "No results") : "";
             }
             catch (Exception e)
             {
-                _note = Loc.T("求解抛了异常：", "The solve threw: ") + e.Message;
+                _note = Loc.T("计算失败　", "Calculation failed  ") + e.Message;
             }
         }
 
@@ -102,40 +105,50 @@ namespace JetForge.UI
         private void OnGUI()
         {
             if (!_visible) return;
-            _rect = GUILayout.Window(WindowId, _rect, DrawWindow, Loc.T("JetForge · 发动机测试台", "JetForge - Engine bench"));
+            if (!HighLogic.LoadedSceneIsEditor || _target == null) { _visible = false; return; }
+            GUI.skin = HighLogic.Skin;
+            _rect.width = Mathf.Min(760f, Screen.width - 12f);
+            _rect.height = Mathf.Min(520f, Screen.height - 12f);
+            _rect.x = Mathf.Clamp(_rect.x, 0f, Mathf.Max(0f, Screen.width - _rect.width));
+            _rect.y = Mathf.Clamp(_rect.y, 0f, Mathf.Max(0f, Screen.height - _rect.height));
+            _rect = GUILayout.Window(WindowId, _rect, DrawWindow, Loc.T("JetForge · 发动机测试台", "JetForge · Engine test bench"));
         }
 
         private void DrawWindow(int id)
         {
-            GUILayout.Label(Loc.T("这里的每一格都是正式求解的结果，和飞行中用同一套公式，只是把高度、速度、油门换着参数跑一遍。", "Every cell here is a real solve - the same equations in flight, just swept over altitude, speed and throttle."));
+            GUILayout.Label(string.Format(Loc.T("已应用的设计　{0}   ·   稳态测试", "Applied design  {0}   ·   Steady-state test"), _design.DesignName));
+            int next = GUILayout.Toolbar((int)_view, new[] { Loc.T("单点", "Single point"), Loc.T("油门扫描", "Throttle sweep"),
+                Loc.T("高度扫描", "Altitude sweep"), Loc.T("马赫数扫描", "Mach sweep") });
+            if ((int)_view != next) { _view = (View)next; _rows.Clear(); _note = ""; }
 
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Toggle(_view == View.Point, Loc.T("单点", "Single"), GUI.skin.button, GUILayout.Width(70f))) _view = View.Point;
-            if (GUILayout.Toggle(_view == View.Throttle, Loc.T("油门线", "Throttle"), GUI.skin.button, GUILayout.Width(70f))) _view = View.Throttle;
-            if (GUILayout.Toggle(_view == View.Altitude, Loc.T("高度剖面", "Altitude"), GUI.skin.button, GUILayout.Width(80f))) _view = View.Altitude;
-            if (GUILayout.Toggle(_view == View.Mach, Loc.T("马赫剖面", "Mach"), GUI.skin.button, GUILayout.Width(80f))) _view = View.Mach;
-            GUILayout.EndHorizontal();
-
-            if (_view == View.Point)
+            if (_view == View.Point || _view == View.Throttle)
             {
                 GUILayout.Label(string.Format(Loc.T("高度 {0:F0} m", "Altitude {0:F0} m"), _alt));
                 _alt = GUILayout.HorizontalSlider((float)_alt, 0f, 25000f);
-                GUILayout.Label(string.Format(Loc.T("马赫 {0:F2}", "Mach {0:F2}"), _mach));
+                GUILayout.Label(string.Format(Loc.T("马赫数 {0:F2}", "Mach {0:F2}"), _mach));
                 _mach = GUILayout.HorizontalSlider((float)_mach, 0f, 2.5f);
-                GUILayout.Label(string.Format(Loc.T("油门 {0:F0}%（台架按稳态算，不含加减速瞬态）", "Throttle {0:F0}% (steady state only, no acceleration transient)"), _throttle * 100.0));
-                _throttle = GUILayout.HorizontalSlider((float)_throttle, 0f, 1f);
+                if (_view == View.Point)
+                {
+                    GUILayout.Label(string.Format(Loc.T("油门 {0:P0}", "Throttle {0:P0}"), _throttle));
+                    _throttle = GUILayout.HorizontalSlider((float)_throttle, 0f, 1f);
+                }
             }
+            else GUILayout.Label(_view == View.Altitude
+                ? Loc.T("马赫数 0.9，全油门", "Mach 0.9 at full throttle")
+                : Loc.T("海平面，全油门", "Sea level at full throttle"));
 
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(_rows.Count == 0 ? Loc.T("开始算", "Start") : Loc.T("重算", "Recompute"), GUILayout.Width(90f))) Run();
-            if (GUILayout.Button(Loc.T("关掉", "Close"), GUILayout.Width(70f))) _visible = false;
-            GUILayout.Label(string.Format(Loc.T("{0} 行", "{0} rows"), _rows.Count));
+            if (GUILayout.Button(Loc.T("运行测试", "Run test"), GUILayout.Width(116f))) Run();
+            if (GUILayout.Button(Loc.T("关闭", "Close"), GUILayout.Width(82f))) _visible = false;
             GUILayout.EndHorizontal();
-
             if (_note.Length > 0) GUILayout.Label(_note);
-
-            for (int i = 0; i < _rows.Count; i++)
-                GUILayout.Label(_rows[i].Line());
+            _scroll = GUILayout.BeginScrollView(_scroll, GUILayout.ExpandHeight(true));
+            foreach (var row in _rows)
+            {
+                GUILayout.Label(row.Line());
+                GUILayout.Space(5f);
+            }
+            GUILayout.EndScrollView();
 
             GUI.DragWindow(new Rect(0f, 0f, 10000f, 22f));
         }

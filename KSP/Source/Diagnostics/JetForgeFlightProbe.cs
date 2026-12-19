@@ -238,9 +238,7 @@ namespace JetForge.Diagnostics
                         string.IsNullOrEmpty(e.readSound) ? "-" : e.readSound,
                         // 喘振这一列：实飞时猛推一把就该看见"喘振中"，松油门就该回到平稳。
                         string.IsNullOrEmpty(e.readSurge) ? "-" : e.readSurge,
-                        // 推力比 = finalThrust / maxThrust。RSE 的音量/音高横轴读的就是这个比值
-                        // （反汇编 RSE_Engines.LateUpdate：GetCurrentThrust / maxThrust），
-                        // 所以"声音不跟油门走"时，先看这一列有没有动——它不动就不是声音的事。
+                        // 保留原版推力比供对照，JetForge 循环音层实际按转速和加力比例采样。
                         e.maxThrust > 1e-3f ? e.finalThrust / e.maxThrust : 0f,
                         e.maxThrust);
                     if (i < _found.Count - 1) sb.Append("\r\n");

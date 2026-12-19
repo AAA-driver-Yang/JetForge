@@ -119,28 +119,22 @@ namespace JetForge.Core
             if (r.Spool < MinSpoolFrac)
             {
                 r.CanLight = false;
-                r.Reason = string.Format(Loc.T("转速 {0:F0}% 低于再点火下限 {1:F0}%：压气机压不出压比、燃油也雾化不了，"
-                    + "点着了也站不住火。俯冲把风车转速吹起来（这一高度风车约 {2:F0}%）再试",
-                    "Spool {0:F0}% is below the relight floor {1:F0}%: the compressor makes no pressure ratio and fuel will not atomise, "
-                    + "so even if it lights the flame will not hold. Dive to spin the windmill up (about {2:F0}% at this altitude) and try again"),
+                r.Reason = string.Format(Loc.T("转速 {0:F0}% 低于再点火下限 {1:F0}%，预计风车转速为 {2:F0}%。",
+                    "Rotor speed {0:F0}% is below the {1:F0}% minimum for relight. Estimated windmilling speed is {2:F0}%."),
                     r.Spool * 100.0, MinSpoolFrac * 100.0, r.WindmillSpool * 100.0);
             }
             else if (r.Spool > MaxSpoolFrac)
             {
                 r.CanLight = false;
-                r.Reason = string.Format(Loc.T("转速 {0:F0}% 高于再点火上限 {1:F0}%：这个转速点火会富油、涡轮前温冲顶。"
-                    + "等转速掉进窗口再点（风车约 {2:F0}%）",
-                    "Spool {0:F0}% is above the relight ceiling {1:F0}%: lighting here runs rich and spikes turbine inlet temperature. "
-                    + "Let the spool fall into the window (windmill is about {2:F0}%) and try again"),
+                r.Reason = string.Format(Loc.T("转速 {0:F0}% 高于再点火上限 {1:F0}%，预计风车转速为 {2:F0}%。",
+                    "Rotor speed {0:F0}% exceeds the {1:F0}% maximum for relight. Estimated windmilling speed is {2:F0}%."),
                     r.Spool * 100.0, MaxSpoolFrac * 100.0, r.WindmillSpool * 100.0);
             }
             else if (r.FacePressureKPa < r.MinPressureKPa)
             {
                 r.CanLight = false;
-                r.Reason = string.Format(Loc.T("进气总压 {0:F1} kPa 低于这一档点火器的 {1:F0} kPa：空气太稀，点火能量不够。"
-                    + "降到 {2:F0} m 以下再试",
-                    "Inlet total pressure {0:F1} kPa is below this igniter class requirement of {1:F0} kPa: the air is too thin for the ignition energy. "
-                    + "Descend below {2:F0} m and try again"),
+                r.Reason = string.Format(Loc.T("进气总压 {0:F1} kPa 低于点火下限 {1:F0} kPa，预计再点火高度上限为 {2:F0} m。",
+                    "Inlet total pressure is {0:F1} kPa, below the {1:F0} kPa minimum. Estimated relight ceiling is {2:F0} m."),
                     r.FacePressureKPa, r.MinPressureKPa, CeilingMeters(d, mach, ctl));
             }
 

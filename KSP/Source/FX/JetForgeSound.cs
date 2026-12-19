@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Text;
@@ -130,6 +131,14 @@ namespace JetForge.FX
                 + "——这一层按缺省值播，不影响推力");
         }
 
+        // Preserve the voice calibration when the outer nozzle shell changes.
+        private static float VoiceRadius(EngineDesignData d)
+        {
+            float throat = (float)EngineGeometry.Of(d).RNoz * .94f;
+            if (d.Nozzle == NozzleKind.ConvergingDiverging) return throat * 1.22f;
+            return throat * (d.Nozzle == NozzleKind.Variable ? 1.02f : .99f);
+        }
+
         /// <summary>按设计算嗓音。所有指数都是为了"量级对"，不是拟合出来的。</summary>
         public static Voice VoiceOf(EngineDesignData d)
         {
@@ -137,7 +146,7 @@ namespace JetForge.FX
             if (d == null) return v;
 
             float rNoz = 0.35f;
-            try { rNoz = JetForgeMeshBuilder.NozzleExitRadius(d); }
+            try { rNoz = VoiceRadius(d); }
             // 这一层算不出来声音就会按缺省尺寸播——玩家没法知道为什么声音不对，所以要说一句
             catch (Exception e) { WarnSpecOnce("喷管出口半径", e); }
             v.NozzleR = Mathf.Max(rNoz, 0.05f);
@@ -267,34 +276,23 @@ namespace JetForge.FX
         private sealed class Layer
         {
             public Spec S;
+            public int Index;
             public AudioSource Src;
             public float X;   // 平滑后的横轴
         }
 
         private readonly List<Layer> _layers = new List<Layer>();
         private Part _part;
+        private readonly EngineSoundState _state = new EngineSoundState();
         private float _gain = 1f;
         private float _size = 1f;
         private bool _highBypass;
         private float _lowpassCut = 20000f;
         private bool _attached;
-        /// <summary>
-        /// 干态让位系数：RSE 真在放声时我们**完全不响**——干态那几层交给它。
-        ///
-        /// 上一版是"两边都放，我们降到 0.35"，玩家听出来的却是"有一层声音没被 RSE 处理"：
-        /// 我们这几层是自己 AudioSource 直出的，不走 RSE 的多普勒/空气吸收/梳状滤波，
-        /// 两套叠在一起时那点"没处理的毛边"反而最扎耳。现在分工明确：
-        /// 干态是 RSE 的，加力是我们的（原版喷气的声音组里根本没有加力层）。
-        /// </summary>
         private bool _hasAb = true;
         private bool _wasRseOn;
-        private float _duckDry = 1f;
-        private float _duckAb = 1f;
-        public const float RseDryDuck = 0f;
         /// <summary>按设计算出来的"嗓音"：音高/增益/高频权重/宽带权重/叶尖马赫。</summary>
         private Voice _voice = Voice.Default();
-        private bool _rseVoiced;
-        private int _rseLayersTouched;
         private string _status = "未挂";
 
         public bool Attached { get { return _attached; } }
@@ -378,8 +376,14 @@ namespace JetForge.FX
                     if (fi != null) init = (bool)fi.GetValue(m);
                     bool hasParent = false;
                     PropertyInfo pp = t.GetProperty("AudioParent", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                    if (pp != null) hasParent = pp.GetValue(m, null) != null;
-                    if (init && hasParent) return "在放声";
+                    if (pp != null) hasParent = (pp.GetValue(m, null) as GameObject) != null;
+                    if (init && hasParent)
+                    {
+                        var sources = MemberOf(m, "Sources") as System.Collections.IDictionary;
+                        if (sources != null && m.enabled)
+                            foreach (string key in Roles.Keys)
+                                if (sources[key] as AudioSource != null) return "在放声";
+                    }
                     if (init) return "已初始化但没有音源";
                     // 未初始化时，唯一能判的就是"组解析出来没有"：OnStart 取不到组会抛异常死掉，
                     // 而组是 OnLoad 建的，所以这里读得到组 = cfg 对，剩下只是 prefab 不跑 Start。
@@ -503,47 +507,199 @@ namespace JetForge.FX
             catch (Exception) { return null; }
         }
 
-        /// <summary>
-        /// 把嗓音灌进 RSE 自己的音层曲线里。
-        ///
-        /// 为什么是"改曲线"而不是"改 AudioSource"：RSE 每帧都用 `pitchFC.Evaluate(转速)`
-        /// 覆盖 AudioSource.pitch，我们直接写会被下一帧冲掉；改曲线是改它每帧要读的那张表，
-        /// 写一次管到底，而且改动经过 RSE 的多普勒/空气吸收/梳状滤波——玩家要的就是这个。
-        ///
-        /// 必须克隆曲线：`SoundLayer` 可能是 `sharedSoundLayers` 里的共享实例，
-        /// 原地改会连累别的零件（同一型号另一台、甚至原版零件）。
-        /// </summary>
-        public void PushVoiceToRse()
+        // RSE_Engines.LateUpdate reads this group. SoundLayers contains only ungrouped nodes.
+        private static System.Collections.IList EngineLayers(object rse)
         {
-            if (_rseVoiced || _part == null) return;
-            object rse = FindRseModule(_part);
-            if (rse == null) return;
-            if (MemberOf(rse, "Initialized") is bool && !(bool)MemberOf(rse, "Initialized")) return;
-            var layers = MemberOf(rse, "SoundLayers") as System.Collections.IList;
-            if (layers == null || layers.Count == 0) return;
+            var groups = MemberOf(rse, "SoundLayerGroups") as System.Collections.IDictionary;
+            return groups == null ? null : groups["JetForge"] as System.Collections.IList;
+        }
 
-            int touched = 0;
-            for (int i = 0; i < layers.Count; i++)
+        private static readonly Dictionary<string, string> Roles = new Dictionary<string, string>
+        {
+            { "Turbine_Air", "air" }, { "Turbine_Air-2", "air2" },
+            { "Turbofan_Resonance-250hz", "res250" }, { "Turbofan_Resonance-50hz", "res50" },
+            { "Turbine_Big-180hz", "big180" }, { "Turbine_Whine-2.1khz", "whine" },
+            { "Turbofan_Fan", "fan" }, { "AB_Roar", "ab_roar" }, { "AB_Screech", "ab_screech" }
+        };
+
+        // RSE samples both curves at thrust/maxThrust. A single movable key makes the
+        // sample independent of thrust while leaving RSE in charge of its AudioSources.
+        private sealed class RseCurve
+        {
+            readonly FloatCurve original;
+            readonly FloatCurve output = new FloatCurve();
+            float last;
+
+            public RseCurve(object owner, string name)
             {
-                object L = layers[i];
-                if (L == null) continue;
-                string nm = MemberOf(L, "name") as string ?? "";
-                float pSc, vSc;
-                RseScaleOf(nm, out pSc, out vSc);
-
-                // 没有加力燃烧室的设计：RSE 组里的加力层必须**真的按到零**，
-                // 否则一台纯涡喷开满干推力（这时推力比到 1.0）就会听见加力轰鸣——
-                // 玩家上一轮报的"无加力的发动机还有奇怪的声音"就是这个。
-                bool abLayer = IsAbLayer(nm);
-                bool force = false;
-                if (abLayer && !_hasAb) { vSc = 0f; pSc = 1f; force = true; }
-
-                bool a = ScaleCurveField(L, "pitchFC", pSc, force);
-                bool b = ScaleCurveField(L, "volumeFC", vSc, force);
-                if (a || b) touched++;
+                FieldInfo field = owner.GetType().GetField(name);
+                original = (FloatCurve)field.GetValue(owner);
+                output.Add(0f, 0f);
+                field.SetValue(owner, output);
             }
-            _rseLayersTouched = touched;
-            _rseVoiced = touched > 0;
+
+            public void Sample(float x, float gain)
+            {
+                float value = original.Evaluate(x) * gain;
+                if (value == last) return;
+                output.Curve.MoveKey(0, new Keyframe(0f, value));
+                last = value;
+            }
+        }
+
+        private sealed class RseLayer
+        {
+            public string Role;
+            public RseCurve Volume, Pitch;
+            public string Name;
+        }
+
+        private readonly List<RseLayer> _rse = new List<RseLayer>();
+        private IDictionary _sources;
+        private FieldInfo _groupsField;
+        private FieldInfo _volumeField;
+        private float _originalVolume;
+        private IDictionary _originalGroups, _privateGroups;
+        private PartModule _rseModule;
+        private FieldInfo _initialized;
+        private PropertyInfo _parent;
+
+        private bool RseReady(PartModule module)
+        {
+            return module != null && module.enabled && _initialized != null &&
+                   (bool)_initialized.GetValue(module) && _parent != null &&
+                   (_parent.GetValue(module, null) as GameObject) != null &&
+                   _sources != null && _sources.Count > 0;
+        }
+        private float _nextReport;
+
+        private void ReleaseRse()
+        {
+            if (_rseModule != null && _privateGroups != null &&
+                ReferenceEquals(_groupsField.GetValue(_rseModule), _privateGroups))
+            {
+                _groupsField.SetValue(_rseModule, _originalGroups);
+                if (_volumeField != null) _volumeField.SetValue(_rseModule, _originalVolume);
+            }
+            _volumeField = null;
+            _privateGroups = _originalGroups = null;
+            _groupsField = null;
+            _rse.Clear();
+            _sources = null;
+            _rseModule = null;
+        }
+
+        private void BindRse()
+        {
+            _rseModule = FindRseModule(_part) as PartModule;
+            if (_rseModule == null) return;
+            var type = _rseModule.GetType();
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            _initialized = type.GetField("Initialized", flags);
+            _parent = type.GetProperty("AudioParent", flags);
+            _sources = MemberOf(_rseModule, "Sources") as IDictionary;
+            if (_sources == null) return;
+            BindGroups(_rseModule);
+        }
+
+        // RSE_Module.OnStart borrows the prefab's dictionary. Editing those layer
+        // objects directly lets a stopped engine silence another on the same craft.
+        private void BindGroups(object module)
+        {
+            _groupsField = module.GetType().GetField("SoundLayerGroups");
+            _originalGroups = _groupsField?.GetValue(module) as IDictionary;
+            var layers = _originalGroups?["JetForge"] as IList;
+            if (layers == null) return;
+
+            var groups = (IDictionary)Activator.CreateInstance(_originalGroups.GetType());
+            foreach (DictionaryEntry entry in _originalGroups) groups.Add(entry.Key, entry.Value);
+            var copies = (IList)Activator.CreateInstance(layers.GetType());
+            var clone = typeof(object).GetMethod("MemberwiseClone", BindingFlags.NonPublic | BindingFlags.Instance);
+            foreach (object layer in layers) copies.Add(clone.Invoke(layer, null));
+            BindLayers(copies);
+            groups["JetForge"] = copies;
+            _privateGroups = groups;
+            _groupsField.SetValue(module, groups);
+
+            // RSE applies its per-module volume to loops and one-shots alike.
+            var volume = module.GetType().GetField("Volume");
+            if (volume != null && volume.FieldType == typeof(float))
+            {
+                _originalVolume = (float)volume.GetValue(module);
+                volume.SetValue(module, _originalVolume * _gain);
+                _volumeField = volume;
+            }
+        }
+
+        private void BindLayers(System.Collections.IList layers)
+        {
+            foreach (object layer in layers)
+            {
+                string name = MemberOf(layer, "name") as string;
+                string role;
+                if (name == null || !Roles.TryGetValue(name, out role)) continue;
+                var clips = MemberOf(layer, "audioClips") as AudioClip[];
+                if (clips == null || clips.Length == 0 || clips[0] == null) continue;
+                if (!(MemberOf(layer, "pitchFC") is FloatCurve) ||
+                    !(MemberOf(layer, "volumeFC") is FloatCurve)) continue;
+                _rse.Add(new RseLayer { Role = role, Name = name,
+                    Volume = new RseCurve(layer, "volumeFC"), Pitch = new RseCurve(layer, "pitchFC") });
+            }
+            Debug.Log("[JetForge] RSE 已绑定音层 " + _rse.Count + "/" + Roles.Count);
+        }
+
+        private void SelectBackend(bool active)
+        {
+            if (active == _wasRseOn) return;
+            _wasRseOn = active;
+            if (!active) { ReleaseRse(); return; }
+            _nextReport = 0f;
+            foreach (var layer in _layers)
+            {
+                if (layer.Src == null) continue;
+                layer.Src.volume = 0f;
+                if (layer.Src.isPlaying) layer.Src.Stop();
+            }
+            try { BindRse(); }
+            catch (Exception e)
+            {
+                // The native RSE mix remains available on incompatible versions.
+                // Keep the module reference for readiness checks so we do not
+                // retry a failed reflection path every physics tick.
+                var module = _rseModule;
+                var sources = _sources;
+                ReleaseRse();
+                _rseModule = module;
+                _sources = sources;
+                Debug.LogWarning("[JetForge] RSE 音层适配失败：" + e.Message);
+            }
+        }
+
+        private void DriveRse(float ab, float shock, float shockN)
+        {
+            foreach (var layer in _rse)
+            {
+                string role = layer.Role;
+                bool wet = role == "ab_roar" || role == "ab_screech";
+                float x = wet ? ab : _state.Speed(role);
+                float gain = (_volumeField == null ? _gain : 1f) * _voice.Gain * RoleGain(role, _voice);
+                if (!wet) gain *= _state.DryGain(role);
+                if (role == "fan") gain *= _highBypass ? _voice.Fan : 0f;
+                if (wet && (!_hasAb || ab <= 0.02f)) gain = 0f;
+                layer.Volume.Sample(x, gain * (1f + (shock - 1f) * ShockShare(role)));
+                layer.Pitch.Sample(x, _voice.Pitch * (1f - 0.12f * shockN));
+            }
+            if (_sources == null || Time.time < _nextReport) return;
+            _nextReport = Time.time + 0.5f;
+            var sb = new StringBuilder("RSE ");
+            sb.AppendFormat("{0}/{1} N1 {2:F2} N2 {3:F2} AB {4:F2} load={5:F2}",
+                _rse.Count, Roles.Count, _state.N1, _state.N2, ab, _state.Load);
+            foreach (var layer in _rse)
+            {
+                var src = _sources[layer.Name] as AudioSource;
+                sb.AppendFormat(" {0}={1:F2}", layer.Role, src == null ? -1f : src.isPlaying ? src.volume : 0f);
+            }
+            _status = sb.ToString();
         }
 
         /// <summary>我们在 RSE 组里给加力叫这两个名字（见 GameData/JetForge/RSE.cfg）。</summary>
@@ -552,18 +708,7 @@ namespace JetForge.FX
             return name != null && name.StartsWith("AB_", StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>
-        /// 自检/排查用：RSE 组里那两条加力层现在是什么样。
-        ///
-        /// 两条路都要能答：
-        ///   ① 运行时 —— `SoundLayers` 已经建好（RSE 的 `Start()` 跑过），直接读曲线峰值，
-        ///      用它可以验"没有加力燃烧室的设计真的被按到零"。
-        ///   ② 配置层 —— 主菜单里 RSE 还没醒，`SoundLayers` 是空表（跟 Waterfall 的
-        ///      `Controllers` 一个毛病），这时读 `partConfig` 里的 cfg，验"我们真把层写进去了"。
-        ///
-        /// 只报"找到了几条"是不够的：上一版就是"找到了但没压"，
-        /// 一台纯涡喷满油门也会有加力轰鸣。
-        /// </summary>
+        /// <summary>只读检查配置及当前曲线，不能改变正在播放的音层。</summary>
         public static string RseAbReport(Part part, EngineDesignData d)
         {
             if (part == null || d == null) return "没有零件";
@@ -574,15 +719,7 @@ namespace JetForge.FX
 
             try
             {
-                JetForgeSound probe = new JetForgeSound();
-                probe._part = part;
-                probe._voice = VoiceOf(d);
-                probe._hasAb = hasAb;
-                probe._rseVoiced = false;
-                probe.PushVoiceToRse();
-
-                object rse = FindRseModule(part);
-                var layers = rse != null ? MemberOf(rse, "SoundLayers") as System.Collections.IList : null;
+                var layers = EngineLayers(FindRseModule(part));
                 if (layers == null || layers.Count == 0)
                     return string.Format("运行时还没建（RSE_Engines 未启动）｜cfg 里：{0}", cfgTxt);
 
@@ -599,8 +736,8 @@ namespace JetForge.FX
                     if (sb.Length > 0) sb.Append("｜");
                     sb.Append(string.Format("{0} 峰值 {1:F2}", nm, peak));
                 }
-                string tail = hasAb ? "开着（按推力分数开门）" : "按到零（这台没有加力）";
-                return string.Format("运行时 {0} 条 {1}：{2}｜cfg 里：{3}", n, tail, sb.ToString(), cfgTxt);
+                string tail = hasAb ? "按实际加力比例控制" : "无加力设计，运行时静音";
+                return string.Format("声音组 {0} 条 {1}：{2}｜cfg 里：{3}", n, tail, sb.ToString(), cfgTxt);
             }
             catch (Exception e) { return "读运行时加力层失败：" + e.Message + "｜cfg 里：" + cfgTxt; }
         }
@@ -653,55 +790,13 @@ namespace JetForge.FX
             catch (Exception) { return -1f; }
         }
 
-        private void RseScaleOf(string name, out float pitchScale, out float volScale)
-        {
-            float whine = 1f, roar = 1f;
-            string n = name ?? "";
-            if (n.IndexOf("Whine", StringComparison.OrdinalIgnoreCase) >= 0) whine = _voice.Whine;
-            else if (n.IndexOf("Resonance", StringComparison.OrdinalIgnoreCase) >= 0) whine = _voice.Whine;
-            else roar = _voice.Roar;
-            pitchScale = _voice.Pitch;
-            volScale = _voice.Gain * (whine != 1f ? whine : roar);
-            // 曲线是倍率表，整体放大到离谱就不像"同一台机器"了
-            if (pitchScale < 0.65f) pitchScale = 0.65f;
-            if (pitchScale > 1.55f) pitchScale = 1.55f;
-            if (volScale < 0.35f) volScale = 0.35f;
-            if (volScale > 1.90f) volScale = 1.90f;
-        }
-
-        private static bool ScaleCurveField(object layer, string fieldName, float scale)
-        {
-            return ScaleCurveField(layer, fieldName, scale, false);
-        }
-
-        /// <summary>
-        /// 按倍率改写一条 `FloatCurve`。
-        /// `force = true` 时倍率 1.0 也照写——把加力层的音量按到 0 的时候，
-        /// 那个 0 必须真的落到曲线上，"没改动"和"改成零"是两件事。
-        /// </summary>
-        private static bool ScaleCurveField(object layer, string fieldName, float scale, bool force)
-        {
-            if (!force && Mathf.Abs(scale - 1f) < 0.01f) return false;
-            FieldInfo fi = layer.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            if (fi == null) return false;
-            var fc = fi.GetValue(layer) as FloatCurve;
-            if (fc == null) return false;
-            AnimationCurve src = fc.Curve;
-            if (src == null || src.keys == null || src.keys.Length == 0) return false;
-            FloatCurve nf = new FloatCurve();
-            Keyframe[] ks = src.keys;
-            for (int i = 0; i < ks.Length; i++)
-                nf.Add(ks[i].time, Mathf.Clamp01(ks[i].value * scale), ks[i].inTangent * scale, ks[i].outTangent * scale);
-            fi.SetValue(layer, nf);
-            return true;
-        }
-
         public void Attach(Part part, EngineDesignData d)
         {
             Detach();
+            _part = part;
             _gain = Mathf.Clamp((float)d.SoundGain, 0f, 2f);
             float rNoz = 0.35f;
-            try { rNoz = JetForgeMeshBuilder.NozzleExitRadius(d); }
+            try { rNoz = VoiceRadius(d); }
             // 这一层算不出来声音就会按缺省尺寸播——玩家没法知道为什么声音不对，所以要说一句
             catch (Exception e) { WarnSpecOnce("喷管出口半径", e); }
             _size = Mathf.Clamp(rNoz / 0.35f, 0.6f, 1.6f);
@@ -736,32 +831,13 @@ namespace JetForge.FX
                 lp.cutoffFrequency = 20000f;
                 lp.lowpassResonanceQ = 0.9f;
 
-                _layers.Add(new Layer { S = s, Src = src, X = 0f });
-                src.Play();
+                _layers.Add(new Layer { S = s, Index = i, Src = src, X = 0f });
             }
 
             _attached = _layers.Count > 0;
             _voice = VoiceOf(d);
-            _rseVoiced = false;
-            _rseLayersTouched = 0;
-            // 分工改过一次，现在是**全让位**：RSE 真在放声时我们九层全部静音（干态、加力都让），
-            // 加力那两层搬进了 RSE 组（RSE.cfg 里的 AB_Roar / AB_Screech）。
-            //
-            // 上一版留着加力层自己播，理由是"原版声音组里没有加力层"。玩家给的判词更准：
-            // 那就是"没经过 RSE 处理的声音"——不过它的空气吸收/多普勒，也不跟着转速走，
-            // 只会按加力比例在两种响度之间跳。所以现在宁可绕道 RSE，也不自己播。
-            // 我们这套退化成**RSE 缺装时的后备**。
-            // RSE 只是"模块在"却没初始化（取不到声音组）时**不让位**——
-            // 上一版无条件让位，结果装了 RSE 反而一点声都没有。
-            bool rseOn = RseActive(part);
-            _wasRseOn = rseOn;
-            _duckDry = rseOn ? RseDryDuck : 1f;
-            _duckAb = rseOn ? RseDryDuck : 1f;
-            PushVoiceToRse();
-            _status = _attached
-                ? string.Format("分层 {0}/{1} 条｜音量 {2:F2}｜尺寸 {3:F2}｜RSE {4}｜干态让位 {5:P0}｜RSE 音层改 {6} 条",
-                    _layers.Count, Specs.Length, _gain, _size, RseState(part), 1f - _duckDry, _rseLayersTouched)
-                : "素材全缺（GameDatabase 里找不到 JetForge/Sounds/*）";
+            SelectBackend(RseActive(part));
+            _status = _wasRseOn ? "RSE " + _rse.Count + "/" + Roles.Count : Short;
         }
 
         /// <summary>曲线取值：分段线性，超出两端就取端点。</summary>
@@ -811,17 +887,6 @@ namespace JetForge.FX
             return sb.ToString();
         }
 
-        /// <summary>
-        /// 转速权重（纯函数，自检直接验）：0 转几乎没声、满转 1.0。
-        /// 喷流噪声声功率约按速度 8 次方走，换算到音量用 2.4 次方已经算保守
-        /// （再陡就会"慢车像根本没开车"，玩家分不清是关车还是在慢车）。
-        /// </summary>
-        public static float SpoolWeight(double spoolFrac)
-        {
-            float sp = Mathf.Clamp((float)spoolFrac, 0f, 1f);
-            return 0.06f + 0.94f * Mathf.Pow(sp, 2.4f);
-        }
-
         /// <summary>音层名（自检按名字找，避免依赖数组下标）。</summary>
         public static int IndexOf(string name)
         {
@@ -835,29 +900,23 @@ namespace JetForge.FX
             return Specs[index].Clip;
         }
 
-        /// <summary>
-        /// 每帧更新。spool = 换算转速 0~1，abFrac = 加力比例 0~1，running = 火在不在烧。
-        /// <paramref name="throttle"/> 保留只是为了不改调用点：**声音不再跟油门走**，
-        /// 它跟的是转子（spool）、加力（abFrac）与当地空气密度。
-        /// </summary>
-        public void Update(double throttle, double spool, double abFrac, bool running, double altitude)
+        public void Update(double dtSeconds, bool running, double lowSpeed, double highSpeed,
+                           double thrustFraction, double abFrac)
         {
-            if (!_attached) return;
-            float dt = Time.deltaTime;
-            float sp = Mathf.Clamp01((float)spool);
-            float ab = Mathf.Clamp01((float)abFrac);
-            // throttle 还在签名里只是为了让调用点不用改；这一层**一格都不许读它**。
-            // 读过油门的那些曲线，推杆瞬间就到满音量，而转子还在后面慢慢爬——
-            // 玩家听到的是"声音先飞、发动机后追"。声音该由转子、加力、气流决定。
-            // 火灭了不等于没声音：转子还在带着劲往下溜，风车声、气流声都在，
-            // 让横轴跟着转速自己掉，掉到风车才停。
-            if (!running) ab = 0f;
-
-            // 响度跟转速走，而且**不是线性的**：真机慢车（N2 60%）比满油门轻得多，
-            // 不是"小 40%"，是听感上小一大截。喷流噪声的声功率约按速度 8 次方走，
-            // 换算到音量上用 2.4 次方已经算保守（再猛就会"慢车像没开车"）。
-            // 地面静止时的气动噪声本来就小，但没有它整台机器像是"贴着耳朵"。
-            float staticAir = SpoolWeight(sp);
+            if (_part == null) return;
+            _state.Step(dtSeconds, running, lowSpeed, highSpeed, thrustFraction);
+            float dt = (float)dtSeconds;
+            float sp = _state.N2;
+            float ab = running && _hasAb && abFrac > 0.02 ? Mathf.Clamp01((float)abFrac) : 0f;
+            float tipMach = _voice.TipMach * sp;
+            float shock = ShockGain(tipMach, _voice.TipMach);
+            float shockN = Mathf.Clamp01((shock - 1f) / 1.9f);
+            SelectBackend(_wasRseOn ? RseReady(_rseModule) : RseActive(_part));
+            if (_wasRseOn)
+            {
+                DriveRse(ab, shock, shockN);
+                return;
+            }
 
             // 空气吸收：海平面几乎不切，10 km 砍掉一半高频，20 km 只剩窄带
             float dens = 1.225f;
@@ -876,34 +935,11 @@ namespace JetForge.FX
             float cut = Mathf.Clamp(700f + 19000f * Mathf.Sqrt(dens), 700f, 20000f);
             _lowpassCut = Mathf.MoveTowards(_lowpassCut, cut, dt * 6000f);
 
-            // 叶尖马赫 = 设计点限制 × 换算转速。0.95 以上叶尖开始拖激波，
-            // 那声音不是"大一点"，是宽带撕裂声（所以下面同时把音高往下压 12%）。
-            float tipMach = _voice.TipMach * sp;
-            float shock = ShockGain(tipMach, _voice.TipMach);
-            float shockN = Mathf.Clamp01((shock - 1f) / 1.9f);
-            // RSE 的音层是 Start() 之后才建齐的，头几帧拿不到，得一直重试到灌进去
-            // 让位要每帧复核：Attach 发生在 EnsureReady，那时 RSE_Engines 多半还没 Start，
-            // `RseActive` 为假 → 一次性判定的结果是"我们满音量"，之后 RSE 醒了也不会改，
-            // 两套声音就一直叠着响。玩家听到的"没有层次"就是叠出来的。
-            if (_part != null)
-            {
-                bool rseNow = RseActive(_part);
-                if (rseNow != _wasRseOn)
-                {
-                    _wasRseOn = rseNow;
-                    _duckDry = rseNow ? RseDryDuck : 1f;
-                    _duckAb = rseNow ? RseDryDuck : 1f;
-                    if (rseNow) _rseVoiced = false;   // RSE 刚醒，曲线还得再灌一遍
-                }
-            }
-            if (!_rseVoiced) PushVoiceToRse();
-
             for (int i = 0; i < _layers.Count; i++)
             {
                 Layer L = _layers[i];
                 if (L.Src == null) continue;
                 Spec s = L.S;
-                float duck = s.OnlyAfterburner ? _duckAb : _duckDry;
 
                 bool dark = (s.OnlyHighBypass && !_highBypass) || (s.OnlyAfterburner && !(running && ab > 0.01f));
                 // 风扇层：涡喷上这一层必须是死的。它以前只按"是不是高涵道"开关，
@@ -921,16 +957,16 @@ namespace JetForge.FX
                     // 真机的声音是气流与转子发出来的：油门只是"下命令"，转子才是"执行"。
                     // 所以宽带层改用喷流状态（转速推出，开加力时略高），风扇层用转速原值。
                     float jetX = Mathf.Clamp01(sp * (1f + 0.10f * ab));
-                    float inX = s.UseSpool ? sp : jetX;
+                    float inX = s.UseSpool || s.Name == "fan" ? _state.Speed(s.Name) : jetX;
                     float tau = Mathf.Clamp(0.35f / Mathf.Max(s.Lag, 0.05f), 0.15f, 6f);
                     float k = 1f - Mathf.Exp(-dt / tau);
                     L.X += (inX - L.X) * k;
                     float v, p;
-                    LayerAt(i, L.X, ab, sp, out v, out p);
+                    LayerAt(L.Index, L.X, ab, sp, out v, out p);
                     L.Src.pitch = Mathf.Clamp(p * _voice.Pitch * (1f - 0.12f * shockN), 0.35f, 2.8f);
                     float sh = 1f + (shock - 1f) * ShockShare(s.Name);
                     target = v * _gain * _size * _voice.Gain * RoleGain(s.Name, _voice) * sh
-                             * 0.42f * duck * staticAir;
+                             * 0.42f * (s.OnlyAfterburner ? 1f : _state.DryGain(s.Name));
                     // 风扇层的响度跟着"风扇直径 × 涵道比"连续变，不再是开/关两态：
                     // 2.6 m 的大涵道和 1.2 m 的小涡扇，风扇声本来就差一截。
                     if (s.Name == "fan") target *= Mathf.Clamp(_voice.Fan, 0f, 1.3f);
@@ -938,15 +974,16 @@ namespace JetForge.FX
                 else if (s.OnlyAfterburner)
                 {
                     float v, p;
-                    LayerAt(i, L.X, ab, sp, out v, out p);
+                    LayerAt(L.Index, L.X, ab, sp, out v, out p);
                     L.Src.pitch = Mathf.Clamp(p * _voice.Pitch * (1f - 0.12f * shockN), 0.35f, 2.8f);
                 }
 
                 L.Src.volume = Mathf.MoveTowards(L.Src.volume, Mathf.Clamp01(target), dt * 2.2f);
                 AudioLowPassFilter lp = L.Src.GetComponent<AudioLowPassFilter>();
                 if (lp != null) lp.cutoffFrequency = _lowpassCut;
-                if (L.Src.volume <= 0.0005f && L.Src.isPlaying) L.Src.Pause();
-                else if (L.Src.volume > 0.0005f && !L.Src.isPlaying) L.Src.UnPause();
+                if (L.Src.volume <= 0.0005f && L.Src.isPlaying) L.Src.Stop();
+                else if (L.Src.volume > 0.0005f && !L.Src.isPlaying && L.Src.isActiveAndEnabled)
+                    L.Src.Play();
             }
             _status = Describe(sp, ab);
             _tipMach = tipMach;
@@ -967,12 +1004,16 @@ namespace JetForge.FX
                 if (_layers[i].Src.volume > loud) loud = _layers[i].Src.volume;
             }
             // 这里以前印"油门"：声音已经不吃油门了，再印它只会让人以为它还在吃。
-            return string.Format("分层 {0}/{1} 条在响｜最大 {2:F2}｜转速 {3:F2} 加力 {4:F2}｜叶尖 M{5:F2} 轰鸣 {6:F2}×｜干态 {7:P0}",
-                live, _layers.Count, loud, sp, ab, _tipMach, _shock, _duckDry);
+            return string.Format("分层 {0}/{1} 条在响｜最大 {2:F2}｜转速 {3:F2} 加力 {4:F2}｜叶尖 M{5:F2} 轰鸣 {6:F2}×｜本地音源",
+                live, _layers.Count, loud, sp, ab, _tipMach, _shock);
         }
 
         public void Detach()
         {
+            ReleaseRse();
+            _wasRseOn = false;
+            _part = null;
+            _nextReport = 0f;
             for (int i = 0; i < _layers.Count; i++)
             {
                 Layer L = _layers[i];

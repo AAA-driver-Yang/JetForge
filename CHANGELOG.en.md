@@ -5,6 +5,15 @@ This file records only what a player can notice. Item-by-item technical detail l
 
 > 中文版见 [CHANGELOG.md](CHANGELOG.md)。
 
+## 1.1.0 — Engine simulation, in-hangar editing and variable nozzles
+
+- Updated compressor maps, twin-spool matching, centrifugal compressors and in-flight surge and choke response. Revised presets retain existing saved designs.
+- Edit intake sections directly against the aircraft in the hangar and copy sections. Fixed the engine context menu and improved designer layouts.
+- Aligned engine length, mesh and cutaway stations and updated textures. The afterburner duct blends into a variable nozzle whose petals move with power.
+- Fixed RSE startup, shutdown, load response and duplicate playback. Waterfall plumes and heat haze follow the moving exit.
+
+Update the plugin, configuration and assets together. Compressor maps are engineering estimates without individual engine calibration.
+
 ## 1.0.2 — design-point fix, intakes and a set of physics bugs
 
 ### Fixed

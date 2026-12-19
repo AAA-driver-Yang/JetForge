@@ -21,6 +21,8 @@ namespace JetForge.Core
         public List<PortLink> Ports;
         /// <summary>高压压气机特性图（由设计点反推，见 <see cref="CompressorChart"/>）。可能为 null。</summary>
         public CompressorChart Chart;
+        // Actual compressor inlets include fan compression, splitting and any upstream bleed.
+        public GasState LpcInlet, HpcInlet;
         /// <summary>全链路是否真的走完了（进气道→喷管）。</summary>
         public bool Complete;
 
@@ -129,6 +131,12 @@ namespace JetForge.Core
         public static NetworkSolution SolveAt(EngineDesignData d, double alt, double mach, double speedFrac,
                                               IntakeInstall install = null)
         {
+            return SolvePath(d, alt, mach, speedFrac, install, double.PositiveInfinity, 0);
+        }
+
+        private static NetworkSolution SolvePath(EngineDesignData d, double alt, double mach, double speedFrac,
+            IntakeInstall install, double airLimit, int retries)
+        {
             NetworkSolution sol = new NetworkSolution();
             CycleResult res = sol.Result;
             if (d == null)
@@ -179,6 +187,7 @@ namespace JetForge.Core
             // 判"有没有这一级"用的是 `Stages > 0`，级数写成负数时那一级**根本不会进节点表**，
             // 于是整台机器被悄悄换成另一种构型（涡喷照算、推力照给），谁也看不出哪里错了。
             ValidateSpecs(d, res);
+            if (!res.Ok && (d.Lpc.Radial || d.Hpc.Radial)) return sol;
 
             GasState cur = GasState.FromTotal(Stations.Ambient, pt0, tt0, 0.0, FlowRole.Core);
             sol.StationTable[Stations.Ambient] = cur;
@@ -238,18 +247,15 @@ namespace JetForge.Core
                             }
                         }
 
-                        // ── 堵塞侧"把气压回去"这件事为什么没做 ────────────────────────
-                        // 上一版这里有一段按 `flowScale` 压缩进气流量的钳位，配着下面的递归重解，
-                        // 想把跑出堵塞线的工作点压回线上。实测（§173）它**改不动气路**：
-                        // 把这个比例一路压到 0.10，进气道口只剩 7.55 kg/s，可风扇、分流器、
-                        // 压气机的出流仍是 37.75 / 25.34 / 22.30 kg/s，堵塞余量钉在 −29.5%
-                        // 一丝不动。原因是从风扇往下每个部件都从自己那份局部流量重建状态
-                        // （`GasState.FromTotal`），网络这一层改 `cur.MassFlow` 只是在改一本账。
-                        // 也就是说：要真限流，得让风扇与压气机的**入口流量**可以外部指定，
-                        // 那是把部件接口改成"吃给定流量"的结构活，不是这里加两行能成的。
-                        // 所以这段钳位与递归一起删了——留着它只会让报表说"已限流"而物理没限。
-                        // 现在越界只有告警（下面 `chart.Choked` 那段），结论照实说：这台机器
-                        // 此刻的流量超出了它这条等转速线能过的量，推力是按"能过"算的。
+                        // Apply a radial eye restriction before fan work and bypass splitting.
+                        if (mdotAir > airLimit)
+                        {
+                            cur.MassFlow = mdotAir = res.MdotAir = airLimit;
+                            res.CompressorFlowLimited = true;
+                            res.CompressorSwallowLimit = airLimit;
+                            sol.Warn(string.Format(Loc.T("离心叶轮进口限流，整机进气量降至 {0:F2} kg/s。",
+                                "Impeller eye limits engine airflow to {0:F2} kg/s."), airLimit));
+                        }
 
                         // ── 压气机能吞多少 ────────────────────────────────────────────
                         // 多级压气机的前排级在大部分工况下是壅塞的，所以换算流量基本正比于换算转速：
@@ -270,7 +276,7 @@ namespace JetForge.Core
 // "前排多吞、后排少要"，那是逐级的事；我们这台压气机是一个整体，只有进口气流一个数，
 // 拿 (1+b) 把上限抬起来等于凭空多给流量——那是编数据，不是建模。
                             double swallow = sol.Intake.LegacyMassFlow * fracUse;
-                            res.CompressorSwallowLimit = swallow;
+                            res.CompressorSwallowLimit = Math.Min(swallow, airLimit);
                             if (mdotAir > swallow * 1.001)
                             {
                                 res.CompressorFlowLimited = true;
@@ -349,8 +355,18 @@ namespace JetForge.Core
                         bool low = n.Part == "LPC";
                         CompressorSpec spec = low ? d.Lpc : d.Hpc;
                         GasState before = cur;
+                        if (low) sol.LpcInlet = before;
+                        else sol.HpcInlet = before;
                         CompressorComponent c = new CompressorComponent(spec, n.Part, n.OutletStation, low);
                         ComponentResult r = c.Solve(cur, ctx);
+                        if (spec.Radial)
+                        {
+                            double ratio = r.Get("eye_limit", 1);
+                            if (ratio > 0 && ratio < .99999 && retries < 4)
+                                return SolvePath(d, alt, mach, speedFrac, install, mdotAir * ratio, retries + 1);
+                            if (!(ratio >= .99999))
+                                r.Fail(Loc.T("叶轮进口流量无法匹配。", "Impeller inlet flow did not converge."));
+                        }
                         if (!Absorb(sol, n, r, ref res)) return sol;
                         cur = r.Outlet;
                         if (low) wLpc = r.PowerRequired; else wHpc = r.PowerRequired;
@@ -379,6 +395,8 @@ namespace JetForge.Core
                                     double de = before.TotalPressure / CompressorChart.P0Ref;
                                     double wc = before.MassFlow * Math.Sqrt(th) / Math.Max(de, 1e-6);
                                     double nc = fracUse > 1e-3 ? fracUse : 1e-3;
+                                    if (chart.IsCentrifugal)
+                                        nc = ctx.ShaftRpm(spec.Shaft) / chart.DesignN * Math.Sqrt(chart.DesignTt / before.TotalTemperature);
                                     // 转速跑到图外面：按最近的转速线限幅，并且说出来（§175）。
                                     // 静默限幅等于编一条不存在的转速线，调用方会以为那是量出来的。
                                     CompressorChart.ChartFlags offMap = chart.FlagsOf(nc, wc);
@@ -387,7 +405,7 @@ namespace JetForge.Core
                                         sol.Warn(string.Format(
                                             Loc.T("换算转速在特性图范围外：Nc {0:F2} 不在图上（{1:F2}~{2:F2}），按最近的转速线限幅——这一段压比与效率只有形状，没有精度", "Converted speed outside the map: Nc {0:F2} is off the map ({1:F2} to {2:F2}), clamped to the nearest speed line — pressure ratio and efficiency here have shape but no accuracy"),
                                             nc, chart.NcMin, chart.NcMax));
-                                    double phi = wc / Math.Max(chart.DesignWc * nc, 1e-9);
+                                    double phi = wc / Math.Max(chart.ReferenceFlow(nc), 1e-9);
                                     double prAct = cur.TotalPressure / before.TotalPressure;
                                     // 流量律与图的口径必须对得上：本模型的流量按"设计流量 × 转速"给，
                                     // 而图的转速线在同一个 Nc 上只过一个换算流量。设计点带冲压
@@ -395,7 +413,7 @@ namespace JetForge.Core
                                     // 两个点在图上是同一条转速线上的两个流量——那是图之外的口径差，
                                     // 既不是喘振也不是堵塞。这种时候宁可报"不可用"（-1），
                                     // 也不要报一个看着像真的负数（§174）。
-                                    if (phi < 0.75 || phi > 1.30)
+                                    if (phi < (chart.IsCentrifugal ? .6 : .75) || phi > 1.30)
                                     {
                                         if (low) { res.LpcSurgeMargin = -1.0; res.LpcChokeMargin = -1.0; }
                                         else { res.HpcSurgeMargin = -1.0; res.HpcChokeMargin = -1.0; }
@@ -742,12 +760,6 @@ namespace JetForge.Core
             // 但**不要**拿它跟判据里的 φ/φ_失速 混比：那两个问题不是同一把尺。
             try
             {
-                GasState hpcIn = null, hpcOut = null;
-                sol.StationTable.TryGetValue(Stations.HpcExit, out hpcOut);
-                // 涡扇：LPC 出口；涡喷：进气口直接进压气机（站表里根本没有 LPC/FAN 那两站）。
-                if (!sol.StationTable.TryGetValue(Stations.LpcExit, out hpcIn)
-                    && !sol.StationTable.TryGetValue(Stations.FanExit, out hpcIn))
-                    sol.StationTable.TryGetValue(Stations.IntakeExit, out hpcIn);
                 sol.Chart = CompressorChart.DesignChart(d, false, tech);
                 // 顺手挂到总账上：模块侧只拿得到 CycleResult（它没有站表），
                 // 面板要显示"裕度多少"就得靠这个引用，而不是在 UI 里重算一遍图。

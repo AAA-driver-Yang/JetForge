@@ -16,24 +16,19 @@ namespace JetForge.KSP
     /// </summary>
     public partial class ModuleJetForgeEngine
     {
-        private void UpdateVectoring(double dt, double throttle, double abFrac)
-        {
-            EngineDesignData d = _plumeDesign != null ? _plumeDesign : Design;
-            if (d == null) return;
+        internal float PetalOpening => _petalOpen;
 
-            // 开度不再拍公式：加力那一份按真 A8 的 √ 比例（面积 ∝ 半径²），
-            // 干态那一份吃 `NozzleSchedule.DryFactor` —— 与求解器同一个函数。
-            //
-            // 传进去的必须是**换算转速**而不是物理转速：求解器限的是 N/√θ，
-            // 高空高速时物理转速本来就高于换算转速（来流总温高），
-            // 拿物理转速查干态开度，花瓣会比喉道实际开得更大。
+        private void UpdateVectoring(double dt, double spool, double actuator, double areaRatio)
+        {
+            EngineDesignData d = _plumeDesign ?? Design;
+            if (d == null || part == null) return;
             RefreshConvertedSpeed();
-            float rExitNow = JetForgeMeshBuilder.NozzleExitRadius(d);
-            double openTarget = JetForge.Core.NozzleVisual.OpenFor(
-                rExitNow, ConvertedSpeedNow, abFrac, d.Nozzle == NozzleKind.ConvergingDiverging,
-                d.Nozzle != NozzleKind.Converging, d.PetalLengthFrac);
-            float open = (float)_lagPetal.Step(openTarget, dt, PetalTau);
-            if (_petalOpen < 0f) _petalOpen = open;
+            bool movable = NozzleSchedule.CanVary(d.Nozzle);
+            if (movable)
+            {
+                double target = JetForgeMeshBuilder.FlightOpening(d, areaRatio, _ncVis, actuator, spool);
+                _petalOpen = (float)_lagPetal.Step(target, dt, PetalTau);
+            }
 
             float maxDeg = (float)Math.Max(0.0, Math.Min(25.0, d.GimbalMaxDeg));
             bool canVector = d.ThrustVectoring && d.Nozzle != NozzleKind.Converging
@@ -52,7 +47,18 @@ namespace JetForge.KSP
             _vecCmd.Step(cmdP, cmdY, cmdR, dt, d.VectorPitch, d.VectorYaw, d.VectorRoll);
 
             Transform t = (thrustTransforms != null && thrustTransforms.Count > 0) ? thrustTransforms[0] : null;
-            if (t == null) return;
+            // Area actuation is independent of the stock thrust transform.
+            if (!canVector || t == null)
+            {
+                if (t != null) JetForgeMeshBuilder.SetThrustDirection(t, part.transform.up);
+                _vecPitch = (float)_lagVecP.Step(0, dt, VectorTau);
+                _vecYaw = (float)_lagVecY.Step(0, dt, VectorTau);
+                _vecAngleDeg = 0;
+                if (movable) JetForgeMeshBuilder.UpdatePetals(part, d, _petalOpen, _vecPitch, _vecYaw);
+                readVector = !d.ThrustVectoring ? Loc.T("固定", "fixed") :
+                    !movable ? Loc.T("收敛喷管不可偏", "converging nozzle cannot vector") : Loc.T("待机", "idle");
+                return;
+            }
 
             // 未偏转时的推力方向：喷口在 -Y，所以推力朝零件 +Y。
             Vec3 axis = ToVec(part.transform.up);

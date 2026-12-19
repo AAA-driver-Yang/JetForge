@@ -90,6 +90,28 @@ def soft(x, k=1.6):
     return np.tanh(x * k) / np.tanh(k)
 
 
+def cutoff():
+    """关车时短促的泄气声。转子降调由实时音层完成，这里只做压力消退。"""
+    n = int(1.25 * OUT_SR)
+    t = np.arange(n) / OUT_SR
+
+    def source(name):
+        with wave.open(os.path.join(DST, name + ".wav"), "rb") as w:
+            assert (w.getframerate(), w.getnchannels(), w.getsampwidth()) == (OUT_SR, 1, 2)
+            return np.frombuffer(w.readframes(n), dtype="<i2").astype(float) / 32768
+
+    air = source("jf_air")
+    hiss = source("jf_air2")
+    y = (1 - np.exp(-t / 0.012)) * (air * np.exp(-t / 0.18) +
+                                     0.72 * hiss * np.exp(-t / 0.34))
+    y *= np.minimum(1, (n - 1 - np.arange(n)) / (0.16 * OUT_SR))
+    folder = os.path.join(DST, "Events")
+    os.makedirs(folder, exist_ok=True)
+    with wave.open(os.path.join(folder, "jf_cutoff.wav"), "wb") as w:
+        w.setparams((1, 2, OUT_SR, 0, "NONE", ""))
+        w.writeframes((norm(y) * 32767).astype("<i2").tobytes())
+
+
 def main():
     if not os.path.isdir(DST):
         os.makedirs(DST)
@@ -112,6 +134,8 @@ def main():
     scr = cut(load("Turbine_Small-1.8khz"))
     scr2 = cut(load("Turbine_Small-1.28khz"))
     write("jf_ab_screech", soft(0.55 * scr + 0.45 * scr2, 2.2))
+
+    cutoff()
 
     # 旧的三个文件已经没人引用，删掉免得混淆
     for dead in ("jet_rumble", "turbine_whine", "ab_roar"):

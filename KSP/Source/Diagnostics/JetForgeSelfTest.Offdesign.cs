@@ -148,7 +148,7 @@ namespace JetForge.Diagnostics
                     if (pc == null || !pc.Ok) { Log(string.Format("  {0}：设计点不成立，跳过", names[i])); continue; }
                     OffDesignResult pr = OffDesign.Solve(pd, 0.0, 0.0, 1.0, 0.0, pc);
                     SpoolDynamics.Law law = new SpoolDynamics.Law();
-                    law.W0 = pr.WComp;
+                    law.W0 = pr.SpoolReferencePower;
                     law.Inertia = SpoolDynamics.Inertia(pd);
                     law.OmegaDesign = SpoolDynamics.DesignOmega(pd);
                     double t = SpoolDynamics.SettleTime(law, 0.20, 0.95);
@@ -156,7 +156,7 @@ namespace JetForge.Diagnostics
                     if (err > worst && !double.IsNaN(err)) worst = err;
                     Log(string.Format("  {0}：压气机功 {1:F1} MW｜惯量 {2:F1} kg·m²｜设计转速 {3:F0} rad/s" +
                                       "｜0.2→0.95 用 {4:F2} s（真机约 {5:F2} s，偏差 {6:P0}）",
-                        names[i], pr.WComp / 1.0e6, law.Inertia, law.OmegaDesign, t, reals[i], err));
+                        names[i], pr.SpoolReferencePower / 1.0e6, law.Inertia, law.OmegaDesign, t, reals[i], err));
                 }
                 Log(string.Format("  标定系数 {0:F2}｜四个预设最大偏差 {1:P0}",
                     SpoolDynamics.Calibration, worst));
@@ -165,7 +165,7 @@ namespace JetForge.Diagnostics
                 DesignConstants jc = OffDesign.DeriveDesignConstants(design);
                 OffDesignResult jr = OffDesign.Solve(design, 0.0, 0.0, 1.0, 0.0, jc);
                 SpoolDynamics.Law baseLaw = new SpoolDynamics.Law();
-                baseLaw.W0 = jr.WComp;
+                baseLaw.W0 = jr.SpoolReferencePower;
                 baseLaw.Inertia = SpoolDynamics.Inertia(design);
                 baseLaw.OmegaDesign = SpoolDynamics.DesignOmega(design);
                 double t1 = SpoolDynamics.SettleTime(baseLaw, 0.20, 0.95);

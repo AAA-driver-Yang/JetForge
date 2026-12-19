@@ -111,6 +111,25 @@ def effect_name(block):
     return m.group(1) if m else "?"
 
 
+def fit_exit(block):
+    """Anchor the plume mouth at the lip and keep the hot core inside the moving sleeve."""
+    name = effect_name(block)
+    if name in ("core", "edgeCore"):
+        z, scale = "-0.25", "0.28,0.21,0.28"
+    elif name in ("plume", "edgePlume"):
+        z, scale = "-0.04", "0.35,11,0.35"
+    elif name == "exitSmoke":
+        z, scale = "-0.04", "0.35,10,0.35"
+    elif name == "refraction":
+        z, scale = "-0.025", None
+    else:
+        return block  # shock positions are measured downstream from the lip
+    block = re.sub(r"(positionOffset\s*=\s*)[-\d.eE.,]+", rf"\g<1>0,0,{z}", block, count=1)
+    if scale:
+        block = re.sub(r"(scaleOffset\s*=\s*)[-\d.eE.,]+", rf"\g<1>{scale}", block, count=1)
+    return block
+
+
 def rewrite_curves(block, level_domain=True, shock=0, shock_keep=0):
     """把 controllerName = throttle 的那些曲线改写成加力比例定义域。
 
@@ -384,7 +403,7 @@ def build(src_file, out_name, kind, palette, keep_effects=None, level_domain=Tru
     n_shock = 0
     core_done = False
     for b, shock in kept:
-        b = rewrite_curves(b, level_domain, shock, keep_effects or 0)
+        b = rewrite_curves(fit_exit(b), level_domain, shock, keep_effects or 0)
         b = tint(b, palette.get("warm", (1, 1, 1)), palette.get("cool", (1, 1, 1)),
                  palette.get("mix", 0.0))
         if shock > 0:

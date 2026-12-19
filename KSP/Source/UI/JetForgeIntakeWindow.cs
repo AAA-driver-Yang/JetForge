@@ -17,7 +17,7 @@ namespace JetForge.UI
     /// 取消/关闭会把草稿丢掉，与发动机设计器同一套规矩。
     /// </summary>
     [KSPAddon(KSPAddon.Startup.AllGameScenes, false)]
-    public class JetForgeIntakeWindow : MonoBehaviour
+    public partial class JetForgeIntakeWindow : MonoBehaviour
     {
         private const int WindowId = 0x4A51;
         private static JetForgeIntakeWindow _instance;
@@ -58,7 +58,10 @@ namespace JetForge.UI
 
         private void Bind(ModuleJetForgeIntake target)
         {
+            CloseEditor();
             _target = target;
+            _view.Selected = 0;
+            _status = "";
             _edit = target != null && target.Spec != null ? target.Spec.Clone() : new IntakeSpec();
             _editLength = target != null && target.length > 0.05 ? target.length : 1.2;
             _shapeStamp = "";
@@ -68,13 +71,30 @@ namespace JetForge.UI
         private void Update()
         {
             // 零件被拆掉/飞船换掉时窗口不该继续指向一只空引用。
-            if (_target == null || _target.part == null) { _visible = false; }
+            if (!_visible) return;
+            if (_target == null || _target.part == null || !HighLogic.LoadedSceneIsEditor)
+                CloseEditor();
+            else if (_inHangar && (EditorLogic.fetch == null || EditorLogic.fetch.ship == null ||
+                     !EditorLogic.fetch.ship.parts.Contains(_target.part))) CloseEditor();
+            else
+            {
+                Vector3 mouse = Input.mousePosition;
+                SetPanelLock(!_inHangar && _rect.Contains(new Vector2(mouse.x, Screen.height - mouse.y)));
+            }
         }
 
         private void OnGUI()
         {
             if (!_visible || _target == null) return;
-            if (!HighLogic.LoadedSceneIsEditor && !HighLogic.LoadedSceneIsFlight) return;
+            if (!HighLogic.LoadedSceneIsEditor || _target.part == null) return;
+            // Both windows use GUILayout. Switch on Layout so Repaint has a
+            // matching control tree even when the button was pressed mid-frame.
+            if (Event.current.type == EventType.Layout)
+            {
+                if (_openHangar) { _openHangar = false; EnterHangar(); }
+                if (_inHangar && _leaveHangar.HasValue) LeaveHangar(_leaveHangar.Value);
+            }
+            if (_inHangar) { DrawHangar(); return; }
             _rect = GUILayout.Window(WindowId, _rect, Draw, Loc.T("JetForge · 进气道设计器", "JetForge · Intake Designer"),
                                      HighLogic.Skin != null ? HighLogic.Skin.window : GUI.skin.window,
                                      GUILayout.MinWidth(640f));
@@ -164,7 +184,14 @@ namespace JetForge.UI
                     _view.Selected = 0;
                     SyncProfile(prof);
                 }
-                GUILayout.Label(Loc.T("选中哪段就编辑哪段", "Whichever section is selected is the one you edit"), GUILayout.ExpandWidth(true));
+                if (GUILayout.Button(Loc.T("机库 3D 编辑", "Edit in hangar (3D)"), GUILayout.Width(158f)))
+                    _openHangar = true;
+                if (GUILayout.Button(Loc.T("复制并插入", "Duplicate"), GUILayout.Width(106f)))
+                {
+                    int at = prof.DuplicateSection(_view.Selected);
+                    if (at >= 0) { _view.Selected = at; SyncProfile(prof); }
+                    else _status = SectionLimitMessage();
+                }
                 GUILayout.EndHorizontal();
 
                 // 骨架拖动搬去自己的窗口了（见 JetForgeProfileWindow）。
@@ -179,7 +206,7 @@ namespace JetForge.UI
                     IntakeProfile opened = prof;
                     JetForgeProfileWindow.Open(opened, openAt,
                         delegate { SyncProfile(opened); },
-                        delegate { return _edit.Shape == opened; },
+                        delegate { return _visible && _edit.Shape == opened; },
                         delegate (int i) { _view.Selected = i; });
                 }
                 GUILayout.Label(JetForgeProfileWindow.IsOpenFor(prof) ? Loc.T("（窗口已开，拖完回来看读数）", "(window open — come back here for the readouts when you are done)") : Loc.T("（还没开）", "(not open)"),
@@ -213,7 +240,7 @@ namespace JetForge.UI
                     {
                         SyncProfile(opened);
                     },
-                    delegate { return _edit.Shape == opened; });
+                    delegate { return _visible && _edit.Shape == opened; }, delegate (int i) { _view.Selected = i; });
                 }
                 GUILayout.Label(string.Format(Loc.T("（宽 {0:F3} × 高 {1:F3} m，中心 {2:F3}, {3:F3}）", "(w {0:F3} × h {1:F3} m, centre {2:F3}, {3:F3})"),
                     sec.Width, sec.Height, sec.OffsetZ, sec.OffsetY));
@@ -341,22 +368,28 @@ namespace JetForge.UI
 
             // ---- 底部按钮 ----
             GUILayout.BeginHorizontal();
+            bool validDraft = _edit.Shape == null || Intake.HasProfile(_edit);
+            bool buttonsEnabled = GUI.enabled;
+            GUI.enabled = buttonsEnabled && validDraft;
             if (GUILayout.Button(_liveShape ? Loc.T("应用（外形已同步）", "Apply (shape already synced)") : Loc.T("应用", "Apply"), GUILayout.Width(_liveShape ? 180f : 100f)))
             {
                 ApplyToTarget();
                 _status = Loc.T("已应用到这件进气道", "Applied to this intake");
             }
+            GUI.enabled = buttonsEnabled;
             if (GUILayout.Button(Loc.T("还原", "Revert"), GUILayout.Width(80f)))
             {
                 _edit = _target.Spec != null ? _target.Spec.Clone() : new IntakeSpec();
                 _status = Loc.T("已还原", "Reverted");
             }
+            GUI.enabled = buttonsEnabled && validDraft;
             if (GUILayout.Button(Loc.T("同款一起改", "Sync same type"), GUILayout.Width(110f)))
             {
                 ApplyToSameModel();
                 _status = Loc.T("同款进气道已一起改", "Every intake of this model was changed too");
             }
-            if (GUILayout.Button(Loc.T("关闭", "Close"), GUILayout.Width(70f))) _visible = false;
+            GUI.enabled = buttonsEnabled;
+            if (GUILayout.Button(Loc.T("关闭", "Close"), GUILayout.Width(70f))) CloseEditor();
             GUILayout.Label(_status, GUILayout.ExpandWidth(true));
             GUILayout.EndHorizontal();
 
@@ -371,7 +404,7 @@ namespace JetForge.UI
         /// <summary>把草稿写回零件并重建外形。</summary>
         private void ApplyToTarget()
         {
-            if (_target == null) return;
+            if (_target == null || (_edit.Shape != null && !Intake.HasProfile(_edit))) return;
             _target.Spec = _edit.Clone();
             _target.length = _editLength;
             _target.RefreshMesh();
@@ -453,14 +486,20 @@ namespace JetForge.UI
         private void SyncLiveShape()
         {
             if (!_liveShape || _target == null || !HighLogic.LoadedSceneIsEditor) return;
-            IntakeSpec sp = _edit;
-            string stamp = string.Format("{0}|{1:R}|{2:R}|{3:R}|{4:R}|{5:R}|{6:R}|{7:R}|{8}", // 可读性豁免：草稿指纹串，不显示给玩家，竖线是数据分隔符
-                (int)sp.Kind, sp.CaptureDiameter, sp.ThroatRatio, sp.FaceMachDesign,
-                sp.LipRadius, sp.DuctBendDeg, _editLength, _target.FaceDiameter,
-                IntakeSpecCodec.ProfileToString(sp.Shape));
+            if (_edit.Shape != null && !Intake.HasProfile(_edit)) return;
+            string stamp = ShapeStamp();
             if (stamp == _shapeStamp) return;
             _shapeStamp = stamp;
             ApplyToTarget();
+        }
+
+        private string ShapeStamp()
+        {
+            IntakeSpec sp = _edit;
+            return string.Format("{0}|{1:R}|{2:R}|{3:R}|{4:R}|{5:R}|{6:R}|{7:R}|{8}", // 可读性豁免：草稿指纹串，不显示给玩家，竖线是数据分隔符
+                (int)sp.Kind, sp.CaptureDiameter, sp.ThroatRatio, sp.FaceMachDesign,
+                sp.LipRadius, sp.DuctBendDeg, _editLength, _target.FaceDiameter,
+                IntakeSpecCodec.ProfileToString(sp.Shape));
         }
 
         private void ApplyToSameModel()

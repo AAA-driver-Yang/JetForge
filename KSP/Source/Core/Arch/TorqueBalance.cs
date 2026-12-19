@@ -189,6 +189,14 @@ namespace JetForge.Core
         /// </summary>
         private static void Assign(EngineDesignData d, ShaftDefinition def, OffDesignResult r, ShaftTorque t)
         {
+            if (r.Twin.Converged)
+            {
+                bool hp = def.Id == d.Hpt.Shaft;
+                t.TurbinePower = hp ? Math.Min(r.Twin.HptPower, r.CapHpt) : Math.Min(r.Twin.LptPower, r.CapLpt);
+                t.LoadPower = hp ? r.Twin.HpcPower : r.Twin.LowLoad;
+                t.AccessoryPower = hp ? r.Twin.AccessoryPower : 0;
+                return;
+            }
             double turb = 0.0, load = 0.0;
             if (d.Hpt != null && d.Hpt.Stages > 0 && d.Hpt.Shaft == def.Id) turb += r.CapHpt;
             if (d.Ipt != null && d.Ipt.Stages > 0 && d.Ipt.Shaft == def.Id) turb += r.CapIpt;

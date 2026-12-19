@@ -282,9 +282,19 @@ namespace JetForge.Core
                 lim[shaft].Add(mach * a * 60.0 / (Math.PI * diam));
             };
 
-            if (d.HasFan) add(d.Fan.Shaft, d.Fan.Diameter, tech.MaxTipMachFan);
-            if (d.Lpc.Stages > 0) add(d.Lpc.Shaft, d.Lpc.MaxTip(), tech.MaxTipMachComp);
-            if (d.Hpc.Stages > 0) add(d.Hpc.Shaft, d.Hpc.MaxTip(), tech.MaxTipMachComp);
+            if (d.HasFan) add(d.Fan.Shaft, d.Fan.Diameter / Math.Max(1, d.Fan.GearRatio), tech.MaxTipMachFan);
+            Action<CompressorSpec> addCompressor = spec =>
+            {
+                if (spec.Stages <= 0) return;
+                if (!spec.Radial) { add(spec.Shaft, spec.MaxTip(), tech.MaxTipMachComp); return; }
+                // The inlet Mach constraint acts on the inducer. The wheel rim has
+                // an independent era-dependent speed ceiling, even on a hot day.
+                for (int i = 0; i < spec.Stages; i++)
+                    add(spec.Shaft, spec.TipOf(i), Math.Min(tech.MaxTipMachComp / spec.EyeRatio,
+                        Centrifugal.RimLimit(tech) / a));
+            };
+            addCompressor(d.Lpc);
+            addCompressor(d.Hpc);
             if (d.Hpt.Stages > 0) add(d.Hpt.Shaft, d.Hpt.MaxTip(), tech.MaxTipMachTurb);
             if (d.Ipt.Stages > 0) add(d.Ipt.Shaft, d.Ipt.MaxTip(), tech.MaxTipMachTurb);
             if (d.Lpt.Stages > 0) add(d.Lpt.Shaft, d.Lpt.MaxTip(), tech.MaxTipMachTurb);

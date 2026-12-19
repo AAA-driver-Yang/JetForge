@@ -24,7 +24,7 @@ namespace JetForge
         /// 挂在 model 外面的节点，它一辈子找不到。于是长出两个症状：
         ///   · RefreshPartMesh 每次刷新都以为"还没有"，新建一个 JetForgeBody——
         ///     旧的那台还立在原地，机库里就是两台发动机叠着；
-        ///   · Waterfall 的 overrideParentTransform="JetForgeThrust" 同样找不到，
+        ///   · Waterfall 的 overrideParentTransform="JetForgeExhaust" 同样找不到，
         ///     羽流父节点是 null，"模块挂上了但什么都没画"。
         /// 一个父节点挂错，两个完全不相干的报障。这种错最费时间。
         /// </summary>
@@ -111,9 +111,7 @@ namespace JetForge
 
                 MeshFilter mf = go.GetComponent<MeshFilter>();
                 if (mf == null) mf = go.AddComponent<MeshFilter>();
-                if (mf.sharedMesh != null && mf.sharedMesh.name.StartsWith("JetForgeBody"))
-                        MeshRetire.Retire(mf.sharedMesh);
-                mf.sharedMesh = mesh;
+                MeshRetire.Assign(mf, mesh, VisualName);
                 // 给这份网格盖个章："这是哪一件的"。
                 //
                 // ALT 复制 / 对称放置出来的是**克隆零件**，克隆的那一份 MeshFilter 直接
@@ -133,8 +131,11 @@ namespace JetForge
 
                 EnsureThrustTransform(part, design);
 
-                // 可变喷管的花瓣是独立网格：机库里先给个半开的样子，飞行中由模块按开度重建
-                UpdatePetals(part, design, 0.55f);
+                // 可变喷管的花瓣是独立网格：机库里显示低推力收口，飞行中原位更新顶点
+                Transform ring = host.Find(PetalsName);
+                PetalState state = ring == null ? null : ring.GetComponent<PetalState>();
+                if (state != null) state.Design = null; // a design can be edited in place
+                UpdatePetals(part, design, (float)NozzleVisual.IdleOpening);
 
                 // 每一份外形（含对称复制出来的那些）留一行：哪个零件、缩放多少、
                 // 是不是镜像件、几个顶点。对称模式出问题时，这行是唯一能分辨
@@ -175,6 +176,16 @@ namespace JetForge
         /// 换个唯一名字，自己的东西自己认。
         /// </summary>
         public const string ThrustTransformName = "JetForgeThrust";
+        public const string ExhaustTransformName = "JetForgeExhaust";
+
+        private static Transform ExhaustTransform(Transform host)
+        {
+            Transform exhaust = host.Find(ExhaustTransformName);
+            if (exhaust != null) return exhaust;
+            exhaust = new GameObject(ExhaustTransformName).transform;
+            exhaust.SetParent(host, false);
+            return exhaust;
+        }
 
         /// <summary>
         /// 造一个名叫 thrustTransform 的空物体，放在喷口中心、朝后。
@@ -216,6 +227,14 @@ namespace JetForge
             t.rotation = part.transform.rotation * Quaternion.FromToRotation(Vector3.forward, Vector3.down);
             t.localScale = Vector3.one;
             // 留一行证据：零件坐标里的 forward 必须是 (0,-1,0)，否则力的方向就是歪的。
+            // Physics uses the design station. Waterfall follows the moving lip.
+            // Refreshing the thrust list must not reset an animated exit.
+            if (!NozzleSchedule.CanVary(design.Nozzle) || host.Find(ExhaustTransformName) == null)
+            {
+                Transform exhaust = ExhaustTransform(host);
+                exhaust.position = t.position;
+                exhaust.rotation = t.rotation;
+            }
             Vector3 fwdLocal = part.transform.InverseTransformDirection(t.forward);
             if (fwdLocal.y > -0.95f || Mathf.Abs(fwdLocal.x) > 0.1f || Mathf.Abs(fwdLocal.z) > 0.1f)
                 Debug.LogWarning(string.Format(

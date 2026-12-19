@@ -91,7 +91,6 @@ namespace JetForge.KSP
             base.OnStart(state);
             if (Spec == null) Spec = new IntakeSpec();
             RefreshMesh();
-            _stamp = CurrentStamp();
         }
 
         /// <summary>
@@ -164,6 +163,7 @@ namespace JetForge.KSP
         {
             if (part == null) return;
             JetForgeMeshBuilder.RefreshIntakeMesh(part, Spec, FaceDiameter, length);
+            _stamp = CurrentStamp();
         }
 
         /// <summary>几何（型线）——面板与自检读它，和网格同一份数。</summary>
