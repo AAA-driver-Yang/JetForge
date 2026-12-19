@@ -42,7 +42,7 @@ namespace JetForge.KSP
                     // 一行进 KSP.log：玩家下次报"加力尾焰还是跟着油门变"时，
                     // 先看这里——override=True 且 values[0] 是我们灌的值，才说明灌进去了。
                     Debug.Log("[JetForge] 羽流 " + _waterfall.Describe() + "｜" + _waterfall.Diag());
-                    AfterburnerPlumeTick(_abFrac, StockBridge.FloorInput(currentThrottle), 0.0);
+                    StopPlume();
                 }
             }
             catch (Exception ex)
@@ -90,10 +90,13 @@ namespace JetForge.KSP
             catch (Exception) { }
         }
 
-        /// <summary>
-        /// 加力开关与 Waterfall 的同步。只在状态真的变了才动反射（Toggle 自己判），
-        /// 所以每帧调用不心疼；状态栏文字也只在变化时重拼，别每帧生成字符串。
-        /// </summary>
+        private void StopPlume()
+        {
+            if (_waterfall == null || !_waterfall.Attached) return;
+            _waterfall.SetPlumeLayers(false, false);
+            AfterburnerPlumeTick(0, 0, 0);
+        }
+
         private void AfterburnerPlumeTick(double frac, double throttle, double t7)
         {
             if (_waterfall == null) return;
@@ -102,9 +105,9 @@ namespace JetForge.KSP
                 bool wet = frac > 0.02 && HasAfterburner();
                 // 干湿不再整模块互切：湿羽流的强度就是加力比例本身，加力没点亮它是 0。
                 // 干羽流的强度给油门，两者同时在，点火瞬间不会"啪一下换一套"。
-                _waterfall.SetLevel(wet ? frac : 0.0, throttle);
                 // 羽流长什么样要由**这一刻**的状态决定：出口温度多少就挑哪一档模板。
-                _waterfall.SetHotState(t7);
+                if (wet) _waterfall.SetHotState(t7);
+                _waterfall.SetLevel(wet ? frac : 0.0, throttle);
 
                 int st = !wet ? 1 : (frac > 0.98 ? 3 : 2);
                 if (_plumeTextState != st)
@@ -142,7 +145,8 @@ namespace JetForge.KSP
                 // 热浪自己还有一道闸：它是"喷口里那股热气的折射"，关车以后就该没有。
                 // 以前它被无条件留着，于是玩家关掉发动机还能看见一根在抖的柱子。
                 bool alive = EngineIgnited && !flameout && thrustN > 1.0;
-                _waterfall.SetPlumeLayers(HasAfterburner(), alive && throttle > 0.04);
+                if (!alive) { StopPlume(); return; }
+                _waterfall.SetPlumeLayers(HasAfterburner(), throttle > 0.04);
                 AfterburnerPlumeTick(abFrac, throttle, s.T7);
                 // 喘振的视觉：真机回火是"砰、砰"地一闪一闪，不是整体变亮。
                 // Phase 是累计秒数，除以拍长才是 0~1 的位相。

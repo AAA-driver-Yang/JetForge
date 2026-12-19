@@ -2,32 +2,28 @@ using System;
 
 namespace JetForge.Core
 {
-    /// <summary>
-    /// 可调喷管花瓣的几何与开度——**一处算、两处用**。
-    ///
-    /// 以前有两份互相独立的实现：网格里写死 `tilt = Lerp(-24°, +10°, open)`，
-    /// 羽流那边写死 `PetalExitFactor(open) = 0.88 + 0.16·open`。这两条曲线从第一次
-    /// 提交起就不一致（网格在 open=0 时是 0.853 倍出口半径，羽流以为是 0.88），
-    /// 只是差得不多没人发现。真正的代价是：改网格的倾角范围，羽流不会跟着改，
-    /// 于是"喷管开了但羽流还卡在旧直径上"——玩家报的穿模，有一半是这么来的。
-    ///
-    /// 现在唯一的几何是：叶片铰在 `0.975·rExit` 的出口唇上，长度按 rExit 定，
-    /// 倾角在 [TiltMin, TiltMax] 之间转。任何想知道"这一刻出口多大"的地方
-    /// 都调 <see cref="ExitFactor"/>，不允许再自己写一条。
-    /// </summary>
+    /// <summary>外调节片几何。满加力与扩肩直筒平齐，干态向内收。气动喉道仍由 NozzleSchedule 计算。</summary>
     public static class NozzleVisual
     {
-        /// <summary>收到底时的倾角：叶片往里扣，喉道最小（干态慢车）。</summary>
-        public const double TiltMin = -26.0;
-        /// <summary>开到最大时的倾角：叶片接近水平略外张（满加力）。</summary>
-        public const double TiltMax = 20.0;
-        /// <summary>铰点所在的出口唇半径系数（与网格同一常数）。</summary>
-        public const double HingeFactor = 0.975;
-        /// <summary>叶片长度按出口半径的比例。取 0.48 是因为要容得下 +36% 的面积：
-        /// 半径要长 16.6%，而倾角从 0° 转到 20° 在 0.48 的长度上正好给出这 16.4%。</summary>
-        public const double LengthFactor = 0.48;
-        /// <summary>小喷管的下限（米）。半径 0.1 m 的喷口上叶片不能只有 4.8 cm。</summary>
+        public const double TiltMin = -40.0;
+        public const double TiltMax = 0.0;
+        public const double HingeFactor = 1.0;
+        public const double LengthFactor = 0.78;
+        public static double IdleOpening => OpenOfTilt(-35.0);
         public const double MinLength = 0.055;
+
+        public static double BarrelRadius(double root, NozzleKind kind)
+        {
+            return root * (kind == NozzleKind.ConvergingDiverging ? 1.32 : 1.28);
+        }
+
+        // Keep a stationary shoulder and a straight actuator seat even on manually shortened engines.
+        public static double InstalledLength(double radius, double span, double fraction)
+        {
+            double f = Math.Max(.6, Math.Min(1.8, fraction > 0 ? fraction : 1));
+            double share = .48 + .20 * (f - 1);
+            return Math.Min(Math.Min(PetalLength(radius, f), span * share), radius * 1.05);
+        }
 
         public static double PetalLength(double rExit)
         {
@@ -96,8 +92,13 @@ namespace JetForge.Core
         public static double OpenForRadius(double rExit, double rTarget, double lenFrac)
         {
             if (rExit <= 1e-6) return 0.0;
-            double len = PetalLength(rExit, lenFrac);
-            double s = (rTarget / rExit - HingeFactor) * rExit / len;
+            return OpenWithLength(rExit, rTarget, PetalLength(rExit, lenFrac));
+        }
+
+        private static double OpenWithLength(double rExit, double rTarget, double len)
+        {
+            if (len <= 1e-6) return 0;
+            double s = (rTarget - HingeFactor * rExit) / len;
             if (s < -1.0) s = -1.0;
             if (s > 1.0) s = 1.0;
             double tilt = Math.Asin(s) * 180.0 / Math.PI;
@@ -140,15 +141,15 @@ namespace JetForge.Core
             return Math.Sqrt(abArea) * dry;
         }
 
-        /// <summary>设计点（干态满油门）的基准半径：叶片略内扣一点点，看着才是"收敛"。</summary>
-        public static double NominalFactor { get { return HingeFactor; } }
+        /// <summary>以全开直筒为基准，反算干态满推力半径。</summary>
+        public static double NominalFactor { get { return HingeFactor / Math.Sqrt(1 + NozzleSchedule.AbAreaGain); } }
 
         public static double OpenFor(EngineDesignData d, double throttle, double abFrac)
         {
             return OpenFor(1.0, throttle, abFrac, false);
         }
 
-        /// <summary>名义出口半径下的开度。收扩喷管会略大一些（它的出口本来就更粗）。</summary>
+        /// <summary>名义开度。收扩喷管的直径差异已计入直筒半径。</summary>
         public static double OpenFor(double rExit, double throttle, double abFrac, bool cd)
         {
             return OpenFor(rExit, throttle, abFrac, cd, true);
@@ -164,11 +165,33 @@ namespace JetForge.Core
         /// <summary>同上，外加叶片长度系数（花瓣被设计成更长时，羽流也得跟着走同一条几何）。</summary>
         public static double OpenFor(double rExit, double throttle, double abFrac, bool cd, bool canVary, double lenFrac)
         {
-            double target = rExit * NominalFactor * RadiusScale(throttle, abFrac, canVary) * (cd ? 1.04 : 1.0);
+            double target = rExit * NominalFactor * RadiusScale(throttle, abFrac, canVary);
             return OpenForRadius(rExit, target, lenFrac);
         }
 
-        /// <summary>给自检/状态栏用：一句话把"加力开与不开"的几何差别说清楚。</summary>
+        // Use the same installed area that limited the current cycle. A legacy
+        // grid has no A8 sample, so use the actuator position and dry schedule.
+        public static double FlightOpen(double radius, double length, NozzleKind kind,
+            double areaRatio, double nc, double actuator)
+        {
+            if (!NozzleSchedule.CanVary(kind) || radius <= 0) return 0;
+            double scale = areaRatio > 0 && !double.IsInfinity(areaRatio)
+                ? Math.Sqrt(areaRatio) : RadiusScale(nc, actuator, true);
+            return OpenWithLength(radius, radius * NominalFactor * scale, length);
+        }
+
+        // The outer leaves tuck in at low power. Fade this visual travel out at
+        // military power or reheat, where the installed A8 schedule sets the angle.
+        public static double PetalOpening(double radius, double length, NozzleKind kind,
+            double areaRatio, double nc, double actuator, double spool)
+        {
+            if (!NozzleSchedule.CanVary(kind) || radius <= 0 || length <= 0) return 0;
+            double scheduled = FlightOpen(radius, length, kind, areaRatio, nc, actuator);
+            double t = Clamp01(spool);
+            double blend = 1 - (1 - t * t * (3 - 2 * t)) * (1 - Clamp01(actuator));
+            return IdleOpening + (Math.Max(IdleOpening, scheduled) - IdleOpening) * blend;
+        }
+
         public static string Describe(double rExit)
         {
             double f0 = ExitFactor(0.0, rExit);

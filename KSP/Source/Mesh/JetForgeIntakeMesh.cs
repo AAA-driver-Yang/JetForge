@@ -168,9 +168,10 @@ namespace JetForge
                     if (legacy != null) { legacy.SetParent(host, false); t = legacy; }
                 }
                 // 清掉同名残留：不然改一次参数多一层壳
-                foreach (MeshFilter stray in part.GetComponentsInChildren<MeshFilter>(true))
+                foreach (MeshFilter stray in host.GetComponentsInChildren<MeshFilter>(true))
                 {
-                    if (stray != null && stray.gameObject.name == IntakeVisualName && (t == null || stray.transform != t))
+                    if (stray != null && stray.gameObject.name == IntakeVisualName && stray.transform != t &&
+                        stray.GetComponentInParent<Part>() == part)
                         UnityEngine.Object.Destroy(stray.gameObject);
                 }
 
@@ -194,9 +195,7 @@ namespace JetForge
 
                 MeshFilter mf = go.GetComponent<MeshFilter>();
                 if (mf == null) mf = go.AddComponent<MeshFilter>();
-                if (mf.sharedMesh != null && mf.sharedMesh.name.StartsWith("JetForgeIntake"))
-                    MeshRetire.Retire(mf.sharedMesh);
-                mf.sharedMesh = mesh;
+                MeshRetire.Assign(mf, mesh, "JetForgeIntake");
                 // 与机身网格同一套归属章：ALT 复制/对称克隆出来的件会共用原件那份
                 // Mesh 实例，名字里带上自己的 instanceID，自愈那边才判得出"这是借来的"。
                 try { mesh.name = IntakeVisualName + "#" + part.GetInstanceID(); }

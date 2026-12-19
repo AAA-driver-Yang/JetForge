@@ -64,18 +64,20 @@ namespace JetForge.Core
     public static class DesignSchema
     {
         private static List<FieldSpec> _all;
+        private static Lang _schemaLang;
 
         public static List<FieldSpec> All()
         {
-            if (_all != null) return _all;
+            if (_all != null && _schemaLang == Loc.Current) return _all;
+            _schemaLang = Loc.Current;
             List<FieldSpec> o = new List<FieldSpec>();
 
             // ---- 整机 ----
-            o.Add(N("ShaftCount", Loc.T("整机", "Whole engine"), Loc.T("轴数", "Shafts"), 1, 3, 1, "", Loc.T("1 单轴 / 2 双轴 / 3 三轴。多一根轴就多一组涡轮-压气机配对", "1 single spool / 2 twin / 3 triple. Each extra shaft pairs another turbine with a compressor.")));
+            o.Add(N("ShaftCount", Loc.T("整机", "Whole engine"), Loc.T("轴数", "Shafts"), 1, 3, 1, "", Loc.T("转轴数量决定各组转子能否独立调速。请在部件页匹配压气机和涡轮的连接轴。", "Each shaft can run at its own speed. Match compressor and turbine shaft assignments on the component pages.")));
             o.Add(N("DesignMach", Loc.T("整机", "Whole engine"), Loc.T("设计马赫", "Design Mach"), 0.0, 3.0, 0.01, "Ma", Loc.T("设计点飞行马赫。它只通过冲压总压/总温进循环，不当迎面马赫用", "Flight Mach at the design point. It only enters the cycle through ram total pressure/temperature; it is not the face Mach.")));
             o.Add(N("DesignAlt", Loc.T("整机", "Whole engine"), Loc.T("设计高度", "Design altitude"), 0.0, 25000.0, 100.0, "m", Loc.T("设计点高度，决定环境压力温度", "Design-point altitude. Sets ambient pressure and temperature.")));
             o.Add(N("OverrideBpr", Loc.T("整机", "Whole engine"), Loc.T("涵道比覆盖", "Bypass ratio override"), 0.0, 12.0, 0.05, "", Loc.T("0 = 由几何反推；大于 0 时按这个数算", "0 = derive from geometry; above 0 = use this number as-is.")));
-            o.Add(C("Kind", Loc.T("整机", "Whole engine"), Loc.T("发动机类型", "Engine type"), typeof(EngineKind), Loc.T("涡喷或涡扇。改这个会连带改涵道比的有效值", "Turbojet or turbofan. Changing this also changes the effective bypass ratio.")));
+            o.Add(C("Kind", Loc.T("整机", "Whole engine"), Loc.T("发动机类型", "Engine type"), typeof(EngineKind), Loc.T("涡喷的涵道比为零。涡扇可设置风扇和涵道比。", "Turbojets have zero bypass. Select turbofan to configure the fan and bypass ratio.")));
             o.Add(C("Nozzle", Loc.T("整机", "Whole engine"), Loc.T("喷管型式", "Nozzle type"), typeof(NozzleKind), Loc.T("收敛 / 收扩 / 可变。收扩只在落压比够高时才划算", "Converging / converging-diverging / variable. A C-D nozzle only pays off when the pressure ratio is high enough.")));
             o.Add(N("SoundGain", Loc.T("整机", "Whole engine"), Loc.T("音量倍率", "Volume scale"), 0.0, 2.0, 0.05, "×", Loc.T("只影响声音，不碰物理量", "Affects sound only; no physics.")));
             o.Add(T("ThrustVectoring", Loc.T("整机", "Whole engine"), Loc.T("矢量喷口", "Thrust vectoring"), Loc.T("喷口能跟着飞控偏转。只把推力换个方向，不增加大小；收敛喷管没有可动段", "The nozzle can follow flight controls. It turns thrust, it does not add any; a converging nozzle has no moving section.")));
@@ -83,7 +85,7 @@ namespace JetForge.Core
             o.Add(N("PetalCount", Loc.T("整机", "Whole engine"), Loc.T("花瓣数", "Petals"), 0.0, 32.0, 2.0, "片",
                 Loc.T("0 = 自动 16 片（奇数会取偶）。真机 12~24 片：片少缝大漏气，片多每片太薄刚不住压差。只改外形与作动系统，喉道面积是气动的账，不随它动", "0 = 16 petals automatically (odd counts rounded to even). Real engines run 12-24: fewer petals leak through wider gaps, more petals are each too thin to hold the pressure difference. Shape and actuation only - throat area is the gas path's business.")));
             o.Add(N("PetalLengthFrac", Loc.T("整机", "Whole engine"), Loc.T("花瓣长度", "Petal length"), 0.6, 1.8, 0.05, "×",
-                Loc.T("1.0 = 0.48×出口半径。叶片拉长能把同一喉道撑出更大的出口，代价是重量、根部弯矩与颤振风险", "1.0 = 0.48x the exit radius. Longer petals give a larger exit for the same throat, paid for in weight, root bending and flutter risk.")));
+                Loc.T("基准弦长为直筒半径的 78%，实际长度受喷管空间限制。加长会增大收口行程和根部弯矩", "Baseline chord is 78% of barrel radius, limited by nozzle length. Longer petals increase travel and root bending.")));
             o.Add(T("VectorPitch", Loc.T("整机", "Whole engine"), Loc.T("矢量·俯仰", "Vector · pitch"), Loc.T("俯仰跟着飞控偏。抖就把这一轴关掉，喷口只做偏航", "Pitch follows flight controls. Turn this axis off if it shakes; the nozzle then only yaws.")));
             o.Add(T("VectorYaw", Loc.T("整机", "Whole engine"), Loc.T("矢量·偏航", "Vector · yaw"), Loc.T("偏航跟着飞控偏。SAS 在这一轴上最吵，玩家报的抖动出在这里；有死区与限速率，实在不行就关掉", "Yaw follows flight controls. SAS is noisiest on this axis, which is where the reported shaking comes from; there is a deadband and a rate limit, and turning it off always works.")));
             o.Add(T("VectorRoll", Loc.T("整机", "Whole engine"), Loc.T("矢量·滚转", "Vector · roll"), Loc.T("绕推力轴滚。只有喷口不在质心中轴线上时才真滚得动（力臂不为零），装在轴线上的单发按了没反应", "Roll about the thrust axis. It only does something when the nozzle is off the mass-centre axis (non-zero moment arm); a single engine on the centreline will not respond.")));
@@ -94,7 +96,7 @@ namespace JetForge.Core
 
             // ---- 外形 ----
             o.Add(N("InletDiameter", Loc.T("外形", "External"), Loc.T("进气口径", "Inlet diameter"), 0.2, 2.5, 0.01, "m", Loc.T("没有风扇时用它算喉道面积", "Used for throat area when there is no fan.")));
-            o.Add(N("CoreInletDiameter", Loc.T("外形", "External"), Loc.T("核心机进气口径", "Core inlet diameter"), 0.0, 1.5, 0.01, "m", Loc.T("0 = 按核心机直径推。它只影响外形，不碰性能", "0 = derived from the core diameter. Affects shape only, not performance.")));
+            o.Add(N("CoreInletDiameter", Loc.T("外形", "External"), Loc.T("核心机进气口径", "Core inlet diameter"), 0.0, 1.5, 0.01, "m", Loc.T("0 表示自动计算进口直径，影响分流和进气量。", "Zero selects automatic inlet sizing. This affects bypass split and inlet flow.")));
             o.Add(N("NacelleDiameter", Loc.T("外形", "External"), Loc.T("短舱直径", "Nacelle diameter"), 0.0, 4.0, 0.01, "m",
                 Loc.T("外壳最粗处的外径；0 = 按风扇罩再留一圈蒙皮。只改外形，不碰性能", "Widest point of the outer skin; 0 = the fan cowl plus skin. Shape only, never performance.")));
             // 整机长度**不是一个可设的项**：它由风扇/压气机级数、涡轮级数、燃烧室长度、
@@ -133,11 +135,19 @@ namespace JetForge.Core
             // ---- 压气机 ----
             o.Add(N("Lpc.Stages", Loc.T("压气机", "Compressor"), Loc.T("低压级数", "LP stages"), 0, 12, 1, "级", Loc.T("0 = 没有低压压气机", "0 = no low-pressure compressor.")));
             o.Add(N("Lpc.TipDiameter", Loc.T("压气机", "Compressor"), Loc.T("低压叶尖直径", "LP tip diameter"), 0.1, 1.5, 0.01, "m", Loc.T("与转速一起决定叶尖马赫", "Together with speed this sets tip Mach.")));
-            o.Add(C("Lpc.Kind", Loc.T("压气机", "Compressor"), Loc.T("低压型式", "LP type"), typeof(CompressorKind), Loc.T("轴流能吃级数，离心一级顶两三级但压比上限低", "Axial takes many stages; one centrifugal stage does the work of two or three but has a lower pressure-ratio ceiling.")));
+            o.Add(C("Lpc.Kind", Loc.T("压气机", "Compressor"), Loc.T("低压型式", "LP type"), typeof(CompressorKind), Loc.T("低压级组选用轴流或离心叶轮。", "Choose axial or centrifugal low-pressure stages.")));
             o.Add(N("Hpc.Stages", Loc.T("压气机", "Compressor"), Loc.T("高压级数", "HP stages"), 0, 20, 1, "级", Loc.T("真机一般 6~16 级", "Real engines are usually 6-16 stages.")));
-            o.Add(N("Hpc.TipDiameter", Loc.T("压气机", "Compressor"), Loc.T("高压叶尖直径", "HP tip diameter"), 0.1, 1.5, 0.01, "m", ""));
-            o.Add(C("Hpc.Kind", Loc.T("压气机", "Compressor"), Loc.T("高压型式", "HP type"), typeof(CompressorKind), ""));
-            o.Add(N("Hpc.PsiScale", Loc.T("压气机", "Compressor"), Loc.T("载荷系数系数", "Loading coefficient"), 0.4, 1.6, 0.01, "×", Loc.T("1.0 = 按技术代缺省。它决定每级能干多少活", "1.0 = technology-era default. It sets how much work each stage can do.")));
+            o.Add(N("Hpc.TipDiameter", Loc.T("压气机", "Compressor"), Loc.T("高压叶尖直径", "HP tip diameter"), 0.1, 1.5, 0.01, "m", Loc.T("转子外径，与转速共同决定叶尖速度。", "Rotor diameter and shaft speed determine blade tip speed.")));
+            o.Add(C("Hpc.Kind", Loc.T("压气机", "Compressor"), Loc.T("高压型式", "HP type"), typeof(CompressorKind), Loc.T("选择轴流式或离心式高压压气机。", "Select an axial or centrifugal high-pressure compressor.")));
+            foreach (string group in new[] { "Lpc.", "Hpc." })
+            {
+                o.Add(N(group + "EyeRatio", Loc.T("压气机", "Compressor"), Loc.T("进口直径比", "Eye ratio"), 0.55, 0.9, 0.01, "", Loc.T("叶轮进口外径与出口外径之比。增大进口可提高通流能力。", "Eye diameter divided by exit diameter. A wider eye admits more flow.")));
+                o.Add(N(group + "BacksweepDeg", Loc.T("压气机", "Compressor"), Loc.T("叶片后弯角", "Backsweep"), 0, 50, 1, "°", Loc.T("从径向量起。后弯角越大，出口旋流和做功通常越小。", "Measured from radial. More backsweep generally reduces exit swirl and work.")));
+                o.Add(N(group + "ImpellerBlades", Loc.T("压气机", "Compressor"), Loc.T("叶轮叶片数", "Impeller blades"), 8, 32, 1, "", Loc.T("叶片数影响滑移系数和出口旋流。", "Blade count affects slip and exit swirl.")));
+                o.Add(N(group + "PrewhirlDeg", Loc.T("压气机", "Compressor"), Loc.T("进口预旋角", "Prewhirl"), -20, 30, 1, "°", Loc.T("正值表示气流顺着叶轮旋转，降低叶轮做功。", "Positive prewhirl follows rotation and reduces impeller work.")));
+                o.Add(N(group + "DiffuserRecovery", Loc.T("压气机", "Compressor"), Loc.T("扩压器恢复系数", "Diffuser recovery"), 0.6, 0.98, 0.01, "", Loc.T("恢复系数越高，扩压器内损失的动压越少。", "Higher recovery reduces the fraction of exit dynamic pressure lost in diffusion.")));
+            }
+            o.Add(N("Hpc.PsiScale", Loc.T("压气机", "Compressor"), Loc.T("载荷系数倍率", "Loading factor"), 0.4, 1.6, 0.01, "×", Loc.T("1.0 = 按技术代缺省。它决定每级能干多少活", "1.0 = technology-era default. It sets how much work each stage can do.")));
             o.Add(T("Hpc.Vigv", Loc.T("压气机", "Compressor"), Loc.T("可调静子（VIGV/VSV）", "Variable stators"),
                 Loc.T("低转速时把前几级叶片转个角度，喘振线往左退。真机几乎都有；关掉它，低转速会诚实地报「已越过喘振线」。只在轴流、级数 ≥ 4 时生效", "At low speed the front stages are rotated, moving the surge line left. Almost every real engine has it; turn it off and low speed will honestly report 'surge line crossed'. Only active on axial compressors with 4 or more stages.")));
             o.Add(T("Hpc.Bleed", Loc.T("压气机", "Compressor"), Loc.T("中间级放气", "Interstage bleed"),
@@ -155,11 +165,11 @@ namespace JetForge.Core
 
             // ---- 涡轮 ----
             o.Add(N("Hpt.Stages", Loc.T("涡轮", "Turbine"), Loc.T("高压级数", "HP stages"), 1, 4, 1, "级", Loc.T("高压涡轮，通常 1~2 级", "High-pressure turbine, usually 1-2 stages.")));
-            o.Add(N("Hpt.TipDiameter", Loc.T("涡轮", "Turbine"), Loc.T("高压叶尖直径", "HP tip diameter"), 0.1, 1.5, 0.01, "m", ""));
-            o.Add(N("Hpt.PsiScale", Loc.T("涡轮", "Turbine"), Loc.T("载荷系数系数", "Loading coefficient"), 0.4, 1.6, 0.01, "×", Loc.T("削弱涡轮能力要改这个或级数，改直径没用（转速会跟着叶尖马赫走）", "To weaken the turbine change this or the stage count; diameter will not do it (speed follows tip Mach).")));
+            o.Add(N("Hpt.TipDiameter", Loc.T("涡轮", "Turbine"), Loc.T("高压叶尖直径", "HP tip diameter"), 0.1, 1.5, 0.01, "m", Loc.T("转子外径，与转速共同决定叶尖速度。", "Rotor diameter and shaft speed determine blade tip speed.")));
+            o.Add(N("Hpt.PsiScale", Loc.T("涡轮", "Turbine"), Loc.T("载荷系数倍率", "Loading factor"), 0.4, 1.6, 0.01, "×", Loc.T("削弱涡轮能力要改这个或级数，改直径没用（转速会跟着叶尖马赫走）", "To weaken the turbine change this or the stage count; diameter will not do it (speed follows tip Mach).")));
             o.Add(N("Ipt.Stages", Loc.T("涡轮", "Turbine"), Loc.T("中压级数", "IP stages"), 0, 4, 1, "级", Loc.T("0 = 没有中压涡轮（双轴机常态）", "0 = no intermediate-pressure turbine (the usual twin-spool case).")));
-            o.Add(N("Lpt.Stages", Loc.T("涡轮", "Turbine"), Loc.T("低压级数", "LP stages"), 0, 8, 1, "级", ""));
-            o.Add(N("Lpt.TipDiameter", Loc.T("涡轮", "Turbine"), Loc.T("低压叶尖直径", "LP tip diameter"), 0.1, 1.5, 0.01, "m", ""));
+            o.Add(N("Lpt.Stages", Loc.T("涡轮", "Turbine"), Loc.T("低压级数", "LP stages"), 0, 8, 1, "级", Loc.T("设为 0 时移除低压涡轮。", "Set to zero to omit the low-pressure turbine.")));
+            o.Add(N("Lpt.TipDiameter", Loc.T("涡轮", "Turbine"), Loc.T("低压叶尖直径", "LP tip diameter"), 0.1, 1.5, 0.01, "m", Loc.T("转子外径，与转速共同决定叶尖速度。", "Rotor diameter and shaft speed determine blade tip speed.")));
 
             // ---- 加力 ----
             o.Add(T("Afterburner.Enabled", Loc.T("加力", "Afterburner"), Loc.T("开关", "Enabled"), Loc.T("关掉就没有加力段，也没有加力羽流与加力声", "Off means no afterburner section, and no afterburner plume or sound.")));

@@ -29,6 +29,10 @@ namespace JetForge.Core
         public double FuelFlow, Sfc;
         public double VJetCore, VJetBypass;
         public double WComp, WFan;
+        // The transient single-inertia law was calibrated on compression of
+        // the whole core stream, including its passage through the fan.
+        public double SpoolReferencePower => Twin.Converged
+            ? WComp + WFan / (1 + Bpr) : WComp;
         public bool Converged;
         public int Iterations;
         public bool ChokedTurbine, ChokedNozzle;
@@ -48,6 +52,10 @@ namespace JetForge.Core
         public bool NozzleCapped;
         public double T4Command;
         public double NCorrected, NCorrectedLimit, WcFrac;
+        public CompressorReading Lpc, Hpc;
+        public TwinBalance Twin;
+        public double MapEfficiencyFactor = 1.0;
+        public bool MapConverged = true;
         // ---- 多轴逐涡轮功平衡（三轴机的 IPT 独立核对）----
         public double WHpt, WIpt, WLpt;        // 各涡轮"必须"提供的功（W）
         public double CapHpt, CapIpt, CapLpt;  // 各涡轮在当前转速/叶尖速度下"最多"能提供的功（W）
@@ -177,6 +185,10 @@ namespace JetForge.Core
         /// 这里从设计点反解一个等效效率，让两边至少在设计点上对得上。
         /// </summary>
         public double EtaCoreDesign = 0.0;
+        // Frozen design references, including the installed intake when supplied.
+        public CompressorChart LpcMap, HpcMap;
+        internal double TurbineConductanceRatio, LowEta, HighEta;
+        internal double[] RadialPredictor;
         /// <summary>同上，风扇的等效效率。</summary>
         public double EtaFanDesign = 0.0;
         public Dictionary<int, double> RpmDesign = new Dictionary<int, double>();
@@ -304,6 +316,15 @@ namespace JetForge.Core
             }
 
             c.RpmDesign = Cycle.DesignShaftSpeeds(d, T0Sl);
+            if (c.Ok && (d.Lpc.Radial || d.Hpc.Radial))
+            {
+                c.RpmDesign = new Dictionary<int, double>(r.Rpm);
+                // The governor needs a cheap inverse of the nominal work line.
+                // Independent matching still evaluates the full wheel equations.
+                c.RadialPredictor = new double[141];
+                for (int k = 0; k < c.RadialPredictor.Length; k++)
+                    c.RadialPredictor[k] = OprAtSpeed(d, .05 + k * .01, T0Sl, c.RpmDesign);
+            }
 
             // ---- 把设计点的"等效效率"与"燃烧室形状"抄进非设计点用的常数里 ----
             // 这两样以前是各算各的：设计点走 ScaleEta + BurnerPerformance，
@@ -366,8 +387,10 @@ namespace JetForge.Core
             }
 
             double corePrDesign = r.Opr / Math.Max(r.Fpr, 1.0);
-            double ncDesign = InvertSpeed(d, corePrDesign, T0Sl, c.RpmDesign);
+            double ncDesign = PredictSpeed(d, corePrDesign, c);
             c.NcDesign = ncDesign > 0.05 ? ncDesign : 1.0;
+            c.LpcMap = CompressorChart.ForLowPressureCompressor(d, solD.LpcInlet, solD.Station(Stations.LpcExit), d.Tech);
+            c.HpcMap = CompressorChart.ForHighPressureCompressor(d, solD.HpcInlet, solD.Station(Stations.HpcExit), d.Tech);
 
             // 慢车点不再让玩家填：它是"这台机器自己转着、火还留得住"的最低那一档，
             // 由求解器反解（见 CalibrateIdleAuto）。
@@ -376,6 +399,7 @@ namespace JetForge.Core
             // 求解器就得把 T4 推到能烧出 20% 推力的地方——于是"慢车"变成一个旋钮，
             // 而真机上慢车只有一个位置。填 2% 更糟：那团火维不住，模型只好替玩家兜底
             // （IdleClamped 一类的静默夹取），读数于是永远说"都挺好"。
+            PrepareTwin(d, c, r);
             c.T4Idle = CalibrateIdleAuto(d, c);
 
             // 慢车烧不烧得住：拿反解出来的那一点 T4 真跑一遍，看油气比。
@@ -416,9 +440,7 @@ namespace JetForge.Core
             }
 
             if (d.ShaftCount >= 3 || d.Ipt.Stages > 0)
-                c.Warnings.Add(Loc.T("三轴非设计点：各轴共用一个转速比例（缺少压气机特性线时，", "Three-shaft off-design: all shafts share one speed ratio (without compressor maps")
-                               + Loc.T("三根轴的独立转速是欠定的）；但每台涡轮的需/供已逐台核对，", "the independent speeds are under-determined); demand and supply are still checked per turbine,")
-                               + Loc.T("见结果里的 spool_limit 与 w_*/cap_*。", "see spool_limit and w_*/cap_* in the result."));
+                c.Warnings.Add(Loc.T("三轴模型按共用转速比例估算，分别检查各轴功率。", "The three-spool model uses a shared speed ratio and checks each shaft’s power separately."));
             return c;
         }
 
@@ -537,7 +559,17 @@ namespace JetForge.Core
                 {
                     double ui = Cycle.TipSpeed(spec.TipOf(i), rpm * speedFrac);
                     if (ui <= 0.0) continue;
-                    double psii = tech.CompressorPsi * spec.PsiOf(i) * CompressorPhysics.PsiFactor(spec.Kind);
+                    if (spec.Radial)
+                    {
+                        // Nominal throughflow for the speed predictor only. The matched
+                        // point uses the actual local corrected flow from the cycle.
+                        var wheel = new Centrifugal.Wheel(spec, i);
+                        var radial = wheel.Solve(ui, tt, .40 * ui, eta);
+                        pt *= radial.PressureRatio;
+                        tt += radial.Rise;
+                        continue;
+                    }
+                    double psii = tech.CompressorPsi * spec.PsiOf(i);
                     pt *= Cycle.StagePi(ui, tt, eta, psii);
                     tt += Cycle.StageDTComp(ui, tt, psii);
                 }
@@ -549,6 +581,21 @@ namespace JetForge.Core
                                                  Dictionary<int, double> rpmDesign)
         {
             return OprAtSpeed(d, nc, T0Sl, rpmDesign);
+        }
+
+        private static double PredictSpeed(EngineDesignData d, double pr, DesignConstants c)
+        {
+            var table = c.RadialPredictor;
+            if (table == null) return InvertSpeed(d, pr, T0Sl, c.RpmDesign);
+            if (pr <= 1.001) return 0;
+            int lo = 0, hi = table.Length - 1;
+            while (hi - lo > 1)
+            {
+                int mid = (lo + hi) / 2;
+                if (table[mid] < pr) lo = mid; else hi = mid;
+            }
+            double f = (pr - table[lo]) / Math.Max(1e-9, table[hi] - table[lo]);
+            return .05 + .01 * (lo + Math.Min(1, Math.Max(0, f)));
         }
 
         public static double InvertSpeed(EngineDesignData d, double targetOpr, double ttIn,
@@ -612,9 +659,37 @@ namespace JetForge.Core
                                             IntakeInstall install = null,
                                             double a8Frac = -1.0)
         {
+            if (consts == null) consts = DeriveDesignConstants(d, install);
+            double factor = 1.0;
+            for (int pass = 0; ; pass++)
+            {
+                var result = SolveCycle(d, alt, mach, throttle, abFrac, consts, maxIter, t4Override,
+                    abFuelRatio, flowCapScale, capPasses, install, a8Frac, factor);
+                if (result.Twin.Converged) return result;
+                result.MapEfficiencyFactor = factor;
+                if (!result.Ok || !result.Converged || result.Windmill) return result;
+                double next = MatchCompressors(consts, result);
+                if (Math.Abs(next - factor) < 0.0001) return result;
+                if (pass >= 7)
+                {
+                    result.MapConverged = false;
+                    result.Converged = result.SelfSustaining = false;
+                    result.Warnings.Add(Loc.T("压气机特性图与循环效率迭代未收敛。", "Compressor map efficiency iteration did not converge."));
+                    return result;
+                }
+                factor = next;
+            }
+        }
+
+        // Re-evaluate after inlet, guide vane and nozzle flow limits. A nozzle retry belongs
+        // to this pass and must not start another outer map iteration.
+        private static OffDesignResult SolveCycle(EngineDesignData d, double alt, double mach,
+            double throttle, double abFrac, DesignConstants consts, int maxIter, double t4Override,
+            double abFuelRatio, double flowCapScale, int capPasses, IntakeInstall install, double a8Frac,
+            double mapFactor)
+        {
             OffDesignResult res = new OffDesignResult { Alt = alt, Mach = mach, Throttle = throttle };
             TechLevel tech = d.Tech;
-            if (consts == null) consts = DeriveDesignConstants(d);
             if (!consts.Ok)
             {
                 res.Ok = false;
@@ -674,7 +749,8 @@ namespace JetForge.Core
             double t4Cmd = t4Override >= 0.0 ? t4Override
                 : consts.T4Idle + thr * (consts.T4Max - consts.T4Idle);
 
-            double etaC = consts.EtaCoreDesign > 0.0 ? consts.EtaCoreDesign : tech.HpcEtaPol;
+            double etaBase = (consts.EtaCoreDesign > 0.0 ? consts.EtaCoreDesign : tech.HpcEtaPol) * mapFactor;
+            double etaC = etaBase;
             double etaF = consts.EtaFanDesign > 0.0 ? consts.EtaFanDesign : tech.FanEtaPol;
             double bpr = consts.Bpr;
             double fc = consts.FanWorkConstant;
@@ -757,15 +833,13 @@ namespace JetForge.Core
                 return res;
             }
 
-            // ---- 非设计点效率衰减（特性线的等价替代）----
+            // ---- 转速方向的效率衰减（流量方向已计入 mapFactor）----
             // 效率低 → 同样涡轮功下压比低 → 换算转速低 → 效率更低。这个回路是真的，
             // 迭代到收敛为止；半途截断会让相邻油门的效率跳一格，推力因此不再单调。
             // 上限五轮，超出就用手上这版（方向总是对的）。
             for (int pass = 0; pass < 5; pass++)
             {
-                double ncPass = InvertSpeed(d, sol.Prat3 / Math.Max(fprOf(sol.Prat3, sol.WT), 1.0),
-                                            T0Sl, consts.RpmDesign);
-                double etaBase = consts.EtaCoreDesign > 0.0 ? consts.EtaCoreDesign : tech.HpcEtaPol;
+                double ncPass = PredictSpeed(d, sol.Prat3 / Math.Max(fprOf(sol.Prat3, sol.WT), 1.0), consts);
                 // 衰减要"相对于设计转速"归一：设计点的换算转速未必正好是 100%
                 // （涡扇转速是被风扇的功反推出来的），拿 nc=1 当锚点会让设计工况
                 // 白白挨一刀效率罚，压比与流量一起偏低。
@@ -798,7 +872,7 @@ namespace JetForge.Core
                     double uFan = Math.Sqrt(Math.Max(
                         (Math.Pow(fprNow, (gfv - 1.0) / (gfv * etaF)) - 1.0)
                         * Gas.Cp(tt1) * tt1 / (tech.FanPsi * Math.Max(d.Fan.Stages, 1)), 0.0));
-                    double nFanNow = uFan * 60.0 / (Math.PI * d.Fan.Diameter);
+                    double nFanNow = uFan * 60.0 * Math.Max(1, d.Fan.GearRatio) / (Math.PI * d.Fan.Diameter);
                     double n1Frac = fanRpmD > 0.0 ? nFanNow / fanRpmD : 1.0;
                     double etaFanBase = consts.EtaFanDesign > 0.0 ? consts.EtaFanDesign : tech.FanEtaPol;
                     double etaFanNew = CompressorPhysics.OffDesignEta(etaFanBase, n1Frac);
@@ -821,7 +895,7 @@ namespace JetForge.Core
                 return tt1 + Math.Max(wFanV, 0.0) / ((1.0 + bpr) * Gas.Cp(tt1));
             };
             Func<Sol, double> corePrOf = s => s.Prat3 / Math.Max(fprOf(s.Prat3, s.WT), 1.0);
-            Func<Sol, double> ncOf = s => InvertSpeed(d, corePrOf(s), T0Sl, consts.RpmDesign);
+            Func<Sol, double> ncOf = s => PredictSpeed(d, corePrOf(s), consts);
             Func<Sol, double> nphysOf = s =>
             {
                 double th = tt2Of(s) / T0Sl;
@@ -963,68 +1037,97 @@ namespace JetForge.Core
 
             // ---- 风扇 ----
             double fpr = 1.0, tt2 = tt1, pt2 = pt1;
-            double bprUse = bpr;
-            if (bpr > 0.0)
+            TwinPoint twin;
+            if (TryTwin(d, consts, res, pt1, sol.PiT, nc * Math.Sqrt(tt2Of(sol) / T0Sl), out twin))
             {
-                double wFanTotal = wtv * fc / (1.0 + fc);
-                double gf = Gas.Gamma(tt1);
-                // 这里以前是"涡轮分给风扇多少功、除以设计涵道比"，等于假设低油门时
-                // 旁路流量一点不变。§46.3 量出来的缺口就是这个：10% 油门时风扇转速只有
-                // 74.8%，流量函数说该少吹 21%，我们却仍按 100% 吹。
-                // 改成分两步走，让压比、转速、流量三者互相咬合：
-                //   功 → 温升 → 压比 → 反查转速 → 流量函数 → 新的涵道比 → 再算温升
-                // 转三轮就够（第一轮用设计涵道比起步，阻尼 0.7 防摆）。
-                for (int k = 0; k < 3; k++)
+                res.FanSpeedLimited = d.HasFan && twin.B.NLow * consts.SqrtThetaDesign / sqrtTheta > tech.OverspeedLimit;
+                tt2 = twin.T2;
+                fpr = twin.Fpr;
+                pt2 = pt1 * fpr;
+                bprNow = twin.Bpr;
+                mdotAir = mdotCore * (1 + bprNow);
+                res.MdotAir = mdotAir;
+                res.Bpr = bprNow;
+                res.Opr = fpr * twin.Lpr * twin.Hpr;
+                res.P3 = p3 = pt1 * res.Opr;
+                pt4 = p3 * consts.BurnerSigma * consts.DuctEtaCore;
+                res.T3 = t3v = twin.T3;
+                res.Far = farv = twin.Far;
+                res.WComp = twin.B.LpcPower + twin.B.HpcPower;
+                res.WFan = twin.B.FanPower;
+                nc = twin.B.NcHigh * consts.NcDesign;
+                double lf = MapFactor(consts.LpcMap, twin.B.NcLow, twin.LowWc, twin.Lpr, out res.Lpc);
+                double hf = MapFactor(consts.HpcMap, twin.B.NcHigh, twin.HighWc, twin.Hpr, out res.Hpc);
+                res.MapEfficiencyFactor = (lf * twin.B.LpcPower + hf * twin.B.HpcPower) / res.WComp;
+            }
+            else
+            {
+                if (res.Twin.Attempted)
+                    res.Warnings.Add(Loc.T("双轴匹配未收敛，使用原循环估算。", "Twin-spool matching failed. Using the baseline cycle estimate."));
+                double bprUse = bpr;
+                if (bpr > 0.0)
                 {
-                    double dTFan = wFanTotal / ((1.0 + bprUse) * Gas.Cp(tt1));
-                    tt2 = tt1 + dTFan;
-                    fpr = Math.Pow(tt2 / tt1, gf * tech.FanEtaPol / (gf - 1.0));
-                    double n1Map = FanMap.SpeedForPressureRatio(consts.FprD, fpr);
-                    double bprNew = bpr * FanMap.FlowFrac(n1Map);
-                    if (Math.Abs(bprNew - bprUse) < 0.01) { bprUse = bprNew; break; }
-                    bprUse = bprUse + 0.7 * (bprNew - bprUse);
+                    double wFanTotal = wtv * fc / (1.0 + fc);
+                    double gf = Gas.Gamma(tt1);
+                    // 这里以前是"涡轮分给风扇多少功、除以设计涵道比"，等于假设低油门时
+                    // 旁路流量一点不变。§46.3 量出来的缺口就是这个：10% 油门时风扇转速只有
+                    // 74.8%，流量函数说该少吹 21%，我们却仍按 100% 吹。
+                    // 改成分两步走，让压比、转速、流量三者互相咬合：
+                    //   功 → 温升 → 压比 → 反查转速 → 流量函数 → 新的涵道比 → 再算温升
+                    // 转三轮就够（第一轮用设计涵道比起步，阻尼 0.7 防摆）。
+                    for (int k = 0; k < 3; k++)
+                    {
+                        double dTFan = wFanTotal / ((1.0 + bprUse) * Gas.Cp(tt1));
+                        tt2 = tt1 + dTFan;
+                        fpr = Math.Pow(tt2 / tt1, gf * tech.FanEtaPol / (gf - 1.0));
+                        double n1Map = FanMap.SpeedForPressureRatio(consts.FprD, fpr);
+                        double bprNew = bpr * FanMap.FlowFrac(n1Map);
+                        if (Math.Abs(bprNew - bprUse) < 0.01) { bprUse = bprNew; break; }
+                        bprUse = bprUse + 0.7 * (bprNew - bprUse);
+                    }
+                    {
+                        double dTFan = wFanTotal / ((1.0 + bprUse) * Gas.Cp(tt1));
+                        tt2 = tt1 + dTFan;
+                        fpr = Math.Pow(tt2 / tt1, gf * tech.FanEtaPol / (gf - 1.0));
+                    }
+
+                    double fanRpmD; consts.RpmDesign.TryGetValue(d.Fan.Shaft, out fanRpmD);
+                    if (fanRpmD > 0.0 && d.Fan.Diameter > 0.0)
+                    {
+                        double n1Lim = tech.OverspeedLimit * sqrtTheta;
+                        double uLimFan = Math.PI * d.Fan.Diameter * fanRpmD * n1Lim / (60.0 * Math.Max(1, d.Fan.GearRatio));
+                        double fprMax = Math.Pow(
+                            1.0 + tech.FanPsi * d.Fan.Stages * uLimFan * uLimFan / (Gas.Cp(tt1) * tt1),
+                            gf * tech.FanEtaPol / (gf - 1.0));
+                        if (fpr > fprMax)
+                        {
+                            fpr = Math.Max(fprMax, 1.0);
+                            tt2 = tt1 * Math.Pow(fpr, (gf - 1.0) / (gf * tech.FanEtaPol));
+                            res.FanSpeedLimited = true;
+                            res.Warnings.Add(string.Format(
+                                Loc.T("风扇换算转速顶到 {0:F0}% 上限：风扇压比被夹到 {1:F2}，旁路射流速度下降", "Fan corrected speed hit the {0:F0}% ceiling: fan pressure ratio clipped to {1:F2}, so the bypass jet slows down"),
+                                tech.OverspeedLimit * 100.0, fpr));
+                        }
+                    }
+                    pt2 = pt1 * fpr;
                 }
+                if (bpr > 0.0)
                 {
-                    double dTFan = wFanTotal / ((1.0 + bprUse) * Gas.Cp(tt1));
-                    tt2 = tt1 + dTFan;
-                    fpr = Math.Pow(tt2 / tt1, gf * tech.FanEtaPol / (gf - 1.0));
+                    // 旁路流量按风扇自己的流量函数定：转速低就少吹空气。
+                    // 核心流量不动（它由压气机容量与涡轮喉道定），所以涵道比会随油门变——
+                    // 这是真机的行为，也是 §46.3 量出来"低油门多吹 26% 空气"的修法。
+                    double n1Fin = FanMap.SpeedForPressureRatio(consts.FprD, fpr);
+                    bprUse = bpr * FanMap.FlowFrac(n1Fin);
+                    mdotAir = mdotCore * (1.0 + bprUse);
+                    bprNow = bprUse;
+                    res.MdotAir = mdotAir; res.Bpr = bprNow;
                 }
 
-                double fanRpmD; consts.RpmDesign.TryGetValue(d.Fan.Shaft, out fanRpmD);
-                if (fanRpmD > 0.0 && d.Fan.Diameter > 0.0)
-                {
-                    double n1Lim = tech.OverspeedLimit * sqrtTheta;
-                    double uLimFan = Math.PI * d.Fan.Diameter * fanRpmD * n1Lim / 60.0;
-                    double fprMax = Math.Pow(
-                        1.0 + tech.FanPsi * d.Fan.Stages * uLimFan * uLimFan / (Gas.Cp(tt1) * tt1),
-                        gf * tech.FanEtaPol / (gf - 1.0));
-                    if (fpr > fprMax)
-                    {
-                        fpr = Math.Max(fprMax, 1.0);
-                        tt2 = tt1 * Math.Pow(fpr, (gf - 1.0) / (gf * tech.FanEtaPol));
-                        res.FanSpeedLimited = true;
-                        res.Warnings.Add(string.Format(
-                            Loc.T("风扇换算转速顶到 {0:F0}% 上限：风扇压比被夹到 {1:F2}，旁路射流速度下降", "Fan corrected speed hit the {0:F0}% ceiling: fan pressure ratio clipped to {1:F2}, so the bypass jet slows down"),
-                            tech.OverspeedLimit * 100.0, fpr));
-                    }
-                }
-                pt2 = pt1 * fpr;
-            }
-            if (bpr > 0.0)
-            {
-                // 旁路流量按风扇自己的流量函数定：转速低就少吹空气。
-                // 核心流量不动（它由压气机容量与涡轮喉道定），所以涵道比会随油门变——
-                // 这是真机的行为，也是 §46.3 量出来"低油门多吹 26% 空气"的修法。
-                double n1Fin = FanMap.SpeedForPressureRatio(consts.FprD, fpr);
-                bprUse = bpr * FanMap.FlowFrac(n1Fin);
-                mdotAir = mdotCore * (1.0 + bprUse);
-                bprNow = bprUse;
-                res.MdotAir = mdotAir; res.Bpr = bprNow;
+
+                res.WComp = mdotCore * Gas.Cp(tt1) * (t3v - tt1);
+                res.WFan = mdotAir * Gas.Cp(tt1) * (tt2 - tt1);
             }
             res.Fpr = fpr; res.T2 = tt2;
-
-            res.WComp = mdotCore * Gas.Cp(tt1) * (t3v - tt1);
-            res.WFan = mdotAir * Gas.Cp(tt1) * (tt2 - tt1);
 
             // ---- 加力 ----
             double t7 = t5, fuelAb = 0.0, farAbUsed = 0.0;
@@ -1110,15 +1213,40 @@ namespace JetForge.Core
             // 容差 2%：设计点按 A8 反解时 cp/γ 的取法差一点，喷管"刚好匹配"会落在 1~2% 这个量级。
             // 拿 0.5% 当门会连设计点都判"过不去"，然后满包线反复重解。
             double a8Cap = Gas.ChokedFlow(a8, p5, t7, 0.0);
-            if (capPasses < 2 && a8Cap > 1e-6 && mCoreExh > a8Cap * 1.02)
+            if (res.Twin.Converged)
+            {
+                // The independent compressor solution replaces the predictor's P3.
+                // Apply the corrected turbine and nozzle bounds to actual core flow.
+                double throat = ChokedMassFlow(consts.ATurb, pt4, t4v2);
+                double bound = Math.Min(throat, a8Cap / (1 + farv));
+                bool nozzleLimit = bound < throat;
+                if (consts.LpcMap != null && consts.LpcMap.IsCentrifugal && twin.LowWc > 0)
+                    bound = Math.Min(bound, mdotCore * consts.LpcMap.Radial.Capacity(twin.B.NcLow) / twin.LowWc);
+                if (consts.HpcMap.IsCentrifugal && twin.HighWc > 0)
+                    bound = Math.Min(bound, mdotCore * consts.HpcMap.Radial.Capacity(twin.B.NcHigh) / twin.HighWc);
+                if (bound > 0 && mdotCore > bound * 1.001 && capPasses < 3)
+                {
+                    double scale = bound * (1 + bpr) / (consts.MdotDAir * deltaRatio * wcFrac);
+                    var retry = SolveCycle(d, alt, mach, throttle, abFrac, consts, maxIter,
+                        t4Override, abFuelRatio, scale, capPasses + 1, install, a8Frac, mapFactor);
+                    retry.NozzleCapped |= nozzleLimit;
+                    retry.IntakeLimited |= res.IntakeLimited;
+                    return retry;
+                }
+                res.Twin.FlowLimited = !(bound > 0 && mdotCore <= bound * 1.002);
+            }
+            else if (capPasses < 2 && a8Cap > 1e-6 && mCoreExh > a8Cap * 1.02)
             {
                 double need = a8Cap / mCoreExh;
                 // 阻尼 0.8：喷管容量又依赖解出来的 p5/T7，一把踩到底会来回跳。
-                double step = 1.0 + (need - 1.0) * 0.8;
+                // Smooth the onset of limiting across the 2–3% tolerance band. A hard
+                // jump in flow here makes the map alternate between two nozzle states.
+                double blend = Math.Min(1, (mCoreExh / a8Cap - 1.02) / .01);
+                double step = 1.0 + (need - 1.0) * .8 * blend * blend * (3 - 2 * blend);
                 if (step < 0.5) step = 0.5;
-                OffDesignResult capped = Solve(d, alt, mach, throttle, abFrac, consts, maxIter,
+                OffDesignResult capped = SolveCycle(d, alt, mach, throttle, abFrac, consts, maxIter,
                                                t4Override, abFuelRatio,
-                                               flowCapScale * step, capPasses + 1, null, a8Frac);
+                                               flowCapScale * step, capPasses + 1, install, a8Frac, mapFactor);
                 capped.NozzleCapped = true;
                 capped.Warnings.Insert(0, string.Format(
                     Loc.T("排气喷管限流：要过 {0:F1} kg/s，喉道 {1:F4} m² 在 p5={2:F0} kPa、T7={3:F0} K 下只能过 {4:F1} kg/s，进气量压到 {5:P0} 重解", "Exhaust nozzle limits the flow: asked for {0:F1} kg/s, a {1:F4} m2 throat passes {4:F1} kg/s at p5={2:F0} kPa and T7={3:F0} K; inlet flow was cut to {5:P0} and resolved"),
@@ -1164,25 +1292,45 @@ namespace JetForge.Core
             res.Rpm = new Dictionary<int, double>();
             foreach (KeyValuePair<int, double> kv in consts.RpmDesign)
                 res.Rpm[kv.Key] = kv.Value * nphys;
-            if (bpr > 0.0 && d.Fan.Diameter > 0.0)
+            if (res.Twin.Converged)
+            {
+                res.Rpm[d.Hpt.Shaft] = consts.RpmDesign[d.Hpt.Shaft] * res.Twin.NHigh;
+                res.Rpm[d.Lpt.Shaft] = consts.RpmDesign[d.Lpt.Shaft] * res.Twin.NLow;
+            }
+            else if (bpr > 0.0 && d.Fan.Diameter > 0.0)
             {
                 double g = Gas.Gamma(tt1);
                 double uFan = Math.Sqrt(Math.Max(
                     (Math.Pow(fpr, (g - 1.0) / (g * etaF)) - 1.0)
                     * Gas.Cp(tt1) * tt1 / (tech.FanPsi * Math.Max(d.Fan.Stages, 1)), 0.0));
-                double nFan = uFan * 60.0 / (Math.PI * d.Fan.Diameter);
+                double nFan = uFan * 60.0 * Math.Max(1, d.Fan.GearRatio) / (Math.PI * d.Fan.Diameter);
                 res.Rpm[d.Fan.Shaft] = nFan;
                 double fanRpmDesign; consts.RpmDesign.TryGetValue(d.Fan.Shaft, out fanRpmDesign);
             }
 
             // ---- 逐轴涡轮功平衡核对（每根轴都要问一句"带得动吗"）----
-            // 三根轴共用一个转速比例是已知简化：没有压气机特性线时，三根轴的独立转速欠定。
-            // 但"每根轴要多少功"和"每根轴最多能挤出多少功"这两件事都能算准，
-            // 于是可以逐台核对——某一根轴带不动时，真实发动机的表现就是掉转、掉功率。
-            // **以前这段只在三轴机或有中压涡轮时才跑**，理由是"三轴机的 IPT 不是装饰品"，
-            // 结果双轴机（绝大多数涡喷/涡扇）在飞行时压根不问这句话：§195 修好的容量上限
-            // 只写进了设计点，飞行那套数里等于没有。轴数不是要不要核对的前提。
+            // Keep the component capacity check distinct from the numerical root.
             CheckSpoolBalance(d, res, tech, consts, mdotCore * (1.0 + farv), t4v2);
+            if (res.Twin.Converged)
+            {
+                res.Twin.CapacityLimited = res.WHpt > res.CapHpt * 1.002 || res.WLpt > res.CapLpt * 1.002 ||
+                    res.Twin.PiHpt > Math.Pow(tech.TurbStagePrMax, d.Hpt.Stages) * 1.002 ||
+                    res.Twin.PiLpt > Math.Pow(tech.TurbStagePrMax, d.Lpt.Stages) * 1.002;
+                if (consts.RadialPredictor != null)
+                {
+                    double maxRim = Centrifugal.RimLimit(tech);
+                    res.Twin.RadialLimited =
+                        (consts.LpcMap != null && consts.LpcMap.IsCentrifugal &&
+                            (!res.Lpc.OnMap || consts.LpcMap.Radial.RimSpeed * res.Twin.NLow > maxRim * 1.002)) ||
+                        (consts.HpcMap.IsCentrifugal &&
+                            (!res.Hpc.OnMap || consts.HpcMap.Radial.RimSpeed * res.Twin.NHigh > maxRim * 1.002));
+                    if (res.Twin.RadialLimited)
+                        res.Warnings.Add(Loc.T("离心级超出特性图或轮缘速度限制，双轴读数仅供估算。",
+                            "Centrifugal map or rim speed limit exceeded. Spool values are estimates."));
+                }
+                if (res.Twin.FlowLimited || res.Twin.CapacityLimited)
+                    res.Warnings.Add(Loc.T("双轴解超出涡轮或流量限制，仅供估算。", "Turbine or flow limit exceeded. Twin-spool values are estimates."));
+            }
 
             // ---- 逐轴转速读数：N1/N2/N3 ----
             // 核心轴（拖压气机的那几根）在模型里共用同一个换算转速比例，但**物理转速不同**
@@ -1201,7 +1349,7 @@ namespace JetForge.Core
             {
                 double rpmD; consts.RpmDesign.TryGetValue(sh, out rpmD);
                 double rpm = res.Rpm[sh];
-                if (sh != fanShaftNow && res.SpoolShortfall.ContainsKey(sh))
+                if (!res.Twin.Converged && sh != fanShaftNow && res.SpoolShortfall.ContainsKey(sh))
                     rpm *= res.SpoolShortfall[sh];
                 res.Rpm[sh] = rpm;
                 res.SpeedPct[sh] = rpmD > 0.0 ? 100.0 * rpm / rpmD : 0.0;
@@ -1263,6 +1411,8 @@ namespace JetForge.Core
             if (res.NetThrust < 0.0)
                 res.Warnings.Add(Loc.T("净推力为负：进气道冲压阻力超过可用推力", "Net thrust is negative: intake ram drag exceeds available thrust"));
 
+            if (res.Twin.Converged && (!res.Ok || !res.Converged || res.Windmill))
+                res.Twin.CycleInvalid = true;
             res.SelfSustaining = res.Ok && sol.Converged && res.NetThrust > 0.0
                                  && t4v2 <= tech.T4Limit && !res.Windmill;
             return res;

@@ -1,18 +1,6 @@
 namespace JetForge.Core
 {
-    /// <summary>
-    /// 设计器页号。
-    ///
-    /// 以前这些数字是散落在 UI 与网格/剖视里的裸字面量（剖视图里"点部件跳页"、
-    /// 自检里"页号不许超过剖视页"，各自写死一个 8）。加一页就得同时改四五处，
-    /// 漏一处就是"点了进气道跳到风扇去"这种没人会立刻发现的错。
-    /// 现在只有这一份，谁要用谁引用。
-    ///
-    /// ※ 进气道那一页已经删了：进气道是**独立零件**，装机时由零件自己的面板编辑
-    /// （<c>UI/JetForgeIntakeWindow.cs</c>）。发动机设计器再去设一份"自带进气道口径"，
-    /// 就是同一个物理量有两个真相，装了两件进气道时更是直接打架。
-    /// 发动机这边只保留一个不可编辑的兜底口径（一件进气道都没装时用）。
-    /// </summary>
+    /// <summary>剖视图与导航共用页号。显示顺序独立于页号，隐藏页不改变跳转目标。</summary>
     public static class DesignTabs
     {
         public const int General = 0;
@@ -20,15 +8,20 @@ namespace JetForge.Core
         public const int Compressor = 2;
         public const int Turbine = 3;
         public const int Burner = 4;
-        public const int Afterburner = 5;
+        public const int Exhaust = 5;
         public const int Readout = 6;
-        public const int Grid = 7;
+        public const int Library = 7;
         public const int Cutaway = 8;
+        public const int Map = 9;
+
+        public static readonly int[] DetailedPages =
+            { General, Library, Fan, Compressor, Burner, Turbine, Exhaust, Cutaway, Map, Readout };
+        public static readonly int[] SimplePages = { General, Readout };
 
         private static string[] _names;
         private static Lang _namesLang;
 
-        /// <summary>页名（与设计器左侧标签顺序一致）。
+        /// <summary>页名（按页号索引）。
         /// 按当前语言缓存一份：每帧画一遍标签，不能每帧重新拼两次字符串。</summary>
         public static string[] Names
         {
@@ -42,11 +35,12 @@ namespace JetForge.Core
                         Loc.T("风扇", "Fan"),
                         Loc.T("压气机", "Compressor"),
                         Loc.T("涡轮", "Turbine"),
-                        Loc.T("燃烧室", "Burner"),
-                        Loc.T("加力", "Afterburner"),
-                        Loc.T("读数", "Readout"),
-                        Loc.T("性能网格", "Performance grid"),
-                        Loc.T("剖视", "Cutaway")
+                        Loc.T("燃烧室", "Combustor"),
+                        Loc.T("排气与加力", "Exhaust"),
+                        Loc.T("性能", "Performance"),
+                        Loc.T("设计库", "Library"),
+                        Loc.T("剖视图", "Cutaway"),
+                        Loc.T("压气机特性图", "Compressor map")
                     };
                     _namesLang = Loc.Current;
                 }

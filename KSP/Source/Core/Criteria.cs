@@ -274,8 +274,8 @@ namespace JetForge.Core
             else if (c.Kind == CompressorKind.Centrifugal)
             {
                 o.Add(new Finding(id + ".kind", Level.Ok, string.Format(
-                    Loc.T("{0} 为离心压气机（{1} 级，载荷系数按轴流的 {2:F2} 倍算）", "{0} is a centrifugal compressor ({1} stages, load coefficient counted as {2:F2} times axial)"),
-                    name, c.Stages, CompressorPhysics.CentrifugalPsiFactor)));
+                    Loc.T("{0} 离心级采用叶轮做功和扩压器损失模型，进口直径 {1:F3} m。", "{0} uses impeller work and diffuser losses. Eye diameter {1:F3} m."),
+                    name, c.EyeDiameter)));
             }
 
             // 单级压比：轮盘强度与相对马赫决定它有个天花板
@@ -294,7 +294,7 @@ namespace JetForge.Core
                     double cap = CompressorPhysics.MaxStagePi(c.Kind);
                     if (worst > cap)
                         o.Add(new Finding(id + ".stagepi", Level.Warn, string.Format(
-                            Loc.T("{0} 第 {1} 级压比 {2:F2} 超过{3}压气机的合理上限 {4:F2}：叶轮转速太高了", "{0} stage {1} pressure ratio {2:F2} is past the sane limit {4:F2} for a {3} compressor: the impeller is spinning too fast"),
+                            Loc.T("{0} 第 {1} 级压比 {2:F2} 超过{3}压气机的上限 {4:F2}，请降低转速。", "{0} stage {1} pressure ratio of {2:F2} exceeds the {3} compressor limit of {4:F2}. Reduce rotor speed."),
                             name, worstIdx, worst,
                             c.Kind == CompressorKind.Centrifugal ? Loc.T("离心", "centrifugal") : Loc.T("轴流", "axial"), cap)));
                 }
@@ -355,7 +355,7 @@ namespace JetForge.Core
 
             double thrust = v.Get("thrust");
             if (thrust <= 0.0)
-                rep.Add(new Finding("thrust", Level.Fail, Loc.T("净推力 ≤ 0：这台发动机推不动自己", "Net thrust is at or below zero: this engine cannot push itself")));
+                rep.Add(new Finding("thrust", Level.Fail, Loc.T("净推力小于或等于零。", "Net thrust is zero or negative.")));
             else
                 rep.Add(new Finding("thrust", Level.Ok,
                     string.Format(Loc.T("净推力 {0:F1} kN，SFC {1:F4} kg/(N·h)", "Net thrust {0:F1} kN, SFC {1:F4} kg/(N·h)"), thrust / 1000.0, v.Get("sfc")),
@@ -408,12 +408,11 @@ namespace JetForge.Core
                 }
             }
             rep.Add(new Finding("geometry.skipped", Level.Ok,
-                Loc.T("简单模式只给目标不给几何：叶轮叶尖速度、流道流量系数、轴功率平衡三类判据跳过", "Simple mode gives targets, not geometry, so tip speed, flow coefficient and shaft power checks are skipped")
-                + Loc.T("（想验这些请切到残酷模式）", "(switch to full mode to check those)")));
+                Loc.T("叶尖速度、流量系数和轴功率平衡仅在详细模式下检查。", "Tip speed, flow coefficient and shaft power balance are checked in Detailed mode only.")));
 
             double thrust = v.Get("thrust");
             if (thrust <= 0.0)
-                rep.Add(new Finding("thrust", Level.Fail, Loc.T("净推力 ≤ 0：这台发动机推不动自己", "Net thrust is at or below zero: this engine cannot push itself")));
+                rep.Add(new Finding("thrust", Level.Fail, Loc.T("净推力小于或等于零。", "Net thrust is zero or negative.")));
             else
                 rep.Add(new Finding("thrust", Level.Ok,
                     string.Format(Loc.T("净推力 {0:F1} kN，SFC {1:F4} kg/(N·h)", "Net thrust {0:F1} kN, SFC {1:F4} kg/(N·h)"), thrust / 1000.0, v.Get("sfc")),

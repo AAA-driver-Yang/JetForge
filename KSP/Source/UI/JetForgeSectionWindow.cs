@@ -26,6 +26,7 @@ namespace JetForge.UI
         private IntakeProfile _prof;
         private int _index;
         private Action _onChanged;
+        private Action<int> _onSelect;
         /// <summary>这条型线还在草稿里吗？主面板"重置型线/还原"会换掉对象，那时这里得停手。</summary>
         private Func<bool> _alive;
         private Rect _rect = new Rect(820f, 120f, 460f, 620f);
@@ -38,7 +39,7 @@ namespace JetForge.UI
         /// <summary>数值框里"玩家打到一半"的原文，见 <see cref="Field"/>。</summary>
         private readonly Dictionary<string, string> _buf = new Dictionary<string, string>();
 
-        public static void Open(IntakeProfile prof, int index, Action onChanged, Func<bool> alive = null)
+        public static void Open(IntakeProfile prof, int index, Action onChanged, Func<bool> alive = null, Action<int> onSelect = null)
         {
             if (prof == null || prof.Sections.Count == 0) return;
             if (_instance == null)
@@ -50,10 +51,18 @@ namespace JetForge.UI
             _instance._prof = prof;
             _instance._onChanged = onChanged;
             _instance._alive = alive;
+            _instance._onSelect = onSelect;
+            _instance._symmetry = _instance._view.LockQuarter = false;
+            _instance._view.Vertex = -1;
             _instance._index = Mathf.Clamp(index, 0, prof.Sections.Count - 1);
             _instance._visible = true;
             _instance._view.MarkDirty();
             _instance._buf.Clear();
+        }
+
+        internal static void CloseFor(IntakeProfile profile)
+        {
+            if (_instance != null && _instance._prof == profile) _instance._visible = false;
         }
 
         private void OnGUI()
@@ -85,8 +94,6 @@ namespace JetForge.UI
                 return;
             }
 
-            IntakeSection sec = _prof.Sections[_index];
-
             // ---- 选哪一段 ----
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("◀", GUILayout.Width(28f))) Switch(-1);
@@ -99,13 +106,38 @@ namespace JetForge.UI
 
             GUILayout.Label(Loc.T("拖边改宽高、拖中心改偏移；多边形可以逐点拖。按住 Shift 走细步。", "Drag a side to set width or height, drag the centre to offset; on a polygon you can drag each point. Hold Shift for fine steps."));
 
+            GUILayout.BeginHorizontal();
+            IntakeSection sec = _prof.Sections[_index];
+            if (GUILayout.Button(Loc.T("复制并插入", "Duplicate")))
+            {
+                int at = _prof.DuplicateSection(_index);
+                if (at >= 0) { _index = at; Apply(Loc.T("已插入副本", "Duplicate inserted")); }
+                else _status = JetForgeIntakeWindow.SectionLimitMessage();
+            }
+            if (GUILayout.Button(Loc.T("复制", "Copy"))) JetForgeIntakeWindow.CopySection(sec);
+            bool enabled = GUI.enabled;
+            GUI.enabled = enabled && JetForgeIntakeWindow.CanPaste;
+            if (GUILayout.Button(Loc.T("粘贴截面", "Paste section")))
+            {
+                JetForgeIntakeWindow.PasteSection(_prof, _index, false);
+                Apply(Loc.T("已粘贴", "Pasted"));
+            }
+            if (GUILayout.Button(Loc.T("只贴轮廓", "Paste outline")))
+            {
+                JetForgeIntakeWindow.PasteSection(_prof, _index, true);
+                Apply(Loc.T("已粘贴", "Pasted"));
+            }
+            GUI.enabled = enabled;
+            GUILayout.EndHorizontal();
+            sec = _prof.Sections[_index];
+
             // ---- 画布：固定正方形 ----
             // 不给 ExpandWidth：一旦被窗口拉宽拉扁，圆就变成椭圆，手上的点和画出来的点也不在同一处。
             GUILayout.Space(2f);
             Rect canvas = GUILayoutUtility.GetRect(360f, 360f, GUILayout.ExpandWidth(false));
             if (_view.Draw(canvas, sec))
             {
-                if (sec.Shape == IntakeSectionShape.Circle) sec.Height = sec.Width;
+                if (!sec.HasPolygon && sec.Shape == IntakeSectionShape.Circle) sec.Height = sec.Width;
                 if (_symmetry && sec.HasPolygon) RefitQuarter(sec);
                 _buf.Clear();
                 Changed();
@@ -267,6 +299,8 @@ namespace JetForge.UI
             int n = _prof.Sections.Count;
             if (n == 0) return;
             _index = (_index + delta + n) % n;
+            _onSelect?.Invoke(_index);
+            _symmetry = _view.LockQuarter = false;
             _view.Vertex = -1;
             _view.MarkDirty();
             _buf.Clear();
@@ -308,6 +342,7 @@ namespace JetForge.UI
         private void Changed()
         {
             _view.MarkDirty();
+            _onSelect?.Invoke(_index);
             if (_onChanged != null)
             {
                 try { _onChanged(); }
@@ -413,6 +448,7 @@ namespace JetForge.UI
                     _buf.Remove(key);
                     _view.MarkDirty();
                     Changed();
+                    GUILayout.EndVertical();
                     return;
                 }
                 // 解析不出（打到一半的 "1." 或 "-"）或者低于下限：留在缓冲里，模型一个数都不动。

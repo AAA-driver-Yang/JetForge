@@ -13,10 +13,10 @@ import sys
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-# 只查数值/文本输入（Slider、TextField）。
+# 只查数值/文本输入（Slider、SliderI、TextField）。
 # 开关（Toggle）不算：「配备加力」「矢量喷口」这类标签本身就在说会发生什么，
 # 它旁边那句 GUILayout.Label 也在解释代价；而滑杆上的数字，没人能凭标签猜出来。
-CALL = re.compile(r"\b(Slider|TextField)\s*\(")
+CALL = re.compile(r"\b(SliderI?|TextField)\s*\(")
 PAIR = re.compile(r'Loc\.T\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*\)')
 
 FILES = [
@@ -32,10 +32,10 @@ def read(path):
 def hint_keys(path):
     """同一个文件里的 Hints 表（没有就返回空表）。"""
     text = read(path)
-    m = re.search(r"Hints\s*=\s*new Dictionary<string,\s*string>\s*\{(.*?)\n\s{8}\};", text, re.S)
+    m = re.search(r"Hints\s*=\s*new Dictionary<string,\s*string>\s*\{(.*?)\n[ \t]*\};", text, re.S)
     if not m:
         return []
-    return [mm.group(1).strip() for mm in PAIR.finditer(m.group(1))]
+    return [mm.group(1).strip() for mm in list(PAIR.finditer(m.group(1)))[::2]]
 
 
 def explained(label, keys):

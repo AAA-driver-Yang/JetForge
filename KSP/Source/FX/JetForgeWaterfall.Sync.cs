@@ -26,7 +26,7 @@ namespace JetForge.FX
             // 记下零件：`SyncScale` 要顺着它去问发动机模块的换算转速。这里每帧都会走，
             // 赋值一次 string 级的开销，比在 SetLevel 里加一个可能为空的参数干净。
             _part = part;
-            if (!Available()) { Note = "未装 Waterfall，用自绘尾焰"; return; }
+            if (!Available()) { Note = "未装 Waterfall，无羽流"; return; }
 
             if (!_routed)
             {
@@ -64,7 +64,6 @@ namespace JetForge.FX
             if (allowWet != _allowWet)
             {
                 _allowWet = allowWet;
-                _wetOn = !allowWet;           // 强制下一帧走一次开关
                 _wetLevel = -1.0;
                 _wetPushed = false;
             }
@@ -90,37 +89,43 @@ namespace JetForge.FX
         {
             try
             {
-                // 干态与湿态两套直径：干态大涵道机最外圈是风扇气流（外涵出口），
-                // 加力火光只从核心喷口/加力段出口出来。以前九个模块共用同一个缩放，
-                // 于是"加力尾焰比核心机粗一大圈"——玩家一眼就看出来不对。
-                //
-                // 可变喷管还要再压一道：花瓣收起来时实际出口比唇口小（0.88 倍），
-                // 羽流按唇口算就会从叶片缝里钻出去——那是"穿模"的另一半原因。
+                // Fixed high-bypass engines keep their cold outer stream. Moving
+                // nozzles constrain both templates to the clear aperture at the lip.
                 double rDry = JetForgeMeshBuilder.PlumeRadiusLimited(d, false, _openFrac);
                 double rWet = JetForgeMeshBuilder.PlumeRadiusLimited(d, true, _openFrac);
                 if (rDry <= 0.001) rDry = rWet;
                 if (rWet <= 0.001) rWet = rDry;
                 if (rWet <= 0.001) return;
-                ScaleR = PlumeScale(rDry);
-                ScaleRWet = PlumeScale(rWet);
+                if (NozzleSchedule.CanVary(d.Nozzle))
+                {
+                    // A global minimum can exceed a small closed lip. The maximum
+                    // would also freeze the widening flame on a large engine.
+                    ScaleR = rDry * PlumeRadiusFactor / RefNozzleRadius;
+                    ScaleRWet = rWet * PlumeRadiusFactor / RefNozzleRadius;
+                }
+                else
+                {
+                    ScaleR = PlumeScale(rDry);
+                    ScaleRWet = PlumeScale(rWet);
+                }
                 if (ScaleR <= 0.0) return;
 
                 // 热浪按**核心喷口**出口半径定，与外涵风扇直径无关。
                 // 归一除的必须是"这一档模板自己 authored 的半径"，否则干态会胖 17%。
-                double rCoreExit = JetForgeMeshBuilder.NozzleExitRadius(d);
-                double hazeR = rCoreExit * HazeRadiusFactor;
+                double hazeR = rWet * HazeRadiusFactor;
                 HazeRadius = hazeR;
                 double hazeScale = hazeR > 0.001 ? hazeR / 0.6 : ScaleR;
                 HazeScale = hazeScale;
                 // 三轴一致。原版也是三轴一致的——单独拉长某一轴会把圆柱拉成一块板。
-                bool ok = false;
+                bool ok = true;
                 for (int i = 0; i < ClassCount; i++)
                 {
                     if (_mods[i] == null) continue;
                     double s = IsWetClass((PlumeClass)i) ? ScaleRWet : ScaleR;
                     double authored = IsWetClass((PlumeClass)i) ? WetHazeAuthoredR : DryHazeAuthoredR;
                     double hz = hazeR > 0.001 ? hazeR / authored : s;
-                    ok |= ApplyOffsets(_mods[i], new Vector3((float)s, (float)s, (float)s),
+                    _known[i] = false; // ApplyTemplateOffsets rewrites localScale even on hidden effects.
+                    ok &= ApplyOffsets(_mods[i], new Vector3((float)s, (float)s, (float)s),
                                        new Vector3((float)hz, (float)hz, (float)hz), false);
                 }
                 // FX 还没初始化时写不进去，下一帧再来（Waterfall 在 Start 里才建效果）
@@ -128,7 +133,7 @@ namespace JetForge.FX
                 _scaleTick = Time.time;
                 if (ok) _scaleOpen = _openFrac;
                 Note = string.Format("干喷口 {0:F2} m / 加力出口 {1:F2} m｜模板缩放 {2:F2} / {3:F2}"
-                    + "｜热浪半径 {4:F2} m（按核心喷口×{5:F2}，干/湿各按自己模板的 {6:F2}/{7:F2} 归一）",
+                    + "｜热浪半径 {4:F2} m（按核心净口径×{5:F2}，干/湿各按自己模板的 {6:F2}/{7:F2} 归一）",
                     rDry, rWet, ScaleR, ScaleRWet, hazeR, HazeRadiusFactor,
                     DryHazeAuthoredR, WetHazeAuthoredR);
             }
@@ -144,14 +149,12 @@ namespace JetForge.FX
         private void SyncScale(EngineDesignData d, double throttle, double abFrac)
         {
             if (d == null) return;
-            if (d.Nozzle == NozzleKind.Converging) return;
-            // 开度必须与花瓣网格同一个来源。以前这里用的是 NozzleOpenFrac（0.30+0.45·油门+0.35·加力
-            // 的退役近似），网格走的是 NozzleVisual.OpenFor —— 两套数不同步时，
-            // 喷管张开了羽流还卡在旧直径，玩家报的"穿模"就是这个。
-            //
-            // 传的也必须是换算转速：干态开度吃的是 `DryFactor(N/√θ)`，拿油门喂进去
-            // 在高空会各说各话（求解器限换算转速、羽流按油门算）。这里去问同一件
-            // 零件上的引擎模块要那个数；要不到才退回油门——那是"只能这么办"，不是等价。
+            if (d.Nozzle == NozzleKind.Converging)
+            {
+                if (!_scaleApplied) ApplyScale(d);
+                return;
+            }
+            // Prefer the lagged mechanical position, including the low-power tuck.
             double nc = throttle;
             KSP.ModuleJetForgeEngine eng = _engine;
             if (eng == null && _part != null)
@@ -160,14 +163,12 @@ namespace JetForge.FX
                 _engine = eng;
             }
             if (eng != null) nc = eng.ConvertedSpeedNow;
-            float open = (float)JetForge.Core.NozzleVisual.OpenFor(
-                JetForgeMeshBuilder.NozzleExitRadius(d), nc, abFrac,
-                d.Nozzle == NozzleKind.ConvergingDiverging,
-                d.Nozzle != NozzleKind.Converging, d.PetalLengthFrac);
+            float open = eng != null && eng.PetalOpening >= 0f ? eng.PetalOpening
+                : (float)JetForgeMeshBuilder.FlightOpening(d, 0, nc, abFrac, throttle);
             // 开度没变也要周期性重写一次缩放：Waterfall 会在自己的 Update 里重新套模板
             // 偏移，我们写进去的值会被按原值刷回去——那正是"热浪直径还是风扇那么大"。
             bool stale = Time.time - _scaleTick > 1.0f;
-            if (Math.Abs(open - _scaleOpen) < 0.02 && !stale && _scaleApplied) return;
+            if (Math.Abs(open - _scaleOpen) < 0.004 && !stale && _scaleApplied) return;
             _openFrac = open;
             ApplyScale(d);
         }
@@ -209,7 +210,7 @@ namespace JetForge.FX
                 PartModule mod = _mods[i];
                 if (mod == null) continue;
                 if (_known[i] && _isOn[i] == _wantOn[i]) continue;
-                if (ApplyEnabled(mod, _wantOn[i]))
+                if (ApplyPlumeLayers(mod, _wantOn[i] && _plumeShown, _wantOn[i] && _hazeOn))
                 {
                     _known[i] = true;
                     _isOn[i] = _wantOn[i];
@@ -240,6 +241,7 @@ namespace JetForge.FX
             if (throttle < 0.0) throttle = 0.0;
             if (throttle > 1.0) throttle = 1.0;
 
+            if (!_allowWet || abFrac <= 0.02) abFrac = 0;
             double dry = DryLevel(_design, throttle, abFrac);
 
             // 没有加力燃烧室的机器：干羽流层本来就被关掉了（见 SetPlumeLayers），
@@ -252,22 +254,18 @@ namespace JetForge.FX
             // 曲线本身在 0 处是不透明的，但模板里还有 `core`/`edgeCore` 这类由 mach
             // 驱动的 EFFECT，它们在油门 0 也能亮一点——玩家看到的就是"没开加力却有火"。
             bool wetOn = _allowWet && abFrac > 0.02;
-            _wetOn = wetOn;
             _wantOn[(int)WetClass] = wetOn;
-            _wantOn[(int)DryClass] = true;
+            _wantOn[(int)DryClass] = _plumeShown || _hazeOn;
 
             // 开关状态每帧确认一次：FX 表是模块 Start() 之后才有的，
             // 早几帧办不到的，这里会一直重试到办到为止。
+            SyncScale(_design, throttle, abFrac);
             bool pendingEnable = EnsureEnabled();
             if (pendingEnable && !_enableLogged)
             {
                 _enableLogged = true;
                 Debug.Log("[JetForge] 羽流模块开关还没落地（FX 表为空＝还没 Start），继续重试｜" + Diag());
             }
-
-            // 花瓣开度变了就重算缩放：可变喷管收起来时实际出口比唇口小，
-            // 羽流按唇口算就会从叶片缝里钻出去。
-            SyncScale(_design, throttle, abFrac);
 
             // 没选中的七个模块：把它们的油门控制器钉在 0。
             // 光靠 SetEnabled 不够——它一旦失效（反射找不到方法、FX 表刚建好还没挂上），
@@ -306,7 +304,7 @@ namespace JetForge.FX
                 _wetLevel = abFrac;
                 _wetPushed = PushLevel(_mods[(int)WetClass], WetClass, abFrac);
             }
-            if (Math.Abs(dry - _dryLevel) > 0.01 || !_dryPushed)
+            if (Math.Abs(dry - _dryLevel) > 0.01 || (dry == 0 && _dryLevel != 0) || !_dryPushed)
             {
                 _dryLevel = dry;
                 _dryPushed = PushLevel(_mods[(int)DryClass], DryClass, dry);
@@ -333,47 +331,13 @@ namespace JetForge.FX
             }
         }
 
-        /// <summary>
-        /// 喷流层开关。没有加力的机器只留 `refraction`（热浪），其余喷流层全关。
-        ///
-        /// 为什么光把强度灌 0 不够：我们的模板是从原版**加力**模板派生的，
-        /// 十层里 `shock1~5`/`core`/`edgeCore` 这几层的横轴是马赫而不是油门——
-        /// 我们灌的是 throttle 控制器，它们照样按空速自己亮一点。
-        /// 玩家看到的就是"没配加力燃烧室的发动机也拖着一条尾焰"。
-        ///
-        /// 关掉的场合要每帧重申：Waterfall 自己的 Update 会按强度测试重新点亮渲染体，
-        /// 我们只在变化时关一次，两帧后它就自己回来了。
-        /// </summary>
-        public bool SetPlumeLayers(bool show)
+        // SetLevel applies the module selection and layer masks together after rescaling.
+        public void SetPlumeLayers(bool show, bool hazeOn)
         {
-            return SetPlumeLayers(show, true);
-        }
-
-        /// <summary>
-        /// 同上，但热浪单独给一个开关。
-        ///
-        /// `hazeOn = false` 用于"发动机没在转"或"油门在慢车以下"：热浪是**喷口里
-        /// 那股热气的折射**，关车以后喷口温度会往下掉，尾流也断了，不该还有一根
-        /// 一直在抖的柱子挂在后面——玩家报的"关闭引擎依然存在"就是这个。
-        /// </summary>
-        public bool SetPlumeLayers(bool show, bool hazeOn)
-        {
-            if (!Attached) return false;
-            if (show == _plumeShown && hazeOn == _hazeOn) return true;
-
-            bool wrote = ApplyPlumeLayers(_mods[(int)DryClass], show, hazeOn);
-            if (_allowWet || !show) wrote |= ApplyPlumeLayers(_mods[(int)WetClass], show, hazeOn);
-            if (wrote)
-            {
-                _plumeShown = show;
-                _hazeOn = hazeOn;
-            }
-            return wrote;
-        }
-
-        private static bool ApplyPlumeLayers(PartModule mod, bool show)
-        {
-            return ApplyPlumeLayers(mod, show, true);
+            if (show == _plumeShown && hazeOn == _hazeOn) return;
+            _plumeShown = show;
+            _hazeOn = hazeOn;
+            _known[(int)DryClass] = _known[(int)WetClass] = false;
         }
 
         private static bool ApplyPlumeLayers(PartModule mod, bool show, bool hazeOn)
@@ -388,7 +352,7 @@ namespace JetForge.FX
                 try
                 {
                     // 热浪那层单独开关：发动机没转、或者油门低于慢车，它就该消失。
-                    bool on = show || (FxName(fx) == "refraction" && hazeOn);
+                    bool on = FxName(fx) == "refraction" ? hazeOn : show;
                     MethodInfo m = fx.GetType().GetMethod("SetEnabled",
                         BindingFlags.Instance | BindingFlags.Public);
                     if (m != null) { m.Invoke(fx, new object[] { on }); wrote = true; }

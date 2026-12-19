@@ -125,28 +125,7 @@ namespace JetForge.Core
         /// <summary>几何：型线（每条截面）+ 发动机面直径 + 轴长。这三样决定网格顶点。</summary>
         public static string IntakeGeometry(IntakeSpec sp, double faceDiameter, double length)
         {
-            string shape = "无型线";
-            if (sp != null && sp.Shape != null && sp.Shape.Sections != null && sp.Shape.Sections.Count >= IntakeProfile.MinSections)
-            {
-                System.Text.StringBuilder sb = new System.Text.StringBuilder();
-                sb.Append("n").Append(sp.Shape.Sections.Count);
-                for (int i = 0; i < sp.Shape.Sections.Count; i++)
-                {
-                    IntakeSection s = sp.Shape.Sections[i];
-                    sb.Append('|').Append(s.X.ToString("R")).Append(',').Append(s.Width.ToString("R"))
-                      .Append(',').Append(s.Height.ToString("R")).Append(',').Append(s.OffsetY.ToString("R"))
-                      .Append(',').Append(s.OffsetZ.ToString("R")).Append(',').Append(s.Exponent.ToString("R")).Append(',').Append(s.Wall.ToString("R"))
-                      .Append(',').Append((int)s.Shape);
-                    if (s.Polygon != null && s.Polygon.Count > 0)
-                    {
-                        sb.Append(",p").Append(s.Polygon.Count);
-                        for (int k = 0; k < s.Polygon.Count; k++)
-                            sb.Append('(').Append(s.Polygon[k].U.ToString("R")).Append(':')
-                              .Append(s.Polygon[k].W.ToString("R")).Append(')');
-                    }
-                }
-                shape = sb.ToString();
-            }
+            string shape = sp == null ? "" : IntakeSpecCodec.ProfileToString(sp.Shape);
             return string.Format("G|{0}|d{1:F4}|L{2:F4}", shape, faceDiameter, length);
         }
 
@@ -186,17 +165,25 @@ namespace JetForge.Core
                 ? string.Format("{0:F4}/{1}/{2:F4}/{3}/{4:F3}", d.Fan.Diameter, d.Fan.Stages,
                     d.Fan.HubTipRatio, d.Fan.BladeCount, d.Fan.GearRatio)
                 : "-";
-            return string.Format("G|{0}|{1}|{2}|{3}|{4:F3}|{5:F3}|{6}|{7}",
-                d.Kind, fan, CompOf(d.Lpc), CompOf(d.Hpc),
-                d.NacelleDiameter, d.EffectiveLength, d.Nozzle,
-                d.Afterburner != null ? "ab" : "dry");
+            return string.Join("|", new object[] { "G", d.Kind, fan, CompOf(d.Lpc), CompOf(d.Hpc),
+                d.InletDiameter, d.CoreInletD, d.NacelleDiameter, d.EffectiveLength, d.Nozzle,
+                d.PetalCount, d.PetalLengthFrac, d.Detail, d.Burner?.Kind, d.Burner?.Length, d.Burner?.CanCount,
+                d.Afterburner?.Enabled, d.Afterburner?.Length, d.Intake?.Kind, d.Intake?.CaptureDiameter,
+                d.Intake?.ThroatRatio, d.Intake?.LipRadius, d.Intake?.ConeTipShift,
+                TurbineOf(d.Hpt), TurbineOf(d.Ipt), TurbineOf(d.Lpt) });
+        }
+
+        private static string TurbineOf(TurbineSpec t)
+        {
+            return t == null ? "-" : string.Join("/", new object[] { t.Stages, t.TipDiameter,
+                t.HubTipRatio, string.Join(",", t.StageTip) });
         }
 
         private static string CompOf(CompressorSpec c)
         {
             if (c == null) return "-";
             return string.Format("{0}/{1}/{2:F4}/{3:F4}/{4}", c.Stages, c.Kind, c.TipDiameter,
-                c.HubTipRatio, c.Shaft);
+                c.HubTipRatio, c.Shaft) + "/" + string.Join(",", c.StageTip);
         }
 
         /// <summary>发动机性能：改了这些要重算性能网格与尾焰，但不必重建顶点。</summary>
@@ -212,7 +199,11 @@ namespace JetForge.Core
                 d.DesignMach,
                 d.Hpc != null && d.Hpc.Vigv ? 1 : 0,
                 d.Tech != null ? d.Tech.Year.ToString("F0") : "-",
-                d.Fan != null ? d.Fan.GearEta : 0.0);
+                d.Fan != null ? d.Fan.GearEta : 0.0)
+                + "|" + (d.Lpc != null ? d.Lpc.VigvClosure : 0)
+                + "|" + (d.Hpc != null ? d.Hpc.VigvClosure : 0)
+                + (d.Lpc != null && d.Lpc.Radial ? DesignSignature.Of(d.Lpc) : "")
+                + (d.Hpc != null && d.Hpc.Radial ? DesignSignature.Of(d.Hpc) : "");
         }
 
         /// <summary>表现：贴图槽这一层，核心层不猜它长什么样，只比原样字符串。</summary>

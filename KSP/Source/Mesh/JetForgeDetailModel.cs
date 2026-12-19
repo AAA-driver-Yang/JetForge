@@ -94,7 +94,7 @@ namespace JetForge
                     float ratio = (float)(spec.TipOf(i) / Math.Max(1e-6, spec.TipDiameter));
                     rTip = rTip0 * Mathf.Clamp(ratio, 0.45f, 1.35f);
                 }
-                float rHub = rHub0 * (1f + 0.16f * t);
+                float rHub = Mathf.Min(rTip * .91f, rHub0 * (1f + 0.16f * t));
                 float chord = Mathf.Clamp(Mathf.Abs(pitch) * 0.62f, 0.006f, 0.05f);
 
                 if (blades > 0)
@@ -114,15 +114,15 @@ namespace JetForge
 
         /// <summary>一组涡轮：最多画 4 环（真机涡轮级数再多，肉眼也就是几环）。</summary>
         private static int AddTurbineSet(MeshAcc acc, Dims m, EngineDesignData d, TurbineSpec spec,
-                                         float frac, bool flip)
+                                         float front, float back, bool flip)
         {
             if (spec == null || spec.Stages <= 0) return 0;
             int blades = DetailSpec.TurbineBlades(d.Detail);
             if (blades <= 0) return 0;
 
-            int rowsN = Mathf.Min(spec.Stages, 4);
-            float yc = Mathf.Lerp(m.YCoreStart, m.YAb, frac);
-            float pitch = Mathf.Max(m.L * 0.011f, 0.006f);
+            int rowsN = Mathf.Min(spec.Stages, 16);
+            float yc = (front + back) * .5f;
+            float pitch = (front - back) / rowsN;
             float rTip = Mathf.Max((float)(spec.TipDiameter * 0.5), m.RCore * 0.45f);
             float rHub = rTip * Mathf.Clamp((float)spec.HubTipRatio, 0.25f, 0.85f);
             float chord = Mathf.Clamp(pitch * 0.66f, 0.006f, 0.04f);
@@ -152,17 +152,24 @@ namespace JetForge
                 return 0;
 
             int rows = 0;
-            float yCompEnd = Mathf.Lerp(m.YCoreStart, m.YAb, 0.45f);
-            int lpcN = d.Lpc != null ? d.Lpc.Stages : 0;
-            int hpcN = d.Hpc != null ? d.Hpc.Stages : 0;
-            float split = (lpcN > 0 && hpcN > 0) ? Mathf.Lerp(m.YCoreStart, yCompEnd, 0.45f) : m.YCoreStart;
 
-            rows += AddCompressorSet(acc, m, d, d.Lpc, m.YCoreStart, split, flip);
-            rows += AddCompressorSet(acc, m, d, d.Hpc, split, yCompEnd, flip);
+            if (m.HasFan && d.Fan.Stages > 1)
+            {
+                int stages = Mathf.Min(16, d.Fan.Stages);
+                float pitch = (m.YFan - m.YFanEnd) / stages;
+                for (int i = 1; i < stages; i++)
+                {
+                    AddBladeRow(acc, m.YFan - (i + .5f) * pitch, m.RFan * (float)d.Fan.HubTipRatio,
+                        m.RFan * .96f, BladesOf(d), pitch * .5f, .36f, SubCold, flip, .5f);
+                    rows++;
+                }
+            }
+            rows += AddCompressorSet(acc, m, d, d.Lpc, m.YCoreStart, m.YLpcEnd, flip);
+            rows += AddCompressorSet(acc, m, d, d.Hpc, m.YHpcStart, m.YComp, flip);
 
-            if (d.Hpt != null) rows += AddTurbineSet(acc, m, d, d.Hpt, 0.74f, flip);
-            if (m.HasIpt && d.Ipt != null) rows += AddTurbineSet(acc, m, d, d.Ipt, 0.84f, flip);
-            if (d.Lpt != null) rows += AddTurbineSet(acc, m, d, d.Lpt, 0.93f, flip);
+            if (d.Hpt != null) rows += AddTurbineSet(acc, m, d, d.Hpt, m.YBurnEnd, m.YHptEnd, flip);
+            if (m.HasIpt && d.Ipt != null) rows += AddTurbineSet(acc, m, d, d.Ipt, m.YHptEnd, m.YIptEnd, flip);
+            if (d.Lpt != null) rows += AddTurbineSet(acc, m, d, d.Lpt, m.YIptEnd, m.YAb, flip);
             return rows;
         }
 
@@ -203,15 +210,11 @@ namespace JetForge
             if (!DetailSpec.Flanges(d.Detail)) return list;
 
             Profile core = CoreProfile(m, d);
-            float yCompEnd = Mathf.Lerp(m.YCoreStart, m.YAb, 0.45f);
-            int lpcN = d.Lpc != null ? d.Lpc.Stages : 0;
-            int hpcN = d.Hpc != null ? d.Hpc.Stages : 0;
-            float split = (lpcN > 0 && hpcN > 0) ? Mathf.Lerp(m.YCoreStart, yCompEnd, 0.45f) : m.YCoreStart;
 
             float half = Mathf.Max(m.L * 0.0035f, 0.002f);
             int made = 0;
-            made += AddFlangeSet(list, core, d.Lpc, m.YCoreStart, split, half, 6);
-            made += AddFlangeSet(list, core, d.Hpc, split, yCompEnd, half, 6);
+            made += AddFlangeSet(list, core, d.Lpc, m.YCoreStart, m.YLpcEnd, half, 6);
+            made += AddFlangeSet(list, core, d.Hpc, m.YHpcStart, m.YComp, half, 6);
             if (made == 0)
             {
                 // 没有压气机级数（不该发生）也不画假的：宁可一道都没有。
@@ -330,7 +333,7 @@ namespace JetForge
         {
             if (!DetailSpec.Igniters(d.Detail)) return 0;
 
-            float yBurn = Mathf.Lerp(m.YCoreStart, m.YAb, 0.60f);
+            float yBurn = m.YBurn;
             float rShell = m.RCore * BurnerShellFactor(d);
             float size = Mathf.Max(m.L * 0.016f, 0.008f);
             float[] angs = { 1.05f, 4.19f };
@@ -357,12 +360,11 @@ namespace JetForge
             if (!DetailSpec.Accessories(d.Detail)) return 0;
             if (d.Nozzle == NozzleKind.Converging) return 0;
 
-            float rExit = NozzleExitR(m, d);
-            float hingeR = rExit * (float)Core.NozzleVisual.HingeFactor;
-            float yHinge = m.YOut + m.L * 0.004f;
-            float yRoot = yHinge + m.L * 0.105f;
-            float rootR = rExit * 1.10f;
-            float rad = Mathf.Max(m.L * 0.0055f, 0.0035f);
+            float yRoot = BarrelStart(m);
+            float yHinge = Mathf.Lerp(m.YNoz, m.YHinge, .95f);
+            float rad = m.RBarrel * .023f;
+            float rootR = m.RBarrel + rad * .5f;
+            float hingeR = m.RBarrel + rad;
             const int Rods = 6;
 
             for (int i = 0; i < Rods; i++)

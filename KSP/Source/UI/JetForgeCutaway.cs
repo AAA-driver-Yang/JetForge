@@ -18,8 +18,8 @@ namespace JetForge.UI
     public static class JetForgeCutaway
     {
         public const int TabIndex = JetForge.Core.DesignTabs.Cutaway;   // 设计器里"剖视"那一页
-        public const int TexW = 720;
-        public const int TexH = 260;
+        public const int TexW = 1440;
+        public const int TexH = 520;
 
         /// <summary>一个可点区域（贴图像素坐标，画到屏幕上时再按比例换算）。</summary>
         public sealed class Hit
@@ -32,6 +32,9 @@ namespace JetForge.UI
         }
 
         private static Texture2D _tex;
+        private static readonly ushort[] _owner = new ushort[TexW * TexH];
+        private static readonly Color32[] _pixels = new Color32[TexW * TexH];
+        internal static IEnumerable<Hit> VisibleParts => _hits;
         private static string _sig;
         private static List<Hit> _hits = new List<Hit>();
         private static float _nextCheck;
@@ -87,7 +90,7 @@ namespace JetForge.UI
             if (_tex != null && Time.unscaledTime < _nextCheck) return;
             _nextCheck = Time.unscaledTime + 0.2f;
             string sig;
-            try { sig = DesignSignature.Of(d); } catch { sig = null; }
+            try { sig = Loc.Current + "/" + DesignSignature.Of(d); } catch { sig = null; }
             if (_tex != null && sig != null && sig == _sig && _buildDesign != null) return;
             _sig = sig;
             Rebuild(d);
@@ -100,6 +103,12 @@ namespace JetForge.UI
             float yFront = (float)st.YIn;
             float yBack = (float)st.YOut;
             float rMax = (float)st.MaxRadius;
+            foreach (var shape in shapes)
+            {
+                rMax = Mathf.Max(rMax, shape.RMax);
+                yFront = Mathf.Max(yFront, shape.YFront);
+                yBack = Mathf.Min(yBack, shape.YBack);
+            }
             _buildFront = yFront;
             _buildBack = yBack;
             if (rMax < 1e-3f) rMax = 0.5f;
@@ -110,12 +119,13 @@ namespace JetForge.UI
             {
                 _tex = new Texture2D(TexW, TexH, TextureFormat.RGBA32, false);
                 _tex.wrapMode = TextureWrapMode.Clamp;
-                _tex.filterMode = FilterMode.Point;
+                _tex.filterMode = FilterMode.Bilinear;
                 _tex.hideFlags = HideFlags.HideAndDontSave;
             }
 
             Color32 bg = new Color32(26, 28, 31, 255);
-            Color32[] px = new Color32[TexW * TexH];
+            Color32[] px = _pixels;
+            Array.Clear(_owner, 0, _owner.Length);
             for (int i = 0; i < px.Length; i++) px[i] = bg;
 
             // 中轴线：一眼看出这是"对称剖面"而不是侧视图
@@ -150,10 +160,8 @@ namespace JetForge.UI
             _tex.Apply(false, false);
             _buildDesign = d;
 
-            int clickable = 0;
-            for (int i = 0; i < _hits.Count; i++) if (_hits[i].Tab >= 0) clickable++;
-            _stats = string.Format("画了 {0} 个部件（{1} 个可点）｜轴向 {2:F2} m｜最粗处半径 {3:F3} m",
-                _hits.Count, clickable, yFront - yBack, st.MaxRadius);
+            _stats = string.Format(Loc.T("轴向长度 {0:F2} m   ·   最大半径 {1:F3} m", "Length {0:F2} m   ·   Maximum radius {1:F3} m"),
+                yFront - yBack, rMax / 1.04f);
         }
 
         private static float YToX(float yFront, float yBack, float y)
@@ -218,7 +226,17 @@ namespace JetForge.UI
                     int v0 = Mathf.Clamp(Mathf.RoundToInt(RToV(r1, rMax)), 0, TexH - 1);
                     int v1 = Mathf.Clamp(Mathf.RoundToInt(RToV(r0, rMax)), 0, TexH - 1);
                     if (v1 < v0) { int tmp = v0; v0 = v1; v1 = tmp; }
-                    for (int v = v0; v <= v1; v++) px[v * TexW + x] = color;
+                    for (int v = v0; v <= v1; v++)
+                    {
+                        int at = v * TexW + x;
+                        float u = (v - v0) / (float)Mathf.Max(1, v1-v0);
+                        if (mirror) u = 1-u;
+                        float light = .79f + .25f * u + .17f * Mathf.Sin(u*Mathf.PI);
+                        if (v == v0 || v == v1 || x == ix0 || x == ix1) light *= .66f;
+                        px[at] = new Color32((byte)Mathf.Min(255,color.r*light), (byte)Mathf.Min(255,color.g*light),
+                            (byte)Mathf.Min(255,color.b*light), 255);
+                        _owner[at] = (ushort)(_hits.Count + 1);
+                    }
                 }
             }
         }
@@ -249,14 +267,19 @@ namespace JetForge.UI
             Hit best = null;
             if (area.Contains(mouse))
             {
-                for (int i = 0; i < _hits.Count; i++)
-                {
-                    Hit h = _hits[i];
-                    float sx0 = area.x + h.X0 / TexW * area.width;
-                    float sx1 = area.x + h.X1 / TexW * area.width;
-                    if (mouse.x < sx0 - 1f || mouse.x > sx1 + 1f) continue;
-                    if (best == null || (sx1 - sx0) < HitWidth(best, area)) best = h;
-                }
+                int x = Mathf.Clamp((int)((mouse.x-area.x)*TexW/area.width),0,TexW-1);
+                int v = Mathf.Clamp((int)((area.yMax-mouse.y)*TexH/area.height),0,TexH-1);
+                int radius = Mathf.Min(12, Mathf.CeilToInt(3*TexW/Mathf.Max(1f,area.width)));
+                int distance = int.MaxValue;
+                for (int yy = Mathf.Max(0,v-radius); yy <= Mathf.Min(TexH-1,v+radius); yy++)
+                    for (int xx = Mathf.Max(0,x-radius); xx <= Mathf.Min(TexW-1,x+radius); xx++)
+                    {
+                        int id = _owner[yy*TexW+xx];
+                        int delta = (yy-v)*(yy-v)+(xx-x)*(xx-x);
+                        if (id == 0 || delta >= distance) continue;
+                        distance = delta;
+                        best = _hits[id-1];
+                    }
             }
 
             if (best != null)
@@ -268,9 +291,8 @@ namespace JetForge.UI
                 GUI.DrawTexture(new Rect(sx0, area.y, Mathf.Max(sx1 - sx0, 1f), area.height), Texture2D.whiteTexture);
                 GUI.color = old;
 
-                string tip = best.Name + "\n" + best.Info
-                    + (best.Tab >= 0 ? "\n（点一下去改）" : "");
-                DrawTip(new Rect(mouse.x + 14f, mouse.y + 10f, 240f, 62f), tip);
+                // The designer draws the tooltip above the scroll view so it can extend past the drawing.
+                GUI.Label(area, new GUIContent("", best.Name + "\n" + best.Info), GUIStyle.none);
 
                 if (Event.current.type == EventType.MouseDown && Event.current.button == 0)
                 {
@@ -281,24 +303,6 @@ namespace JetForge.UI
             return -1;
         }
 
-        private static float HitWidth(Hit h, Rect area)
-        {
-            return Mathf.Abs(h.X1 - h.X0) / TexW * area.width;
-        }
-
-        private static void DrawTip(Rect r, string text)
-        {
-            // 靠右/靠下时往回收，免得提示框跑出窗口
-            if (r.xMax > Screen.width - 8f) r.x -= 260f;
-            if (r.yMax > Screen.height - 8f) r.y -= 72f;
-            Color old = GUI.color;
-            GUI.color = new Color(0.05f, 0.06f, 0.08f, 0.92f);
-            GUI.DrawTexture(r, Texture2D.whiteTexture);
-            GUI.color = old;
-            GUI.Label(new Rect(r.x + 6f, r.y + 4f, r.width - 12f, r.height - 8f), text);
-        }
-
-        /// <summary>自检用：不画图，只把剖视模型的关键数字打出来。</summary>
         public static string Describe(EngineDesignData d)
         {
             return JetForgeMeshBuilder.DescribeCutaway(d);

@@ -4,10 +4,11 @@
 「短舱、机匣箍、进气唇口、风扇、离心盘」全是一个色，玩家看不出这台机器有几层结构；
 进气道零件更是直接借用了发动机的冷端图，一眼就知道"这是同一张贴图拉出来的"。
 
-这一版把材质分成七套，每一套说一件事：
+这一版把材质分成八套，每一套说一件事：
 
   JetForge_Cold           发动机冷端压制蒙皮（拼接板 + 检修口盖 + 百叶 + 铆钉）
   JetForge_Hot            发动机热端（回火色 + 环箍 + 积碳）
+  JetForge_Petal          可调喷管耐热片（整片 UV、压筋、铰座和烧蚀带）
   JetForge_Inner          喷管内壁（熏黑 + 纵向加强筋）
   JetForge_Casing         机匣（铸铁砂面 + 螺栓圈 + 油迹）—— 不再和蒙皮共用一张
   JetForge_Lip            进气唇口（抛光钢 + 同心车削纹 + 细小磕碰）
@@ -20,6 +21,7 @@
 无缝的做法还是老三样：缝/铆钉用周期函数、口盖等特征用取模坐标、噪声本身可平铺。
 验收要按"平铺 6 次"看，不能只看一张。
 """
+import os
 import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 from PIL import Image
@@ -98,7 +100,7 @@ def normal_from_height(height, strength=2.2):
 
 
 def save(arr, name):
-    Image.fromarray(arr.astype(np.uint8)).save(f"{OUT}\\{name}")
+    Image.fromarray(arr.astype(np.uint8)).save(os.path.join(OUT, name))
     print("  ", name, arr.shape)
 
 
@@ -134,14 +136,56 @@ def paneling(img, x, y, cols, rows, seam=0.008, ao=0.020, depth=0.50, tone_amp=0
 
 
 # ---------------------------------------------------------------- 冷端
+def wrap_noise(r, scale):
+    # Interpolate a periodic lattice. Both the height and its gradient
+    # continue across tile edges, including the cylindrical UV seam.
+    n = max(2, SIZE // scale)
+    cell = r.random((n, n)).astype(np.float32)
+    p = np.arange(SIZE) * n / SIZE
+    i = p.astype(int)
+    j = (i + 1) % n
+    t = (p - i).astype(np.float32)
+    t = t * t * (3 - 2 * t)
+    row = cell[:, i] * (1 - t) + cell[:, j] * t
+    return row[i] * (1 - t[:, None]) + row[j] * t[:, None]
+
+
+def petal():
+    """One plate per UV island. Root at row zero, trailing edge at the bottom."""
+    r = rng(137)
+    x, y = grid()
+    edge = np.minimum(x, 1 - x)
+    def ridge(d, width):
+        return np.exp(-(d / width) ** 2)
+    grain = wrap_noise(r, 22) - .5
+    brushed = r.normal(0, 1, (1, SIZE)) * 2.4
+    heat = np.clip(y + .085 * grain + .015 * np.cos(29 * x), 0, 1)
+    img = np.array([131., 135., 142.]) + (brushed + 19 * grain - 60 * heat)[..., None]
+    img += ridge(heat - .53, .14)[..., None] * [28., 6., -13.]
+    img += ridge(heat - .73, .13)[..., None] * [-15., -6., 23.]
+    img -= ridge(heat - .96, .10)[..., None] * [27., 26., 24.]
+    rail = ridge(edge - .105, .032) * np.clip(np.sin(np.pi * y) * 3, 0, 1)
+    shoulder = ridge(y - .095, .036)
+    seam = ridge(edge, .045) + .65 * ridge(y - .98, .007)
+    img += (rail * 23 + shoulder * 16 - seam * 48)[..., None]
+    height = .4 * rail + .32 * shoulder - .48 * seam + .04 * grain
+    for x0 in (.21, .79):
+        dist = np.hypot(x - x0, (y - .093) * 1.45)
+        groove = ridge(dist - .047, .007)
+        img += (21 * ridge(dist, .027) - 61 * groove)[..., None]
+        height += .28 * ridge(dist, .043) - .26 * groove
+    save(img.clip(0, 255), "JetForge_Petal.png")
+    save(normal_from_height(height, 4.0), "JetForge_Petal_N.png")
+
+
 def cold():
     """发动机冷端：压制蒙皮。178 灰是量出来的（196 进游戏死白，166 又偏闷）。"""
     r = rng(7)
     x, y = grid()
     base = np.array([178.0, 182.0, 186.0])
-    grad = 0.92 + 0.14 * smooth_noise(r, SIZE, 128)
+    grad = 0.92 + 0.14 * wrap_noise(r, 128)
     img = base[None, None, :] * grad[..., None]
-    img, panel = paneling(img, x, y, 6, 3, 0.008, 0.020, 0.50)
+    img, panel = paneling(img, x, y, 3, 2, 0.004, 0.012, 0.34)
 
     # 检修口盖：边框 + 四角紧固件。上沿提亮、下沿压暗才有"板嵌进去"的厚度。
     x0, x1 = 0.30 - 0.11, 0.30 + 0.11
@@ -170,17 +214,17 @@ def cold():
     img += (louver * 8.0)[..., None]
 
     # 沿缝的铆钉（周向 6 条、轴向 3 条各一排）
-    riv = np.maximum(rivet_mask(x, y, 6, 3, 0.0035) * (panel > 0.02), 0.0)
+    riv = np.maximum(rivet_mask(x, y, 18, 12, 0.004) * (seam_mask(y, 2, .03) > 0.02), 0.0)
     img *= (1.0 - 0.22 * riv)[..., None]
     img += (riv * 14.0)[..., None]
 
     img *= (1.0 - 0.16 * scratches(r, SIZE, 60, 160, 0.9, axis_bias=0.30))[..., None]
-    img *= (1.0 - 0.10 * smooth_noise(r, SIZE, 24))[..., None]
+    img *= (1.0 - 0.10 * wrap_noise(r, 24))[..., None]
     img += r.normal(0.0, 1.3, (SIZE, SIZE))[..., None]
     img = img.clip(0, 255)
 
     height = 1.0 + 0.35 * riv - 0.30 * panel - 0.45 * louver - 0.30 * edge
-    height += (smooth_noise(r, SIZE, 40) - 0.5) * 0.06
+    height += (wrap_noise(r, 40) - 0.5) * 0.06
     save(img, "JetForge_Cold.png")
     save(normal_from_height(height, 2.0), "JetForge_Cold_N.png")
 
@@ -191,31 +235,33 @@ def hot():
     r = rng(11)
     x, y = grid()
     base = np.array([96.0, 88.0, 82.0])
-    img = base[None, None, :] * (0.9 + 0.2 * smooth_noise(r, SIZE, 96))[..., None]
+    img = base[None, None, :] * (0.9 + 0.2 * wrap_noise(r, 96))[..., None]
 
     # 回火：蓝→金→紫，沿 v 方向（轴向）分层
     band = vprofile(r, SIZE, 9)
     blue = np.clip((band - 0.55) / 0.45, 0, 1)
     gold = np.clip(1.0 - np.abs(band - 0.45) / 0.22, 0, 1)
-    img[..., 2] += blue * 46.0
+    img[..., 2] += blue * 29.0
     img[..., 0] += gold * 30.0
     img[..., 1] += gold * 16.0
     img[..., 0] -= blue * 20.0
 
     # 环箍：轴向 5 道（真机热端一段一段用箍连起来）
-    ring = seam_mask(y, 5, 0.010) + seam_mask(y, 5, 0.030) * 0.35
+    ring = seam_mask(y, 2, 0.008) + seam_mask(y, 2, 0.026) * 0.35
     img *= (1.0 - 0.42 * np.clip(ring, 0, 1))[..., None]
-    img += (np.clip(seam_mask(y, 5, 0.003), 0, 1) * 26.0)[..., None]
+    img += (np.clip(seam_mask(y, 2, 0.003), 0, 1) * 26.0)[..., None]
 
     # 积碳：中段偏暗的烟熏（沿轴向）
     soot = np.clip(vprofile(r, SIZE, 5).reshape(SIZE, 1) * 1.1 - 0.25, 0, 1)
     img *= (1.0 - 0.30 * soot)[..., None]
-    img *= (1.0 - 0.12 * smooth_noise(r, SIZE, 32))[..., None]
+    img *= (1.0 - 0.12 * wrap_noise(r, 32))[..., None]
     img += r.normal(0.0, 1.6, (SIZE, SIZE))[..., None]
     img = img.clip(0, 255)
 
-    height = 1.0 - 0.45 * np.clip(ring, 0, 1) + (smooth_noise(r, SIZE, 48) - 0.5) * 0.09
-    height -= 0.10 * soot
+    height = 1.0 - 0.45 * np.clip(ring, 0, 1) + (wrap_noise(r, 48) - 0.5) * 0.09
+    weld = seam_mask(x, 4, .007) * (1 - np.clip(ring, 0, 1))
+    img *= (1 - .17 * weld)[..., None]
+    height += .14 * weld - .10 * soot
     save(img, "JetForge_Hot.png")
     save(normal_from_height(height, 1.8), "JetForge_Hot_N.png")
 
@@ -412,7 +458,6 @@ def intake_inner():
 
 
 if __name__ == "__main__":
-    import os
     import sys
     # Windows 控制台默认 GBK，直接 print 中文/上标会抛 UnicodeEncodeError。
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -420,8 +465,10 @@ if __name__ == "__main__":
     print(f"生成到 {OUT}（{SIZE}²，每张代表 {TEX_WORLD} m 见方）")
     cold()
     hot()
+    petal()
     inner()
     casing()
     lip()
-    intake_outer()
-    intake_inner()
+    if "--engine-only" not in sys.argv:
+        intake_outer()
+        intake_inner()

@@ -129,7 +129,7 @@ namespace JetForge.Core
             {
                 // 风扇叶尖速度：用设计转速 × 当前 N%
                 double fanRpm = DesignRpm(design, design.Fan.Shaft) * (nOf(design.Fan.Shaft) / 100.0);
-                double u = Math.PI * design.Fan.Diameter * fanRpm / 60.0;
+                double u = Math.PI * design.Fan.Diameter * fanRpm / (60.0 * Math.Max(1, design.Fan.GearRatio));
                 o.AddRange(CheckRotor(Loc.T("风扇", "fan"), mdotAir, t1, pt1, design.Fan.Diameter,
                     design.Fan.HubTipRatio, u, nOf(design.Fan.Shaft), tech, "fan"));
             }
@@ -164,6 +164,14 @@ namespace JetForge.Core
                 }
                 double rpmSpec = DesignRpm(design, spec.Shaft) * (nOf(spec.Shaft) / 100.0);
                 double u = Math.PI * spec.TipDiameter * rpmSpec / 60.0;
+                if (spec.Radial)
+                {
+                    double rim = 0;
+                    for (int j = 0; j < spec.Stages; j++) rim = Math.Max(rim, Cycle.TipSpeed(spec.TipOf(j), rpmSpec));
+                    o.AddRange(CheckRotor(part, mdotCore, tIn, pIn, spec.EyeDiameter,
+                        spec.HubTipRatio, rim, nOf(spec.Shaft), tech, "radial"));
+                    continue;
+                }
                 o.AddRange(CheckRotor(part, mdotCore, tIn, pIn, spec.TipDiameter,
                     spec.HubTipRatio, u, nOf(spec.Shaft), tech));
             }

@@ -12,7 +12,7 @@ standing, with its own panel for capture area, throat ratio and compression surf
 | Item | Value |
 | --- | --- |
 | KSP version | 1.12.0 – 1.12.99 (development and self-test run on 1.12.4) |
-| Required | **Waterfall** (plumes), **RocketSoundEnhancement** (dry-engine sound) |
+| Required | **Waterfall** (plumes), **RocketSoundEnhancement** (include RocketSoundEnhancementDefault for dry, fan and afterburner audio) |
 | Optional | texture replacers such as ReStock, Real Solar System (the base sound layer steps aside) |
 | Not verified | FAR, RO/RP-1 (both change aerodynamics and scale, so the numbers will differ) |
 
@@ -35,20 +35,12 @@ sound layers, and `KSP.log` will say `[JetForge] 缺少必需依赖：…` (miss
 **Placing an engine**
 
 1. In the VAB or SPH, search the part list for `JetForge`.
-2. Drop in an engine (presets: JF-1, J79, J57, J85, RD-33, GTF1100).
-3. Right-click it → **engine designer**. Pages on the left (8 in realistic mode: general / fan /
-   compressor / combustor / turbine / afterburner / nozzle / thermodynamics; 3 in simple mode, which
-   only exposes a few master knobs), live readouts on the right.
-4. Press **Apply** or **Build mesh** when done. Both record the design; "Build mesh" also rebuilds the
-   part shape immediately.
-5. **Engine test bench…** at the bottom runs the same engine across an altitude / speed / throttle
-   grid so you can see whether it behaves like an engine.
+2. Place the engine and add a JetForge or stock intake to the craft.
+3. Right-click the engine and open **Engine designer**. In **Detailed** mode, configure individual components or start from a preset in **Library**. In **Simple** mode, set dimensions and cycle targets.
+4. Review the design point and checks on the right. On narrow screens, select **Checks** on the left. Each mode keeps its own draft. Select **Apply** to update the part with the active draft.
+5. In Detailed mode, use **Compressor map** to compare operating lines at different altitudes and Mach numbers. Open **Performance map** here or under **Performance** for net thrust, pressure ratio, map efficiency, surge margin and choke margin. **Test bench** uses the applied design for single points and throttle, altitude or Mach sweeps. Reopen each tool after editing to refresh its snapshot.
 
-**Deciding how to use it**: read thrust / fuel consumption / dry mass on the readout page, then look at
-the altitude profile on the bench. An engine that looks great at sea level and keeps 30% at 8 km is a
-different engine to mount than one that holds thrust up high.
-
-**Placing an intake (optional)**
+**Placing an intake**
 
 The intake is a separate part that sits ahead of the engine. Right-click it → **intake designer**.
 
@@ -59,9 +51,6 @@ The intake is a separate part that sits ahead of the engine. Right-click it → 
 - The profile is turned into capture area, throat ratio, compression angle, stage count and duct bend,
   and those feed straight into performance.
 
-**You can fly without an intake** — the engine then feeds itself from its own casing diameter. With an
-intake, the air comes from the intake.
-
 ## 4. Common questions
 
 **The intake is not supplying air?**
@@ -70,17 +59,14 @@ readouts on the intake panel. A zero means the throat area came out as zero (giv
 or throat ratio a positive value).
 
 **Changed a parameter and nothing happened?**
-- Designs only take effect in the editor. Changing a design in flight updates the readouts but not the
-  shape — deliberately: reshaping in flight would be cheating.
-- With two engines of the same type, automatic sync only touches the one that was identical before the
-  edit (so your deliberately different pair stays different). When they really have diverged, use
-  **sync all same type** on the designer's mesh page to overwrite by name.
+- Edit designs in the VAB or SPH. After saving a draft in the library, select **Apply** to update the part.
+- To overwrite the other engines of the same part type on this craft, open **General** (**Parameters** in Simple mode) and select **Sync applied design**. Check the name before confirming. This replaces individually customized designs. The option appears when another engine of this type is present and the selected mode matches the applied design.
 
 **Duplicated a part with ALT and the shape changed?**
 Fixed. If you still see it, reload the craft once — that heals it — and please report the steps.
 
 **Stuttering?**
-Performance grids are cached: one design, one solve. If it only stutters in flight, first check whether
+Detailed mode uses live calculations by default. Simple mode builds its performance table automatically. If the game stutters in flight, check whether
 you are carrying dozens of intakes (each updates its angle of attack and sideslip every physics frame).
 
 **Where are the logs?**
@@ -97,8 +83,7 @@ they are ignored when the save loads.
 The design point is a real solve: intake → fan → splitter → LPC/HPC → combustor → turbines →
 afterburner → nozzle, with mass flow, total pressure and total temperature passed station to station.
 Compressors and turbines do work according to their own tip speeds and efficiencies, and the shafts
-have to balance. Off-design is the same chain recalculated for spool speed, altitude and Mach, with
-compressors working off their maps and reporting surge margins.
+have to balance. Conventional twin-spool engines solve for independent steady speeds. The compressor map shows N1 and N2. The test bench reports shaft loads and relative residuals. Results beyond turbine or flow limits are estimates. Failed matches, single-spool, three-spool and nonstandard layouts use the baseline cycle. Synthetic map margins indicate trends only. Centrifugal stages use geometry-based work and diffuser losses. Older designs default to a 0.78 eye ratio, 22° backsweep, 16 blades, zero prewhirl and 85% diffuser recovery.
 
 Model grades live in the development docs: which parts are conservation equations, which are empirical
 correlations, which are game approximations — all marked. Grades are not inflated for looks: where the

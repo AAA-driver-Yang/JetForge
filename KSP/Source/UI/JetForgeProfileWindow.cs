@@ -58,6 +58,11 @@ namespace JetForge.UI
             return _instance != null && _instance._visible && _instance._prof == prof;
         }
 
+        internal static void CloseFor(IntakeProfile profile)
+        {
+            if (_instance != null && _instance._prof == profile) _instance._visible = false;
+        }
+
         private void OnGUI()
         {
             if (!_visible || _prof == null) return;
@@ -105,7 +110,7 @@ namespace JetForge.UI
                 JetForgeProfileWindow self = this;
                 JetForgeSectionWindow.Open(_prof, sel,
                     delegate { if (self._onChanged != null) self._onChanged(); },
-                    delegate { return self._alive == null || self._alive(); });
+                    delegate { return self._alive == null || self._alive(); }, Select);
             }
             GUILayout.EndHorizontal();
 
@@ -115,6 +120,7 @@ namespace JetForge.UI
 
             Rect canvas = GUILayoutUtility.GetRect(600f, 300f, GUILayout.ExpandWidth(true));
             bool changed = _view.Draw(canvas, _prof);
+            if (_view.Selected != sel && _onSelect != null) _onSelect(_view.Selected);
             if (changed && _onChanged != null) _onChanged();
 
             IntakeSection sec = _prof.Sections[Mathf.Clamp(_view.Selected, 0, n - 1)];
@@ -123,12 +129,8 @@ namespace JetForge.UI
                 sec.Width, sec.Height, sec.OffsetZ, sec.OffsetY, sec.X, sec.TiltPitchDeg, sec.TiltYawDeg), GUILayout.ExpandWidth(true));
             if (GUILayout.Button(Loc.T("让这段等于上一段", "Copy previous"), GUILayout.Width(150f)) && sel > 0)
             {
-                IntakeSection prev = _prof.Sections[sel - 1];
-                sec.Width = prev.Width; sec.Height = prev.Height;
-                sec.OffsetY = prev.OffsetY; sec.OffsetZ = prev.OffsetZ;
-                sec.TiltPitchDeg = prev.TiltPitchDeg; sec.TiltYawDeg = prev.TiltYawDeg;
-                if (prev.HasPolygon) sec.Polygon = new System.Collections.Generic.List<SectionPoint>(prev.Polygon);
-                sec.Shape = prev.Shape;
+                _prof.PasteSection(sel, _prof.Sections[sel - 1], false);
+                sec = _prof.Sections[sel];
                 Sync(sec);
             }
             GUILayout.EndHorizontal();
@@ -175,19 +177,11 @@ namespace JetForge.UI
 
         private void AddSection()
         {
-            if (_prof == null || _prof.Sections.Count == 0) return;
-            int at = Mathf.Clamp(_view.Selected, 0, _prof.Sections.Count - 1);
-            IntakeSection src = _prof.Sections[at];
-            IntakeSection copy = src.Clone();
-            double half = 0.5 * (_prof.Length > 1e-6 ? _prof.Length : 1.0);
-            double nx = 0.5 * (src.X + (at + 1 < _prof.Sections.Count ? _prof.Sections[at + 1].X : half));
-            copy.X = Mathf.Min((float)nx, (float)half);
-            _prof.Sections.Insert(at + 1, copy);
-            for (int i = 0; i < _prof.Sections.Count; i++) _prof.Sections[i].EnsureCounterClockwise();
-            _view.Selected = at + 1;
-            _status = string.Format(Loc.T("在第 {0} 段后面插了一段（{1}/{2}）", "Inserted a section after #{0} ({1}/{2})"), at + 1, at + 2, _prof.Sections.Count);
-            _view.Refit();   // 段数变了，量程重新量
-            Sync(copy);
+            int at = _prof.DuplicateSection(_view.Selected);
+            if (at < 0) { _status = JetForgeIntakeWindow.SectionLimitMessage(); return; }
+            Select(at);
+            _view.Refit();
+            Sync(_prof.Sections[at]);
         }
 
         private void DeleteSection()
@@ -196,7 +190,7 @@ namespace JetForge.UI
             int at = Mathf.Clamp(_view.Selected, 0, _prof.Sections.Count - 1);
             _prof.Sections.RemoveAt(at);
             for (int i = 0; i < _prof.Sections.Count; i++) _prof.Sections[i].EnsureCounterClockwise();
-            _view.Selected = Mathf.Clamp(at, 0, _prof.Sections.Count - 1);
+            Select(at);
             _status = string.Format(Loc.T("删掉了第 {0} 段，剩 {1} 段", "Deleted section #{0}; {1} left"), at + 1, _prof.Sections.Count);
             _view.Refit();
             if (_onChanged != null) _onChanged();
@@ -212,7 +206,7 @@ namespace JetForge.UI
             for (int i = 0; i < fresh.Sections.Count; i++) _prof.Sections.Add(fresh.Sections[i]);
             _prof.SpinnerLength = fresh.SpinnerLength;
             _prof.SpinnerHalfAngleDeg = fresh.SpinnerHalfAngleDeg;
-            _view.Selected = 0;
+            Select(0);
             _status = Loc.T("型线重置成两段直筒（0.92 收缩）", "Profile reset to two straight sections (0.92 contraction)");
             _view.Refit();
             if (_onChanged != null) _onChanged();

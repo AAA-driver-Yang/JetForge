@@ -148,14 +148,14 @@ namespace JetForge.Core
 
         /// <summary>推进一帧，畸变由进气道给（distortion 传 NaN = 旧行为）。</summary>
         public static void Step(SurgeRuntime rt, double throttle, double rate, double spoolFrac,
-                                double mach, double designRisk, double dt, double distortion)
+                                double mach, double designRisk, double dt, double distortion, double mapRisk = 0)
         {
             if (rt == null) return;
             double h = dt > 0.0 ? dt : 0.0;
 
             rt.ThrustFactor = 1.0;
             rt.EgtKick = 0.0;
-            rt.Risk = RiskOf(throttle, rate, spoolFrac, mach, designRisk, distortion);
+            rt.Risk = Math.Max(mapRisk, RiskOf(throttle, rate, spoolFrac, mach, designRisk, distortion));
             if (rt.Risk > rt.PeakRisk) rt.PeakRisk = rt.Risk;
 
             if (rt.Cooldown > 0.0) rt.Cooldown -= h;
@@ -248,6 +248,107 @@ namespace JetForge.Core
             return string.Format("油门 {0:P0}｜变化率 {1:F2}/s（猛推项 {2:F2}）｜转速滞后 {3:F2}｜{4}（项 {5:F2}）｜设计裕度 {6:F2}｜合计 {7:F2}",
                 throttle, rate, slam, lag, src, poor, designRisk,
                 RiskOf(throttle, rate, spoolFrac, mach, designRisk, distortion));
+        }
+    }
+
+    // Per engine, never attached to the cached steady sample. Speed is a
+    // fraction of design speed. Positive recovery torque is linearized
+    // about the current matched point; a stall removes drive power.
+    public sealed class FlightCompression
+    {
+        public double LowSpeed, HighSpeed, Choke, Risk, Flow = 1;
+        public CompressorReading Low, High;
+        public double NextFlowScale { get; private set; } = 1;
+        public bool Mapped => Low.Valid || High.Valid;
+        private double _jl, _jh;
+        private DesignConstants _base;
+        private bool _lowStall;
+
+        public void Reset()
+        {
+            LowSpeed = HighSpeed = Risk = Choke = 0;
+            Flow = NextFlowScale = 1;
+            Low = High = default(CompressorReading);
+            _lowStall = false;
+        }
+
+        private static double Speed(double speed, double target, double load, double drive,
+            double inertia, double loss, double dt)
+        {
+            if (speed <= 0) speed = target;
+            double energy = Math.Max(1, inertia * target * target);
+            double gain = Math.Min(8, Math.Max(.6, load / energy));
+            // Implicit integration of the local power slope, bounded during warp.
+            double delta = (drive - load) / Math.Max(load, 1) - loss;
+            double next = (speed + dt * gain * target * (1 + .5 * delta)) / (1 + dt * gain);
+            return Math.Min(1.2, Math.Max(.05, next));
+        }
+
+        private CompressorReading Read(CompressorChart chart, CompressorReading steady,
+            double ratio, double flow, double collapse)
+        {
+            if (chart == null || !steady.Valid) return default(CompressorReading);
+            double nc = steady.Point.Nc * ratio;
+            double wc = steady.Point.Wc * flow;
+            CompressorChart.ChartFlags flags;
+            var q = chart.Query(nc, wc, out flags);
+            if (nc < chart.NcMin || nc > chart.NcMax || wc <= 0) return default(CompressorReading);
+            var op = new MapPoint(nc, wc, 1 + (q.Pr - 1) * (1 - collapse), q.Eta);
+            double sm = chart.SurgeMargin(op), cm = chart.ChokeMargin(op);
+            // A collapsed pressure ratio can hide a low-flow crossing in SM.
+            double left = (wc / chart.SurgeAt(nc).Wc - 1) * 100;
+            if (left < 0) sm = Math.Min(sm, left);
+            return new CompressorReading { Point = op, Valid = true, Flags = flags, Surge = sm, Choke = cm };
+        }
+
+        public void Step(EngineDesignData design, DesignConstants c, PerformanceGrid.Sample sample,
+            double command, double spool, SurgeRuntime surge, double dt)
+        {
+            if (c == null || sample == null || !sample.Valid || !sample.Twin.Converged)
+            { Reset(); return; }
+            if (_base != c)
+            {
+                Reset();
+                _base = c;
+                foreach (var def in ShaftSet.Build(design).Defs)
+                {
+                    double j = def.Inertia * def.OmegaDesign * def.OmegaDesign;
+                    if (def.Id == design.Lpt.Shaft) _jl = j;
+                    if (def.Id == design.Hpt.Shaft) _jh = j;
+                }
+            }
+            dt = Math.Max(0, Math.Min(.2, dt));
+            var b = sample.Twin;
+            double bang = surge.Active ? Math.Max(0, 1 - surge.ThrustFactor) : 0;
+            double lowLoss = bang * (_lowStall ? 1 : .35);
+            double highLoss = bang * (_lowStall ? .35 : 1);
+            LowSpeed = Speed(LowSpeed, b.NLow, b.LowLoad, b.LptPower, _jl, lowLoss + Choke * .15, dt);
+            HighSpeed = Speed(HighSpeed, b.NHigh, b.HighLoad, b.HptPower, _jh, highLoss + Choke * .15, dt);
+            double l = LowSpeed / b.NLow, h = HighSpeed / b.NHigh;
+            double lag = Math.Max(0, command - spool);
+            double demand = Math.Max(.45, Math.Min(1.1, .5 * (l + h) - .15 * lag - .38 * bang));
+            Low = Read(c.LpcMap, sample.Low, l, demand, lowLoss);
+            High = Read(c.HpcMap, sample.High, h, demand, highLoss);
+            double smL = Low.Valid ? Low.Surge : 100, smH = High.Valid ? High.Surge : 100;
+            if (!surge.Active) _lowStall = smL < smH;
+            double sm = Math.Min(smL, smH);
+            Risk = Math.Max(0, Math.Min(1.6, 1 - sm / 12 + .45 * lag));
+            double cm = Math.Min(Low.Valid ? Low.Choke : 100, High.Valid ? High.Choke : 100);
+            double severity = Math.Min(1, Math.Max(0, -cm / 15));
+            Choke += (severity - Choke) * dt / (.12 + dt);
+            double target = 1 - .18 * bang - .12 * Choke;
+            NextFlowScale += (target - NextFlowScale) * dt / (.09 + dt);
+            if (NextFlowScale > .9995 && target > .9995) NextFlowScale = 1;
+            Flow = Math.Min(1, demand) * Math.Max(.5, 1 + Math.Min(0, cm) / 100);
+        }
+
+        public string Status()
+        {
+            if (!Mapped) return "";
+            string text = Choke > .02 ? Loc.T("｜堵塞", " | Choked") : "";
+            if (Low.Valid) text += string.Format("  LP {0:F1}/{1:F1}%", Low.Surge, Low.Choke);
+            if (High.Valid) text += string.Format("  HP {0:F1}/{1:F1}%", High.Surge, High.Choke);
+            return Loc.T("｜喘振/堵塞裕度", " | Surge/choke") + text;
         }
     }
 }

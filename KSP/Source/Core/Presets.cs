@@ -6,22 +6,8 @@ namespace JetForge.Core
     /// <summary>
     /// 真实发动机预设：让玩家不用从空白页开始。
     ///
-    /// 数据来源是 research/engine_data.md 里的公开手册值（推力、空气流量、总压比、T4、
-    /// SFC、干重），参数化的过程与本项目阶段一的 Python 校验脚本（proto/validate.py）
-    /// 完全一致：几何（级数、叶尖直径、双转子怎么分）照真机抄，涡轮 psi 用二分拟合到
-    /// 真机的总压比。所以这不是"随便调一调到看着像"，而是同一套拟合方法在 C# 里的复现。
-    ///
-    /// 两个必须说明的地方：
-    ///
-    /// 1. **进气口径是等效捕获面积，不是真机进气口径。** 我们的流量是
-    ///    `ṁ = A·f(面马赫=0.5)·pt0/√Tt0`，一个 1.0 m 的进气口在静止海平面给 203.6 kg/s，
-    ///    而 J79 真机只要 77 kg/s。所以预设里按目标流量反解口径（`FitInlet`），
-    ///    保证"海平面静止的推力和流量落在真机量级"。真机的进气口径另有含义
-    ///    （唇口、喉道、附面层），那部分属于进气道造型，是后期的事。
-    ///
-    /// 2. **SFC 我们系统性偏低 4%~7%（J85 除外）。** 阶段一已经查清：不是模型错，
-    ///    是老手册的 TIT 系统性偏低 130~310 K（燃油比反解要求的 T4 比标称高），
-    ///    J85 那条 30% 是维基数据自相矛盾。预设注释里逐条写明，别当成待修的 bug。
+    /// 公开额定值和模型标定参数见 HANDOFF.md 第 10 版。进气口径为等效捕获直径。
+    /// RealSfc 为 NaN 表示缺少同工况参考值。
     /// </summary>
     public class PresetInfo
     {
@@ -46,12 +32,17 @@ namespace JetForge.Core
         private const double SfcLbToSI = 0.10197162;
 
         private static List<PresetInfo> _all;
+        private static Lang _language;
 
         public static IList<PresetInfo> All
         {
             get
             {
-                if (_all == null) _all = BuildTable();
+                if (_all == null || _language != Loc.Current)
+                {
+                    _language = Loc.Current;
+                    _all = BuildTable();
+                }
                 return _all;
             }
         }
@@ -69,21 +60,8 @@ namespace JetForge.Core
         {
             PresetInfo p = Get(key);
             if (p == null) return null;
+            // Fixed geometry keeps loading deterministic and preserves fan diameter.
             EngineDesignData d = p.Base.Clone();
-
-            // 两步标定要交替：缩进气口径会轻微改变各级压比（叶尖线速度跟着变），
-            // 而拟合压比又会轻微改变核心流量。两次交替就收敛，剩下的残差在 0.5% 以内。
-            FitInlet(d, p.RealMdot);
-            FitPsi(d, p.RealOpr);
-            FitInlet(d, p.RealMdot);
-            FitPsi(d, p.RealOpr);
-
-            // 第三步：喘振裕度。前两步只管"流量对得上、压比对得上"，
-            // 结果 J57/RD-33 的 HPC 被判成"已进失速区"——真机当然不会。
-            // 这一步把叶尖直径缩到裕度够，再回头补一次压比（缩直径会改流量分配）。
-            FitSurge(d);
-            FitPsi(d, p.RealOpr);
-            FitSurge(d);
             return d;
         }
 
@@ -176,16 +154,16 @@ namespace JetForge.Core
             j79.DesignName = "J79-GE-17";
             j79.Kind = EngineKind.Turbojet;
             j79.TechName = "1960s";
-            j79.Length = 5.2; j79.LengthAuto = false;
+            j79.InletDiameter = .7379; j79.Length = 5.30; j79.LengthAuto = false;
             // 真机外径 0.99 m（39 in），长 5.30 m → L/D 5.35。进气口径反解出来只有 0.74 m，
             // 那按流量算的等效捕获面积，不是拿尺子能量到的数。
             j79.NacelleDiameter = 0.99;
             j79.Lpc.Stages = 0;
-            j79.Hpc = new CompressorSpec { Name = "HPC", Stages = 17, TipDiameter = 0.76, PsiScale = 0.662, Shaft = 1 };
+            j79.Hpc = new CompressorSpec { Name = "HPC", Stages = 17, TipDiameter = 0.76, PsiScale = 0.662, VigvClosure = .30, Shaft = 1 };
             j79.Hpt = new TurbineSpec { Name = "HPT", Stages = 3, TipDiameter = 0.70, Shaft = 1 };
             j79.Lpt = new TurbineSpec { Name = "LPT", Stages = 0, Shaft = 1 };
             j79.Ipt = new TurbineSpec { Name = "IPT", Stages = 0, Shaft = 1 };
-            j79.Burner.ExitTemp = 1210.0;
+            j79.Burner.ExitTemp = 1290.0;
             // J79 是罐环（can-annular）8 罐，不是环形——原来四台预设全写成 Annular，
             // 那是把"省事"写成了"数据"。罐式的压损与出口不均匀度都比环形大，这是它的真实短板。
             j79.Burner.Kind = BurnerKind.Cannular;
@@ -198,26 +176,26 @@ namespace JetForge.Core
             list.Add(new PresetInfo
             {
                 Key = "J79",
-                Label = "J79-GE-17（1955 单转子涡喷，17 级压气机）",
-                Note = "干态 SFC 比手册低 7.2%：手册 TIT 1210 K 反解要 1361 K，是老手册系统性偏低。加力可自行打开。",
-                RealOpr = 13.5, RealThrustKN = 52.8, RealMdot = 77.0,
-                RealSfc = 0.84 * SfcLbToSI, RealDryKg = 1740.0,
+                Label = Loc.T("J79-GE-17 · 单转子涡喷，17 级压气机。", "J79-GE-17 · Single-spool turbojet with a 17-stage compressor."),
+                Note = Loc.T("军用推力 52.95 kN。加力需在排气页启用。", "Military thrust 52.95 kN. Enable afterburning under Exhaust."),
+                RealOpr = 13.5, RealThrustKN = 52.95, RealMdot = 77.0,
+                RealSfc = 0.84 * SfcLbToSI, RealDryKg = 1750.0,
                 Base = j79
             });
 
             // ---- J57 / JT3C：双转子涡喷，9 级低压 + 7 级高压 ----
             EngineDesignData j57 = new EngineDesignData();
-            j57.DesignName = "J57 / JT3C-7";
+            j57.DesignName = "JT3C-7";
             j57.Kind = EngineKind.Turbojet;
             j57.TechName = "1960s";
-            j57.Length = 4.66; j57.LengthAuto = false;   // 真机 -20A 全长 183.6 in；以前写 6.1 是按"两段压气机加起来猜的"
-            j57.NacelleDiameter = 1.06;   // 41.6 in
-            j57.Lpc = new CompressorSpec { Name = "LPC", Stages = 9, TipDiameter = 0.90, PsiScale = 0.677, Shaft = 1 };
-            j57.Hpc = new CompressorSpec { Name = "HPC", Stages = 7, TipDiameter = 0.72, PsiScale = 0.677, Shaft = 2 };
+            j57.InletDiameter = .764; j57.Length = 3.475; j57.LengthAuto = false;
+            j57.NacelleDiameter = .988;   // 41.6 in
+            j57.Lpc = new CompressorSpec { Name = "LPC", Stages = 9, TipDiameter = 0.90, PsiScale = 0.7346, Shaft = 1 };
+            j57.Hpc = new CompressorSpec { Name = "HPC", Stages = 7, TipDiameter = 0.6696, PsiScale = 0.7346, Shaft = 2 };
             j57.Hpt = new TurbineSpec { Name = "HPT", Stages = 1, TipDiameter = 0.68, Shaft = 2 };
             j57.Lpt = new TurbineSpec { Name = "LPT", Stages = 2, TipDiameter = 0.78, Shaft = 1 };
             j57.Ipt = new TurbineSpec { Name = "IPT", Stages = 0, Shaft = 2 };
-            j57.Burner.ExitTemp = 1143.0;
+            j57.Burner.ExitTemp = 1250.0;
             j57.Burner.Kind = BurnerKind.Cannular;   // J57 也是 8 罐罐环，不是环形
             j57.Burner.CanCount = 8;
             j57.Burner.LinerLd = 2.6;
@@ -228,10 +206,10 @@ namespace JetForge.Core
             list.Add(new PresetInfo
             {
                 Key = "J57",
-                Label = "J57 / JT3C-7（1953 双转子涡喷，9 级低压 + 7 级高压）",
-                Note = "干态 SFC 低 4.0%。双转子是这台机器的重点：低压轴挂 LPC + LPT，高压轴挂 HPC + HPT。",
-                RealOpr = 12.5, RealThrustKN = 53.5, RealMdot = 81.7,
-                RealSfc = 0.785 * SfcLbToSI, RealDryKg = 2347.0,
+                Label = Loc.T("JT3C-7 · 双转子涡喷。", "JT3C-7 · Twin-spool turbojet."),
+                Note = Loc.T("按民用型海平面起飞推力 53.38 kN 标定。", "Civil variant rated at 53.38 kN for sea-level takeoff."),
+                RealOpr = 13.0, RealThrustKN = 53.38, RealMdot = 82.55,
+                RealSfc = 0.785 * SfcLbToSI, RealDryKg = 1585.3,
                 Base = j57
             });
 
@@ -240,14 +218,14 @@ namespace JetForge.Core
             j85.DesignName = "J85-GE-13";
             j85.Kind = EngineKind.Turbojet;
             j85.TechName = "1960s";
-            j85.Length = 2.9; j85.LengthAuto = false;
+            j85.InletDiameter = .376; j85.Length = 2.9; j85.LengthAuto = false;
             j85.NacelleDiameter = 0.45;   // 17.7 in，L/D 6.4（本机最细长的一台，真实如此）
             j85.Lpc.Stages = 0;
-            j85.Hpc = new CompressorSpec { Name = "HPC", Stages = 9, TipDiameter = 0.45, PsiScale = 0.964, Shaft = 1 };
-            j85.Hpt = new TurbineSpec { Name = "HPT", Stages = 2, TipDiameter = 0.42, Shaft = 1 };
+            j85.Hpc = new CompressorSpec { Name = "HPC", Stages = 8, TipDiameter = 0.400, PsiScale = 0.9835, Shaft = 1 };
+            j85.Hpt = new TurbineSpec { Name = "HPT", Stages = 2, TipDiameter = 0.375, Shaft = 1 };
             j85.Lpt = new TurbineSpec { Name = "LPT", Stages = 0, Shaft = 1 };
             j85.Ipt = new TurbineSpec { Name = "IPT", Stages = 0, Shaft = 1 };
-            j85.Burner.ExitTemp = 1253.0;
+            j85.Burner.ExitTemp = 1140.0;
             j85.Burner.Kind = BurnerKind.Annular;    // J85 是环形，短火焰筒
             j85.Burner.CanCount = 0;
             j85.Burner.LinerLd = 1.9;
@@ -258,9 +236,9 @@ namespace JetForge.Core
             list.Add(new PresetInfo
             {
                 Key = "J85",
-                Label = "J85-GE-13（1957 小推力单转子涡喷，9 级压气机）",
-                Note = "SFC 低 29.5% 是手册数据自相矛盾（燃油比反解要 T4=1564 K，标称 1253 K），不是模型问题；干重也偏重 38%。",
-                RealOpr = 8.3, RealThrustKN = 16.0, RealMdot = 24.0,
+                Label = Loc.T("J85-GE-13 · 单转子涡喷，8 级压气机。", "J85-GE-13 · Single-spool turbojet with an 8-stage compressor."),
+                Note = Loc.T("军用推力 12.1 kN，参考流量 20 kg/s。", "Military thrust 12.1 kN at 20 kg/s."),
+                RealOpr = 7.0, RealThrustKN = 12.1, RealMdot = 20.0,
                 RealSfc = 1.24 * SfcLbToSI, RealDryKg = 310.0,
                 Base = j85
             });
@@ -270,12 +248,12 @@ namespace JetForge.Core
             rd33.DesignName = "RD-33";
             rd33.Kind = EngineKind.Turbofan;
             rd33.TechName = "1970s";
-            rd33.Length = 4.2; rd33.LengthAuto = false;
+            rd33.InletDiameter = .9368; rd33.Length = 4.23; rd33.LengthAuto = false;
             rd33.NacelleDiameter = 1.04;   // 真机最大外径，L/D 4.07
-            rd33.Fan = new FanSpec { Diameter = 0.78, Stages = 4, HubTipRatio = 0.40, Shaft = 1 };
+            rd33.Fan = new FanSpec { Diameter = 0.731, Stages = 4, HubTipRatio = 0.40, Shaft = 1 };
             rd33.Lpc.Stages = 0;
-            rd33.Hpc = new CompressorSpec { Name = "HPC", Stages = 9, TipDiameter = 0.60, PsiScale = 0.690, Shaft = 2 };
-            rd33.Hpt = new TurbineSpec { Name = "HPT", Stages = 1, TipDiameter = 0.58, Shaft = 2 };
+            rd33.Hpc = new CompressorSpec { Name = "HPC", Stages = 9, TipDiameter = 0.558, PsiScale = 0.8906, Shaft = 2 };
+            rd33.Hpt = new TurbineSpec { Name = "HPT", Stages = 1, TipDiameter = 0.58, PsiScale = 1.25, Shaft = 2 };
             rd33.Lpt = new TurbineSpec { Name = "LPT", Stages = 2, TipDiameter = 0.62, Shaft = 1 };
             rd33.Ipt = new TurbineSpec { Name = "IPT", Stages = 0, Shaft = 2 };
             rd33.Burner.ExitTemp = 1600.0;
@@ -291,37 +269,36 @@ namespace JetForge.Core
             list.Add(new PresetInfo
             {
                 Key = "RD-33",
-                Label = "RD-33（1970s 双转子低涵道比涡扇，BPR 0.49）",
-                Note = "干态 SFC 低 6.7%。涵道比 0.49 是覆盖值（真机风扇直径 0.78 m 推不出这么小的涵道比）；加力喷油量已预填。",
-                RealOpr = 21.0, RealThrustKN = 50.0, RealMdot = 75.5,
+                Label = Loc.T("RD-33 · 双转子低涵道比涡扇。", "RD-33 · Twin-spool low-bypass turbofan."),
+                Note = Loc.T("参考军用推力 49.43 kN，模型采用等效涡轮。", "Military reference 49.43 kN with an equivalent turbine model."),
+                RealOpr = 21.0, RealThrustKN = 49.43, RealMdot = 75.5,
                 RealSfc = 0.735 * SfcLbToSI, RealDryKg = 1055.0,
                 Base = rd33
             });
 
-            // ---- PW1100G 级：齿轮传动涡扇（GTF） ----
+            // ---- PW1127G-JM ：齿轮传动涡扇（GTF） ----
             // 这台预设存在的意义不是"再抄一台真机"，是**把齿轮减速这条路走通**：
             // 风扇 Ø2.06 m 只有 18 片宽弦叶片、单级、叶尖速度压到 ~300 m/s，
             // 低压涡轮却按 9000 rpm 转——两个转速差 3 倍，全靠齿轮箱。
             // 注意齿轮比会同时抬高齿轮箱重量（百公斤级）与轴上的等效惯量（×比值²），
             // 所以它不是"免费的推力增益"：加速会变慢，这也是真 GTF 的特点。
             EngineDesignData gtf = new EngineDesignData();
-            gtf.DesignName = "GTF-1100（齿轮传动涡扇）";
+            gtf.DesignName = "PW1127G-JM";
             gtf.Kind = EngineKind.Turbofan;
             gtf.TechName = "2010s";
-            gtf.Length = 3.85; gtf.LengthAuto = false;   // PW1100G 全长约 3.85 m
+            gtf.InletDiameter = 1.0; gtf.Length = 3.85; gtf.LengthAuto = false;   // PW1100G 全长约 3.85 m
             gtf.NacelleDiameter = 2.15;                  // 短舱最大外径（风扇 2.06 m + 包容机匣）
             gtf.Fan = new FanSpec
             {
-                Diameter = 2.06, Stages = 1, HubTipRatio = 0.30, BladeCount = 18,
-                // 风扇压比按真机给：单级宽弦从叶尖速度反推只有 1.05 左右，
-                // 那是把"齿轮把风扇转速压低"当成了"风扇不干活"。真机风扇压比 1.4~1.5。
-                PressureRatio = 1.10,
+                Diameter = 2.05, Stages = 1, HubTipRatio = 0.30, BladeCount = 18,
+                // 静态等效风扇压比，按推力与流量联合标定。
+                PressureRatio = 1.18,
                 Shaft = 1, GearRatio = 3.0, GearEta = 0.995
             };
-            gtf.Lpc = new CompressorSpec { Name = "LPC", Stages = 3, TipDiameter = 0.66, PsiScale = 0.72, Shaft = 1 };
-            gtf.Hpc = new CompressorSpec { Name = "HPC", Stages = 11, TipDiameter = 0.52, PsiScale = 0.72, Shaft = 2 };
+            gtf.Lpc = new CompressorSpec { Name = "LPC", Stages = 3, TipDiameter = 0.66, PsiScale = 1.0462, VigvClosure = .55, Shaft = 1 };
+            gtf.Hpc = new CompressorSpec { Name = "HPC", Stages = 8, TipDiameter = 0.52, PsiScale = 1.0462, VigvClosure = .14, Shaft = 2 };
             gtf.Hpt = new TurbineSpec { Name = "HPT", Stages = 2, TipDiameter = 0.52, Shaft = 2 };
-            gtf.Lpt = new TurbineSpec { Name = "LPT", Stages = 5, TipDiameter = 0.66, Shaft = 1 };
+            gtf.Lpt = new TurbineSpec { Name = "LPT", Stages = 3, PsiScale = 1.5, TipDiameter = 0.66, Shaft = 1 };
             gtf.Ipt = new TurbineSpec { Name = "IPT", Stages = 0, Shaft = 2 };
             gtf.Burner.ExitTemp = 1800.0;
             gtf.Burner.Kind = BurnerKind.Annular;
@@ -329,16 +306,15 @@ namespace JetForge.Core
             gtf.Burner.LinerLd = 1.6;
             gtf.Afterburner.Enabled = false;
             gtf.ShaftCount = 2;
-            gtf.OverrideBpr = 0.0;
+            gtf.OverrideBpr = 12.5;
             gtf.Nozzle = NozzleKind.Converging;
             list.Add(new PresetInfo
             {
                 Key = "GTF1100",
-                Label = "PW1100G 级齿轮传动涡扇（GTF，风扇 Ø2.06 m，齿轮比 3.0）",
-                Note = "齿轮比 3.0：低压轴约 4600 rpm、风扇约 1500 rpm。想比较直驱/齿轮传动的差别，把齿轮比改回 1 再看同一个设计点。" +
-                       "已知偏差：模型算出的涵道比 6.8（真机 12.5）——核心机通流面积在本模型里由叶尖直径定，压不到真机那么小；推力/流量/SFC 三项是按真机标定过的。",
-                RealOpr = 50.0, RealThrustKN = 110.0, RealMdot = 480.0,
-                RealSfc = 0.51 * SfcLbToSI, RealDryKg = 2858.0,
+                Label = Loc.T("PW1127G-JM 齿轮传动涡扇。", "PW1127G-JM geared turbofan."),
+                Note = Loc.T("海平面起飞推力 120.4 kN，涵道比 12.5，压比与流量为估计值。", "Sea-level takeoff 120.4 kN, bypass ratio 12.5. Pressure ratio and airflow are estimates."),
+                RealOpr = 35.0, RealThrustKN = 120.4, RealMdot = 594.3,
+                RealSfc = double.NaN, RealDryKg = 2858.0,
                 Base = gtf
             });
 

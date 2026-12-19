@@ -62,7 +62,7 @@ namespace JetForge.Core
 
             if (v.Get("nozzle_backpressure") > 0.5)
                 o.Add(new Finding("nozzle.backpressure", Level.Warn,
-                    Loc.T("固定收敛喷管喉道吃不下当前流量：真实加力推力会低于本模型读数", "A fixed converging throat cannot pass this flow: real afterburner thrust would be lower than this reading"), v.Get("mdot_core")));
+                    Loc.T("固定喉道限制排气流量，加力推力可能低于设计值。", "The fixed throat limits exhaust flow. Afterburning thrust may fall below the design value."), v.Get("mdot_core")));
 
             // 喷管容量进了求解器之后，症状从"憋住"变成"流量被压下来"。
             // 这比憋住更狠：同样的油门，推力反而比干态低——真机上这就是"加力配了固定喷口"的下场。
@@ -77,8 +77,7 @@ namespace JetForge.Core
                     OffDesignResult abr = OffDesign.Solve(d, d.DesignAlt, d.DesignMach, 1.0, abFrac);
                     if (abr != null && abr.Ok && abr.NozzleCapped)
                         o.Add(new Finding("nozzle.capacity", Level.Warn,
-                            string.Format(Loc.T("满加力时排气喷管吃不下这么多流量（{0}）：求解器把进气量压到 {1:F1} kg/s 重解，这一点加力推力因此低于干态。真机靠液压把 A8 撑开 20~35%，固定收敛喷口做不到", "Full afterburner asks for more flow than the nozzle can pass ({0}): the solver re-ran with intake flow capped at {1:F1} kg/s, so this afterburner thrust sits below dry. A real engine opens A8 by 20-35% with hydraulics; a fixed converging nozzle cannot"),
-                                d.Nozzle == NozzleKind.Converging ? Loc.T("固定收敛", "fixed converging") : Loc.T("可变面积", "variable area"),
+                            string.Format(Loc.T("满加力时喷管喉道限流，进气量降至 {0:F1} kg/s。", "At full afterburner, the nozzle throat limits intake flow to {0:F1} kg/s."),
                                 abr.MdotAir),
                             abr.MdotAir));
                 }
@@ -89,7 +88,7 @@ namespace JetForge.Core
 
             if (abOn && d.Nozzle == NozzleKind.Converging && v.Get("nozzle_backpressure") < 0.5)
                 o.Add(new Finding("nozzle.ab_fixed", Level.Warn,
-                    Loc.T("加力配固定收敛喷管：干态没问题，加力段推力被喉道上限压着，通常应改成可变面积或收扩", "Afterburner on a fixed converging nozzle: fine dry, but the throat caps afterburner thrust; normally you switch to variable area or a converging-diverging nozzle")));
+                    Loc.T("固定喉道限制加力流量，建议选用可变面积或收扩喷管。", "A fixed throat limits afterburner flow. Consider a variable-area or C-D nozzle.")));
 
             o.AddRange(CheckVectoring(d));
 

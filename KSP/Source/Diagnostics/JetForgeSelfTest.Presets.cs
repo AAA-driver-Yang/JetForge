@@ -41,9 +41,7 @@ namespace JetForge.Diagnostics
 
 
             // ---- 压气机形式：轴流 vs 离心 ----
-            // 同一个欧拉框架，离心叶轮的 ψ 是轴流的两倍上下（叶轮把气流甩向径向，
-            // D 那一项乘得更狠），所以两级离心能顶十几级轴流；代价是通流面积小、
-            // 效率低 1.5 点、真机很少连排超过两级。
+            // 同样的出口直径，比较叶轮做功、扩压损失和实际进口流量。
             try
             {
                 EngineDesignData ax = new EngineDesignData();
@@ -57,9 +55,8 @@ namespace JetForge.Diagnostics
                 CycleResult rc2 = Cycle.SolveDesignPoint(ce2);
                 Log(string.Format("压气机形式：9 级轴流 OPR {0:F2}（{1}）｜2 级轴流 OPR {2:F2}｜2 级离心 OPR {3:F2}（{4}）",
                     ra.Opr, ra.Ok ? "成立" : "不成立", ra2.Opr, rc2.Opr, rc2.Ok ? "成立" : "不成立"));
-                Log(string.Format("  2 级离心 / 2 级轴流 = {0:F2} 倍（离心 ψ 系数 {1:F2}、效率罚 {2:F3}）",
-                    rc2.Opr / Math.Max(ra2.Opr, 0.01), CompressorPhysics.CentrifugalPsiFactor,
-                    CompressorPhysics.EtaDelta(CompressorKind.Centrifugal)));
+                Log(string.Format("  2 级离心 / 2 级轴流 = {0:F2} 倍，叶轮后弯角 {1:F0}°",
+                    rc2.Opr / Math.Max(ra2.Opr, 0.01), ce2.Hpc.BacksweepDeg));
 
                 string kindWarn = "无";
                 CheckReport rep3 = Criteria.Evaluate(ce3, Criteria.ViewOf(Cycle.SolveDesignPoint(ce3)));

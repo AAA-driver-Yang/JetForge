@@ -36,16 +36,14 @@ namespace JetForge.Core
         /// 越过喷管起点、半径 RNoz；两段壳于是互相穿出来，"尾部直径不对"就是这么来的（§275）。
         /// 提到站位表里是为了能断言：喷管喉道是 0.94RNoz，机匣必须比它粗，否则喷管是"扩"出去的。
         /// </summary>
-        public double RTail;
+        public double RTail, RBarrel;
         public bool HasFan, HasAb, HasIpt, HighBypass;
 
         /// <summary>压气机段末尾（核心机匣开始收窄处）。</summary>
-        public double YComp { get { return YCoreStart + (YAb - YCoreStart) * 0.45; } }
-        /// <summary>燃烧室中心。</summary>
-        public double YBurn { get { return YCoreStart + (YAb - YCoreStart) * 0.60; } }
-        /// <summary>涡轮段中心。</summary>
-        public double YTurb { get { return YCoreStart + (YAb - YCoreStart) * 0.80; } }
-        /// <summary>外形最大半径（画图与包围盒用）。</summary>
+        public double YFanEnd, YLpcEnd, YHpcStart, YComp, YBurnStart, YBurnEnd, YHptEnd, YIptEnd;
+        public double YBurn => (YBurnStart + YBurnEnd) * 0.5;
+        public double YTurb => (YBurnEnd + YAb) * 0.5;
+
         public double MaxRadius
         {
             get
@@ -54,7 +52,7 @@ namespace JetForge.Core
                 if (HasFan) r = Math.Max(r, RFan * 1.045);
                 if (HighBypass) r = Math.Max(r, RBypass * 1.06);
                 if (HasAb) r = Math.Max(r, RCore * 1.20 * 1.06);
-                return r;
+                return Math.Max(r, RBarrel * 1.06);
             }
         }
 
@@ -81,7 +79,9 @@ namespace JetForge.Core
             EngineStations s = new EngineStations();
             if (d == null) { s.L = 3.0; s.RCore = 0.2; s.RFan = 0.2; s.RIn = 0.2; s.RNoz = 0.18; return s; }
 
-            s.L = Math.Max((double)d.EffectiveLength, 0.4);
+            EngineLength.Sections a = EngineLength.Layout(d);
+            s.L = d.LengthAuto ? a.Total : d.EffectiveLength;
+            double k = s.L / a.Total;
             s.YIn = s.L * 0.5;
             s.YOut = -s.L * 0.5;
             s.HasFan = d.HasFan;
@@ -113,23 +113,24 @@ namespace JetForge.Core
                 ? Math.Max((double)d.NacelleDiameter * 0.5, rNacFloor)
                 : rNacFloor;
 
-            s.YFan = s.YIn - s.L * 0.10;
-            s.YCoreStart = s.YFan - s.L * (s.HasFan ? 0.14 : 0.05);
+            s.YFan = s.YIn - k * a.Front;
+            s.YFanEnd = s.YFan - k * a.Fan;
+            s.YCoreStart = s.YFanEnd - k * a.Gear;
+            s.YLpcEnd = s.YCoreStart - k * a.Lpc;
+            s.YHpcStart = s.YLpcEnd - k * a.Intercase;
+            s.YComp = s.YHpcStart - k * a.Hpc;
+            s.YBurnStart = s.YComp - k * a.Diffuser;
+            s.YBurnEnd = s.YBurnStart - k * a.Burner;
+            s.YHptEnd = s.YBurnEnd - k * a.Hpt;
+            s.YIptEnd = s.YHptEnd - k * a.Ipt;
 
             int stages = d.Lpt.Stages + d.Hpt.Stages + d.Ipt.Stages;
             double grow = 1.0 + Math.Max(0, Math.Min(12, stages)) * 0.008;
             s.RNoz = s.RCore * 0.88 * grow;
             if (s.HasAb) s.RNoz *= 1.06;
 
-            s.YNoz = s.YOut + s.L * 0.10;
-            s.AbLen = 0.0;
-            if (s.HasAb)
-            {
-                double want = d.Afterburner.Length > 0.0 ? (double)d.Afterburner.Length : s.RCore * 3.4;
-                // 不许把核心机吃掉：核心段最多让出 32%
-                double room = Math.Max(0.06, (s.YCoreStart - s.YNoz) * 0.32);
-                s.AbLen = Math.Max(0.06, Math.Min(want, Math.Min(room, s.L * 0.45)));
-            }
+            s.YNoz = s.YOut + k * a.Nozzle;
+            s.AbLen = k * a.Afterburner;
             s.YAb = s.YNoz + s.AbLen;
 
             double bpr = 0.0;
@@ -139,7 +140,7 @@ namespace JetForge.Core
             // 外涵喷口：以前高涵道取 min(RFan×0.86, RCore×1.72)，大涵道比时 RCore 不到 RFan 的三分之一，
             // 那个 min 把外涵半径压到 0.55RFan，风扇舱在 0.26L 里从 1.076 塌到 0.568——机匣像被捏瘪（§275）。
             // 现在只留"至少包住核心机"这条下限，高低涵道在长度上分家、半径不再互相挤。
-            s.YBypass = s.YFan - s.L * 0.26;
+            s.YBypass = Math.Min(s.YCoreStart, s.YFan - s.L * 0.26);
             s.RBypass = Math.Max(s.RFan * 0.86, s.RCore * 1.06);
 
             // 机匣尾端半径：加力段自己粗一圈，机匣就让它接；无加力时机匣得收到喷管喉道外面
@@ -147,6 +148,12 @@ namespace JetForge.Core
             s.RTail = s.HasAb
                 ? s.RCore * 1.06
                 : Math.Max(s.RNoz * 1.02, s.HighBypass ? s.RCore * 0.90 : s.RCore * 0.99);
+            if (NozzleSchedule.CanVary(d.Nozzle))
+            {
+                s.RBarrel = NozzleVisual.BarrelRadius(s.HasAb ? s.RNoz * 1.05 : s.RTail, d.Nozzle);
+                // The reheat duct carries the flare, leaving a slimmer straight sleeve.
+                if (s.HasAb) s.RBarrel = Math.Max(1.22 * s.RCore, .945 * s.RBarrel);
+            }
             return s;
         }
     }

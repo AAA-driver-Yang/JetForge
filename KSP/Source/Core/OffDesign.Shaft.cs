@@ -41,7 +41,7 @@ namespace JetForge.Core
         private static double ShaftTipSpeed(EngineDesignData d, int shaft, double rpm)
         {
             double best = 0.0;
-            if (d.HasFan && d.Fan.Shaft == shaft) best = Math.Max(best, Cycle.TipSpeed(d.Fan.Diameter, rpm));
+            if (d.HasFan && d.Fan.Shaft == shaft) best = Math.Max(best, Cycle.TipSpeed(d.Fan.Diameter, rpm / Math.Max(1, d.Fan.GearRatio)));
             if (d.Lpc.Stages > 0 && d.Lpc.Shaft == shaft) best = Math.Max(best, Cycle.TipSpeed(d.Lpc.MaxTip(), rpm));
             if (d.Hpc.Stages > 0 && d.Hpc.Shaft == shaft) best = Math.Max(best, Cycle.TipSpeed(d.Hpc.MaxTip(), rpm));
             if (d.Hpt.Stages > 0 && d.Hpt.Shaft == shaft) best = Math.Max(best, Cycle.TipSpeed(d.Hpt.MaxTip(), rpm));
@@ -58,15 +58,16 @@ namespace JetForge.Core
             double wTotal = res.WComp + Math.Max(res.WFan, 0.0);
             if (wTotal <= 0.0) return;
 
-            double wHpt = wTotal * consts.ShareHpt;
+            double wHpt = res.Twin.Converged ? res.Twin.HighLoad : wTotal * consts.ShareHpt;
             double wIpt = wTotal * consts.ShareIpt;
-            double wLpt = wTotal * consts.ShareLpt;
+            double wLpt = res.Twin.Converged ? res.Twin.LowLoad : wTotal * consts.ShareLpt;
 
             double tIn = t4;
             double capHpt = CapDemand("HPT", d.Hpt, wHpt, tech.HptEtaPol, tech.TurbinePsi * d.Hpt.PsiScale,
                                       consts, res, mTurb, tech, ref tIn);
             double capIpt = CapDemand("IPT", d.Ipt, wIpt, tech.HptEtaPol, tech.TurbinePsi * d.Ipt.PsiScale,
                                       consts, res, mTurb, tech, ref tIn);
+            if (res.Twin.Converged) tIn = res.Twin.T45;
             double capLpt = CapDemand("LPT", d.Lpt, wLpt, tech.LptEtaPol, tech.TurbinePsi * d.Lpt.PsiScale,
                                       consts, res, mTurb, tech, ref tIn);
 
@@ -91,7 +92,7 @@ namespace JetForge.Core
                 res.SpoolShortfall[kv.Key] = Math.Max(f, 0.40);
                 anyShort = true;
             }
-            if (anyShort)
+            if (anyShort && !res.Twin.Converged)
             {
                 foreach (KeyValuePair<int, double> kv in res.SpoolShortfall)
                     res.Warnings.Add(string.Format(
@@ -114,6 +115,7 @@ namespace JetForge.Core
                 else if (rIpt >= worst) { name = "IPT"; shaft = d.Ipt.Shaft; }
                 else { name = "LPT"; shaft = d.Lpt.Shaft; }
                 res.LimitSpool = shaft;
+                if (res.Twin.Converged) return;
                 res.Warnings.Add(string.Format(
                     Loc.T("{0} 带不动轴 {1}：需要 {2:F2} MW，当前转速下只能挤出 {3:F2} MW（差 {4:F0}%）；", "The {0} cannot drive shaft {1}: it needs {2:F2} MW, at this speed it can only make {3:F2} MW ({4:F0}% short);")
                     + Loc.T("真实发动机会掉转直到压气机需求降到能供的水平", "A real engine sags in speed until the compressor demand falls to what the turbine can supply"),

@@ -6,15 +6,8 @@ using JetForge.KSP;
 namespace JetForge.UI
 {
     /// <summary>
-    /// 推力热力图：纵轴高度、横轴速度、颜色是推力，按玩家指定的油门算一整张。
-    ///
-    /// 为什么单独开一个窗口，而不是塞在设计器里：
-    /// 这张图是"这台机器在不同高度/速度下能给出多少推力"的全景，玩家要拿着它和别的设计比，
-    /// 所以它得能一直开着、能和设计器并排放、能悬停读点。塞在页面里只能看到 320×200 的缩略图。
-    ///
-    /// 每格都是一次真实解算（`OffDesign.Solve`），不是插值——设计器那张缩略图插的是网格，
-    /// 而现在飞行里已经不用网格了，设计工具如果还拿旧网格画，就会和飞行中看到的数不一致。
-    /// 代价是 4000 次求解，所以分帧算、带进度；算一次约 1 秒，库里调参时感觉不到卡。
+    /// 按草稿和进气道快照分帧采样，切换指标时只重绘贴图。
+    /// 每个采样点均使用 OffDesign.Solve，悬停显示该点的计算值。
     /// </summary>
     public class JetForgeHeatmapWindow : MonoBehaviour
     {
@@ -24,36 +17,41 @@ namespace JetForge.UI
         private const int Nx = 72;
         private const int Ny = 56;
 
-        /// <summary>每帧最多解多少格。4000 格 ÷ 400 ≈ 10 帧算完，约 0.2 秒一帧的预算。</summary>
         private const int BudgetPerFrame = 400;
 
         private Rect _rect = new Rect(250f, 80f, 780f, 640f);
         private bool _visible;
-        private ModuleJetForgeEngine _target;
-        private EngineDesignData _design;
+        private bool _hasAfterburner;
 
-        private float _throttle = 1f;
+        private double _throttle = 1;
         private bool _ab;
         private double _altMax = 25000.0;
         private double _machMax = 2.5;
 
-        private double[] _thrust;
-        private bool[] _ok;
+        private PerformanceSweep _sweep;
+        private PerformancePoint[] _samples;
+        private PerformanceMetric _metric;
+        private bool _low;
         private Texture2D _tex;
         private int _done;
+        private bool _reportedError;
         private double _lo, _hi;
         private string _note = "";
         private string _stats = "";
-        private double _buildMs;
-        private DateTime _buildStart = DateTime.UtcNow;
+        private bool IsMargin => _metric == PerformanceMetric.SurgeMargin || _metric == PerformanceMetric.ChokeMargin;
 
-        // 设计常数只跟设计有关，跟高度/速度/油门无关。不缓存的话，每次 Solve 都会
-        // 从头推一遍设计点（实测 5 ms/次），一张图要 20 秒——缓存后是 0.2 ms/次。
-        private DesignConstants _consts;
-
-        private double _builtThr = -1.0;
-        private bool _builtAb;
-        private string _builtSig = "";
+        public static void OpenMargins(ModuleJetForgeEngine target, EngineDesignData design,
+            bool low, int step, bool ab, double altitude, double mach)
+        {
+            if (design == null) return;
+            Open(target, design);
+            _instance._low = low;
+            _instance._metric = PerformanceMetric.SurgeMargin;
+            _instance._throttle = (double)step / PerformanceSweep.Steps;
+            _instance._ab = ab;
+            _instance._altMax = Math.Max(_instance._altMax, altitude);
+            _instance._machMax = Math.Max(_instance._machMax, mach);
+        }
 
         public static void Open(ModuleJetForgeEngine target, EngineDesignData design)
         {
@@ -65,8 +63,6 @@ namespace JetForge.UI
                 _instance = go.AddComponent<JetForgeHeatmapWindow>();
             }
             _instance.Bind(target, design);
-            Debug.Log("[JetForge] 热力图窗口：打开（油门 " + _instance._throttle.ToString("P0") +
-                      "，高度上限 " + (_instance._altMax / 1000.0).ToString("F0") + " km）");
         }
 
         private void Awake() { _instance = this; }
@@ -78,255 +74,229 @@ namespace JetForge.UI
 
         public void Bind(ModuleJetForgeEngine target, EngineDesignData design)
         {
-            _target = target;
-            _design = design != null ? design.Clone() : null;
-            _consts = null;
-            if (_design != null)
-            {
-                // 常数也按"这一刻接上的进气道"推：设计常数里的设计流量/喉道面积都是进气道给的，
-                // 不传 install 就会推出另一套常数，跟飞行里那套分家。
-                try { _consts = OffDesign.DeriveDesignConstants(_design, target != null ? target.Install : null); }
-                catch { _consts = null; }
-            }
-            _visible = true;
-            _ab = _design != null && _design.Afterburner != null && _design.Afterburner.Enabled;
+            _hasAfterburner = design != null && design.Afterburner != null && design.Afterburner.Enabled;
+            _sweep = design != null ? new PerformanceSweep(design, target != null ? target.Install : null) : null;
+            _visible = _sweep != null;
+            _metric = PerformanceMetric.Thrust;
+            _low = _visible && _sweep.Chart(false) == null;
+            _ab = _hasAfterburner;
             Invalidate();
         }
 
-        /// <summary>下次 OnGUI 重新算。油门、加力、设计任一变了都走这里。</summary>
         private void Invalidate()
         {
-            _buildStart = DateTime.UtcNow;
-            _thrust = null;
-            _ok = null;
             _done = 0;
-            _builtThr = -1.0;
-            _stats = "";
-            _note = "";
+            _reportedError = false;
+            _stats = _note = "";
         }
 
         private void Update()
         {
-            if (!_visible || _design == null) return;
-
-            // 先分配，再判断"算完没有"。
-            //
-            // 这里原来写反了：`Invalidate()` 把 _thrust 置 null，下一行看到 null 就 return，
-            // 而分配缓冲的 EnsureBuffers 在 return 之后——于是这张图永远一格都算不出来。
-            // 玩家点"开始算"没有任何反应，控制台也没有异常：它只是安静地什么都不做。
-            EnsureBuffers();
-            if (_done >= Nx * Ny) return;
-
-            // 分帧算：每帧 400 格。算完之前界面显示进度条——
-            // 一次性 4000 次求解会让窗口卡住 1 秒，拖滑杆的感受会很糟。
-            double[] alt = AltNodes();
-            double[] mach = MachNodes();
+            if (!_visible || _sweep == null || _done >= Nx * Ny) return;
+            if (_samples == null) _samples = new PerformancePoint[Nx * Ny];
+            float deadline = Time.realtimeSinceStartup + .012f;
             int end = Math.Min(_done + BudgetPerFrame, Nx * Ny);
-            for (int k = _done; k < end; k++)
+            while (_done < end)
             {
-                int i = k / Nx;       // 高度
-                int j = k % Nx;       // 速度
-                Sample(alt[i], mach[j], k);
+                int k = _done++;
+                try { _samples[k] = _sweep.At(Altitude(k), Mach(k), _throttle, _ab); }
+                catch (Exception ex)
+                {
+                    _samples[k] = default(PerformancePoint);
+                    if (!_reportedError)
+                    {
+                        Debug.LogWarning("[JetForge] Heatmap sample " + k + ": " + ex.Message);
+                        _reportedError = true;
+                    }
+                }
+                if (Time.realtimeSinceStartup >= deadline) break;
             }
-            _done = end;
-            if (_done >= Nx * Ny) Finish();
+            if (_done == Nx * Ny) Finish();
         }
 
-        private void EnsureBuffers()
+        private double Altitude(int k) => (double)(k / Nx) / (Ny - 1) * _altMax;
+        private double Mach(int k) => (double)(k % Nx) / (Nx - 1) * _machMax;
+        private double Value(int k) => _samples[k].Value(_metric, _low);
+
+        private string FormatValue(double v)
         {
-            if (_thrust == null) _thrust = new double[Nx * Ny];
-            if (_ok == null) _ok = new bool[Nx * Ny];
+            if (double.IsNaN(v)) return "—";
+            if (_metric == PerformanceMetric.Thrust) return v.ToString("F2") + " kN";
+            if (_metric == PerformanceMetric.PressureRatio) return v.ToString("F2");
+            return v.ToString("F1") + "%";
         }
 
-        private void Sample(double alt, double mach, int k)
+        private Color32 Shade(double value)
         {
-            try
-            {
-                double abFrac = _ab ? 1.0 : 0.0;
-                // 必须带上这一刻接上的进气道。不带的话，这张图算的是"进气道无限供气"的世界，
-                // 而飞行里发动机吃的是被进气道限住的流量——两套数当然对不上
-                // （玩家报的"热力图显示的低、实飞出来高"就是差在这里）。
-                IntakeInstall install = _target != null ? _target.Install : null;
-                OffDesignResult r = OffDesign.Solve(_design, alt, mach, _throttle, abFrac, _consts,
-                                                  24, -1.0, 0.0, 1.0, 0, install);
-                bool ok = r != null && r.Ok && r.NetThrust > 1.0;
-                _ok[k] = ok;
-                _thrust[k] = ok ? r.NetThrust : 0.0;
-            }
-            catch { _ok[k] = false; _thrust[k] = 0.0; }
+            if (double.IsNaN(value)) return new Color32(53, 61, 71, 255);
+            if (!IsMargin) return Heat(_hi > _lo ? (value - _lo) / (_hi - _lo) : .5);
+            // Keep zero at yellow even when the range spans just one side of the boundary.
+            return Color.Lerp(new Color(1f, .84f, .29f),
+                value < 0 ? new Color(.92f, .17f, .12f) : new Color(.04f, .65f, .5f),
+                (float)(Math.Abs(value) / Math.Max(.01, value < 0 ? -_lo : _hi)));
         }
 
-        /// <summary>一格算完之后做的收尾：定色标、生成贴图、写一句统计。</summary>
         private void Finish()
         {
-            double lo = double.MaxValue, hi = double.MinValue;
-            int valid = 0, best = -1;
+            _lo = double.MaxValue;
+            _hi = double.MinValue;
+            int valid = 0, best = -1, worst = -1;
+            _note = _stats = "";
             for (int k = 0; k < Nx * Ny; k++)
             {
-                if (!_ok[k]) continue;
+                double v = Value(k);
+                if (double.IsNaN(v)) continue;
                 valid++;
-                if (_thrust[k] < lo) lo = _thrust[k];
-                if (_thrust[k] > hi) { hi = _thrust[k]; best = k; }
+                if (v < _lo) { _lo = v; worst = k; }
+                if (v > _hi) { _hi = v; best = k; }
             }
             if (valid == 0)
             {
-                // 保持"算完了"的状态，只留一句说明。回到 _thrust = null 会让 Update
-                // 立刻从头再算一遍，白白烧 2.5 秒还什么都不显示。
-                _note = Loc.T("这张图一个格都没算出来：设计点不成立或这个油门烧不出推力。", "Not a single cell came out: the design point does not hold, or this throttle makes no thrust.");
-                _done = Nx * Ny;
-                _stats = string.Format(Loc.T("有效格 0/{0}：这台设计在这个油门下整片都烧不出推力。", "Valid cells 0/{0}: this design makes no thrust anywhere at this throttle."), Nx * Ny);
-                Debug.Log("[JetForge] 热力图：" + _stats);
+                _note = Loc.T("当前图层无有效数据。请调整油门、飞行范围或指标。", "No data for this layer. Adjust throttle, flight range or metric.");
                 return;
             }
-            _lo = Math.Max(0.0, lo);
-            _hi = hi > lo ? hi : lo + 1.0;
-
-            if (_tex != null) Destroy(_tex);
-            _tex = new Texture2D(Nx, Ny, TextureFormat.RGBA32, false);
-            _tex.filterMode = FilterMode.Point;
-            _tex.wrapMode = TextureWrapMode.Clamp;
-            for (int i = 0; i < Ny; i++)
-                for (int j = 0; j < Nx; j++)
-                {
-                    int k = i * Nx + j;
-                    Color32 c = _ok[k] ? Heat((_thrust[k] - _lo) / (_hi - _lo)) : new Color32(48, 30, 30, 255);
-                    _tex.SetPixel(j, i, c);
-                }
+            if (_tex == null)
+            {
+                _tex = new Texture2D(Nx, Ny, TextureFormat.RGBA32, false);
+                _tex.filterMode = FilterMode.Point;
+                _tex.wrapMode = TextureWrapMode.Clamp;
+            }
+            for (int k = 0; k < Nx * Ny; k++)
+                _tex.SetPixel(k % Nx, k / Nx, Shade(Value(k)));
             _tex.Apply();
-
-            double[] alt = AltNodes();
-            double[] mach = MachNodes();
-            int bi = best / Nx, bj = best % Nx;
-            _stats = string.Format(Loc.T("最大 {0:F2} kN（{1:F1} km / Ma {2:F2}）｜有效格 {3}/{4}\n算完用了 {5:F0} ms", "Max {0:F2} kN ({1:F1} km / Ma {2:F2}) | valid cells {3}/{4}\ncomputed in {5:F0} ms"),
-                _thrust[best] / 1000.0, alt[bi] / 1000.0, mach[bj], valid, Nx * Ny, _buildMs);
-            _buildMs = (DateTime.UtcNow - _buildStart).TotalMilliseconds;
-            _builtThr = _throttle;
-            _builtAb = _ab;
-            _builtSig = Sig();
-            // 一行日志：玩家下次说"生成不了"时，先看这里有没有这行。
-            Debug.Log("[JetForge] 热力图：" + _stats);
+            int key = IsMargin ? worst : best;
+            _stats = (IsMargin ? Loc.T("最小裕度", "Minimum margin") : Loc.T("最大值", "Maximum")) +
+                string.Format(Loc.T("  {0}    ·    高度 {1:F1} km    ·    马赫数 {2:F2}    ·    有效点 {3}/{4}",
+                    "  {0}    ·    Altitude {1:F1} km    ·    Mach {2:F2}    ·    Valid {3}/{4}"),
+                    FormatValue(Value(key)), Altitude(key) / 1000, Mach(key), valid, Nx * Ny);
         }
 
-        private string Sig()
+        private static string Caption(PerformanceMetric metric)
         {
-            if (_design == null) return "";
-            string s = "";
-            try { s = DesignSignature.Of(_design); } catch { s = ""; }
-            // 进气道换了，这张图整张都该作废——它是(高度,马赫)平面上的推力，
-            // 而进气道决定的就是"每个点上还能不能吃到那么多气"。
-            IntakeInstall install = _target != null ? _target.Install : null;
-            if (install != null) s += "|I" + install.Signature;
-            return s;
+            switch (metric)
+            {
+                case PerformanceMetric.Thrust: return Loc.T("净推力", "Net thrust");
+                case PerformanceMetric.PressureRatio: return Loc.T("压比", "Pressure ratio");
+                case PerformanceMetric.Efficiency: return Loc.T("图示效率", "Map efficiency");
+                case PerformanceMetric.SurgeMargin: return Loc.T("喘振裕度", "Surge margin");
+                default: return Loc.T("堵塞裕度", "Choke margin");
+            }
         }
 
-        private double[] AltNodes()
+        private static bool Choice(string text, bool active)
         {
-            double[] a = new double[Ny];
-            for (int i = 0; i < Ny; i++) a[i] = (double)i / (Ny - 1) * _altMax;
-            return a;
+            Color old = GUI.backgroundColor;
+            if (active) GUI.backgroundColor = new Color(.25f, .83f, 1f);
+            bool clicked = GUILayout.Button(text);
+            GUI.backgroundColor = old;
+            return clicked && !active;
         }
 
-        private double[] MachNodes()
+        private void DrawLayers()
         {
-            double[] m = new double[Nx];
-            for (int j = 0; j < Nx; j++) m[j] = (double)j / (Nx - 1) * _machMax;
-            return m;
+            PerformanceMetric previous = _metric;
+            bool low = _low;
+            GUILayout.BeginHorizontal();
+            for (int i = 0; i <= (int)PerformanceMetric.ChokeMargin; i++)
+            {
+                var layer = (PerformanceMetric)i;
+                if (Choice(Caption(layer), layer == _metric)) _metric = layer;
+            }
+            GUILayout.Space(12);
+            bool enabled = GUI.enabled;
+            GUI.enabled = enabled && _metric != PerformanceMetric.Thrust;
+            if (_sweep.Chart(true) != null && Choice("LPC", _low)) _low = true;
+            if (_sweep.Chart(false) != null && Choice("HPC", !_low)) _low = false;
+            GUI.enabled = enabled;
+            GUILayout.EndHorizontal();
+            if (_done == Nx * Ny && (previous != _metric || low != _low)) Finish();
         }
 
         private void OnGUI()
         {
-            if (!_visible || _design == null) return;
+            if (!_visible || _sweep == null) return;
             // 只在编辑器里开：这是设计工具，飞行中拿它没有意义。
             if (!HighLogic.LoadedSceneIsEditor) { _visible = false; return; }
 
             GUI.skin = HighLogic.Skin;
-            _rect.x = Mathf.Clamp(_rect.x, 0f, Mathf.Max(0f, Screen.width - 300f));
-            _rect.y = Mathf.Clamp(_rect.y, 0f, Mathf.Max(0f, Screen.height - 200f));
-            _rect = GUILayout.Window(0x4A47, _rect, DrawWindow, Loc.T("JetForge · 推力热力图", "JetForge - Thrust heatmap"));
+            _rect.width = Mathf.Min(780f, Screen.width - 12f);
+            _rect.height = Mathf.Min(640f, Screen.height - 12f);
+            _rect.x = Mathf.Clamp(_rect.x, 0f, Mathf.Max(0f, Screen.width - _rect.width));
+            _rect.y = Mathf.Clamp(_rect.y, 0f, Mathf.Max(0f, Screen.height - _rect.height));
+            _rect = GUILayout.Window(0x4A47, _rect, DrawWindow, Loc.T("JetForge · 性能热力图", "JetForge - Performance map"));
         }
 
         private void DrawWindow(int id)
         {
             GUILayout.BeginHorizontal();
-            GUILayout.Label(Loc.T("油门", "Thr"), GUILayout.Width(40f));
-            float t = GUILayout.HorizontalSlider(_throttle, 0f, 1f, GUILayout.Width(220f));
-            GUILayout.Label(string.Format("{0:P0}", _throttle), GUILayout.Width(48f));
-            if (Math.Abs(t - _throttle) > 0.005f)
+            GUILayout.Label(Loc.T("油门", "Throttle"), GUILayout.Width(82f));
+            float t = GUILayout.HorizontalSlider((float)_throttle, 0f, 1f, GUILayout.ExpandWidth(true));
+            double throttle = Math.Round(t * 100) / 100;
+            if (throttle != _throttle) { _throttle = throttle; Invalidate(); }
+            GUILayout.Label(string.Format("{0:P0}", _throttle), GUILayout.Width(62f));
+            if (_hasAfterburner)
             {
-                _throttle = t;
-                Invalidate();
-            }
-
-            if (_design.Afterburner != null && _design.Afterburner.Enabled)
-            {
-                bool ab = GUILayout.Toggle(_ab, Loc.T("开加力", "Afterburn"), GUILayout.Width(72f));
+                bool ab = GUILayout.Toggle(_ab, Loc.T("加力", "Afterburner"), GUILayout.Width(132f));
                 if (ab != _ab) { _ab = ab; Invalidate(); }
             }
-
-            GUILayout.Label(Loc.T("高度上限", "Alt cap"), GUILayout.Width(60f));
-            double am = SliderRange("alt", _altMax / 1000.0, 5.0, 40.0);
-            if (Math.Abs(am - _altMax / 1000.0) > 1e-6) { _altMax = am * 1000.0; Invalidate(); }
-            GUILayout.Label(string.Format("{0:F0} km", _altMax / 1000.0), GUILayout.Width(52f));
-
-            GUILayout.Label(Loc.T("速度上限", "Spd cap"), GUILayout.Width(60f));
-            double mm = SliderRange("mach", _machMax, 0.8, 5.0);
-            if (Math.Abs(mm - _machMax) > 1e-6) { _machMax = mm; Invalidate(); }
-            GUILayout.Label(string.Format("Ma {0:F1}", _machMax), GUILayout.Width(54f));
-
-            if (GUILayout.Button(Loc.T("重算", "Redo"), GUILayout.Width(56f))) Invalidate();
-            GUILayout.FlexibleSpace();
-            if (GUILayout.Button(Loc.T("关闭", "Close"), GUILayout.Width(56f))) _visible = false;
+            if (GUILayout.Button(Loc.T("关闭", "Close"), GUILayout.Width(80f))) _visible = false;
             GUILayout.EndHorizontal();
-
-            if (_thrust == null || _done < Nx * Ny)
-            {
-                GUILayout.Label(string.Format(Loc.T("正在算：{0}/{1} 格（每格一次真实解算）", "Computing {0}/{1} cells (one real solve per cell)"), _done, Nx * Ny));
-                if (GUILayout.Button(Loc.T("开始算", "Start"))) Invalidate();
-                GUI.DragWindow(new Rect(0f, 0f, _rect.width, 22f));
-                return;
-            }
-
-            GUILayout.Label(_stats);
-            if (!string.IsNullOrEmpty(_note)) GUILayout.Label(_note);
-
-            DrawMap();
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label(Loc.T("颜色：", "Colour"), GUILayout.Width(42f));
-            GUILayout.Label(string.Format(Loc.T("0 kN（蓝）→ {0:F1} kN（红）", "0 kN (blue) -> {0:F1} kN (red)"), _hi / 1000.0));
-            GUILayout.FlexibleSpace();
-            GUILayout.Label(_builtAb ? Loc.T("加力档", "Afterburner") : Loc.T("干态", "Dry"));
+            GUILayout.Label(Loc.T("高度上限", "Max altitude"), GUILayout.Width(110f));
+            float alt = GUILayout.HorizontalSlider((float)_altMax, 5000f, 40000f, GUILayout.ExpandWidth(true));
+            double altitude = Math.Round(alt / 100) * 100;
+            if (alt != (float)_altMax && altitude != _altMax) { _altMax = altitude; Invalidate(); }
+            GUILayout.Label(string.Format("{0:F1} km", _altMax / 1000.0), GUILayout.Width(76f));
+            GUILayout.Label(Loc.T("马赫数上限", "Max Mach"), GUILayout.Width(96f));
+            float mach = GUILayout.HorizontalSlider((float)_machMax, 0.8f, 5f, GUILayout.ExpandWidth(true));
+            double maxMach = Math.Round(mach * 100) / 100;
+            if (maxMach != _machMax) { _machMax = maxMach; Invalidate(); }
+            GUILayout.Label(_machMax.ToString("F2"), GUILayout.Width(54f));
             GUILayout.EndHorizontal();
 
+            DrawLayers();
+            if (_done < Nx * Ny)
+                GUILayout.Label(string.Format(Loc.T("正在计算工况　{0}/{1}", "Computing conditions  {0}/{1}"), _done, Nx * Ny));
+            else if (!string.IsNullOrEmpty(_note)) GUILayout.Label(_note);
+            else
+            {
+                GUILayout.Label(_stats);
+                DrawMap();
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(FormatValue(_lo), GUILayout.Width(102));
+                Rect bar = GUILayoutUtility.GetRect(90, 14, GUILayout.ExpandWidth(true));
+                if (Event.current.type == EventType.Repaint)
+                {
+                    Color old = GUI.color;
+                    for (int i = 0; i < 80; i++)
+                    {
+                        GUI.color = Shade(_lo + (_hi - _lo) * i / 79);
+                        GUI.DrawTexture(new Rect(bar.x + i * bar.width / 80, bar.y + 4, bar.width / 80 + 1, bar.height), Texture2D.whiteTexture);
+                    }
+                    GUI.color = old;
+                }
+                GUILayout.Label(FormatValue(_hi), GUILayout.Width(102));
+                GUILayout.Label(IsMargin ? Loc.T("黄为零，灰为缺测", "Yellow at zero, grey if missing") : Loc.T("灰色为缺测", "Grey if missing"));
+                GUILayout.EndHorizontal();
+            }
             GUI.DragWindow(new Rect(0f, 0f, _rect.width, 22f));
-        }
-
-        private double _altSlider = -1.0, _machSlider = -1.0;
-
-        private double SliderRange(string key, double value, double lo, double hi)
-        {
-            // 两个滑块放在同一行里，各自记一份值：IMGUI 没有"滑块状态"这一说，
-            // 不记住就会出现"拖高度时速度也在动"。
-            if (key == "alt") { if (_altSlider < 0) _altSlider = value; _altSlider = GUILayout.HorizontalSlider((float)_altSlider, (float)lo, (float)hi, GUILayout.Width(90f)); return _altSlider; }
-            if (_machSlider < 0) _machSlider = value;
-            _machSlider = GUILayout.HorizontalSlider((float)_machSlider, (float)lo, (float)hi, GUILayout.Width(90f));
-            return _machSlider;
         }
 
         /// <summary>把贴图画在给定的矩形里，下面再铺一串刻度。</summary>
         private void DrawMap()
         {
-            const float padL = 46f, padB = 22f;
-            Rect area = GUILayoutUtility.GetRect(600f, 460f, GUILayout.ExpandWidth(true));
-            Rect map = new Rect(area.x + padL, area.y, area.width - padL - 8f, area.height - padB);
+            const float padL = 64f, padB = 30f;
+            Rect area = GUILayoutUtility.GetRect(200f, Mathf.Max(120f, _rect.height - 198f), GUILayout.ExpandWidth(true));
+            Rect map = new Rect(area.x + padL, area.y, area.width - padL - 22f, area.height - padB);
             if (_tex != null) GUI.DrawTexture(map, _tex);
 
             // 边框：贴图与背景同色时会分不清边界
             GUI.color = new Color(1f, 1f, 1f, 0.25f);
-            GUI.DrawTexture(new Rect(map.x, map.y, map.width, 1f), _tex);
-            GUI.DrawTexture(new Rect(map.x, map.yMax, map.width, 1f), _tex);
-            GUI.DrawTexture(new Rect(map.x, map.y, 1f, map.height), _tex);
-            GUI.DrawTexture(new Rect(map.xMax, map.y, 1f, map.height), _tex);
+            GUI.DrawTexture(new Rect(map.x, map.y, map.width, 1f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(map.x, map.yMax, map.width, 1f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(map.x, map.y, 1f, map.height), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(map.xMax, map.y, 1f, map.height), Texture2D.whiteTexture);
             GUI.color = Color.white;
 
             // 纵轴：高度（底 = 0，顶 = 上限）
@@ -334,47 +304,50 @@ namespace JetForge.UI
             {
                 float frac = i / 5f;
                 float y = map.yMax - frac * map.height;
-                GUI.Label(new Rect(area.x, y - 8f, padL - 6f, 18f),
-                    string.Format("{0:F0}k", frac * _altMax / 1000.0));
+                GUI.Label(new Rect(area.x, y - (i == 0 ? 18f : 8f), padL - 6f, 18f),
+                    string.Format("{0:F1} km", frac * _altMax / 1000.0));
             }
+            GUI.Label(new Rect(area.x, map.yMax + 6, padL, 20), Loc.T("马赫数", "Mach"));
             // 横轴：马赫
             for (int j = 0; j <= 5; j++)
             {
                 float frac = j / 5f;
                 float x = map.x + frac * map.width - 12f;
-                GUI.Label(new Rect(x, map.yMax + 2f, 44f, 18f),
-                    string.Format("{0:F1}", frac * _machMax));
+                GUI.Label(new Rect(x, map.yMax + 6f, 44f, 18f),
+                    string.Format("{0:F2}", frac * _machMax));
             }
 
             // 悬停：把鼠标位置换算成格点，读数直接给"该格"的真实解算值。
             // 不做双线性插值——图上每一格都是一个真解，插出来的数反而会骗人。
             Event e = Event.current;
-            if (e != null && map.Contains(e.mousePosition) && _thrust != null)
+            if (e != null && map.Contains(e.mousePosition) && _samples != null)
             {
                 int j = Mathf.Clamp((int)((e.mousePosition.x - map.x) / map.width * Nx), 0, Nx - 1);
                 int i = Mathf.Clamp((int)((map.yMax - e.mousePosition.y) / map.height * Ny), 0, Ny - 1);
                 int k = i * Nx + j;
-                double[] alt = AltNodes();
-                double[] mach = MachNodes();
 
                 // 十字准线：不描一下，玩家不知道自己读的是哪一格
                 float cx = map.x + (j + 0.5f) / Nx * map.width;
                 float cy = map.yMax - (i + 0.5f) / Ny * map.height;
                 GUI.color = new Color(1f, 1f, 1f, 0.55f);
-                GUI.DrawTexture(new Rect(cx, map.y, 1f, map.height), _tex);
-                GUI.DrawTexture(new Rect(map.x, cy, map.width, 1f), _tex);
+                GUI.DrawTexture(new Rect(cx, map.y, 1f, map.height), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(map.x, cy, map.width, 1f), Texture2D.whiteTexture);
                 GUI.color = Color.white;
 
-                string text = _ok[k]
-                    ? string.Format(Loc.T("推力 {0:F2} kN\n{1:F1} km / Ma {2:F2}", "Thrust {0:F2} kN\n{1:F1} km / Ma {2:F2}"),
-                        _thrust[k] / 1000.0, alt[i] / 1000.0, mach[j])
-                    : string.Format(Loc.T("这一格烧不出推力\n{0:F1} km / Ma {1:F2}", "No thrust in this cell\n{0:F1} km / Ma {1:F2}"), alt[i] / 1000.0, mach[j]);
-                // 靠右时把提示框往左挪，别让它跑出窗口
-                float bw = 190f, bh = 40f;
+                var r = _low ? _samples[k].Low : _samples[k].High;
+                string text = Caption(_metric) + "   " + FormatValue(Value(k)) +
+                    string.Format("\\n{0:F2} km   /   Ma {1:F3}", Altitude(k) / 1000, Mach(k));
+                if (_metric != PerformanceMetric.Thrust && r.Valid)
+                    text += string.Format("\\nNc {0:P1}   Wc {1:F2} kg/s", r.Point.Nc, r.Point.Wc);
+                if (_samples[k].TwinAttempted && !_samples[k].TwinBalanced)
+                    text += Loc.T("\\n双轴受限或未收敛，仅供估算", "\\nTwin-spool estimate only");
+                float bw = 252f, bh = 104f;
                 float bx = e.mousePosition.x + 14f;
                 if (bx + bw > map.xMax) bx = e.mousePosition.x - bw - 14f;
                 float by = Mathf.Min(e.mousePosition.y + 12f, map.yMax - bh - 2f);
-                GUI.Box(new Rect(bx, by, bw, bh), "");
+                GUI.color = new Color(.06f, .09f, .12f, .96f);
+                GUI.DrawTexture(new Rect(bx, by, bw, bh), Texture2D.whiteTexture);
+                GUI.color = Color.white;
                 GUI.Label(new Rect(bx + 6f, by + 4f, bw - 12f, bh - 8f), text);
             }
         }
@@ -389,7 +362,7 @@ namespace JetForge.UI
             return new Color32(240, (byte)(220 - 200 * (t - 0.75) / 0.25), 20, 255);
         }
 
-        /// <summary>一张图的统计量。自检与窗口共用，别在两处各算一套。</summary>
+        /// <summary>自检和文本摘要使用牛顿，窗口显示千牛。</summary>
         public struct StatsResult
         {
             public bool Ok;
@@ -399,7 +372,7 @@ namespace JetForge.UI
 
         /// <summary>
         /// 不解窗口也能算出一张图的统计量。窗口依赖 GUI 与编辑器场景，自检跑在加载期，
-        /// 两者只能共用"采样"这一层——所以坐标换算写在这里，窗口与自检都用它。
+        /// 两者都通过 OffDesign.Solve 采样，使用同一套有效性判据。
         /// </summary>
         public static StatsResult Compute(EngineDesignData d, double throttle, double abFrac,
             double altMax, double machMax, int nx, int ny, DesignConstants consts = null)
@@ -419,7 +392,7 @@ namespace JetForge.UI
                     OffDesignResult r;
                     try { r = OffDesign.Solve(d, alt, mach, throttle, abFrac, consts); }
                     catch { continue; }
-                    if (r == null || !r.Ok || r.NetThrust <= 1.0) continue;
+                    if (r == null || !r.Ok || !r.Converged || r.Windmill || !(r.NetThrust > 1.0)) continue;
                     r0.Valid++;
                     if (r.NetThrust > r0.MaxThrust) { r0.MaxThrust = r.NetThrust; bestI = i; bestJ = j; }
                     if (r.NetThrust < r0.LoThrust) r0.LoThrust = r.NetThrust;
@@ -439,7 +412,7 @@ namespace JetForge.UI
             double altMax, double machMax, int nx, int ny)
         {
             StatsResult r = Compute(d, throttle, abFrac, altMax, machMax, nx, ny);
-            if (!r.Ok) return Loc.T("一格都没有", "Not one cell");
+            if (!r.Ok) return Loc.T("无有效数据", "No valid data");
             return string.Format(Loc.T("最大 {0:F2} kN @ {1:F1} km / Ma {2:F2}｜有效 {3}/{4}", "Max {0:F2} kN @ {1:F1} km / Ma {2:F2} | valid {3}/{4}"),
                 r.MaxThrust / 1000.0, r.MaxAlt / 1000.0, r.MaxMach, r.Valid, r.Total);
         }

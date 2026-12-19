@@ -244,6 +244,7 @@ namespace JetForge.KSP
         public string readControl = Loc.T("无控", "no control");
 
         private readonly DefectRuntime _defect = new DefectRuntime();
+        private readonly FlightCompression _compression = new FlightCompression();
         private readonly SurgeRuntime _surge = new SurgeRuntime();
         private double _lastThrottleSurge = -1.0;
 
@@ -260,13 +261,11 @@ namespace JetForge.KSP
 
         // 油量控制：杆位 → 喷油量 →（解算器反查）目标转速。
         private readonly JetForge.Core.FuelLoop _fuelLoop = new JetForge.Core.FuelLoop();
-        private JetForge.Core.FuelSchedule _fuelSched;
-        private double _fuelSchedAlt = double.NaN, _fuelSchedMach = double.NaN, _fuelSchedAb = double.NaN;
+        private FuelScheduleRefresh _scheduleRefresh = new FuelScheduleRefresh(null);
 
         /// <summary>上一帧的净推力（N）。FADEC 的闭环误差要用它。</summary>
         private double _lastThrustN;
         private bool _fuelLoopInit;
-        private int _fuelSchedRetryFrame;
         private Defects.Risk _risk;
         private string _riskSig = "";
         private bool _riskReady;
@@ -284,17 +283,14 @@ namespace JetForge.KSP
         /// </summary>
         public ICycleSampler Sampler;
 
-        [KSPField(isPersistant = true, guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_live_solve")]
+        [KSPField(isPersistant = true, guiActive = false, guiActiveEditor = false, guiName = "#autoLOC_JF_f_live_solve")]
         public bool UseRealtime = true;
 
-        /// <summary>
-        /// 面板上的一行自述：这一帧到底跑的是哪条链路。
-        /// 三天里所有"改了没生效"的排查都卡在同一个问题——游戏里没有人能回答这句话。
-        /// </summary>
-        [KSPField(guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_chain")]
+        /// <summary>保留采样方式供诊断使用，不在零件菜单重复显示求解设置。</summary>
+        [KSPField(guiActive = false, guiActiveEditor = false, guiName = "#autoLOC_JF_f_chain")]
         public string ChainText = "";
 
-        [KSPField(isPersistant = true, guiActive = true, guiActiveEditor = true, guiName = "#autoLOC_JF_f_refresh_rate", guiUnits = "Hz", guiFormat = "F0")]
+        [KSPField(isPersistant = true, guiActive = false, guiActiveEditor = false, guiName = "#autoLOC_JF_f_refresh_rate", guiUnits = "Hz", guiFormat = "F0")]
         public double RealtimeHz = 0.0;
 
         [KSPField(guiActive = false, guiName = "#autoLOC_JF_f_solver_state")]
@@ -497,23 +493,20 @@ namespace JetForge.KSP
             // 控制系统也要清：否则换一台机器/重新点火时，限幅会从上一台留下的 Command 往下走，
             // 表现是"刚点火就自己收了一下油"。
             _control.Reset();
+            _fuelLoopInit = false;
             _lastT4 = 0.0;
             _lastNPct = 0.0;
         }
 
-        /// <summary>
-        /// 出声。三层横轴各用各的，而且**必须用不同的量**：
-        /// 油门（气流声，抹平过的输入）、物理转速（啸叫与共振，转子积分出来的连续量）、
-        /// 加力比例（轰鸣）。
-        ///
-        /// 教训：上一版把三个横轴全换成同一批抹平后的读数，结果九层被"拉平"成一层——
-        /// 油门一动所有层一起动，层级感就没了。声音的层次来自"油门已经推满、
-        /// 转速还在爬"这种差异，所以转速这一路必须是没被油门抹平层拖住的那个量。
-        /// </summary>
-        private void UpdateSound(double throttle, double spoolPct, double abFrac, bool running, double alt)
+        // Use the current operating point and its matching full-thrust reference.
+        // When the solver stops, the sound instance retains its own shaft history.
+        private void UpdateSound(double dt, bool running, double load = 0, double ab = 0)
         {
             if (_sound == null) return;
-            _sound.Update(throttle, spoolPct, abFrac, running, alt);
+            double low = readN1 > 0 ? readN1 * 0.01 : _spoolThr;
+            double core = readN2 > 0 ? readN2 * 0.01 : low;
+            _sound.Update(dt, running, low, core, load, ab);
+            readSound = _sound.Status;
         }
 
         /// <summary>
@@ -717,7 +710,8 @@ namespace JetForge.KSP
                 readN2 = 0f;
                 readN3 = 0f;
                 _abFrac = 0.0;
-                _surge.Reset();
+                _compression.Reset(); _surge.Reset();
+                (Sampler as RealtimeSampler)?.SetRestriction(1);
                 _lastThrottleSurge = -1.0;
                 readSurge = Loc.T("没有解算器", "no solver");
 
@@ -730,7 +724,8 @@ namespace JetForge.KSP
 
                 // 抹平层必须跟着清：否则下次有解算器时，读数会从上一段飞行留下的旧值慢慢爬回来。
                 ResetLags();
-                if (_sound != null) _sound.Update(0.0, 0.0, 0.0, false, 0.0);
+                UpdateSound(Time.fixedDeltaTime, false);
+                StopPlume();
                 string why = FirstError();
                 SetState(string.IsNullOrEmpty(why) ? Loc.T("没有性能表（设计未生效）", "no performance table (design not applied)") : Loc.T("设计不成立：", "design does not close: ") + why);
                 return;
@@ -809,7 +804,7 @@ namespace JetForge.KSP
             double thrCtl = JetForge.Core.ControlSystem.Step(
                 _control, ctlKind, currentThrottle, _spoolThr, _lastNPct, _lastT4,
                 spoolD.Tech != null ? spoolD.Tech.T4Limit : 1600.0,
-                _risk != null ? _risk.Surge : 0.0, spoolDt);
+                Math.Max(_compression.Risk, _risk != null ? _risk.Surge : 0.0), spoolDt);
             readControl = JetForge.Core.ControlSystem.KindName(ctlKind) + "｜" + _control.Note;
 
             // ---- 慢车供油不足：判定必须发生在"解算之前" ----
@@ -893,24 +888,8 @@ namespace JetForge.KSP
             // 油少到维持不了任何转速时反查返回 0，转速一路掉到风车——那是解算器算出来的结果。
             try
             {
-                bool rebuild = _fuelSched == null || !_fuelSched.Valid
-                    || double.IsNaN(_fuelSchedAlt)
-                    || Math.Abs(alt - _fuelSchedAlt) > 500.0
-                    || Math.Abs(mach - _fuelSchedMach) > 0.05
-                    || Math.Abs(_abFrac - _fuelSchedAb) > 0.10;
-                // 建表失败时别每帧重试：9 个点就是 9 次整解，解不出来说明这台机器现在
-                // 哪个马赫都算不动，隔一秒再试一次就够了。
-                if (rebuild && Time.frameCount < _fuelSchedRetryFrame) rebuild = false;
-                if (rebuild && Sampler != null)
-                {
-                    _fuelSched = JetForge.Core.FuelSchedule.Build(Sampler, alt, mach, _abFrac);
-                    _fuelSchedAlt = alt;
-                    _fuelSchedMach = mach;
-                    _fuelSchedAb = _abFrac;
-                    if (_fuelSched == null || !_fuelSched.Valid)
-                        _fuelSchedRetryFrame = Time.frameCount + 30;
-                }
-                if (_fuelSched != null && _fuelSched.Valid && _fuelSched.FullThrust > 1.0)
+                var schedule = _scheduleRefresh.Step(Sampler, Time.frameCount, spoolDt, alt, mach, _abFrac);
+                if (schedule != null && schedule.Valid && schedule.FullThrust > 1.0)
                 {
                     // 有控 = 杆位是目标推力，由控制器决定烧多少油（§270 的口径）。
                     // 液压系统也够格：它读得出推力偏差（转速＋涡轮前温度＋喷口压比足够反推），
@@ -920,10 +899,9 @@ namespace JetForge.KSP
                     _fuelLoop.Fadec = JetForge.Core.ControlSystem.Rank(effKind)
                                       >= JetForge.Core.ControlSystem.Rank(JetForge.Core.ControlKind.Hydro);
                     _fuelLoop.IdleFuel = Consts != null ? Consts.IdleFuelFlow : 0.0;
-                    _fuelLoop.MaxFuel = _fuelSched.MaxFuel;
-                    // 重置的时机：换设计/换表重建时别把 FADEC 的积分带过去，
-                    // 但也不要每帧重置——那等于没有积分。
-                    if (!_fuelLoopInit || rebuild)
+                    _fuelLoop.MaxFuel = schedule.MaxFuel;
+                    // 只在换采样器或重新起动时复位，工况换表保留积分和指令斜坡。
+                    if (!_fuelLoopInit)
                     {
                         _fuelLoop.Reset();
                         _fuelLoopInit = true;
@@ -931,8 +909,8 @@ namespace JetForge.KSP
                     // 杆位在 FuelLoop 里映射成推力目标（慢车推力 → 满推力），这里只给满推力作归一化用。
                     // 限温/限转/喘振闸这一帧在压油门时，积分不再往加大的方向攒（防积分饱和）。
                     bool limiterNow = _control.LimitingTemp || _control.LimitingSpeed || _control.LimitingSurge;
-                    thrCtl = _fuelLoop.Step(thrCtl, spoolDt, _fuelSched,
-                        0.0, _lastThrustN, _fuelSched.FullThrust * _designDerate, limiterNow);
+                    thrCtl = _fuelLoop.Step(thrCtl, spoolDt, schedule,
+                        0.0, _lastThrustN, schedule.FullThrust * _designDerate, limiterNow);
                 }
             }
             // 控制器抛异常时不能静默：这一帧会沿用上一帧的油量继续飞，玩家看到的是
@@ -968,6 +946,7 @@ namespace JetForge.KSP
             currentThrottle = (float)r.Command;
             _windmill = r.Windmill;
             _abFrac = r.AbFrac;
+            UpdateVectoring(spoolDt, r.Running ? r.Throttle : 0, r.AbAreaFrac, r.Running && r.Sample != null ? r.Sample.NozzleAreaRatio : 0);
 
             // 慢车喷油过低 → 真的熄火（Flyout 的手感）。
             //
@@ -1009,7 +988,8 @@ namespace JetForge.KSP
                 if (r.Coasting)
                 {
                     ApplyWindmillDrag();
-                    _surge.Reset();
+                    _compression.Reset(); _surge.Reset();
+                (Sampler as RealtimeSampler)?.SetRestriction(1);
                     _lastThrottleSurge = -1.0;
                     readSurge = Loc.T("已停车", "shut down");
 
@@ -1046,7 +1026,7 @@ namespace JetForge.KSP
                         : "";
                     ApplyStockBridge(_coastThrustKN, _coastFuelTps, r.Command);
                     // 声音跟着转子走：音量随转速往下掉，而不是切掉。
-                    UpdateSound(r.Spool, r.Spool, 0.0, false, alt);
+                    UpdateSound(spoolDt, false);
                     UpdatePlume(0.0, _coastThrustKN * 1000.0, r.Sample, 0.0);
                     SetState(string.Format(Loc.T("{0}转速 {1:F0}%（在掉，掉到风车才停）｜油门推不回来了，要重新点火", "{0}spool {1:F0}% (decaying, stops at windmill) | throttle will not bring it back, relight required"),
                         string.IsNullOrEmpty(_idleNote) ? Loc.T("停车惯性：", "coasting down: ") : _idleNote + "｜",
@@ -1060,7 +1040,8 @@ namespace JetForge.KSP
                     // 同时把风车阻力真的加到刚体上——关掉发动机的飞机应该掉得更快。
                     ApplyWindmillDrag();
                     // 停车了就别留着上一秒的喘振读数：状态栏写"喘振中"而推力是 0，玩家会以为卡了。
-                    _surge.Reset();
+                    _compression.Reset(); _surge.Reset();
+                (Sampler as RealtimeSampler)?.SetRestriction(1);
                     _lastThrottleSurge = -1.0;
                     readSurge = Loc.T("已停车", "shut down");
                     if (r.Windmill.Valid && r.Windmill.DragN > 1.0)
@@ -1078,7 +1059,8 @@ namespace JetForge.KSP
                     ApplyStockBridge(0.0, 0.0, r.Command);
                     // 关车必须让声音跟着停。以前这个分支直接 return，出声那一行在下面，
                     // 于是 AudioSource 保持着最后一次的音量——停车了还在响。
-                    UpdateSound(0.0, 0.0, 0.0, false, alt);
+                    UpdateSound(spoolDt, false);
+                    StopPlume();
                     return;
                 }
 
@@ -1090,7 +1072,6 @@ namespace JetForge.KSP
                 if (!string.IsNullOrEmpty(why)) SetState(Loc.T("设计不成立：", "design does not close: ") + why);
                 else SetState(Loc.T("此状态烧不出推力（风车/停车）", "No thrust in this state (windmilling or shut down)"));
                 ApplyStockBridge(0.0, 0.0, r.Command);
-                UpdateSound(0.0, 0.0, 0.0, false, alt);
             }
             else
             {
@@ -1118,7 +1099,10 @@ namespace JetForge.KSP
             // 探测豁免：拿不到过载就当 0——损伤模型里"没有 g 数据"与"没拉过载"后果相同，
             // 这里不值得为一次容器 API 失败编一个数。
             catch (Exception) { }
-            Defects.Step(CurrentRisk(), _defect, spoolDt, thr, s.Egt, t4Lim, far, alt, gNow, _surge.Active);
+            var riskNow = CurrentRisk();
+            _compression.Step(Design, Consts, s, r.Command, thr, _surge, spoolDt);
+            (Sampler as RealtimeSampler)?.SetRestriction(_compression.NextFlowScale);
+            Defects.Step(riskNow, _defect, spoolDt, thr, s.Egt, t4Lim, far, alt, gNow, _surge.Active, _compression.Mapped);
 
             // 同一个缺陷只罚一次：设计期判据 FAIL 已经给了 ×0.78 的降额，
             // 运行期同一个缺陷又被记成"风险"再罚一遍，玩家算不出推力为什么只剩四成。
@@ -1199,24 +1183,27 @@ namespace JetForge.KSP
             if (_defect.State != Loc.T("正常", "OK")) SetState(_defect.State);
 
             // 喘振：与上面那层分工不同——上面是"设计里带着的病"，这里是"这一手油门逼出来的"。
-            // 猛推油门时命令跑在转速前面（thr - _spoolThr），压比先上去流量没跟上，就是喘振的入口；
+            // 猛推油门时命令跑在转速前面（r.Command - thr），压比先上去流量没跟上，就是喘振的入口；
             // 超音速再来一笔进气畸变——这个数现在由进气道自己给（含管道弯曲），不再按马赫估。
             // 设计裕度不够的机器，同一手油门余量更少。
-            double surgeRate = _lastThrottleSurge < 0.0 ? 0.0 : Surge.Rate(_lastThrottleSurge, thr, spoolDt);
-            _lastThrottleSurge = thr;
-            Surge.Step(_surge, thr, surgeRate, _spoolThr, mach, _risk != null ? _risk.Surge : 0.0, spoolDt,
-                       IntakeSolver.DistortionOf(Design, mach));
-            if (_surge.ThrustFactor < 1.0)
+            double surgeRate = _lastThrottleSurge < 0.0 ? 0.0 : Surge.Rate(_lastThrottleSurge, r.Command, spoolDt);
+            _lastThrottleSurge = r.Command;
+            Surge.Step(_surge, r.Command, surgeRate, thr, mach, _risk != null ? _risk.Surge : 0.0, spoolDt,
+                       IntakeSolver.DistortionOf(Design, mach), _compression.Risk);
+            double compressionFactor = _surge.ThrustFactor * (1 - .22 * _compression.Choke)
+                * Math.Sqrt(_compression.Flow);
+            if (compressionFactor < 1.0)
             {
                 // 喘振不掉油：燃烧没停，推力没了 → 油耗相对暴涨，这才是真机上 SFC 尖起来的样子。
                 double fuelKgS = thrustN * r.Sfc / 3600.0;
-                thrustN *= _surge.ThrustFactor;
+                thrustN *= compressionFactor;
                 r.Sfc = thrustN > 1.0 ? fuelKgS * 3600.0 / thrustN : 0.0;
                 r.FuelTps = fuelKgS / 1000.0;
             }
-            if (_surge.EgtKick > 0.0) s.Egt += _surge.EgtKick;
-            readSurge = Surge.Short(_surge);
-            if (_surge.Active) SetState(Loc.T("喘振（压气机失速）", "surge (compressor stall)"));
+            double indicatedEgt = s.Egt + _surge.EgtKick + 45 * _compression.Choke;
+            readSurge = Surge.Short(_surge) + _compression.Status();
+            if (_compression.Choke > .02 && !_defect.Failed) SetState(Loc.T("压气机堵塞限流", "Compressor flow limited"));
+            if (_surge.Active && !_defect.Failed) SetState(Loc.T("喘振（压气机失速）", "surge (compressor stall)"));
 
             // 把这一帧的温度与转速留给下一帧的控制器。传感器的读数永远比指令慢一拍，
             // 所以控制律读到的必须是"上一帧解出来的结果"，不能拿这一帧的去控制这一帧——那是作弊。
@@ -1251,13 +1238,11 @@ namespace JetForge.KSP
             }
             // 原版用 maxThrust 做面板显示与 dv 估算，给它「当前状态下满油门」的值，
             // 这样大气层里推重比不会显示成海平面那个数。maxThrust 同样是千牛。
-            // 满油门推力：向解算器再要一次。实时解算下这一问走的是缓存，
-            // 同一次 Solve 的容差（油门 0.01）刚好覆盖 1.0 与当前油门之间的差距以外的情况，
-            // 所以一次额外 Solve 每秒最多多十几次——可以接受，换来的是 maxThrust 不再骗人。
+            // 面板满推力参考值独立按 4 Hz 更新，不覆盖实际转速工作点。
             double maxNowN = thrustN;
             if (s.Valid && Sampler != null)
             {
-                PerformanceGrid.Sample top = Sampler.Sample(1.0, alt, mach, r.AbFrac, r.AbAreaFrac);
+                PerformanceGrid.Sample top = Sampler.SampleReference(alt, mach, r.AbFrac, r.AbAreaFrac);
                 if (top.Valid && top.Thrust > 1.0) maxNowN = top.Thrust;
             }
             maxNowN = _lagMax.Step(maxNowN, spoolDt, OutputTau);
@@ -1275,22 +1260,22 @@ namespace JetForge.KSP
 
             readThrust = (float)(thrustOut / 1000.0);
             readSfc = (float)sfcOut;
-            readMassFlow = (float)_lagMdot.Step(s.MassFlow, spoolDt, OutputTau);
+            readMassFlow = (float)_lagMdot.Step(s.MassFlow * _compression.Flow, spoolDt, OutputTau);
             readFuelFlow = (float)(sfcOut > 0.0 ? thrustOut * sfcOut / 3600.0 : 0.0);
-            readN1 = (float)_lagN1.Step(s.N1, spoolDt, OutputTau);
-            readN2 = (float)_lagN2.Step(s.N2, spoolDt, OutputTau);
+            readN1 = (float)_lagN1.Step(_compression.LowSpeed > 0 ? 100 * _compression.LowSpeed : s.N1, spoolDt, OutputTau);
+            readN2 = (float)_lagN2.Step(_compression.HighSpeed > 0 ? 100 * _compression.HighSpeed : s.N2, spoolDt, OutputTau);
             readN3 = (float)_lagN3.Step(s.N3, spoolDt, OutputTau);
-            readEgt = (float)_lagEgt.Step(s.Egt, spoolDt, OutputTau);
+            readEgt = (float)_lagEgt.Step(indicatedEgt, spoolDt, OutputTau);
 
-            // 音效在这里出声：读的是抹平过的油门/转速/加力比例。
-            // 以前直接喂瞬时值，于是每帧的音量与音高都在跳，听感是"沙沙的抖"。
-            UpdateSound(thrOut, _spoolThr, abOut, r.Running, alt);
+            UpdateSound(spoolDt, r.Running && EngineIgnited && !flameout,
+                        maxNowN > 1.0 ? thrustOut / maxNowN : 0.0, abOut);
 
-            UpdatePlume(thrOut, thrustOut, s, abOut);
+            if (r.Running) UpdatePlume(thrOut, thrustOut, s, abOut);
+            else StopPlume();
 
             // 可变喷管的花瓣跟着油门/加力张开或收拢；装了矢量喷口时还会跟着飞控歪。
             // 重建是有缓存的重建（开度与偏角都没变就直接返回），每帧调不会重算网格。
-            UpdateVectoring(spoolDt, thrOut, abOut);
+
         }
 
         /// <summary>

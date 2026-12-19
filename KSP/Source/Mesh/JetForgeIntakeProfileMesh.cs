@@ -27,9 +27,6 @@ namespace JetForge
         /// <summary>周向分段。28 段在 0.6 m 口径上弦高约 1 mm，肉眼已经看不出棱。</summary>
         private const int ProfileSegments = 28;
 
-        /// <summary>沿轴采样段数（含两端）。型线只有 2 个截面时，靠它把直筒也切成可贴图的小段。</summary>
-        private const int ProfileSteps = 14;
-
         /// <summary>世界平铺长度（米/UV 单位），与贴图生成器里的 TEX_WORLD 一致。</summary>
         private const float ProfileTexWorld = 0.5f;
 
@@ -46,11 +43,12 @@ namespace JetForge
             IntakeProfile p = spec.Shape;
             MeshAcc acc = new MeshAcc();
 
-            List<IntakeSection> rings = SampleRings(p);
-            Loft(acc, rings, false, SubInner, true, flip);    // 内壁（法线朝轴心）
-            Loft(acc, rings, true, SubCold, false, flip);     // 外罩（往外长一个壁厚）
-            Lip(acc, rings, flip);                            // 唇口圆角
-            Cap(acc, rings, flip);                            // 后端环形端面
+            List<IntakeSection> rings = p.LoftRings();
+            double[] angles = LoftAngles(rings);
+            Loft(acc, rings, angles, false, SubInner, true, flip);    // 内壁（法线朝轴心）
+            Loft(acc, rings, angles, true, SubCold, false, flip);     // 外罩（往外长一个壁厚）
+            Lip(acc, rings, angles, flip);                            // 唇口圆角
+            Cap(acc, rings, angles, flip);                            // 后端环形端面
 
             if (p.HasSpinner) Spinner(acc, p, rings, flip);
 
@@ -62,7 +60,7 @@ namespace JetForge
             // 外壳近乎对称看不出来，**只有中心锥看得出来**——锥尖本该朝前，结果朝着机尾。
             // 这个 bug 的外观就是"加了个气动锥体，它反了"，很容易被当成建锥的代码写错，
             // 其实是整条链的轴向约定不一致。所以修在最后一步：整块镜像 + 平移，一次改干净。
-            MirrorToPartSpace(acc, rings[0].X, rings[rings.Count - 1].X);
+            MirrorToPartSpace(acc, ProfileMid(p));
 
             return acc.ToMesh("JetForgeIntake");
         }
@@ -73,9 +71,8 @@ namespace JetForge
         /// 镜像会翻转三角形绕序，所以这里必须把每个三角的后两个顶点换位，
         /// 否则整件东西背面朝外——在 KSP 里表现为"零件是半透明的、能看见内壁"。
         /// </summary>
-        private static void MirrorToPartSpace(MeshAcc acc, double x0, double x1)
+        private static void MirrorToPartSpace(MeshAcc acc, float mid)
         {
-            float mid = (float)(0.5 * (x0 + x1));
             for (int i = 0; i < acc.V.Count; i++)
             {
                 Vector3 v = acc.V[i];
@@ -95,27 +92,56 @@ namespace JetForge
             }
         }
 
-        /// <summary>型线 → 沿轴等距采样的一串截面。</summary>
-        private static List<IntakeSection> SampleRings(IntakeProfile p)
+        // Shared perimeter stations include polygon corners. Limit the union so
+        // even a 24-station double-sided mesh fits Unity's 16-bit indices.
+        internal static double[] LoftAngles(List<IntakeSection> sections)
         {
-            List<IntakeSection> rings = new List<IntakeSection>();
-            double x0 = p.Sections[0].X;
-            double x1 = p.Sections[p.Sections.Count - 1].X;
-            int steps = Math.Max(ProfileSteps, p.Sections.Count * 2);
-            for (int i = 0; i <= steps; i++)
+            var samples = new List<double>();
+            for (int i = 0; i < ProfileSegments; i++) samples.Add((double)i / ProfileSegments);
+            foreach (var s in sections)
             {
-                double t = i / (double)steps;
-                rings.Add(p.Sample(x0 + (x1 - x0) * t));
+                if (!s.HasPolygon) continue;
+                double seam = s.SeamFraction(), total = s.PolygonPerimeter(), dist = 0;
+                for (int j = 0; j < s.Polygon.Count && samples.Count < 192; j++)
+                {
+                    double t = dist / total - seam;
+                    t -= Math.Floor(t);
+                    int pos = samples.BinarySearch(t);
+                    if (pos < 0)
+                    {
+                        pos = ~pos;
+                        double lo = pos == 0 ? 0 : samples[pos - 1];
+                        double hi = pos == samples.Count ? 1 : samples[pos];
+                        if (t - lo > 1e-5 && hi - t > 1e-5) samples.Insert(pos, t);
+                    }
+                    var a = s.Polygon[j];
+                    var b = s.Polygon[(j + 1) % s.Polygon.Count];
+                    double u = a.U - b.U, w = a.W - b.W;
+                    dist += Math.Sqrt(u * u + w * w);
+                }
             }
-            return rings;
+            return samples.ToArray();
+        }
+
+        internal static float ProfileMid(IntakeProfile p)
+        {
+            return (float)(0.5 * (p.Sections[0].X + p.Sections[p.Sections.Count - 1].X));
+        }
+
+        internal static Vector3 SectionPointLocal(IntakeSection s, double u, double w, float mid)
+        {
+            return new Vector3((float)(s.OffsetZ + u), mid - (float)(s.X + s.AxialShift(u, w)),
+                               (float)(s.OffsetY + w));
         }
 
         /// <summary>
         /// 截面 → 一圈顶点。超椭圆参数化：|cosθ|^(2/n)、|sinθ|^(2/n)，
         /// n=2 退化成正圆/椭圆（2/n=1 正好是 cosθ、sinθ），所以一条公式管三种形状。
         /// </summary>
-        private static Vector3[] RingPoints(IntakeSection s, bool outer, int m)
+        internal static Vector3[] RingPoints(IntakeSection s, bool outer, double[] angles)
         {
+            int m = angles.Length;
+            double seam = s.SeamFraction();
             Vector3[] v = new Vector3[m];
             double grow = outer ? s.EffectiveWall : 0.0;
             IntakeSection sh = s;
@@ -128,14 +154,11 @@ namespace JetForge
             }
             for (int j = 0; j < m; j++)
             {
-                double t = 2.0 * Math.PI * j / m;
+                double t = 2.0 * Math.PI * (angles[j] + seam);
                 double u, w;
                 sh.OutlinePoint(t, out u, out w);
-                // 截面倾角：把这一圈歪成一个斜面——局部横向 u、竖向 w 越远，沿轴挪得越多。
-                // 挪的量由 `IntakeSection.AxialShift` 算（那是 Core 里能被回归钉住的那份公式）。
-                double dx = s.AxialShift(u, w);
-                // 局部：Y 是轴，X 是横向（型线的 Z），Z 是上下（型线的 Y）
-                v[j] = new Vector3((float)(s.OffsetZ + u), (float)(s.X + dx), (float)(s.OffsetY + w));
+                v[j] = SectionPointLocal(s, u, w, 0f);
+                v[j].y = -v[j].y; // mirrored together with the spinner after lofting
             }
             return v;
         }
@@ -161,13 +184,13 @@ namespace JetForge
         /// 法线用"相邻环之间求差分再叉乘"并做周向平均——直接按截面的法向近似在收扩处会翻面，
         /// 尤其是超椭圆拐角那几段。
         /// </summary>
-        private static void Loft(MeshAcc acc, List<IntakeSection> rings, bool outer, int submesh, bool inward, bool flip)
+        private static void Loft(MeshAcc acc, List<IntakeSection> rings, double[] angles, bool outer, int submesh, bool inward, bool flip)
         {
             if (rings == null || rings.Count < 2) return;
-            int n = rings.Count, m = ProfileSegments;
+            int n = rings.Count, m = angles.Length;
 
             Vector3[][] grid = new Vector3[n][];
-            for (int i = 0; i < n; i++) grid[i] = RingPoints(rings[i], outer, m);
+            for (int i = 0; i < n; i++) grid[i] = RingPoints(rings[i], outer, angles);
 
             // 绕向保险：法线用"轴向差 × 周向差"求，三角用固定绕序连——两者都默认顶点是逆时针的。
             // 玩家在 2D 页里把某一段的两个顶点拖过界，绕向就会翻过来（形状一样、面全朝里），
@@ -184,7 +207,7 @@ namespace JetForge
                     int jp = (j + 1) % m, jm = (j + m - 1) % m;
                     Vector3 du = grid[Math.Min(i + 1, n - 1)][j] - grid[Math.Max(i - 1, 0)][j];   // 轴向
                     Vector3 dv = grid[i][jp] - grid[i][jm];                                      // 周向
-                    Vector3 nn = Vector3.Cross(dv, du);                                          // 朝外
+                    Vector3 nn = Vector3.Cross(du, dv);                                          // 朝外
                     if (!ringCcw) nn = -nn;
                     if (nn.sqrMagnitude < 1e-12f) nn = new Vector3(0f, 0f, 1f);
                     nrm[i][j] = nn.normalized;
@@ -205,7 +228,7 @@ namespace JetForge
                     acc.V.Add(pv);
                     Vector3 nv = inward ? -nrm[i][j] : nrm[i][j];
                     acc.N.Add(nv);
-                    float u = (float)j / m * (circum / ProfileTexWorld);
+                    float u = (float)angles[j] * (circum / ProfileTexWorld);
                     acc.Uv.Add(new Vector2(u, v));
                 }
             }
@@ -236,30 +259,29 @@ namespace JetForge
         }
 
         /// <summary>
-        /// 唇口：第一对内环与外环之间补一段四分之一圆，从内缘翻到外缘。
-        /// 半径取该截面的壁厚——壁厚的物理含义就是"唇口有多厚"，薄壁即锐唇。
+        /// 唇口：第一对内环与外环之间补一段半圆，从内缘翻到外缘。
+        /// 直径取该截面的壁厚——壁厚的物理含义就是"唇口有多厚"，薄壁即锐唇。
         /// </summary>
-        private static void Lip(MeshAcc acc, List<IntakeSection> rings, bool flip)
+        private static void Lip(MeshAcc acc, List<IntakeSection> rings, double[] angles, bool flip)
         {
             if (rings == null || rings.Count == 0) return;
             IntakeSection s = rings[0];
             double wall = s.EffectiveWall;
-            int m = ProfileSegments;
+            int m = angles.Length;
             const int K = 4;                                  // 圆角本身分几圈
 
-            // 每一圈：截面按壁厚往外长 wall·sin(t)，同时唇尖内收 wall·(1-cos(t))。
-            // 这两个量必须一起用——只长不内收，唇口就是一圈台阶；只内收不长，唇口没厚度。
+            // Semicircular lip. Both ends meet the actual wall rings at s.X.
             Vector3[][] band = new Vector3[K + 1][];
             for (int k = 0; k <= K; k++)
             {
                 double t = k / (double)K;                     // 0 = 内缘，1 = 外缘
-                double ang = t * Math.PI * 0.5;
+                double ang = t * Math.PI;
                 IntakeSection step = s.Clone();
-                double grow = wall * Math.Sin(ang);
+                double grow = 0.5 * wall * (1.0 - Math.Cos(ang));
                 step.Width = Math.Max(s.Width + 2.0 * grow, 1e-3);
                 step.Height = Math.Max(s.Height + 2.0 * grow, 1e-3);
-                step.X = s.X - wall * (1.0 - Math.Cos(ang));
-                band[k] = RingPoints(step, false, m);
+                step.X = s.X - 0.5 * wall * Math.Sin(ang);
+                band[k] = RingPoints(step, false, angles);
             }
 
             int start = acc.V.Count;
@@ -271,11 +293,11 @@ namespace JetForge
                     int kp = Math.Min(k + 1, K), km = Math.Max(k - 1, 0);
                     Vector3 du = band[kp][j] - band[km][j];      // 唇口展开方向
                     Vector3 dv = band[k][jp] - band[k][jm];      // 周向
-                    Vector3 nn = Vector3.Cross(dv, du);
+                    Vector3 nn = Vector3.Cross(du, dv);
                     if (nn.sqrMagnitude < 1e-12f) nn = new Vector3(0f, 1f, 0f);
                     acc.V.Add(band[k][j]);
                     acc.N.Add(nn.normalized);
-                    acc.Uv.Add(new Vector2((float)j / m, (float)k / K));
+                    acc.Uv.Add(new Vector2((float)angles[j], (float)k / K));
                 }
             }
 
@@ -305,20 +327,20 @@ namespace JetForge
         }
 
         /// <summary>后端环形端面：最后一对内/外环之间那一圈，不补就从后面看进去是个洞。</summary>
-        private static void Cap(MeshAcc acc, List<IntakeSection> rings, bool flip)
+        private static void Cap(MeshAcc acc, List<IntakeSection> rings, double[] angles, bool flip)
         {
             if (rings == null || rings.Count == 0) return;
             IntakeSection s = rings[rings.Count - 1];
-            int m = ProfileSegments;
-            Vector3[] inner = RingPoints(s, false, m);
-            Vector3[] outer = RingPoints(s, true, m);
+            int m = angles.Length;
+            Vector3[] inner = RingPoints(s, false, angles);
+            Vector3[] outer = RingPoints(s, true, angles);
 
             int start = acc.V.Count;
             for (int j = 0; j < m; j++)
             {
-                Vector3 nn = new Vector3(0f, 1f, 0f);        // 端面朝后（局部 +Y）
-                acc.V.Add(inner[j]); acc.N.Add(nn); acc.Uv.Add(new Vector2((float)j / m, 0f));
-                acc.V.Add(outer[j]); acc.N.Add(nn); acc.Uv.Add(new Vector2((float)j / m, 1f));
+                Vector3 nn = new Vector3(-(float)s.AxialShift(1, 0), 1f, -(float)s.AxialShift(0, 1)).normalized;
+                acc.V.Add(inner[j]); acc.N.Add(nn); acc.Uv.Add(new Vector2((float)angles[j], 0f));
+                acc.V.Add(outer[j]); acc.N.Add(nn); acc.Uv.Add(new Vector2((float)angles[j], 1f));
             }
             List<int> T = acc.Subs[SubCold];
             for (int j = 0; j < m; j++)

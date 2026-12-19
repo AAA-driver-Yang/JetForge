@@ -15,6 +15,7 @@ namespace JetForge
 
         private sealed class MeshAcc
         {
+            public bool PositionsOnly;
             public readonly List<Vector3> V = new List<Vector3>();
             public readonly List<Vector3> N = new List<Vector3>();
             public readonly List<Vector2> Uv = new List<Vector2>();
@@ -53,7 +54,7 @@ namespace JetForge
                 // 周向用平均半径算周长，贴图密度才与真实尺寸一致
                 float rSum = 0f;
                 for (int i = 0; i < n; i++) rSum += p.Points[i].y;
-                float circum = 2f * Mathf.PI * Mathf.Max(rSum / n, 0.01f);
+                float tiles = Mathf.Max(1f, Mathf.Round(2f * Mathf.PI * rSum / (n * UvWorldSize)));
 
                 // 2D 剖面法线（切线旋转 90°），朝外为正
                 Vector2[] nrm = new Vector2[n];
@@ -80,7 +81,7 @@ namespace JetForge
                         float a = s / (float)segments * Mathf.PI * 2f;
                         float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
                         V.Add(new Vector3(r * ca, pt.x, r * sa));
-                        Uv.Add(new Vector2(s / (float)segments * (circum / UvWorldSize), arc[i] / UvWorldSize));
+                        Uv.Add(new Vector2(s / (float)segments * tiles, arc[i] / UvWorldSize));
                         // nrm.x 是轴向分量、nrm.y 是径向分量（上面那行注释），别接反
                         N.Add(new Vector3(nrm[i].y * ca, nrm[i].x, nrm[i].y * sa));
                     }
@@ -123,6 +124,7 @@ namespace JetForge
                 int s = V.Count;
                 V.Add(a); V.Add(b); V.Add(c); V.Add(d);
                 N.Add(na); N.Add(nb); N.Add(nc); N.Add(nd);
+                if (PositionsOnly) return;
                 Uv.Add(uva); Uv.Add(uvb); Uv.Add(uvc); Uv.Add(uvd);
                 List<int> T = Subs[submesh];
                 if (!flip)
@@ -137,9 +139,10 @@ namespace JetForge
                 }
             }
 
-            public Mesh ToMesh(string name)
+            public Mesh ToMesh(string name, bool dynamicMesh = false)
             {
                 Mesh m = new Mesh();
+                if (dynamicMesh) m.MarkDynamic();
                 m.name = name;
 
                 // 绕序对账：凡是几何法线与顶点法线反向的三角，交换两个顶点把它掰正。
@@ -193,6 +196,7 @@ namespace JetForge
                     }
                 }
 
+                if (V.Count > 65534) m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
                 m.SetVertices(V);
                 m.SetNormals(N);
                 m.SetUVs(0, Uv);

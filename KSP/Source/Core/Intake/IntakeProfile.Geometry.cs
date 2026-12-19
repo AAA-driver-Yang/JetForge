@@ -210,6 +210,7 @@ namespace JetForge.Core
                 if (x <= Sections[i].X)
                 {
                     IntakeSection a = Sections[i - 1], b = Sections[i];
+                    if (x == b.X) return b.Clone();
                     double dx = b.X - a.X;
                     double t = dx > 1e-9 ? (x - a.X) / dx : 0.0;
                     return new IntakeSection

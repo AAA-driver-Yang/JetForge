@@ -31,7 +31,7 @@ namespace JetForge.FX
     /// 为什么不在这里现造模块：`Part.AddModule(ConfigNode, forceAwake)` 在游戏里返回 null
     /// （自检实测"造模块：失败（AddModule 返回空）"）。所以模块写在
     /// `GameData/JetForge/Waterfall.cfg` 的 `@PART[JetForgeEngine]:NEEDS[Waterfall]` 里，
-    /// 一次挂四个（两种干态、两种加力）。KSP 会为**每个零件实例**克隆一份模块，
+    /// 一次挂九个（三种干态、六种加力）。KSP 会为**每个零件实例**克隆一份模块，
     /// 所以我们依然能给每台机器不同的羽流。
     ///
     /// 两个关键教训写在这里，别再犯：
@@ -42,7 +42,7 @@ namespace JetForge.FX
     ///    整条羽流会变细（玩家报的第二个故障）。
     ///
     /// 依赖关系：不写 csproj 引用、不往 Waterfall 的安装目录里塞文件（用户规矩）。
-    /// 没装 Waterfall 时 cfg 补丁被 NEEDS 挡掉，这里安静地退回自绘尾焰。
+    /// 没装 Waterfall 时 cfg 补丁被 NEEDS 挡掉，不显示羽流。
     /// </summary>
     public sealed partial class JetForgeWaterfall
     {
@@ -279,7 +279,7 @@ namespace JetForge.FX
         /// <summary>这台是涡喷还是涡扇（运行时换档要它，不能每次去问设计）。</summary>
         private bool _isTurbojet;
         /// <summary>花瓣开度：收起来时实际出口比唇口小，羽流必须跟着变细。</summary>
-        private float _openFrac = 1f;
+        private float _openFrac = (float)JetForge.Core.NozzleVisual.IdleOpening;
         private float _scaleOpen = -1f;
 
         /// <summary>同一件零件上的引擎模块（缓存）：花瓣开度要吃它的换算转速。</summary>
@@ -301,7 +301,6 @@ namespace JetForge.FX
         private int _pushState = -1;
         private float _noPush;
         private bool _noPushWarned;
-        private bool _wetOn = true;
         /// <summary>这台机器的设计里到底有没有加力。没有就一个湿模块都不许开。</summary>
         private bool _allowWet = true;
         /// <summary>九个模块各自"想要开/已经开"。FX 表是模块 Start() 后才有的，得重试。</summary>

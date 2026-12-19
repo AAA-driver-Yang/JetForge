@@ -79,9 +79,10 @@ namespace JetForge.Core
         public static double FlowFrac(double nc)
         {
             if (nc <= 0.0) return 0.0;
-            if (nc > 1.15) return 1.15;
+            // Limit the flow fraction itself. Switching at Nc=1.15 made
+            // LP load discontinuous inside the cold-altitude matching loop.
             double f = Math.Pow(nc, 0.80);
-            return f < 0.02 ? 0.02 : f;
+            return Math.Max(.02, Math.Min(1.15, f));
         }
 
         /// <summary>
