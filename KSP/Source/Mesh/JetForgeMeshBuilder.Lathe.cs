@@ -15,7 +15,21 @@ namespace JetForge
 
         private sealed class MeshAcc
         {
-            public bool PositionsOnly;
+            // Reuse the exact same seam position at U=0 and U=tiles.
+            private static readonly Vector2[] Circle = MakeCircle(Segments);
+            private static Vector2[] MakeCircle(int count)
+            {
+                var result = new Vector2[count + 1];
+                for (int i = 0; i < count; ++i)
+                {
+                    float angle = i / (float)count * Mathf.PI * 2f;
+                    result[i] = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                }
+                result[count] = result[0];
+                return result;
+            }
+
+            public bool PositionsOnly, IntakeSurface;
             public readonly List<Vector3> V = new List<Vector3>();
             public readonly List<Vector3> N = new List<Vector3>();
             public readonly List<Vector2> Uv = new List<Vector2>();
@@ -48,13 +62,16 @@ namespace JetForge
                 bool rev = inward ^ flip;
 
                 // 弧长参数化 UV.v，长段上的贴图才不会被拉花
+                var circle = segments == Segments ? Circle : MakeCircle(segments);
                 float[] arc = new float[n];
                 for (int i = 1; i < n; i++) arc[i] = arc[i - 1] + Vector2.Distance(p.Points[i - 1], p.Points[i]);
 
                 // 周向用平均半径算周长，贴图密度才与真实尺寸一致
                 float rSum = 0f;
                 for (int i = 0; i < n; i++) rSum += p.Points[i].y;
-                float tiles = Mathf.Max(1f, Mathf.Round(2f * Mathf.PI * rSum / (n * UvWorldSize)));
+                // Broad removable skin panels; retain finer scale on machined parts.
+                float pitch = IntakeSurface ? UvWorldSize : submesh == SubCold ? 1.25f : submesh == SubHot ? .78f : UvWorldSize;
+                float tiles = Mathf.Max(1f, Mathf.Round(2f * Mathf.PI * rSum / (n * pitch)));
 
                 // 2D 剖面法线（切线旋转 90°），朝外为正
                 Vector2[] nrm = new Vector2[n];
@@ -78,10 +95,9 @@ namespace JetForge
                     float r = pt.y;                 // 注意：Profile.Add(y, r) → Vector2(y, r)
                     for (int s = 0; s <= segments; s++)
                     {
-                        float a = s / (float)segments * Mathf.PI * 2f;
-                        float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+                        float ca = circle[s].x, sa = circle[s].y;
                         V.Add(new Vector3(r * ca, pt.x, r * sa));
-                        Uv.Add(new Vector2(s / (float)segments * tiles, arc[i] / UvWorldSize));
+                        Uv.Add(new Vector2(s / (float)segments * tiles, arc[i] / pitch));
                         // nrm.x 是轴向分量、nrm.y 是径向分量（上面那行注释），别接反
                         N.Add(new Vector3(nrm[i].y * ca, nrm[i].x, nrm[i].y * sa));
                     }
@@ -178,6 +194,9 @@ namespace JetForge
                 // 双面之后，无论镜像件怎么变换、无论从哪边看，都不会再出现透底。
                 // 代价：顶点与三角各翻一倍（3 千 → 6 千），对这个尺寸的零件无关紧要。
                 int vBase = V.Count;
+                if (V.Capacity < vBase * 2) V.Capacity = vBase * 2;
+                if (N.Capacity < vBase * 2) N.Capacity = vBase * 2;
+                if (Uv.Capacity < vBase * 2) Uv.Capacity = vBase * 2;
                 for (int i = 0; i < vBase; i++)
                 {
                     V.Add(V[i]);
@@ -188,6 +207,7 @@ namespace JetForge
                 {
                     List<int> tris = Subs[s];
                     int cnt = tris.Count;
+                    if (tris.Capacity < cnt * 2) tris.Capacity = cnt * 2;
                     for (int i = 0; i < cnt; i += 3)
                     {
                         tris.Add(tris[i] + vBase);
@@ -206,7 +226,7 @@ namespace JetForge
                 int subs = Subs.Length;
                 while (subs > 1 && Subs[subs - 1].Count == 0) subs--;
                 m.subMeshCount = subs;
-                for (int s = 0; s < subs; s++) m.SetTriangles(Subs[s], s);
+                for (int s = 0; s < subs; s++) m.SetTriangles(Subs[s], s, false);
                 // 不要调 RecalculateNormals：那会把剖面拐角处的法线按面片平均掉，
                 // 收扩喷管的大曲率就糊了。法线是我们自己按剖面切线算好的（永远朝外）。
                 // 法线贴图要靠切线空间，没有切线只能用 UV 导数硬算，边缘会发脏

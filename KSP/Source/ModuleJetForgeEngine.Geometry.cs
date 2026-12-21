@@ -196,9 +196,7 @@ namespace JetForge.KSP
                 Sampler = new GridSampler(Grid, GridAb);
             }
             // 只在重建采样器时计算一次签名。网格插值足够便宜，直接在本机建表。
-            _scheduleRefresh = new FuelScheduleRefresh(Sampler is RealtimeSampler
-                ? DesignSignature.Of(Design) + "|" + DesignSignature.Of(Consts) + "|" + (_install?.Signature ?? "")
-                : null);
+            _scheduleRefresh = new FuelScheduleRefresh((Sampler as RealtimeSampler)?.SharingKey);
             _fuelLoopInit = false;
             GridDirty = false;
             ChainText = UseSimple ? Loc.T("简单模式网格", "simple grid")
@@ -227,20 +225,49 @@ namespace JetForge.KSP
             }
         }
 
+        private bool _mountsReady;
+
+        private static int NodeSize(float diameter)
+        {
+            return Mathf.Clamp(Mathf.RoundToInt(diameter / 1.25f), 0, 4);
+        }
+
+        // Preserve the user's editor offsets. Never translate a loaded vessel or
+        // apply the difference from the placeholder cfg during initialisation.
+        private void SetMount(AttachNode node, Vector3 position, int size)
+        {
+            if (node == null) return;
+            Vector3 delta = position - node.position;
+            node.position = node.originalPosition = position;
+            node.size = size;
+            if (!_mountsReady || !HighLogic.LoadedSceneIsEditor || delta.sqrMagnitude < 1e-10f) return;
+            Part mate = node.attachedPart;
+            if (mate == null) return;
+            Part moving = mate == part.parent ? part : mate;
+            if (moving.parent == null || (moving != part && moving.parent != part)) return;
+            Vector3 world = part.transform.TransformVector(moving == part ? -delta : delta);
+            moving.transform.position += world;
+            Vector3 local = moving.parent.transform.InverseTransformVector(world);
+            moving.attPos0 += local;
+            moving.attPos += local;
+        }
+
         private void UpdateAttachNodes(EngineDesignData d)
         {
             if (part == null || part.attachNodes == null || d == null) return;
-            float half = (float)(Math.Max(d.EffectiveLength, 0.4) * 0.5);
-            for (int i = 0; i < part.attachNodes.Count; i++)
+            var s = EngineGeometry.Of(d);
+            float radius = (float)Math.Max(s.RNac, 1.02 * s.RIn);
+            foreach (AttachNode node in part.attachNodes)
             {
-                AttachNode n = part.attachNodes[i];
-                if (n == null || n.id == null) continue;
-                Vector3 p = n.position;
-                if (n.id == "top") p.y = half;
-                else if (n.id == "bottom") p.y = -half;
-                else continue;
-                n.position = p;
+                if (node == null) continue;
+                if (node.id == "top")
+                    SetMount(node, Vector3.up * (float)s.YIn, NodeSize((float)(2*s.RIn)));
+                else if (node.id == "bottom")
+                    SetMount(node, Vector3.up * (float)s.YOut, NodeSize((float)(2*s.RNoz)));
             }
+            SetMount(part.srfAttachNode, new Vector3(0, Mathf.Lerp((float)s.YIn, (float)s.YFan, .55f), -radius),
+                NodeSize(radius*2));
+            _mountsReady = true;
         }
 
         // ---------- IPartMassModifier / IPartCostModifier ----------

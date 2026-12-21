@@ -52,6 +52,8 @@ namespace JetForge.Core
 
         public sealed class Sample
         {
+            // All fields are value types. Never expose a shared cache entry to a caller.
+            internal Sample Copy() { return (Sample)MemberwiseClone(); }
             public TwinBalance Twin;
             public CompressorReading Low, High;
             public double Thrust, Sfc, MassFlow, MdotCore, ThrustCore, FuelFlow, N1, N2, N3, Egt, T7;

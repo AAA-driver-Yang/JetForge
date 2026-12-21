@@ -126,10 +126,22 @@ namespace JetForge
             if (HasProfileShape(spec)) return BuildProfileIntake(spec, flip);
 
             IntakeShape s = IntakeGeometry.OfPart(spec, faceDiameter, length);
-            MeshAcc acc = new MeshAcc();
+            MeshAcc acc = new MeshAcc { IntakeSurface = true };
 
             Profile duct = ProfileOf(s.Duct);
-            if (duct.Points.Count >= 2) acc.Revolve(duct, Segments, SubInner, true, flip);
+            if (duct.Points.Count >= 2)
+            {
+                float diameter = (float)(2 * s.RCapture);
+                // Split long straight spans so interpolation cannot darken the lip.
+                SplitDuct(duct, FadeStart * diameter);
+                SplitDuct(duct, FadeEnd * diameter);
+                int first = acc.V.Count;
+                acc.Revolve(duct, Segments, SubInner, true, flip);
+                var depths = new float[duct.Points.Count];
+                for (int i = 0; i < depths.Length; ++i)
+                    depths[i] = duct.Points[0].x - duct.Points[i].x;
+                ShadeDuct(acc, first, Segments, depths, diameter);
+            }
 
             Profile cowl = ProfileOf(s.Cowl);
             if (cowl.Points.Count >= 2) acc.Revolve(cowl, Segments, SubCold, false, flip);
@@ -146,6 +158,132 @@ namespace JetForge
             AddStruts(acc, s, flip);
 
             return acc.ToMesh("JetForgeIntake");
+        }
+
+        // Axial distances in equivalent inlet diameters. Short nacelles stay open.
+        private const float FadeStart = .45f, FadeEnd = 1.25f;
+
+        private static void SplitDuct(Profile duct, float distance)
+        {
+            var points = duct.Points;
+            float y = points[0].x - distance;
+            for (int i = 1; i < points.Count; ++i)
+            {
+                Vector2 a = points[i - 1], b = points[i];
+                if (y >= a.x - .00001f || y <= b.x + .00001f) continue;
+                points.Insert(i, new Vector2(y, Mathf.Lerp(a.y, b.y, (a.x - y) / (a.x - b.x))));
+                break;
+            }
+        }
+
+        // Keep the centre band of the liner texture for an opaque light stop.
+        // Reuse the actual ring, including its tilt and offset, to avoid cracks.
+        private static void ShadeDuct(MeshAcc acc, int first, int sides, float[] depths, float diameter)
+        {
+            int stop = -1;
+            diameter = Mathf.Max(diameter, .001f);
+            for (int i = 0; i < depths.Length; ++i)
+            {
+                float ratio = depths[i] / diameter;
+                if (stop < 0 && ratio >= FadeEnd - .00001f) stop = i;
+                float depth = .02f + .48f * Mathf.InverseLerp(FadeStart, FadeEnd, ratio);
+                for (int j = 0; j <= sides; ++j)
+                {
+                    int k = first + i * (sides + 1) + j;
+                    acc.Uv[k] = new Vector2(acc.Uv[k].x, depth);
+                }
+            }
+            if (stop < 0) return;
+            int ring = first + stop * (sides + 1);
+            int start = acc.V.Count;
+            var loop = new List<int>(sides);
+            Vector3 normal = Vector3.zero;
+            Vector3 origin = acc.V[ring];
+            for (int j = 0; j < sides; ++j)
+                normal += Vector3.Cross(acc.V[ring+j] - origin, acc.V[ring+(j+1)%sides] - origin);
+            bool reverse = normal.y > 0;
+            normal.Normalize();
+            for (int j = 0; j < sides; ++j)
+            {
+                var v = acc.V[ring + j];
+                acc.V.Add(v);
+                acc.N.Add(normal);
+                // Non-degenerate UVs keep tangent generation stable on the stop.
+                acc.Uv.Add(new Vector2(v.x, .5f + .025f * Mathf.Atan(v.z)));
+                loop.Add(start + (reverse ? sides - 1 - j : j));
+            }
+            // Clip ears in the section plane's XZ projection. A centre fan would
+            // protrude through concave custom outlines.
+            var tris = acc.Subs[SubInner];
+            int cursor = 0, misses = 0;
+            while (loop.Count >= 3 && misses < loop.Count)
+            {
+                int n = loop.Count;
+                int i = cursor % n;
+                int a = loop[(i+n-1)%n], b = loop[i], c = loop[(i+1)%n];
+                var va = acc.V[a]; var vb = acc.V[b]; var vc = acc.V[c];
+                bool ear = TurnXZ(va, vb, vc) > 0;
+                for (int j = 0; ear && j < n; ++j)
+                {
+                    int k = loop[j];
+                    if (k == a || k == b || k == c) continue;
+                    var p = acc.V[k];
+                    if (TurnXZ(va,vb,p) >= 0 && TurnXZ(vb,vc,p) >= 0 && TurnXZ(vc,va,p) >= 0)
+                        ear = false;
+                }
+                if (!ear) { cursor = i + 1; ++misses; continue; }
+                tris.Add(a); tris.Add(b); tris.Add(c);
+                loop.RemoveAt(i);
+                cursor = i + 1;
+                misses = 0;
+            }
+        }
+
+        private static double TurnXZ(Vector3 a, Vector3 b, Vector3 c)
+        {
+            return ((double)b.x-a.x)*(c.z-a.z) - ((double)b.z-a.z)*(c.x-a.x);
+        }
+
+        // A mirrored stack attachment can have mir=(1,1,1) on both parts.
+        // Reflect the whole design frame once, including tilt and polygon vertices.
+        // The gizmo projects and unprojects through this very same transform.
+        internal static void AlignIntake(Part part, Transform visual)
+        {
+            Transform host = visual.parent;
+            if (host == null) return;
+            Transform frame = part.transform;
+            Vector3 normal = Vector3.zero;
+            var mates = part.symmetryCounterparts;
+            if (part.symMethod == SymmetryMethod.Mirror && mates != null && mates.Count == 1)
+            {
+                Part other = mates[0];
+                if (other != null && other != part && other.partInfo == part.partInfo)
+                {
+                    Vector3 separation = part.transform.position - other.transform.position;
+                    Vector3 m = part.mirrorVector, n = other.mirrorVector;
+                    bool reflected = m.x * m.y * m.z < 0, twinReflected = n.x * n.y * n.z < 0;
+                    Transform root = part.localRoot != null ? part.localRoot.transform : part.transform;
+                    float side = Vector3.Dot(separation, root.right);
+                    bool mirror = reflected != twinReflected ? reflected :
+                        Mathf.Abs(side) > .0001f ? side < 0 : part.persistentId > other.persistentId;
+                    if (mirror && separation.sqrMagnitude > 1e-8f)
+                    {
+                        frame = other.transform;
+                        normal = separation.normalized;
+                    }
+                }
+            }
+
+            // Resolve KSP's model scale (including negative axes) before applying
+            // our reflection. A rotation alone cannot express the handedness.
+            Vector3 x = host.InverseTransformVector(Vector3.Reflect(frame.right, normal));
+            Vector3 y = host.InverseTransformVector(Vector3.Reflect(frame.up, normal));
+            Vector3 z = host.InverseTransformVector(Vector3.Reflect(frame.forward, normal));
+            if (x.sqrMagnitude < 1e-10f || y.sqrMagnitude < 1e-10f || z.sqrMagnitude < 1e-10f) return;
+            float sign = Vector3.Dot(Vector3.Cross(y,z), x) < 0 ? -1 : 1;
+            visual.localPosition = host.InverseTransformPoint(part.transform.position);
+            visual.localRotation = Quaternion.LookRotation(z, y);
+            visual.localScale = new Vector3(sign * x.magnitude, y.magnitude, z.magnitude);
         }
 
         /// <summary>
@@ -191,7 +329,7 @@ namespace JetForge
                 }
 
                 go.transform.SetParent(host, false);
-                AlignToPart(go.transform, part, host);
+                AlignIntake(part, go.transform);
 
                 MeshFilter mf = go.GetComponent<MeshFilter>();
                 if (mf == null) mf = go.AddComponent<MeshFilter>();

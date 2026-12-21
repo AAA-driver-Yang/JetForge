@@ -8,6 +8,7 @@ namespace JetForge
     public sealed class JetForgeMeshOwner : MonoBehaviour
     {
         public MeshFilter Filter;
+        public MeshCollider Hull;
         public Mesh Generated;
 
         private void OnDestroy()
@@ -70,8 +71,9 @@ namespace JetForge
                 if (owners == null) return 0;
                 foreach (var owner in owners)
                 {
-                    if (owner == null || owner.Filter == null) continue;
-                    Mesh mesh = owner.Filter.sharedMesh;
+                    if (owner == null) continue;
+                    Mesh mesh = owner.Filter != null ? owner.Filter.sharedMesh :
+                        owner.Hull != null ? owner.Hull.sharedMesh : null;
                     if (mesh != null) Live.Add(mesh);
                 }
             }

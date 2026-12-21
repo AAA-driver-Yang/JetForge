@@ -24,11 +24,11 @@ namespace JetForge
     /// </summary>
     public static partial class JetForgeMeshBuilder
     {
-        /// <summary>周向分段。28 段在 0.6 m 口径上弦高约 1 mm，肉眼已经看不出棱。</summary>
-        private const int ProfileSegments = 28;
+        /// <summary>周向分段。多边形角点另外插入。</summary>
+        private const int ProfileSegments = 48;
 
-        /// <summary>世界平铺长度（米/UV 单位），与贴图生成器里的 TEX_WORLD 一致。</summary>
-        private const float ProfileTexWorld = 0.5f;
+        /// <summary>型线进气道蒙皮平铺长度（米）。</summary>
+        private const float ProfileTexWorld = 1.25f;
 
         /// <summary>有没有型线；没有就退回老的回转体外形。判据与 <see cref="JetForge.Core.Intake.HasProfile"/> 同一把尺，
         /// 否则"性能说没型线、网格说有"，会出现指哪打哪对不上的外形。</summary>
@@ -41,16 +41,55 @@ namespace JetForge
         public static Mesh BuildProfileIntake(IntakeSpec spec, bool flip = false)
         {
             IntakeProfile p = spec.Shape;
-            MeshAcc acc = new MeshAcc();
+            MeshAcc acc = new MeshAcc { IntakeSurface = true };
 
             List<IntakeSection> rings = p.LoftRings();
             double[] angles = LoftAngles(rings);
-            Loft(acc, rings, angles, false, SubInner, true, flip);    // 内壁（法线朝轴心）
-            Loft(acc, rings, angles, true, SubCold, false, flip);     // 外罩（往外长一个壁厚）
-            Lip(acc, rings, angles, flip);                            // 唇口圆角
-            Cap(acc, rings, angles, flip);                            // 后端环形端面
+            var inner = new Vector3[rings.Count][];
+            var outer = new Vector3[rings.Count][];
+            // Match arbitrary polygons by their seam-aligned perimeter, even
+            // with different corner counts. Keep each authored ring exact.
+            int first = 0;
+            var outline = UnitOutline(rings[0], angles);
+            var mouth = outline;
+            for (int station = 1; station < p.Sections.Count; station++)
+            {
+                int end = first + 1;
+                while (end < rings.Count - 1 && rings[end].X < p.Sections[station].X) end++;
+                var next = UnitOutline(rings[end], angles);
+                bool morph = rings[first].HasPolygon || rings[end].HasPolygon;
+                for (int i = first == 0 ? 0 : first + 1; i <= end; i++)
+                {
+                    Vector2[] section;
+                    if (i == first) section = outline;
+                    else if (i == end) section = next;
+                    else if (!morph) section = UnitOutline(rings[i], angles);
+                    else
+                    {
+                        float t = Mathf.SmoothStep(0, 1, (float)(i - first) / (end - first));
+                        section = new Vector2[angles.Length];
+                        for (int j = 0; j < section.Length; j++)
+                            section[j] = Vector2.Lerp(outline[j], next[j], t);
+                    }
+                    inner[i] = PlaceRing(rings[i], section, 0);
+                    outer[i] = PlaceRing(rings[i], section, rings[i].EffectiveWall);
+                }
+                first = end;
+                outline = next;
+            }
+            int liner = acc.V.Count;
+            Loft(acc, inner, SubInner, true, flip);
+            // Measure from section centres, independent of tilt and loft density.
+            var depths = new float[rings.Count];
+            for (int i = 0; i < rings.Count; ++i)
+                depths[i] = (float)(rings[i].X - rings[0].X);
+            ShadeDuct(acc, liner, inner[0].Length, depths, (float)Math.Sqrt(4 * p.CaptureArea / Math.PI));
+            Loft(acc, outer, SubCold, false, flip);
+            Lip(acc, rings[0], mouth, inner[0], outer[0], flip);
+            int last = rings.Count - 1;
+            Cap(acc, rings[last], inner[last], outer[last], flip);
 
-            if (p.HasSpinner) Spinner(acc, p, rings, flip);
+            if (p.HasSpinner) Spinner(acc, p, flip);
 
             // 型线坐标 → 零件坐标的最后一刀：型线的 X 是"从唇口往机尾量"的距离，
             // 而零件坐标系里 **唇口在 +Y、发动机面在 -Y**（老回转体外形就是这么摆的：
@@ -138,34 +177,38 @@ namespace JetForge
         /// 截面 → 一圈顶点。超椭圆参数化：|cosθ|^(2/n)、|sinθ|^(2/n)，
         /// n=2 退化成正圆/椭圆（2/n=1 正好是 cosθ、sinθ），所以一条公式管三种形状。
         /// </summary>
+        private static Vector2[] UnitOutline(IntakeSection s, double[] angles)
+        {
+            var points = new Vector2[angles.Length];
+            double seam = s.SeamFraction();
+            for (int j = 0; j < angles.Length; j++)
+            {
+                double u, w;
+                s.OutlinePoint(2 * Math.PI * (angles[j] + seam), out u, out w);
+                points[j] = new Vector2((float)(2 * u / Math.Max(.001, s.Width)),
+                                        (float)(2 * w / Math.Max(.001, s.Height)));
+            }
+            return points;
+        }
+
         internal static Vector3[] RingPoints(IntakeSection s, bool outer, double[] angles)
         {
-            int m = angles.Length;
-            double seam = s.SeamFraction();
-            Vector3[] v = new Vector3[m];
-            double grow = outer ? s.EffectiveWall : 0.0;
-            IntakeSection sh = s;
-            if (outer)
+            return PlaceRing(s, UnitOutline(s, angles), outer ? s.EffectiveWall : 0);
+        }
+
+        private static Vector3[] PlaceRing(IntakeSection s, Vector2[] points, double grow, double shift = 0)
+        {
+            var v = new Vector3[points.Length];
+            for (int j = 0; j < points.Length; j++)
             {
-                // 外罩 = 同一个截面按壁厚往外长（宽高各长两个壁厚），参数化仍然走 OutlinePoint
-                sh = s.Clone();
-                sh.Width = Math.Max(s.Width + 2.0 * grow, 1e-3);
-                sh.Height = Math.Max(s.Height + 2.0 * grow, 1e-3);
-            }
-            for (int j = 0; j < m; j++)
-            {
-                double t = 2.0 * Math.PI * (angles[j] + seam);
-                double u, w;
-                sh.OutlinePoint(t, out u, out w);
+                double u = points[j].x * (s.Width * .5 + grow);
+                double w = points[j].y * (s.Height * .5 + grow);
                 v[j] = SectionPointLocal(s, u, w, 0f);
-                v[j].y = -v[j].y; // mirrored together with the spinner after lofting
+                v[j].y = -v[j].y + (float)shift;
             }
             return v;
         }
 
-        /// <summary>
-        /// 这一环在 (X,Z) 平面里是不是逆时针（鞋带公式）。局部 X 是横向、Z 是上下、Y 是轴。
-        /// </summary>
         private static bool RingIsCcw(Vector3[] ring)
         {
             if (ring == null || ring.Length < 3) return true;
@@ -184,188 +227,104 @@ namespace JetForge
         /// 法线用"相邻环之间求差分再叉乘"并做周向平均——直接按截面的法向近似在收扩处会翻面，
         /// 尤其是超椭圆拐角那几段。
         /// </summary>
-        private static void Loft(MeshAcc acc, List<IntakeSection> rings, double[] angles, bool outer, int submesh, bool inward, bool flip)
+        // Share the same circumferential coordinates down the duct. Average
+        // measured edges keep panels aligned across ellipse/polygon transitions.
+        private static float[] CircumferenceUV(Vector3[][] grid)
         {
-            if (rings == null || rings.Count < 2) return;
-            int n = rings.Count, m = angles.Length;
-
-            Vector3[][] grid = new Vector3[n][];
-            for (int i = 0; i < n; i++) grid[i] = RingPoints(rings[i], outer, angles);
-
-            // 绕向保险：法线用"轴向差 × 周向差"求，三角用固定绕序连——两者都默认顶点是逆时针的。
-            // 玩家在 2D 页里把某一段的两个顶点拖过界，绕向就会翻过来（形状一样、面全朝里），
-            // 所以我们按环 0 实际算一遍：顺时针就把法线和绕序都反过来，而不是指望上层永远摆得对。
-            bool ringCcw = RingIsCcw(grid[0]);
-
-            // 逐点法线：取轴向差与周向差的叉乘，朝外为正
-            Vector3[][] nrm = new Vector3[n][];
-            for (int i = 0; i < n; i++) nrm[i] = new Vector3[m];
-            for (int i = 0; i < n; i++)
-            {
-                for (int j = 0; j < m; j++)
-                {
-                    int jp = (j + 1) % m, jm = (j + m - 1) % m;
-                    Vector3 du = grid[Math.Min(i + 1, n - 1)][j] - grid[Math.Max(i - 1, 0)][j];   // 轴向
-                    Vector3 dv = grid[i][jp] - grid[i][jm];                                      // 周向
-                    Vector3 nn = Vector3.Cross(du, dv);                                          // 朝外
-                    if (!ringCcw) nn = -nn;
-                    if (nn.sqrMagnitude < 1e-12f) nn = new Vector3(0f, 0f, 1f);
-                    nrm[i][j] = nn.normalized;
-                }
-            }
-
-            int start = acc.V.Count;
-            float circum = 0f;
-            for (int i = 0; i < n; i++) circum += (float)rings[i].Perimeter;
-            circum = Mathf.Max(circum / n, 0.01f);
-
-            for (int i = 0; i < n; i++)
-            {
-                float v = (float)((rings[i].X - rings[0].X) / ProfileTexWorld);
-                for (int j = 0; j < m; j++)
-                {
-                    Vector3 pv = grid[i][j];
-                    acc.V.Add(pv);
-                    Vector3 nv = inward ? -nrm[i][j] : nrm[i][j];
-                    acc.N.Add(nv);
-                    float u = (float)angles[j] * (circum / ProfileTexWorld);
-                    acc.Uv.Add(new Vector2(u, v));
-                }
-            }
-
-            List<int> T = acc.Subs[submesh];
-            bool rev = (inward ^ flip) ^ !ringCcw;
-            for (int i = 0; i < n - 1; i++)
-            {
-                for (int j = 0; j < m; j++)
-                {
-                    int jp = (j + 1) % m;
-                    int a0 = start + i * m + j;
-                    int a1 = start + i * m + jp;
-                    int b0 = start + (i + 1) * m + j;
-                    int b1 = start + (i + 1) * m + jp;
-                    if (!rev)
-                    {
-                        T.Add(a0); T.Add(b0); T.Add(b1);
-                        T.Add(a0); T.Add(b1); T.Add(a1);
-                    }
-                    else
-                    {
-                        T.Add(a0); T.Add(b1); T.Add(b0);
-                        T.Add(a0); T.Add(a1); T.Add(b1);
-                    }
-                }
-            }
-        }
-
-        /// <summary>
-        /// 唇口：第一对内环与外环之间补一段半圆，从内缘翻到外缘。
-        /// 直径取该截面的壁厚——壁厚的物理含义就是"唇口有多厚"，薄壁即锐唇。
-        /// </summary>
-        private static void Lip(MeshAcc acc, List<IntakeSection> rings, double[] angles, bool flip)
-        {
-            if (rings == null || rings.Count == 0) return;
-            IntakeSection s = rings[0];
-            double wall = s.EffectiveWall;
-            int m = angles.Length;
-            const int K = 4;                                  // 圆角本身分几圈
-
-            // Semicircular lip. Both ends meet the actual wall rings at s.X.
-            Vector3[][] band = new Vector3[K + 1][];
-            for (int k = 0; k <= K; k++)
-            {
-                double t = k / (double)K;                     // 0 = 内缘，1 = 外缘
-                double ang = t * Math.PI;
-                IntakeSection step = s.Clone();
-                double grow = 0.5 * wall * (1.0 - Math.Cos(ang));
-                step.Width = Math.Max(s.Width + 2.0 * grow, 1e-3);
-                step.Height = Math.Max(s.Height + 2.0 * grow, 1e-3);
-                step.X = s.X - 0.5 * wall * Math.Sin(ang);
-                band[k] = RingPoints(step, false, angles);
-            }
-
-            int start = acc.V.Count;
-            for (int k = 0; k <= K; k++)
-            {
-                for (int j = 0; j < m; j++)
-                {
-                    int jp = (j + 1) % m, jm = (j + m - 1) % m;
-                    int kp = Math.Min(k + 1, K), km = Math.Max(k - 1, 0);
-                    Vector3 du = band[kp][j] - band[km][j];      // 唇口展开方向
-                    Vector3 dv = band[k][jp] - band[k][jm];      // 周向
-                    Vector3 nn = Vector3.Cross(du, dv);
-                    if (nn.sqrMagnitude < 1e-12f) nn = new Vector3(0f, 1f, 0f);
-                    acc.V.Add(band[k][j]);
-                    acc.N.Add(nn.normalized);
-                    acc.Uv.Add(new Vector2((float)angles[j], (float)k / K));
-                }
-            }
-
-            List<int> T = acc.Subs[SubLip];
-            bool rev = flip;
-            for (int k = 0; k < K; k++)
-            {
-                for (int j = 0; j < m; j++)
-                {
-                    int jp = (j + 1) % m;
-                    int a0 = start + k * m + j;
-                    int a1 = start + k * m + jp;
-                    int b0 = start + (k + 1) * m + j;
-                    int b1 = start + (k + 1) * m + jp;
-                    if (!rev)
-                    {
-                        T.Add(a0); T.Add(b0); T.Add(b1);
-                        T.Add(a0); T.Add(b1); T.Add(a1);
-                    }
-                    else
-                    {
-                        T.Add(a0); T.Add(b1); T.Add(b0);
-                        T.Add(a0); T.Add(a1); T.Add(b1);
-                    }
-                }
-            }
-        }
-
-        /// <summary>后端环形端面：最后一对内/外环之间那一圈，不补就从后面看进去是个洞。</summary>
-        private static void Cap(MeshAcc acc, List<IntakeSection> rings, double[] angles, bool flip)
-        {
-            if (rings == null || rings.Count == 0) return;
-            IntakeSection s = rings[rings.Count - 1];
-            int m = angles.Length;
-            Vector3[] inner = RingPoints(s, false, angles);
-            Vector3[] outer = RingPoints(s, true, angles);
-
-            int start = acc.V.Count;
+            int m = grid[0].Length;
+            var u = new float[m + 1];
             for (int j = 0; j < m; j++)
             {
-                Vector3 nn = new Vector3(-(float)s.AxialShift(1, 0), 1f, -(float)s.AxialShift(0, 1)).normalized;
-                acc.V.Add(inner[j]); acc.N.Add(nn); acc.Uv.Add(new Vector2((float)angles[j], 0f));
-                acc.V.Add(outer[j]); acc.N.Add(nn); acc.Uv.Add(new Vector2((float)angles[j], 1f));
+                float length = 0;
+                foreach (var row in grid) length += Vector3.Distance(row[j], row[(j + 1) % m]);
+                u[j + 1] = u[j] + length / grid.Length;
             }
-            List<int> T = acc.Subs[SubCold];
-            for (int j = 0; j < m; j++)
-            {
-                int jp = (j + 1) % m;
-                int a0 = start + j * 2, a1 = start + j * 2 + 1;
-                int b0 = start + jp * 2, b1 = start + jp * 2 + 1;
-                if (!flip)
-                {
-                    T.Add(a0); T.Add(b0); T.Add(b1);
-                    T.Add(a0); T.Add(b1); T.Add(a1);
-                }
-                else
-                {
-                    T.Add(a0); T.Add(b1); T.Add(b0);
-                    T.Add(a0); T.Add(a1); T.Add(b1);
-                }
-            }
+            float tiles = Mathf.Max(1, Mathf.Round(u[m] / ProfileTexWorld));
+            for (int j = 1; j < m; j++) u[j] *= tiles / Mathf.Max(1e-6f, u[m]);
+            u[m] = tiles;
+            return u;
         }
 
-        /// <summary>
-        /// 中心体：锥（可长成"锥+柱"）。用老的回转体工具——它本来就是一根圆剖面，
-        /// 没必要为它写一套放样；而且这样中心体的贴图走向与喷管一致。
-        /// </summary>
-        private static void Spinner(MeshAcc acc, IntakeProfile p, List<IntakeSection> rings, bool flip)
+        private static void Loft(MeshAcc acc, Vector3[][] grid, int submesh, bool inward, bool flip)
+        {
+            int n = grid.Length, m = grid[0].Length;
+            bool reverse = inward ^ !RingIsCcw(grid[0]);
+            int start = acc.V.Count;
+            float[] u = CircumferenceUV(grid);
+            float v = 0;
+            for (int i = 0; i < n; i++)
+            {
+                Vector3[] row = grid[i];
+                if (i > 0)
+                {
+                    float distance = 0;
+                    for (int j = 0; j < m; j++)
+                        distance += Vector3.Distance(row[j], grid[i - 1][j]);
+                    v += distance / (m * ProfileTexWorld);
+                }
+                // Duplicate the seam vertex so the final quad ends at an
+                // integer repeat rather than interpolating backwards to zero.
+                for (int k = 0; k <= m; k++)
+                {
+                    int j = k % m;
+                    Vector3 axial = grid[Math.Min(i + 1, n - 1)][j] - grid[Math.Max(i - 1, 0)][j];
+                    Vector3 around = (row[(j + 1) % m] - row[j]).normalized
+                                   + (row[j] - row[(j + m - 1) % m]).normalized;
+                    Vector3 normal = Vector3.Cross(axial, around).normalized;
+                    if (normal.sqrMagnitude < .5f) normal = Vector3.forward;
+                    acc.V.Add(row[j]);
+                    acc.N.Add(reverse ? -normal : normal);
+                    acc.Uv.Add(new Vector2(u[k], v));
+                }
+            }
+            GridFaces(acc.Subs[submesh], start, n, m, reverse ^ flip);
+        }
+
+        private static void GridFaces(List<int> indices, int start, int rows, int edges, bool reverse)
+        {
+            int stride = edges + 1;
+            for (int i = 0; i < rows - 1; i++)
+                for (int j = 0; j < edges; j++)
+                {
+                    int a = start + i * stride + j, b = a + stride;
+                    int left = reverse ? a + 1 : b, right = reverse ? b : a + 1;
+                    indices.Add(a); indices.Add(left); indices.Add(b + 1);
+                    indices.Add(a); indices.Add(b + 1); indices.Add(right);
+                }
+        }
+
+        private static void Lip(MeshAcc acc, IntakeSection s, Vector2[] mouth,
+                                Vector3[] inner, Vector3[] outer, bool flip)
+        {
+            const int steps = 8;
+            var band = new Vector3[steps + 1][];
+            band[0] = inner;
+            band[steps] = outer;
+            for (int i = 1; i < steps; i++)
+            {
+                double angle = Math.PI * i / steps;
+                double radius = .5 * s.EffectiveWall;
+                band[i] = PlaceRing(s, mouth, radius * (1 - Math.Cos(angle)), -radius * Math.Sin(angle));
+            }
+            Loft(acc, band, SubLip, false, flip);
+        }
+
+        private static void Cap(MeshAcc acc, IntakeSection s, Vector3[] inner, Vector3[] outer, bool flip)
+        {
+            int m = inner.Length, start = acc.V.Count;
+            float[] u = CircumferenceUV(new[] { inner, outer });
+            Vector3 normal = new Vector3(-(float)s.AxialShift(1, 0), 1f, -(float)s.AxialShift(0, 1)).normalized;
+            for (int i = 0; i < 2; i++)
+                for (int j = 0; j <= m; j++)
+                {
+                    acc.V.Add((i == 0 ? outer : inner)[j % m]);
+                    acc.N.Add(normal);
+                    acc.Uv.Add(new Vector2(u[j], i * (float)s.EffectiveWall / ProfileTexWorld));
+                }
+            GridFaces(acc.Subs[SubCold], start, 2, m, flip);
+        }
+
+        private static void Spinner(MeshAcc acc, IntakeProfile p, bool flip)
         {
             Profile pr = new Profile();
             const int K = 10;

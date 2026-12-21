@@ -37,6 +37,17 @@ public static class SymmetryCopy
     }
 
     /// <summary>进气道：把型线、长度、出口口径、技术代一起抄过去。返回抄了几件。</summary>
+    internal static void PreviewIntake(ModuleJetForgeIntake src, IntakeSpec draft, double length)
+    {
+        foreach (Part part in Twins(src.part))
+        {
+            var mate = part.FindModuleImplementing<ModuleJetForgeIntake>();
+            if (mate == null || mate == src) continue;
+            if (draft == null) mate.RefreshMesh();
+            else JetForgeMeshBuilder.RefreshIntakeMesh(part, draft, src.FaceDiameter, length);
+        }
+    }
+
     public static int Intake(ModuleJetForgeIntake src)
     {
         if (src == null || src.part == null) return 0;

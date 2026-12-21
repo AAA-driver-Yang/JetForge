@@ -7,6 +7,16 @@ namespace JetForge.Test
     {
         private static void TestHangarSections()
         {
+            var smooth = IntakeProfile.Default(1.2, .8);
+            var peak = smooth.Sections[1];
+            peak.X = .12;
+            peak.OffsetZ = .31;
+            peak.ApplyPreset(SectionPreset.RoundedRect);
+            var middle = smooth.Sample(.06);
+            ExpectTrue("圆口到圆角矩形的指数连续", Math.Abs(middle.EffectiveExponent - 4) < 1e-6);
+            var loft = smooth.LoftRings();
+            ExpectTrue("短段放样不越过控制截面", loft.TrueForAll(r => r.OffsetZ >= 0 && r.OffsetZ <= .31));
+            ExpectTrue("偏移极值两侧切线平缓", Math.Abs(smooth.Sample(.11999).OffsetZ - smooth.Sample(.12001).OffsetZ) < 1e-7);
             var p = IntakeProfile.Default(1.2, 0.8);
             IntakeSection src = p.Sections[1];
             src.ApplyPreset(SectionPreset.Trapezoid);

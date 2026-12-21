@@ -111,13 +111,18 @@ namespace JetForge.UI
                 _shapeStamp = ShapeStamp();
                 if (EditorLogic.fetch != null) EditorLogic.fetch.SetBackup();
             }
-            else _target.RefreshMesh();
+            else
+            {
+                _target.RefreshMesh();
+                KSP.SymmetryCopy.PreviewIntake(_target, null, 0);
+            }
         }
 
         private void Preview()
         {
             SyncProfile(_edit.Shape);
             JetForgeMeshBuilder.RefreshIntakeMesh(_target.part, _edit, _target.FaceDiameter, _editLength);
+            KSP.SymmetryCopy.PreviewIntake(_target, _edit, _editLength);
             _gizmo.Invalidate();
         }
 

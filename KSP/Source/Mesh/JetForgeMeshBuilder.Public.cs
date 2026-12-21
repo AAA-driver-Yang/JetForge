@@ -190,12 +190,18 @@ namespace JetForge
         /// <summary>合并成一个整件网格。</summary>
         public static Mesh Build(EngineDesignData d, bool flip = false)
         {
+            return BuildBody(d, flip, null, null);
+        }
+
+        private static Mesh BuildBody(EngineDesignData d, bool flip, MeshAcc rotor, Mesh[] hulls)
+        {
             Dims m = Measure(d);
             List<List<Profile>> groups = new List<List<Profile>>();
             List<string> names = new List<string>();
             List<int> subs = new List<int>();
 
-            AddGroup(groups, names, subs, Loc.T("短舱", "nacelle"), SubCold, NacelleProfile(m));
+            Profile nacelle = NacelleProfile(m);
+            AddGroup(groups, names, subs, Loc.T("短舱", "nacelle"), SubCold, nacelle);
             AddGroup(groups, names, subs, Loc.T("机匣箍", "casing band"), SubCasing, NacelleBandProfile(m));
             // 唇口留着，内壁撤了——有叶片之后内壁只会挡住叶片
             AddGroup(groups, names, subs, Loc.T("进气唇口", "intake lip"), SubLip, IntakeLipProfile(m, d));
@@ -264,14 +270,15 @@ namespace JetForge
             }
             // 叶片与喷嘴支管不是回转体，直接在同一个累加器上补四边形。
             // 外涵导叶不再生成（玩家要求撤掉中部叶片）。
-            if (m.HasFan) AddFanBlades(acc, m, d, flip);
+            if (m.HasFan) AddFanBlades(rotor ?? acc, m, d, flip);
             AddFuelNozzles(acc, m, d, flip);
             // 程序化细节：压气机/涡轮叶片排、附件机匣与管路、点火器凸台。
             // 全部由 DetailLevel 控制，低档一台都不加。
-            AddBladeDetail(acc, m, d, flip);
+            AddBladeDetail(acc, m, d, flip, rotor);
             AddNozzleActuators(acc, m, d, flip);
             AddAccessoryDetail(acc, m, d, flip);
             AddIgniterDetail(acc, m, d, flip);
+            if (hulls != null) BuildHulls(hulls, groups, m, d, acc.V);
 
             // 花瓣不并进来：它是会动的（可变喷管收放），单独一个网格由 UpdatePetals 更新
 

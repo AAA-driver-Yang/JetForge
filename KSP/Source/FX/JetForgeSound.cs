@@ -900,11 +900,11 @@ namespace JetForge.FX
             return Specs[index].Clip;
         }
 
-        public void Update(double dtSeconds, bool running, double lowSpeed, double highSpeed,
+        public void Update(double dtSeconds, bool running, Core.RotorTransition shafts,
                            double thrustFraction, double abFrac)
         {
             if (_part == null) return;
-            _state.Step(dtSeconds, running, lowSpeed, highSpeed, thrustFraction);
+            _state.Step(dtSeconds, running, shafts, thrustFraction);
             float dt = (float)dtSeconds;
             float sp = _state.N2;
             float ab = running && _hasAb && abFrac > 0.02 ? Mathf.Clamp01((float)abFrac) : 0f;

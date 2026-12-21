@@ -67,6 +67,7 @@
     <Compile Include="..\KSP\Source\Core\Surge.cs" Link="Core\Surge.cs" />
     <Compile Include="..\KSP\Source\Core\Filter.cs" Link="Core\Filter.cs" />
     <Compile Include="..\KSP\Source\Core\SpoolDynamics.cs" Link="Core\SpoolDynamics.cs" />
+    <Compile Include="..\KSP\Source\Core\RotorTransition.cs" Link="Core\RotorTransition.cs" />
     <Compile Include="..\KSP\Source\Core\ThrustVector.cs" Link="Core\ThrustVector.cs" />
     <Compile Include="..\KSP\Source\Core\ControlSystem.cs" Link="Core\ControlSystem.cs" />
     <Compile Include="..\KSP\Source\Core\DetailSpec.cs" Link="Core\DetailSpec.cs" />

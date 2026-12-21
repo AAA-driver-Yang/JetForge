@@ -64,7 +64,9 @@ namespace JetForge.KSP
             Vec3 axis = ToVec(part.transform.up);
             Vec3 r = vessel != null ? ToVec(t.position - vessel.CoM) : Vec3.Zero;
             Vec3 pAxis = vessel != null ? ToVec(vessel.ReferenceTransform.right) : new Vec3(1.0, 0.0, 0.0);
-            Vec3 yAxis = vessel != null ? ToVec(vessel.ReferenceTransform.up) : new Vec3(0.0, 1.0, 0.0);
+            // KSP reference.up points down the fuselage. The dorsal axis
+            // is -forward, so a right yaw command pushes a tail engine left.
+            Vec3 yAxis = ToVec(-vessel.ReferenceTransform.forward);
 
             double angleDeg;
             Vec3 dir = ThrustVector.Direction(axis, r, pAxis, yAxis,
@@ -72,7 +74,7 @@ namespace JetForge.KSP
             _vecAngleDeg = angleDeg;
             // 偏了不等于转对了：三根轴重合的装机上气流掰过去了，换到的却是绕另一根轴的力矩。
             // 这个数只为状态栏那一句话存在，不参与施力。
-            Vec3 goalTau = (pAxis * (-_vecCmd.Pitch) + yAxis * (-_vecCmd.Yaw) + axis * _vecCmd.Roll).Normalized;
+            Vec3 goalTau = (pAxis * (-_vecCmd.Pitch) + yAxis * _vecCmd.Yaw + axis * _vecCmd.Roll).Normalized;
             double alignNow = ThrustVector.TorqueAlign(r, axis, dir, goalTau);
             Vector3 fdir = ToV3(dir);
             JetForgeMeshBuilder.SetThrustDirection(t, fdir);

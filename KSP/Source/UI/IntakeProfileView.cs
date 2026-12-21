@@ -33,7 +33,9 @@ namespace JetForge.UI
         public int HoverKind = 0;
 
         private Texture2D _tex;
-        private Color32[] _flip;
+        private Color32[] _flip, _pixels;
+        private Vector2[] _positive, _negative;
+        private int[] _owners;
         private bool _dirty = true;
         private int _tw = 360, _th = 170;
         private IntakeProfile _last;
@@ -81,6 +83,17 @@ namespace JetForge.UI
             if (Selected >= p.Sections.Count) Selected = p.Sections.Count - 1;
             if (Selected < 0) Selected = 0;
 
+            // Draw and pick in the same GUI units, including resized windows.
+            if (Event.current.type == EventType.Repaint && rect.width > 1 && rect.height > 1)
+            {
+                int w = Mathf.RoundToInt(rect.width), h = Mathf.RoundToInt(rect.height);
+                if (_tw != w || _th != h)
+                {
+                    if (_tex != null) UnityEngine.Object.Destroy(_tex);
+                    _tex = null;
+                    _tw = w; _th = h;
+                }
+            }
             bool changed = HandleMouse(rect, p);
             if (changed) MarkDirty();
             if (_dirty || _last != p || _tex == null) Redraw(p);
@@ -292,22 +305,25 @@ namespace JetForge.UI
             if (lineI >= 0) { kind = 1; ia = lineI; return true; }
 
             // 边：相邻两段之间的上/下轮廓线，8 px 内算抓住
+            // Pick the actual displayed curve, including section tilt and
+            // nonuniform station spacing. Each segment owns two control rings.
+            if (_owners == null || _last != p || _dirty) return false;
             float bestE = 8f;
-            for (int i = 0; i + 1 < p.Sections.Count; i++)
+            Vector2 local = m - r.position;
+            for (int j = 0; j < _owners.Length; j++)
             {
-                IntakeSection a = p.Sections[i], b = p.Sections[i + 1];
                 for (int side = 0; side < 2; side++)
                 {
-                    double os = side == 0 ? 0.5 : -0.5;
-                    float x1, y1, x2, y2;
-                    Map(p, a.X, CenterOf(a) + os * SizeOf(a), r, out x1, out y1);
-                    Map(p, b.X, CenterOf(b) + os * SizeOf(b), r, out x2, out y2);
-                    float dd = DistanceToSegment(m, new Vector2(x1, y1), new Vector2(x2, y2));
-                    if (dd < bestE) { bestE = dd; kind = side == 0 ? 5 : 6; ia = i; ib = i + 1; }
+                    var curve = side == 0 ? _positive : _negative;
+                    float distance = DistanceToSegment(local, curve[j], curve[j + 1]);
+                    if (distance >= bestE) continue;
+                    bestE = distance;
+                    kind = side == 0 ? 5 : 6;
+                    ia = _owners[j];
+                    ib = ia + 1;
                 }
             }
-            if (kind != 0) return true;
-            return false;
+            return kind != 0;
         }
 
         private static float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b)
@@ -351,6 +367,7 @@ namespace JetForge.UI
                 if (!HitTest(p, r, e.mousePosition, out kd, out ia, out ib))
                 {
                     // 点空白：什么都不选、什么都不拖。这是玩家"取消选中"的手势。
+                    _boxFrozen = false;
                     Drag = 0;
                     _dragIndex = -1;
                     e.Use();
@@ -405,7 +422,9 @@ namespace JetForge.UI
                 {
                     // 边缘：高度是"往两边各长一半"的量，所以位移要乘 2 才是高度的变化。
                     // 边牵着两个截面时，两段的高一起变——这正是一整条轮廓线该有的行为。
-                    double dh = 2.0 * (my - _pressY) * kk * (Drag == 5 ? 1.0 : -1.0) * AxisSign;
+                    // Unmap already applied the top-view sign. Handle 5 is
+                    // always the positive edge in section coordinates.
+                    double dh = 2.0 * (my - _pressY) * kk * (Drag == 5 ? 1.0 : -1.0);
                     SetSize(A, _initHa + dh);
                     if (B != null) SetSize(B, _initHb + dh);
 
@@ -428,7 +447,7 @@ namespace JetForge.UI
                 if (touched) { e.Use(); return true; }
             }
 
-            if (e.type == EventType.MouseUp)
+            if (e.rawType == EventType.MouseUp || e.type == EventType.Ignore)
             {
                 if (Drag != 0)
                 {
@@ -437,7 +456,7 @@ namespace JetForge.UI
                     _dragIndexB = -1;
                     _boxFrozen = false;      // 松手才按新的量程重画
                     MarkDirty();
-                    e.Use();
+                    if (e.type == EventType.MouseUp) e.Use();
                 }
             }
             return false;
@@ -458,28 +477,41 @@ namespace JetForge.UI
             Color32 handleSel = new Color32(255, 240, 200, 255);
             Color32 hover = new Color32(120, 255, 180, 255);
 
-            Color32[] px = new Color32[_tw * _th];
+            if (_pixels == null || _pixels.Length != _tw * _th) _pixels = new Color32[_tw * _th];
+            Color32[] px = _pixels;
             for (int i = 0; i < px.Length; i++) px[i] = bg;
 
             Rect r = new Rect(0f, 0f, _tw, _th);
-            int N = 40;
             double x0 = p.Sections[0].X;
             double x1 = p.Sections[p.Sections.Count - 1].X;
-            float[] topX = new float[N + 1], topY = new float[N + 1];
-            float[] botX = new float[N + 1], botY = new float[N + 1];
-            for (int i = 0; i <= N; i++)
+            var rings = p.LoftRings();
+            if (_positive == null || _positive.Length != rings.Count)
             {
-                IntakeSection s = p.Sample(x0 + (x1 - x0) * i / N);
+                _positive = new Vector2[rings.Count];
+                _negative = new Vector2[rings.Count];
+                _owners = new int[rings.Count - 1];
+            }
+            int owner = 0;
+            for (int i = 0; i < rings.Count; i++)
+            {
+                var s = rings[i];
                 double c = CenterOf(s), xTop, xBot, h;
                 SectionLine(s, out xTop, out xBot, out h);
-                Map(p, xTop, c + h, r, out topX[i], out topY[i]);
-                Map(p, xBot, c - h, r, out botX[i], out botY[i]);
-            }
-            for (int i = 0; i < N; i++)
-            {
-                FillBetween(px, topX[i], topY[i], botX[i], botY[i]);
-                Line(px, topX[i], topY[i], topX[i + 1], topY[i + 1], edge);
-                Line(px, botX[i], botY[i], botX[i + 1], botY[i + 1], edge);
+                Map(p, xTop, c + h, r, out _positive[i].x, out _positive[i].y);
+                Map(p, xBot, c - h, r, out _negative[i].x, out _negative[i].y);
+                if (i == 0) continue;
+                _owners[i - 1] = owner;
+                if (s.X >= p.Sections[owner + 1].X && owner + 2 < p.Sections.Count) owner++;
+                Vector2 a = _positive[i - 1], b = _positive[i], d = _negative[i - 1], f = _negative[i];
+                int strips = Mathf.Min(_tw, Mathf.CeilToInt(Mathf.Max(Mathf.Abs(b.x - a.x), Mathf.Abs(f.x - d.x))));
+                for (int k = 0; k < strips; k++)
+                {
+                    Vector2 top = Vector2.Lerp(a, b, (float)k / strips);
+                    Vector2 bottom = Vector2.Lerp(d, f, (float)k / strips);
+                    FillBetween(px, top.x, top.y, bottom.x, bottom.y);
+                }
+                Line(px, a.x, a.y, b.x, b.y, edge);
+                Line(px, d.x, d.y, f.x, f.y, edge);
             }
             // 中轴线
             float ax0, ay0, ax1, ay1;

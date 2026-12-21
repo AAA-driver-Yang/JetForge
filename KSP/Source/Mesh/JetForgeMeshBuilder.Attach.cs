@@ -68,7 +68,12 @@ namespace JetForge
                 // 不再按"镜像与否"翻绕序：网格是双面的，翻不翻都能看见。
                 // 之前那条路让玩家在对称件上看到里外翻——Unity 对负缩放的绕序约定
                 // 没有可靠文档，与其猜，不如两面都挂。
-                Mesh mesh = Build(design);
+                // Self-tests build a temporary body on the part database prefab.
+                // Its stock collider must survive removal of the test body.
+                bool prefab = part.partInfo != null && part.partInfo.partPrefab == part;
+                var rotor = prefab ? null : new MeshAcc();
+                var hulls = prefab ? null : new Mesh[3];
+                Mesh mesh = BuildBody(design, false, rotor, hulls);
 
                 // 先找旧的。挂在 part.transform 下的老版本节点顺手搬进来，
                 // 再清掉同名但非本体的残留——不清理就是"更新一次多一台"。
@@ -80,7 +85,7 @@ namespace JetForge
                 }
                 foreach (MeshFilter stray in part.GetComponentsInChildren<MeshFilter>(true))
                 {
-                    if (stray != null && stray.gameObject.name == VisualName && (t == null || stray.transform != t))
+                    if (stray != null && stray.gameObject.name == VisualName && OwningPart(stray.transform) == part && (t == null || stray.transform != t))
                         UnityEngine.Object.Destroy(stray.gameObject);
                 }
 
@@ -127,6 +132,11 @@ namespace JetForge
                 if (mr2.sharedMaterial == null) mr2.sharedMaterials = PickMaterials(part);
 
                 // 每次刷新都关一遍原版模型：编辑器里重新进场景时它会自己启用回来
+                if (!prefab)
+                {
+                    InstallRotor(part, go.transform, rotor, design);
+                    InstallHulls(part, go.transform, hulls);
+                }
                 HideOriginals(part);
 
                 EnsureThrustTransform(part, design);

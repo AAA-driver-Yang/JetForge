@@ -140,6 +140,7 @@ namespace JetForge.Core
         private readonly List<string> _names = new List<string>();
         private TechLevel _tech;
         private string _signature = "";
+        internal bool CanShare { get; private set; } = true;
 
         /// <summary>"什么都没装"：调用点拿它当缺省，present=false 时上层走发动机自带口径。</summary>
         public static readonly IntakeInstall None = new IntakeInstall();
@@ -159,6 +160,7 @@ namespace JetForge.Core
 
             bool firstKind = true;
             StringBuilder sig = new StringBuilder();
+            sig.Append(DesignSignature.Of(tech)).Append('/');
             for (int i = 0; i < units.Count; i++)
             {
                 IntakeUnit u = units[i];
@@ -166,6 +168,8 @@ namespace JetForge.Core
                                                 u.FaceDiameter,
                                                 string.IsNullOrEmpty(u.Name) ? string.Format(Loc.T("进气道 {0}", "Intake {0}"), i + 1) : u.Name,
                                                 u.MaxMach, u.Length, u.Supply, u.SupplyStamp);
+                if (copy.Supply != null && string.IsNullOrEmpty(copy.SupplyStamp))
+                    ins.CanShare = false;
                 ins._units.Add(copy);
                 ins._names.Add(copy.Name);
 
@@ -178,6 +182,8 @@ namespace JetForge.Core
                    .Append(copy.Spec.FaceMachDesign.ToString("R")).Append('/')
                    .Append(copy.Spec.LipRadius.ToString("R")).Append('/')
                    .Append(copy.Spec.DuctBendDeg.ToString("R")).Append('/')
+                   .Append(copy.Spec.ConeTipShift.ToString("R")).Append('/')
+                   .Append(copy.Spec.VariableGeometry).Append('/')
                    .Append(copy.Spec.Model).Append('/')
                    // 型线必须进签名：自定义件的捕获/喉道/弯曲在 Spec 里是 0（都由型线量出来），
                    // 只看上面那几个字段的话，两条形状完全不同的气道会算出**同一个签名**，

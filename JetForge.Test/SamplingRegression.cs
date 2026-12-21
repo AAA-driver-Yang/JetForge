@@ -23,8 +23,74 @@ namespace JetForge.Test
             public string Describe() { return "gap"; }
         }
 
+        private static void CheckSharedCycles()
+        {
+            var engines = new RealtimeSampler[4];
+            var tables = new FuelScheduleRefresh[4];
+            for (int i = 0; i < engines.Length; ++i)
+            {
+                var design = Presets.Build("RD-33");
+                engines[i] = new RealtimeSampler(design, OffDesign.DeriveDesignConstants(design));
+                tables[i] = new FuelScheduleRefresh(engines[i].SharingKey);
+            }
+            var a = engines[0];
+            var b = engines[1];
+            var baseline = Presets.Build("RD-33");
+            var single = new RealtimeSampler(baseline, OffDesign.DeriveDesignConstants(baseline));
+            var expected = single.Sample(.85, 3000, .65, 0);
+            int total = 0;
+            for (int i = 0; i < engines.Length; ++i)
+            {
+                var e = engines[i];
+                e.BeginFlightStep(900, 1);
+                tables[i].Step(e, 900, .02, 3000, .65, 0);
+                var live = e.Sample(.85, 3000, .65, 0);
+                Expect("共享实时解与独立求解逐字段一致 " + i,
+                    live.Valid && DesignSignature.Of(live) == DesignSignature.Of(expected), true);
+                live.Thrust = -1;
+                var top = e.SampleReference(3000, .65, 0);
+                Expect("四发参考采样 " + i, top.Valid && (i == 0 || e.SharedHits == 2), true);
+                total += e.SolveCount;
+            }
+            Expect("四发首帧仅求解两个调度点、一个实时点和一个参考点", total == 4, true);
+            var other = Presets.Build("J79");
+            var different = new RealtimeSampler(other, OffDesign.DeriveDesignConstants(other));
+            different.BeginFlightStep(900, 1);
+            different.Sample(.85, 3000, .65, 0);
+            Expect("异型机同工况独立求解", different.SolveCount == 1, true);
+            b.Sample(.85000001, 3000, .65, 0);
+            b.Sample(.85, 3000, .65, 0, .1);
+            b.SetRestriction(.95);
+            b.Sample(.85, 3000, .65, 0);
+            b.SetRestriction(1);
+            b.Sample(.85, 3000, .650001, 0);
+            b.Sample(.85, 3001, .65, 0);
+            b.Sample(.85, 3000, .65, .1, 0);
+            Expect("不同油门、面积、限流、马赫、高度、加力分别求解", b.SolveCount == 6, true);
+            b.BeginFlightStep(900, 1.02f);
+            b.Sample(.85, 3000, .65, 0);
+            Expect("同一渲染帧下一物理步重新计算", b.SolveCount == 7, true);
+            a.BeginFlightStep(901, 2);
+            a.SampleExact(1, 3000, .65, 0);
+            int before = a.SolveCount;
+            a.Sample(1, 3000, .65, 0);
+            Expect("调度末点可供实时满推力复用", a.SolveCount == before, true);
+            var units = new List<IntakeUnit> { new IntakeUnit(new IntakeSpec { CaptureDiameter = 1.6 }, 1, "test") };
+            a.Install = IntakeInstall.Aggregate(units, baseline.Tech, 0, 0);
+            b.Install = IntakeInstall.Aggregate(units, baseline.Tech, 0, 0);
+            a.BeginFlightStep(902, 3);
+            b.BeginFlightStep(902, 3);
+            var aux = a.SampleExact(.85, 3000, .65, 0);
+            before = b.SolveCount;
+            var installed = b.Sample(.85, 3000, .65, 0);
+            Expect("进气道实时状态独立，辅助采样不污染仪表", aux.Valid && b.SolveCount == before
+                && installed.Thrust == aux.Thrust && b.Install.Altitude == 3000 && b.Install.Last.Valid
+                && a.Install.Altitude == 0, true);
+        }
+
         private static void RunSamplingRegression(EngineDesignData d)
         {
+            CheckSharedCycles();
             double now = 0;
             var c = OffDesign.DeriveDesignConstants(d);
             var rt = new RealtimeSampler(d, c) { Hz = 2, UseToleranceCache = true, NowMs = () => now };

@@ -36,7 +36,19 @@ namespace JetForge
             // 外皮又是那个半径的 1.03 倍，填 2.15 量出来 2.21，填小了还被 Math.Max 吃掉。
             float rOut = Mathf.Max(m.RNac, rLip);
             p.Add(m.YIn - Mathf.Min(m.L * .028f, (m.YIn - m.YFan) * .4f), rLip);
-            p.Add(Mathf.Lerp(m.YIn, m.YFan, .55f), rOut);
+            // Rolled shoulder and recessed joint behind the removable inlet lip.
+            float shoulder = Mathf.Lerp(m.YIn, m.YFan, .55f);
+            float span = m.YIn - m.YFan;
+            if (span > .04f)
+            {
+                float depth = Mathf.Min(.003f, rOut * .005f, span * .018f);
+                p.Add(Mathf.Lerp(p.Points[0].x, shoulder, .64f), Mathf.Lerp(rLip, rOut, .82f));
+                p.Add(shoulder, rOut);
+                p.Add(shoulder - span * .018f, rOut - depth);
+                p.Add(shoulder - span * .044f, rOut - depth);
+                p.Add(shoulder - span * .062f, rOut);
+            }
+            else p.Add(shoulder, rOut);
             p.Add(Mathf.Lerp(m.YIn, m.YFan, .70f), rOut * 0.995f);
             // 风扇那一站：短舱不服（玩家把短舱填得比风扇罩粗很多）就别在这儿硬掐回风扇罩，
             // 否则进气口后面会有一段陡收缩，看着像被捏了一下（§275）。
@@ -220,5 +232,6 @@ namespace JetForge
                 }
             }
         }
+
     }
 }

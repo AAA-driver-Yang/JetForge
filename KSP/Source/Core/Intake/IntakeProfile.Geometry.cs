@@ -198,6 +198,14 @@ namespace JetForge.Core
             }
         }
 
+        // Shape-preserving cubic Hermite interpolation on nonuniform station
+        // spacing. A local extremum has zero slope, so throat size and offsets
+        // stay inside the bounds of each user-defined pair of sections.
+        private static double LimitedSlope(double a, double b)
+        {
+            return a * b <= 0 ? 0 : 2 * a * b / (a + b);
+        }
+
         /// <summary>在 x 处插值出截面（给网格用）。超出范围夹到端点。</summary>
         public IntakeSection Sample(double x)
         {
@@ -213,18 +221,25 @@ namespace JetForge.Core
                     if (x == b.X) return b.Clone();
                     double dx = b.X - a.X;
                     double t = dx > 1e-9 ? (x - a.X) / dx : 0.0;
+                    IntakeSection prev = Sections[Math.Max(0, i - 2)], next = Sections[Math.Min(last, i + 1)];
+                    double Curve(double p0, double p1, double p2, double p3)
+                    {
+                        double d = p2 - p1;
+                        double left = a.X > prev.X ? LimitedSlope((p1 - p0) * dx / (a.X - prev.X), d) : d;
+                        double right = next.X > b.X ? LimitedSlope(d, (p3 - p2) * dx / (next.X - b.X)) : d;
+                        return p1 + t * t * (3 - 2 * t) * d + t * (1 - t) * ((1 - t) * left - t * right);
+                    }
+                    double exponent = a.EffectiveExponent + t * (b.EffectiveExponent - a.EffectiveExponent);
                     return new IntakeSection
                     {
                         X = x,
-                        Width = a.Width + (b.Width - a.Width) * t,
-                        Height = a.Height + (b.Height - a.Height) * t,
-                        OffsetY = a.OffsetY + (b.OffsetY - a.OffsetY) * t,
-                        OffsetZ = a.OffsetZ + (b.OffsetZ - a.OffsetZ) * t,
-                        Exponent = a.Exponent + (b.Exponent - a.Exponent) * t,
-                        Shape = t < 0.5 ? a.Shape : b.Shape,
-                        Wall = a.Wall + (b.Wall - a.Wall) * t,
-                        // 倾角跟着段与段之间线性过渡：两段都歪 30° 时中间那些环也得歪 30°，
-                        // 否则放样会在中间"拧"一下（玩家看到的是麻花状的机匣）。
+                        Width = Curve(prev.Width, a.Width, b.Width, next.Width),
+                        Height = Curve(prev.Height, a.Height, b.Height, next.Height),
+                        OffsetY = Curve(prev.OffsetY, a.OffsetY, b.OffsetY, next.OffsetY),
+                        OffsetZ = Curve(prev.OffsetZ, a.OffsetZ, b.OffsetZ, next.OffsetZ),
+                        Exponent = exponent,
+                        Shape = exponent > 2 ? IntakeSectionShape.Superellipse : (t < .5 ? a.Shape : b.Shape),
+                        Wall = a.EffectiveWall + (b.EffectiveWall - a.EffectiveWall) * t,
                         TiltPitchDeg = a.TiltPitchDeg + (b.TiltPitchDeg - a.TiltPitchDeg) * t,
                         TiltYawDeg = a.TiltYawDeg + (b.TiltYawDeg - a.TiltYawDeg) * t,
                     };

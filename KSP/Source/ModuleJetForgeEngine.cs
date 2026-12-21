@@ -67,6 +67,12 @@ namespace JetForge.KSP
         public override void OnUpdate()
         {
             if (part == null) return;
+            if (HighLogic.LoadedSceneIsFlight)
+            {
+                if (VisualRotor != null && (readN1 > .1f || _visualN1 > 0))
+                    SpinRotor(Time.deltaTime);
+                return;
+            }
             // 只在编辑器里做：ALT 复制 / 对称放置只发生在编辑器；飞行中的零件都是
             // 读档新建的，不存在共享网格，也就没有什么要自愈的。以前这里飞行中也跑，
             // 每 0.5 s 一次 FindModelTransform + GetComponent，纯属白花。
@@ -410,6 +416,73 @@ namespace JetForge.KSP
         public string readSound = "";
 
         // 转子惯性：这是"已经转到多少"，不是"油门开到多少"。两者之间差着几秒。
+        internal Transform VisualRotor;
+        private float _rotorAngle;
+
+        private MeshRenderer _blades, _blur;
+        private float _visualN1, _lastBlur;
+        private MaterialPropertyBlock _rotorProperties;
+        private static readonly int BladeColor = Shader.PropertyToID("_Color");
+        private static readonly int BlurTint = Shader.PropertyToID("_TintColor");
+        private static readonly int BlurUv = Shader.PropertyToID("_MainTex_ST");
+
+        internal void BindRotor(Transform rotor)
+        {
+            VisualRotor = rotor != null && rotor.gameObject.activeSelf ? rotor : null;
+            _blades = VisualRotor == null ? null : VisualRotor.GetComponent<MeshRenderer>();
+            Transform ring = VisualRotor == null ? null : VisualRotor.Find(JetForgeMeshBuilder.BlurName);
+            _blur = ring == null ? null : ring.GetComponent<MeshRenderer>();
+            _lastBlur = -1f;
+            if (_blades == null) return;
+            _blades.enabled = true;
+            if (_blur == null) return;
+            _blur.enabled = false;
+            if (_blades.sharedMaterial == null || !_blades.sharedMaterial.HasProperty(BladeColor))
+            {
+                _blur = null;
+                return;
+            }
+            if (_rotorProperties == null) _rotorProperties = new MaterialPropertyBlock();
+            UpdateRotorBlur();
+        }
+
+        private void UpdateRotorBlur()
+        {
+            // Keep broadening the streaks after the solid blades have faded out.
+            float level = Mathf.InverseLerp(.12f, 1f, _visualN1);
+            if (_lastBlur == level) return;
+            float mix = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.12f, .68f, _visualN1));
+            if (_lastBlur < 0 || _blades.enabled || mix < 1)
+            {
+                _blades.GetPropertyBlock(_rotorProperties);
+                _rotorProperties.SetColor(BladeColor, new Color(1f, 1f, 1f, 1f-mix));
+                _blades.SetPropertyBlock(_rotorProperties);
+                _blades.enabled = mix < 1;
+            }
+            _blur.enabled = mix > 0;
+            if (mix > 0)
+            {
+                _blur.GetPropertyBlock(_rotorProperties);
+                _rotorProperties.SetColor(BlurTint, new Color(.5f,.5f,.5f,.5f*mix));
+                _rotorProperties.SetVector(BlurUv, new Vector4(1, 0, 0, level));
+                _blur.SetPropertyBlock(_rotorProperties);
+            }
+            _lastBlur = level;
+        }
+
+        internal void SpinRotor(float dt)
+        {
+            if (dt <= 0f) return;
+            // Limit abrupt instrument resets without adding lag to normal spool changes.
+            float step = Mathf.Min(dt, .04f);
+            _visualN1 = Mathf.MoveTowards(_visualN1, Mathf.Clamp01(readN1*.01f), 2f*step);
+            if (_blur != null) UpdateRotorBlur();
+            if (_visualN1 <= 0) return;
+            float rate = 215f*_visualN1/(.42f + _visualN1);
+            _rotorAngle = Mathf.Repeat(_rotorAngle + rate*step, 360f);
+            VisualRotor.localRotation = Quaternion.AngleAxis(_rotorAngle, Vector3.up);
+        }
+
         private double _spoolThr;
         private bool _spoolInit;
         private FloatCurve _ispCurve;
@@ -498,14 +571,20 @@ namespace JetForge.KSP
             _lastNPct = 0.0;
         }
 
-        // Use the current operating point and its matching full-thrust reference.
-        // When the solver stops, the sound instance retains its own shaft history.
+        private readonly RotorTransition _shafts = new RotorTransition();
+
+        private void StepShafts(double dt, bool running, double low = 0, double high = 0)
+        {
+            _shafts.Step(dt, running, low*.01, high*.01, _windmill,
+                vessel != null && !vessel.LandedOrSplashed);
+            readN1 = (float)(100*_shafts.Low);
+            readN2 = (float)(100*_shafts.High);
+        }
+
         private void UpdateSound(double dt, bool running, double load = 0, double ab = 0)
         {
             if (_sound == null) return;
-            double low = readN1 > 0 ? readN1 * 0.01 : _spoolThr;
-            double core = readN2 > 0 ? readN2 * 0.01 : low;
-            _sound.Update(dt, running, low, core, load, ab);
+            _sound.Update(dt, running, _shafts, load, ab);
             readSound = _sound.Status;
         }
 
@@ -532,6 +611,7 @@ namespace JetForge.KSP
             if (SimpleCfg == null) SimpleCfg = new SimpleDesign();
             // 设计参数、常数、网格这一串依赖关系要先联动一遍再对外报数。
             EnsureReady();
+            if (part != null) BindRotor(part.FindModelTransform(JetForgeMeshBuilder.RotorName));
             // 与 OnLoad 那行配对：读档时是什么、开始运行时还是不是同一个，两行一比就知道
             // 设计是"根本没读进来"还是"读进来又被谁改了"。
             try
@@ -724,6 +804,8 @@ namespace JetForge.KSP
 
                 // 抹平层必须跟着清：否则下次有解算器时，读数会从上一段飞行留下的旧值慢慢爬回来。
                 ResetLags();
+                _windmill = default(WindmillState);
+                StepShafts(Time.fixedDeltaTime, false);
                 UpdateSound(Time.fixedDeltaTime, false);
                 StopPlume();
                 string why = FirstError();
@@ -742,6 +824,7 @@ namespace JetForge.KSP
             // 输入先抹平：高度与马赫是刚体物理解出来的，帧与帧之间有微小振荡，
             // 而推力对马赫的敏感度很高（冲压进气道），直接喂进去就是读数的抖动。
             // 真机的进气道对来流也有响应延迟，这一步不算凭空加惯性。
+            (Sampler as RealtimeSampler)?.BeginFlightStep(Time.frameCount, Time.fixedTime);
             double alt = _lagAlt.Step(FlightAltitude(), spoolDt, InputTau);
             double mach = _lagMach.Step(FlightMach(), spoolDt, InputTau);
 
@@ -790,6 +873,7 @@ namespace JetForge.KSP
                 {
                     _spoolLaw.Inertia = JetForge.Core.SpoolDynamics.Inertia(spoolD);
                     _spoolLaw.OmegaDesign = JetForge.Core.SpoolDynamics.DesignOmega(spoolD);
+                    _shafts.Configure(_spoolLaw.Inertia, _spoolLaw.OmegaDesign, spoolD.HasFan);
                 }
                 catch { _spoolLaw = null; }
             }
@@ -985,6 +1069,15 @@ namespace JetForge.KSP
                 // ---- 惯性停车：火灭了，转子还带着劲往下溜 ----
                 // 真机从满转速掉到风车要十几秒，这期间仪表在动、声音在往下沉、
                 // 而油门推到底也没用（没有火），只能重新点火。
+                if (r.Mode != FlightMode.NotSustaining)
+                {
+                    StepShafts(spoolDt, false);
+                    _lagN1.Reset(); _lagN2.Reset(); _lagN3.Reset();
+                    readN3 = 0;
+                    readFuelFlow = readSfc = 0;
+                    readMassFlow = (float)_lagMdot.Step(0, spoolDt, .35);
+                    readEgt = (float)_lagEgt.Step(0, spoolDt, 1.8);
+                }
                 if (r.Coasting)
                 {
                     ApplyWindmillDrag();
@@ -1006,19 +1099,16 @@ namespace JetForge.KSP
                         _coastFuelTps = _coastFuel0Tps;
                         _wasCoasting = true;
                     }
-                    _coastThrustKN = JetForge.Core.CoastThrust.Slide(_coastThrust0KN, _coastSpoolAtCut, r.Spool);
+                    // The solver's idle coordinate can remain nonzero after the shafts stop.
+                    double residual = Math.Min(r.Spool, _coastSpoolAtCut * _shafts.CoastFraction);
+                    _coastThrustKN = JetForge.Core.CoastThrust.Slide(_coastThrust0KN, _coastSpoolAtCut, residual);
                     _coastFuelTps = _coastThrustKN > 0.0
-                        ? JetForge.Core.CoastThrust.SlideFuel(_coastFuel0Tps, _coastSpoolAtCut, r.Spool)
+                        ? JetForge.Core.CoastThrust.SlideFuel(_coastFuel0Tps, _coastSpoolAtCut, residual)
                         : 0.0;
 
                     finalThrust = (float)_coastThrustKN;
                     resultingThrust = (float)(_coastThrustKN * 1000.0);
                     readThrust = (float)_coastThrustKN;
-                    readN1 = (float)_lagN1.Step(r.N1, spoolDt, 0.30);
-                    readN2 = (float)_lagN2.Step(r.N2, spoolDt, 0.30);
-                    readN3 = (float)_lagN3.Step(r.N3, spoolDt, 0.30);
-                    readEgt = (float)_lagEgt.Step(r.Egt, spoolDt, 0.60);
-                    readMassFlow = (float)_lagMdot.Step(r.MassFlow, spoolDt, 0.30);
                     readFuelFlow = (float)(_coastFuelTps * 1000.0);
                     readSfc = 0f;
                     readWindmill = r.Windmill.Valid && r.Windmill.DragN > 1.0
@@ -1214,8 +1304,13 @@ namespace JetForge.KSP
             // 玩家看见的、听见的、飞机拿到的，都必须是同一个"抹平过"的数。
             // 油耗与推力一起抹（SFC 是这两个数相除，只抹一个会让油耗凭空变），
             // N1~N3/EGT/流量同理——它们本来就是同一时刻的同一批读数。
-            double thrustOut = _lagThrust.Step(thrustN, spoolDt, OutputTau);
-            double fuelOutTps = _lagFuel.Step(r.FuelTps * 1000.0, spoolDt, OutputTau) / 1000.0;
+            bool burning = r.Running && EngineIgnited && !flameout;
+            StepShafts(spoolDt, burning,
+                _lagN1.Step(_compression.LowSpeed > 0 ? 100 * _compression.LowSpeed : s.N1, spoolDt, OutputTau),
+                _lagN2.Step(_compression.HighSpeed > 0 ? 100 * _compression.HighSpeed : s.N2, spoolDt, OutputTau));
+            double delivery = _shafts.Delivery;
+            double thrustOut = _lagThrust.Step(thrustN, spoolDt, OutputTau) * delivery;
+            double fuelOutTps = _lagFuel.Step(r.FuelTps * 1000.0, spoolDt, OutputTau) * delivery / 1000.0;
             double sfcOut = thrustOut > 1.0 ? fuelOutTps * 1000.0 * 3600.0 / thrustOut : 0.0;
             double thrOut = _lagThr.Step(thr, spoolDt, 0.12);
             double abOut = _lagAb.Step(_abFrac, spoolDt, 0.12);
@@ -1260,17 +1355,15 @@ namespace JetForge.KSP
 
             readThrust = (float)(thrustOut / 1000.0);
             readSfc = (float)sfcOut;
-            readMassFlow = (float)_lagMdot.Step(s.MassFlow * _compression.Flow, spoolDt, OutputTau);
+            readMassFlow = (float)_lagMdot.Step(s.MassFlow * _compression.Flow * Math.Sqrt(delivery), spoolDt, OutputTau);
             readFuelFlow = (float)(sfcOut > 0.0 ? thrustOut * sfcOut / 3600.0 : 0.0);
-            readN1 = (float)_lagN1.Step(_compression.LowSpeed > 0 ? 100 * _compression.LowSpeed : s.N1, spoolDt, OutputTau);
-            readN2 = (float)_lagN2.Step(_compression.HighSpeed > 0 ? 100 * _compression.HighSpeed : s.N2, spoolDt, OutputTau);
-            readN3 = (float)_lagN3.Step(s.N3, spoolDt, OutputTau);
-            readEgt = (float)_lagEgt.Step(indicatedEgt, spoolDt, OutputTau);
+            readN3 = (float)(_lagN3.Step(s.N3, spoolDt, OutputTau) * delivery);
+            readEgt = (float)_lagEgt.Step(indicatedEgt * Math.Sqrt(delivery), spoolDt, OutputTau);
 
-            UpdateSound(spoolDt, r.Running && EngineIgnited && !flameout,
-                        maxNowN > 1.0 ? thrustOut / maxNowN : 0.0, abOut);
+            UpdateSound(spoolDt, burning,
+                        maxNowN > 1.0 ? thrustOut / maxNowN : 0.0, abOut * delivery);
 
-            if (r.Running) UpdatePlume(thrOut, thrustOut, s, abOut);
+            if (burning) UpdatePlume(thrOut * delivery, thrustOut, s, abOut * delivery);
             else StopPlume();
 
             // 可变喷管的花瓣跟着油门/加力张开或收拢；装了矢量喷口时还会跟着飞控歪。
