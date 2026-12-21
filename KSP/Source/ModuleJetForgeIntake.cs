@@ -151,7 +151,13 @@ namespace JetForge.KSP
         {
             if (part == null || !HighLogic.LoadedSceneIsEditor) return;
             Transform vis = part.FindModelTransform(JetForgeMeshBuilder.IntakeVisualName);
-            if (vis != null && JetForgeMeshBuilder.OwnsVisual(part, vis, JetForgeMeshBuilder.IntakeVisualName)) return;
+            if (vis != null && JetForgeMeshBuilder.OwnsVisual(part, vis, JetForgeMeshBuilder.IntakeVisualName))
+            {
+                // KSP links counterparts after cloning and may change the symmetry
+                // mode without changing the design or creating a new mesh.
+                JetForgeMeshBuilder.AlignIntake(part, vis);
+                return;
+            }
             RefreshMesh();
         }
 

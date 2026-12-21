@@ -29,7 +29,7 @@ namespace JetForge
             if (!HasOurVisual(host)) return;
             foreach (MeshRenderer r in host.GetComponentsInChildren<MeshRenderer>(true))
             {
-                if (r == null) continue;
+                if (r == null || OwningPart(r.transform) != part) continue;
                 // 只关原版模型，别把自家生成的东西（机身、尾焰）一起关掉。
                 if (r.gameObject.name != null && r.gameObject.name.StartsWith("JetForge")) continue;
                 r.enabled = false;
@@ -43,7 +43,7 @@ namespace JetForge
             if (host == null) return;
             foreach (MeshRenderer r in host.GetComponentsInChildren<MeshRenderer>(true))
             {
-                if (r == null) continue;
+                if (r == null || OwningPart(r.transform) != part) continue;
                 if (r.gameObject.name != null && r.gameObject.name.StartsWith("JetForge")) continue;
                 r.enabled = true;
             }
@@ -110,7 +110,10 @@ namespace JetForge
                     Material duct = BuildSurface(part, "JetForge_Intake_Inner", 0.06f);
                     Material lip = BuildSurface(part, "JetForge_Lip", 0.55f);
                     // 槽位顺序 = 槽号：0 冷端(外罩) / 1 热端(压缩面) / 2 内壁(流道) / 3 机匣(外罩) / 4 唇口
-                    _intakeMats = new Material[] { outer, duct, duct, outer, lip };
+                    Material cone = BuildSurface(part, "JetForge_Casing", .19f);
+                    if (duct.HasProperty("_SpecColor")) duct.SetColor("_SpecColor", Color.black);
+                    if (duct.HasProperty("_RimColor")) duct.SetColor("_RimColor", Color.black);
+                    _intakeMats = new Material[] { outer, cone, duct, outer, lip };
                     Debug.Log("[JetForge] 进气道材质就绪：" + DescribeSurface(part));
                 }
                 return _intakeMats;
@@ -185,10 +188,14 @@ namespace JetForge
             m.name = "JetForge_" + baseName;
             Texture2D tex = LoadTex(baseName, false);
             if (tex != null) m.mainTexture = tex;
+            m.mainTextureScale = Vector2.one;
+            m.mainTextureOffset = Vector2.zero;
             Texture2D nrm = LoadTex(baseName + "_N", true);
             if (nrm != null && m.HasProperty("_BumpMap"))
             {
                 m.SetTexture("_BumpMap", nrm);
+                m.SetTextureScale("_BumpMap", Vector2.one);
+                m.SetTextureOffset("_BumpMap", Vector2.zero);
                 m.EnableKeyword("_NORMALMAP");
             }
             if (m.HasProperty("_Color")) m.SetColor("_Color", Color.white);
@@ -209,7 +216,7 @@ namespace JetForge
                 // UV 走 0~7 圈，必须是 Repeat；Clamp 会把边缘像素铺满整台机器（一片纯色）
                 t.wrapMode = TextureWrapMode.Repeat;
                 t.filterMode = FilterMode.Trilinear;
-                t.anisoLevel = 4;
+                t.anisoLevel = 8;
                 return t;
             }
             catch (Exception)

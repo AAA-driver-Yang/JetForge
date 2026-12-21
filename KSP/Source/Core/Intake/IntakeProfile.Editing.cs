@@ -55,24 +55,23 @@ namespace JetForge.Core
             return x;
         }
 
-        // Never sample past a control station. A span involving a polygon
-        // lofts matching points directly, without a parametric ring in between.
+        // Exact control rings plus intermediate dimensions. Polygon outlines
+        // are blended on the mesh's common perimeter grid, not by vertex index.
         public List<IntakeSection> LoftRings()
         {
             var result = new List<IntakeSection>();
-            int steps = Math.Max(14, Sections.Count * 2);
+            int steps = Math.Max(20, Sections.Count * 2);
             for (int i = 0; i < Sections.Count; i++)
             {
                 IntakeSection a = Sections[i];
                 if (i > 0)
                 {
                     IntakeSection b = Sections[i - 1];
-                    if (!a.HasPolygon && !b.HasPolygon)
-                    {
-                        int n = (int)Math.Ceiling(steps * (a.X - b.X) / Length);
-                        for (int k = 1; k < n; k++)
-                            result.Add(Sample(b.X + (a.X - b.X) * k / n));
-                    }
+                    int n = Math.Max(3, (int)Math.Ceiling(steps * (a.X - b.X) / Length));
+                    double tilt = Math.Max(Math.Abs(a.TiltYawDeg - b.TiltYawDeg), Math.Abs(a.TiltPitchDeg - b.TiltPitchDeg));
+                    n = Math.Max(n, (int)Math.Ceiling(tilt / 8));
+                    for (int k = 1; k < n; k++)
+                        result.Add(Sample(b.X + (a.X - b.X) * k / n));
                 }
                 var station = a.Clone();
                 station.EnsureCounterClockwise();

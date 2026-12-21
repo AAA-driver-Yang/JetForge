@@ -7,6 +7,12 @@ pressure ratio and every spool speed. You do not type in performance and get a c
 Installing, first flight and common questions are in `INSTALL.md` at the package root
 (`INSTALL.en.md` is the English version).
 
+## 1.1.2 — Fuel control and surge protection
+
+- When you advance the throttle from idle, the controller meters main fuel according to rotor response. Hydromechanical and later systems adjust variable vanes and open bleed valves ahead of acceleration. FADEC also trims fuel using live compressor margins.
+- Idle thrust now follows flight conditions. Afterburner fuel is counted separately. Right-click the engine in flight to see main fuel flow, vane closure and bleed fraction.
+- Newly loaded J79, J57 and J85 presets use hydromechanical control. The RD-33 uses analog control and the GTF1100 uses FADEC. Existing designs retain their settings. To enable protection, select a controller in the designer and apply the changes.
+
 ## Hard dependencies
 
 Since phase five this mod **requires** both of these:

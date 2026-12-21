@@ -131,6 +131,7 @@ namespace JetForge.Core
             EngineDesignData j79 = new EngineDesignData();
             j79.DesignName = "J79-GE-17";
             j79.Kind = EngineKind.Turbojet;
+            j79.Control = ControlKind.Hydro;
             j79.TechName = "1960s";
             j79.InletDiameter = .7379; j79.Length = 5.30; j79.LengthAuto = false;
             // 真机外径 0.99 m（39 in），长 5.30 m → L/D 5.35。进气口径反解出来只有 0.74 m，
@@ -165,6 +166,7 @@ namespace JetForge.Core
             EngineDesignData j57 = new EngineDesignData();
             j57.DesignName = "JT3C-7";
             j57.Kind = EngineKind.Turbojet;
+            j57.Control = ControlKind.Hydro;
             j57.TechName = "1960s";
             j57.InletDiameter = .764; j57.Length = 3.475; j57.LengthAuto = false;
             j57.NacelleDiameter = .988;   // 41.6 in
@@ -195,6 +197,7 @@ namespace JetForge.Core
             EngineDesignData j85 = new EngineDesignData();
             j85.DesignName = "J85-GE-13";
             j85.Kind = EngineKind.Turbojet;
+            j85.Control = ControlKind.Hydro;
             j85.TechName = "1960s";
             j85.InletDiameter = .376; j85.Length = 2.9; j85.LengthAuto = false;
             j85.NacelleDiameter = 0.45;   // 17.7 in，L/D 6.4（本机最细长的一台，真实如此）
@@ -225,6 +228,7 @@ namespace JetForge.Core
             EngineDesignData rd33 = new EngineDesignData();
             rd33.DesignName = "RD-33";
             rd33.Kind = EngineKind.Turbofan;
+            rd33.Control = ControlKind.Analog;
             rd33.TechName = "1970s";
             rd33.InletDiameter = .9368; rd33.Length = 4.23; rd33.LengthAuto = false;
             rd33.NacelleDiameter = 1.04;   // 真机最大外径，L/D 4.07
@@ -263,6 +267,7 @@ namespace JetForge.Core
             EngineDesignData gtf = new EngineDesignData();
             gtf.DesignName = "PW1127G-JM";
             gtf.Kind = EngineKind.Turbofan;
+            gtf.Control = ControlKind.Fadec;
             gtf.TechName = "2010s";
             gtf.InletDiameter = 1.0; gtf.Length = 3.85; gtf.LengthAuto = false;   // PW1100G 全长约 3.85 m
             gtf.NacelleDiameter = 2.15;                  // 短舱最大外径（风扇 2.06 m + 包容机匣）

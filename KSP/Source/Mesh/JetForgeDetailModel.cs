@@ -66,7 +66,7 @@ namespace JetForge
 
         /// <summary>一组压气机：转子每级一排，静子夹在级间（只有高档才有）。</summary>
         private static int AddCompressorSet(MeshAcc acc, Dims m, EngineDesignData d, CompressorSpec spec,
-                                            float yFront, float yBack, bool flip)
+                                            float yFront, float yBack, bool flip, MeshAcc rotor)
         {
             if (spec == null || spec.Stages <= 0) return 0;
             float span = yBack - yFront;
@@ -99,7 +99,7 @@ namespace JetForge
 
                 if (blades > 0)
                 {
-                    AddBladeRow(acc, y, rHub, rTip, blades, chord, 0.34f, SubCold, flip, 0.0f);
+                    AddBladeRow(rotor ?? acc, y, rHub, rTip, blades, chord, 0.34f, SubCold, flip, 0.0f);
                     rows++;
                 }
                 if (vanes > 0 && i < n - 1)
@@ -145,7 +145,7 @@ namespace JetForge
         }
 
         /// <summary>把压气机与涡轮的叶片排都加进网格，返回加了排数（供自检对账）。</summary>
-        private static int AddBladeDetail(MeshAcc acc, Dims m, EngineDesignData d, bool flip)
+        private static int AddBladeDetail(MeshAcc acc, Dims m, EngineDesignData d, bool flip, MeshAcc rotor = null)
         {
             DetailLevel lv = d.Detail;
             if (DetailSpec.RotorBlades(lv) <= 0 && DetailSpec.TurbineBlades(lv) <= 0)
@@ -159,13 +159,13 @@ namespace JetForge
                 float pitch = (m.YFan - m.YFanEnd) / stages;
                 for (int i = 1; i < stages; i++)
                 {
-                    AddBladeRow(acc, m.YFan - (i + .5f) * pitch, m.RFan * (float)d.Fan.HubTipRatio,
+                    AddBladeRow(rotor ?? acc, m.YFan - (i + .5f) * pitch, m.RFan * (float)d.Fan.HubTipRatio,
                         m.RFan * .96f, BladesOf(d), pitch * .5f, .36f, SubCold, flip, .5f);
                     rows++;
                 }
             }
-            rows += AddCompressorSet(acc, m, d, d.Lpc, m.YCoreStart, m.YLpcEnd, flip);
-            rows += AddCompressorSet(acc, m, d, d.Hpc, m.YHpcStart, m.YComp, flip);
+            rows += AddCompressorSet(acc, m, d, d.Lpc, m.YCoreStart, m.YLpcEnd, flip, rotor);
+            rows += AddCompressorSet(acc, m, d, d.Hpc, m.YHpcStart, m.YComp, flip, m.HasFan || (d.Lpc != null && d.Lpc.Stages > 0) ? null : rotor);
 
             if (d.Hpt != null) rows += AddTurbineSet(acc, m, d, d.Hpt, m.YBurnEnd, m.YHptEnd, flip);
             if (m.HasIpt && d.Ipt != null) rows += AddTurbineSet(acc, m, d, d.Ipt, m.YHptEnd, m.YIptEnd, flip);

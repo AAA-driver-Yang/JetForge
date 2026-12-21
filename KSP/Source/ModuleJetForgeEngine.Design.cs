@@ -157,10 +157,8 @@ namespace JetForge.KSP
         /// <summary>设计器改完参数后回调（残酷模式）。</summary>
         public void ApplyDesign(EngineDesignData d, bool rebuildGrid = true)
         {
-            // 换设计 ⇒ 惯量和设计转速都变了，转子律必须重建，否则还按上一台的惯量在加速。
-            _spoolLaw = null;
             // 控制系统同理：换了一台机器，上一台的油门轨迹不该带过来。
-            _control.Reset();
+            _controller.Reset();
             _lastT4 = 0.0;
             _lastNPct = 0.0;
             ApplyDesign(d, rebuildGrid, true);
@@ -181,6 +179,8 @@ namespace JetForge.KSP
             string before = null;
             try { if (Design != null) before = DesignSignature.Of(Design); } catch { before = null; }
 
+            // 换设计 ⇒ 惯量和设计转速都变了，转子律必须重建，否则还按上一台的惯量在加速。
+            _spoolLaw = null;
             Design = d;
             UseSimple = false;
             GridDirty = true;
@@ -302,6 +302,7 @@ namespace JetForge.KSP
         {
             if (sd == null) return;
             SimpleCfg = sd;
+            _spoolLaw = null;
             UseSimple = true;
             GridDirty = true;
             _idleStarved = false;

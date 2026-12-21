@@ -72,7 +72,8 @@ namespace JetForge.Core
             if (!w.Valid) return s;
             // 加力只多烧油、多一个推力增量，进气量不动（涡轮前那一段没变）。
             s.Thrust += (w.Thrust - s.Thrust) * abFrac;
-            s.FuelFlow += (w.FuelFlow - s.FuelFlow) * abFrac;
+            s.AbFuelFlow = Math.Max(0, w.FuelFlow - s.FuelFlow) * abFrac;
+            s.FuelFlow += s.AbFuelFlow;
             s.T7 += (w.T7 - s.T7) * abFrac;
             s.Sfc = s.Thrust > 1e-6 ? s.FuelFlow * 3600.0 / s.Thrust : s.Sfc;
             return s;
@@ -91,6 +92,47 @@ namespace JetForge.Core
     /// </summary>
     public sealed class RealtimeSampler : ICycleSampler
     {
+        // Flight only. A bounded, thread-local set avoids locks between engines.
+        private struct Point
+        {
+            internal string Key;
+            internal double T, Alt, Mach, Ab, Area, Restriction;
+            internal PerformanceGrid.Sample Result;
+        }
+        [ThreadStatic] private static Point[] _points;
+        [ThreadStatic] private static int _count, _frame;
+        [ThreadStatic] private static float _fixedTime;
+        private string _key;
+        private bool _sharing;
+        private int _activeFrame;
+        private float _activeTime;
+        internal int SharedHits { get; private set; }
+
+        internal string SharingKey
+        {
+            get
+            {
+                if (_install != null && !_install.CanShare) return null;
+                return _key ?? (_key = DesignSignature.Of(_design) + "|" + DesignSignature.Of(_consts)
+                    + "|" + _maxIter + "|" + (_install?.Signature ?? ""));
+            }
+        }
+
+        internal void BeginFlightStep(int frame, float fixedTime)
+        {
+            if (_points == null) _points = new Point[32];
+            if (_frame != frame || _fixedTime != fixedTime)
+            {
+                Array.Clear(_points, 0, _count);
+                _count = 0;
+                _frame = frame;
+                _fixedTime = fixedTime;
+            }
+            _sharing = SharingKey != null;
+            _activeFrame = frame;
+            _activeTime = fixedTime;
+        }
+
         private readonly EngineDesignData _design;
         private readonly DesignConstants _consts;
         private readonly int _maxIter;
@@ -203,7 +245,29 @@ namespace JetForge.Core
 
         private PerformanceGrid.Sample SolveNow(double throttle, double alt, double mach, double abFrac, double a8Frac, bool live = false)
         {
-            var sw = Stopwatch.StartNew();
+            double area = a8Frac >= 0 ? a8Frac : abFrac;
+            double restriction = live ? _restriction : 1;
+            bool share = _sharing && _points != null && _activeFrame == _frame && _activeTime == _fixedTime;
+            if (share)
+            {
+                for (int i = 0; i < _count; ++i)
+                {
+                    var p = _points[i];
+                    if (p.T != throttle || p.Alt != alt || p.Mach != mach || p.Ab != abFrac ||
+                        p.Area != area || p.Restriction != restriction || p.Key != _key) continue;
+                    // A live solve also updates this engine's intake telemetry.
+                    if (live && _install != null && _install.Present)
+                    {
+                        try { _install.ToSolution(alt, mach, _design.EngineFaceArea(), _design.EngineFaceMach()); }
+                        catch (Exception) { break; } // Fall back to the normal solver's error handling.
+                    }
+                    SharedHits++;
+                    LastError = "";
+                    LastMs = 0;
+                    return p.Result.Copy();
+                }
+            }
+            long start = Stopwatch.GetTimestamp();
             PerformanceGrid.Sample s = new PerformanceGrid.Sample();
             try
             {
@@ -222,6 +286,8 @@ namespace JetForge.Core
                 s.MdotCore = o.MdotCore;
                 s.ThrustCore = o.ThrustCore;
                 s.FuelFlow = o.FuelFlow;
+                s.AbFuelFlow = o.AbFuelFlow;
+                s.T3 = o.T3;
                 s.N1 = o.N1Pct;
                 s.N2 = o.N2Pct;
                 s.N3 = o.N3Pct;
@@ -242,8 +308,10 @@ namespace JetForge.Core
                 LastError = e.GetType().Name + ": " + e.Message;
                 s.Valid = false;
             }
-            sw.Stop();
-            LastMs = sw.Elapsed.TotalMilliseconds;
+            LastMs = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
+            if (share && _count < _points.Length && s.Valid && string.IsNullOrEmpty(LastError))
+                _points[_count++] = new Point { Key = _key, T = throttle, Alt = alt, Mach = mach,
+                    Ab = abFrac, Area = area, Restriction = restriction, Result = s.Copy() };
             SolveCount++;
             return s;
         }
@@ -251,7 +319,7 @@ namespace JetForge.Core
         /// <summary>设计换了（玩家在 VAB 里改了参数）：把手里的缓存作废。</summary>
         public void Invalidate()
         {
-            lock (_lock) { _restriction = _lastRestriction = 1; _hasLast = false; _reference = null; _auxInstall = null; _lastKeyT = double.NaN; }
+            lock (_lock) { _key = null; _sharing = false; _restriction = _lastRestriction = 1; _hasLast = false; _reference = null; _auxInstall = null; _lastKeyT = double.NaN; }
         }
 
         public string Describe()

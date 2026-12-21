@@ -349,7 +349,12 @@ namespace JetForge.UI
             else if (_edit.Control == ControlKind.None)
                 Note(Loc.T("油门直接控制供油量。请留意温度、转速和喘振裕度。", "Throttle directly controls fuel flow. Monitor temperature, shaft speed and surge margin."));
             else if (_edit.Control == ControlKind.Fadec)
-                Note(Loc.T("数字控制限制温度和转速，在喘振裕度不足时减少供油。", "Digital control limits temperature and speed and reduces fuel flow at low surge margin."));
+                Note(Loc.T("数字控制按转速、温度和压气机裕度调节供油，并联动可调静子与放气活门。", "FADEC uses speed, temperature and compressor margins to coordinate fuel, variable vanes and bleed."));
+
+            else if (_edit.Control == ControlKind.Mechanical)
+                Note(Loc.T("机械调速器按转速调节供油，静子与放气按转速调度。", "Mechanical governor with speed-scheduled fuel, vanes and bleed."));
+            else
+                Note(Loc.T("按推力需求计量燃油，限温、限转。静子与放气按转速调度。", "Thrust-based fuel metering with temperature and speed protection. Speed-scheduled vanes and bleed."));
 
             Section(Loc.T("外观与声音", "Appearance and sound"));
             Selector(Loc.T("模型细节", "Model detail"), ref _edit.Detail, DetailSpec.Names);

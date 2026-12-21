@@ -5,6 +5,18 @@ This file records only what a player can notice. Item-by-item technical detail l
 
 > 中文版见 [CHANGELOG.md](CHANGELOG.md)。
 
+## 1.1.2 — Fuel control and surge protection
+
+- When you advance the throttle from idle, the controller meters main fuel according to rotor response. Hydromechanical and later systems adjust variable vanes and open bleed valves ahead of acceleration. FADEC also trims fuel using live compressor margins.
+- Idle thrust now follows flight conditions. Afterburner fuel is counted separately. Right-click the engine in flight to see main fuel flow, vane closure and bleed fraction.
+- Newly loaded J79, J57 and J85 presets use hydromechanical control. The RD-33 uses analog control and the GTF1100 uses FADEC. Existing designs retain their settings. To enable protection, select a controller in the designer and apply the changes.
+
+## 1.1.1 — Engine starts, mounting and intake visuals
+
+- Rotor inertia now shapes startup and coast-down. Restarts pick up from the remaining shaft speed. Gauges, blade motion and RSE audio follow the same speeds, with progressive blur as RPM rises.
+- Mounts and colliders follow engine dimensions. Engines support surface attachment and are easier to select. Short intakes keep the fan visible while deeper ducts darken with distance relative to inlet diameter.
+- Matching engines at identical operating points reuse real-time calculations to reduce work on multi-engine aircraft.
+
 ## 1.1.0 — Engine simulation, in-hangar editing and variable nozzles
 
 - Updated compressor maps, twin-spool matching, centrifugal compressors and in-flight surge and choke response. Revised presets retain existing saved designs.

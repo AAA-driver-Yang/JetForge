@@ -1646,13 +1646,19 @@ namespace JetForge.Diagnostics
             try
             {
                 var audio = new EngineSoundState();
-                for (int i = 0; i < 200; i++) audio.Step(0.02, true, 0.73, 0.86, 0.135);
+                var shafts = new JetForge.Core.RotorTransition();
+                void TickSound(double seconds, bool lit, double low, double high, double load)
+                {
+                    shafts.Step(seconds, lit, low, high);
+                    audio.Step(seconds, lit, shafts, load);
+                }
+                for (int i = 0; i < 200; i++) TickSound(0.02, true, 0.73, 0.86, 0.135);
                 float idle = audio.DryGain("air");
-                for (int i = 0; i < 150; i++) audio.Step(0.02, true, 1, 1, 1);
+                for (int i = 0; i < 150; i++) TickSound(0.02, true, 1, 1, 1);
                 float full = audio.DryGain("air");
-                for (int i = 0; i < 50; i++) audio.Step(0.02, false, 0, 0, 0);
+                for (int i = 0; i < 50; i++) TickSound(0.02, false, 0, 0, 0);
                 float tail = audio.DryGain("whine");
-                for (int i = 0; i < 350; i++) audio.Step(0.02, false, 0, 0, 0);
+                for (int i = 0; i < 350; i++) TickSound(0.02, false, 0, 0, 0);
                 Log(string.Format("  声音：慢车气流 {0:F3}｜满推 {1:F3}｜关车 1 秒转子 {2:F3}｜8 秒静音 {3}",
                     idle, full, tail, YN(audio.N1 == 0 && audio.N2 == 0)));
             }

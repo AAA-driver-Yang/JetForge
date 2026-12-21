@@ -62,7 +62,7 @@ namespace JetForge.Core
             else
             {
                 o.Add(new Finding("control.fadec", Level.Ok,
-                    Loc.T("全权限数字：限温（0.5% 余地）、限转（100%）、2.20/s 加速度限幅，喘振裕度见底时主动压油门", "Full-authority digital: temperature limiting (0.5% margin), speed 100%, 2.20/s acceleration limit, and it backs the throttle off when surge margin bottoms out")));
+                    Loc.T("全权限数字：限温（0.5% 余地）、限转（100%）、2.20/s 加速度限幅，喘振裕度不足时调节供油、静子和放气", "Full-authority digital: temperature limiting (0.5% margin), speed 100%, 2.20/s acceleration limit, and it trims fuel, vanes and bleed at low surge margin")));
             }
             return o;
         }

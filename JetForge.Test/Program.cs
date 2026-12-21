@@ -28,6 +28,7 @@ namespace JetForge.Test
         private static void Main()
         {
             Console.OutputEncoding = System.Text.Encoding.UTF8;
+            if (Environment.GetEnvironmentVariable("JF_PROBE") == "accel" || Environment.GetEnvironmentVariable("JF_PROBE") == "sweep") { RunAccelerationCases(); Environment.ExitCode = _fails == 0 ? 0 : 1; return; }
             if (Environment.GetEnvironmentVariable("JF_PROBE") == "idle") { IdleProbe.Run(); return; }
             if (Environment.GetEnvironmentVariable("JF_PROBE") == "audit") { AuditProbe.Run(); return; }
             if (Environment.GetEnvironmentVariable("JF_PROBE") == "axis") { AxisProbe.Run(); return; }
@@ -377,6 +378,8 @@ namespace JetForge.Test
 
             Console.WriteLine("== 第 67 段 油量控制：杆位给油、解算器反查转速、低于最低油量自己往下掉 ==");
             RunFuelControlCases();
+            RunMeterCases();
+            RunAccelerationCases();
 
             Console.WriteLine();
             Console.WriteLine("== 第 68 段 流量匹配：面马赫由面积比反解、供气不足时核心机被真限流 ==");
@@ -2891,10 +2894,19 @@ namespace JetForge.Test
             Vec3 dYaw = ThrustVector.Direction(up, rTail, pAxis, yAxis, 0.0, 1.0, 15.0, out ang);
             Vec3 tauYaw = Vec3.Cross(rTail, dYaw);
             Console.WriteLine(string.Format("  偏航满指令：偏 {0:F2}°｜力矩 Z {1:F3}", ang, tauYaw.Z));
-            // 偏航的符号是**玩家实测**来的（§276）：两轴同一个规则——指令为正，
-            // 力矩沿该控制轴的负向。上一版这条钉的是 `> 0`（另一套说法），方向反了
-            // 照样通过：**只钉大小不钉方向，等于没钉**。
-            Expect("偏航力矩与俯仰同规则（沿控制轴负向）", tauYaw.Z < 0.0, true);
+            ExpectTrue("偏航正力矩沿机背轴", tauYaw.Z > 0);
+            // SPH: the part's +Y is noseward, -Z points towards the canopy.
+            var dorsal = new Vec3(0, 0, -1);
+            foreach (double command in new[] { -1.0, 1.0 })
+            foreach (double side in new[] { -.7, 0, .7 })
+            foreach (double arm in new[] { -2.0, 2.0 })
+            {
+                var mount = new Vec3(side, arm, .12);
+                var force = ThrustVector.Direction(up, mount, pAxis, dorsal, 0, command, 15, out ang);
+                Vec3 incremental = Vec3.Cross(mount, force - up);
+                ExpectTrue($"偏航方向 {command} 安装 {side}/{arm}",
+                    force.X * command * arm > 0 && Vec3.Dot(incremental, dorsal) * command > 0);
+            }
 
             // 倒装：发动机装在质心另一侧（r 反号）。同一句"抬头"指令，
             // 力矩仍要沿 -X——变的是气流往哪边掰，不是它绕哪根轴转。
@@ -2944,9 +2956,8 @@ namespace JetForge.Test
             Expect("姿态抖 0.5° 不改变偏转方向", Vec3.Dot(dPar, dPar2) > 0.99, true);
 
             // 反过来：正常装机（偏航轴垂直于推力轴、力臂在轴线上）力矩方向必须正对飞控。
-            // "正对"是**沿控制轴负向**（与俯仰同一条规则，§276），所以目标力矩要取 -yAxis。
-            Expect("正常装机的力矩方向正对飞控（沿控制轴负向）",
-                ThrustVector.TorqueAlign(rTail, up, dYaw, yAxis * -1.0) > 0.99, true);
+            Expect("偏航力矩对准机背轴",
+                ThrustVector.TorqueAlign(rTail, up, dYaw, yAxis) > 0.99, true);
         }
 
         /// <summary>

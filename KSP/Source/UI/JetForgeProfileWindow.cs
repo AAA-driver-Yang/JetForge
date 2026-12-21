@@ -115,7 +115,7 @@ namespace JetForge.UI
             GUILayout.EndHorizontal();
 
             GUILayout.Label(_view.TopView
-                ? Loc.T("俯视：左右是横向位置，上下是轴向位置。拖中心块改偏移，拖斜线改轴向，边缘那颗点横着拖 = 让这一圈斜过来（倾角），Shift 走细步。", "Top view: left-right is lateral, up-down is axial. Drag the centre block to offset, drag the slanted line to move axially, drag an edge dot sideways to tilt that section, Shift for fine steps.")
+                ? Loc.T("俯视：左右是轴向，上下是横向。拖中心块改偏移，拖斜线改轴向，边缘那颗点横着拖 = 让这一圈斜过来（倾角），Shift 走细步。", "Top view: left-right is axial, up-down is lateral. Drag the centre block to offset, drag the slanted line to move axially, drag an edge dot sideways to tilt that section, Shift for fine steps.")
                 : Loc.T("侧视：左右是轴向，上下是高度。拖中心块改上下，拖上下边改高度，边缘那颗点横着拖 = 让这一圈斜过来（倾角），Shift 走细步。", "Side view: left-right is axial, up-down is height. Drag the centre block to move it, drag the top or bottom edge to change the height, drag an edge dot sideways to tilt that section, Shift for fine steps."));
 
             Rect canvas = GUILayoutUtility.GetRect(600f, 300f, GUILayout.ExpandWidth(true));

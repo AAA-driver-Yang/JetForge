@@ -34,7 +34,7 @@ namespace JetForge.Core
         public readonly double[] Fuel = new double[Points];
 
         /// <summary>满转速推力（N）。FADEC 要拿它把推力误差归一化。</summary>
-        public double FullThrust;
+        public double FullThrust, IdleThrust;
 
         public bool Valid;
         public int FirstValid { get; private set; }
@@ -83,7 +83,9 @@ namespace JetForge.Core
                 double x = LoSpool + (HiSpool - LoSpool) * i / (Points - 1.0);
                 var sample = sampler.SampleExact(x, Alt, Mach, AbFrac);
                 Spool[i] = x;
-                if (sample == null || !sample.Valid || !(sample.FuelFlow > 0.0) || double.IsInfinity(sample.FuelFlow)
+                // Only the main burner drives spool equilibrium. Keep wet thrust for feedback.
+                double main = sample == null ? 0 : sample.FuelFlow - sample.AbFuelFlow;
+                if (sample == null || !sample.Valid || !(main > 0.0) || double.IsInfinity(main)
                     || !(sample.Thrust > 0.0) || double.IsInfinity(sample.Thrust))
                 {
                     // 只允许反查与满转速连通的自持段。缺口以下的孤立点不参与插值。
@@ -91,7 +93,8 @@ namespace JetForge.Core
                 }
                 else
                 {
-                    Fuel[i] = i == FirstValid ? sample.FuelFlow : Math.Max(Fuel[i - 1], sample.FuelFlow);
+                    if (i == FirstValid) IdleThrust = sample.Thrust;
+                    Fuel[i] = i == FirstValid ? main : Math.Max(Fuel[i - 1], main);
                     if (i == Points - 1) FullThrust = sample.Thrust;
                 }
                 _next++;
@@ -138,6 +141,7 @@ namespace JetForge.Core
             Mach = to.Mach;
             AbFrac = to.AbFrac;
             FirstValid = to.FirstValid;
+            IdleThrust = from.IdleThrust + (to.IdleThrust - from.IdleThrust) * t;
             FullThrust = from.FullThrust + (to.FullThrust - from.FullThrust) * t;
             for (int i = FirstValid; i < Points; i++)
             {

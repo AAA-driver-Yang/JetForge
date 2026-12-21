@@ -12,7 +12,7 @@
   JetForge_Inner          喷管内壁（熏黑 + 纵向加强筋）
   JetForge_Casing         机匣（铸铁砂面 + 螺栓圈 + 油迹）—— 不再和蒙皮共用一张
   JetForge_Lip            进气唇口（抛光钢 + 同心车削纹 + 细小磕碰）
-  JetForge_Intake_Outer   进气道外罩（浅色漆面 + 长条壁板 + 检修铭牌 + 轻微雨痕）
+  JetForge_Intake_Outer   进气道外罩（浅色漆面 + 长条壁板 + 沉头紧固件 + 检修盖）
   JetForge_Intake_Inner   进气道内壁（深色抗侵蚀衬里 + 细砂粒 + 轴向流痕）
 
 分辨率 512 → 1024。TEX_WORLD 保持不变（0.5 m 见方），所以平铺密度没动，
@@ -183,7 +183,7 @@ def cold():
     r = rng(7)
     x, y = grid()
     base = np.array([178.0, 182.0, 186.0])
-    grad = 0.92 + 0.14 * wrap_noise(r, 128)
+    grad = 0.985 + 0.045 * wrap_noise(r, 128)
     img = base[None, None, :] * grad[..., None]
     img, panel = paneling(img, x, y, 3, 2, 0.004, 0.012, 0.34)
 
@@ -219,13 +219,27 @@ def cold():
     img += (riv * 14.0)[..., None]
 
     img *= (1.0 - 0.16 * scratches(r, SIZE, 60, 160, 0.9, axis_bias=0.30))[..., None]
-    img *= (1.0 - 0.10 * wrap_noise(r, 24))[..., None]
+    img *= (1.0 - 0.035 * wrap_noise(r, 24))[..., None]
     img += r.normal(0.0, 1.3, (SIZE, SIZE))[..., None]
     img = img.clip(0, 255)
 
     height = 1.0 + 0.35 * riv - 0.30 * panel - 0.45 * louver - 0.30 * edge
     height += (wrap_noise(r, 40) - 0.5) * 0.06
-    save(img, "JetForge_Cold.png")
+    # Recessed service-panel seal, rolled edge and paired flush fasteners.
+    joint = np.abs(y - .5)
+    bevel = np.exp(-((joint - .009) / .003)**2)
+    seal = np.exp(-(joint / .004)**2)
+    bolts = rivet_mask(x, joint - .023, 12, 10, .005) * (joint < .04)
+    img = img * (1 - .38 * seal - .32 * bolts)[..., None] + (13 * bevel)[..., None]
+    # Narrow graphite joint with an amber witness mark and a recessed latch.
+    strip = np.clip((.018 - np.abs(y - .975)) / .002, 0, 1)
+    mark = strip * ((x > .46) & (x < .54))
+    img *= (1 - .68 * strip)[..., None]
+    img += mark[..., None] * [133, 70, 0]
+    latch = np.clip((.027 - np.abs(x - x1 + .022)) / .003, 0, 1) * (np.abs(y - (y0+y1)*.5) < .012)
+    img *= (1 - .71 * latch)[..., None]
+    height += .19 * bevel - .36 * seal - .2 * bolts - .23 * latch - .12 * strip
+    save(img.clip(0, 255), "JetForge_Cold.png")
     save(normal_from_height(height, 2.0), "JetForge_Cold_N.png")
 
 
@@ -262,7 +276,13 @@ def hot():
     weld = seam_mask(x, 4, .007) * (1 - np.clip(ring, 0, 1))
     img *= (1 - .17 * weld)[..., None]
     height += .14 * weld - .10 * soot
-    save(img, "JetForge_Hot.png")
+    # Titanium lap seams with localized straw/blue oxidation and weld beads.
+    dist = np.abs((x * 4 + .5) % 1 - .5)
+    heat = np.exp(-(dist / .085)**2)
+    bead = np.exp(-(dist / .014)**2) * (.8 + .2 * np.cos(y * 128 * np.pi))
+    img += heat[..., None] * [-9, 1, 15] + bead[..., None] * [32, 28, 21]
+    height += .23 * bead
+    save(img.clip(0, 255), "JetForge_Hot.png")
     save(normal_from_height(height, 1.8), "JetForge_Hot_N.png")
 
 
@@ -372,49 +392,33 @@ def lip():
 
 # ---------------------------------------------------------------- 进气道外罩
 def intake_outer():
-    """进气道外罩：浅色漆面 + 长条壁板 + 检修铭牌 + 雨痕。
+    """进气道外罩：浅色漆面 + 长条壁板 + 检修盖。
 
     故意和发动机冷端拉开：漆面更浅更素（飞行器蒙皮），壁板是长条而不是方板，
-    再加一块小铭牌——玩家一眼能认出"这是进气道，不是机身那段发动机"。
+    再加一块检修盖——玩家一眼能认出"这是进气道，不是机身那段发动机"。
     """
     r = rng(53)
     x, y = grid()
-    base = np.array([186.0, 188.0, 190.0])
-    img = base[None, None, :] * (0.95 + 0.08 * smooth_noise(r, SIZE, 60))[..., None]
+    grain = wrap_noise(r, 12) - .5
+    paint = 5 * (wrap_noise(r, 76) - .5) + 2 * grain
+    img = np.array([193., 196., 199.]) + paint[..., None]
+    img, panel = paneling(img, x, y, 4, 1, .006, .019, .38, tone_amp=.055, seed=8.1)
 
-    # 长条壁板：周向 4 段、轴向 2 段（比发动机的 6×3 更"飞行器"）
-    img, panel = paneling(img, x, y, 4, 2, 0.007, 0.018, 0.44, tone_amp=0.10, seed=8.1)
-
-    # 铆钉排：沿两条长缝
-    riv = rivet_mask(x, y, 4, 8, 0.0032)
-    img *= (1.0 - 0.20 * riv)[..., None]
-    img += (riv * 12.0)[..., None]
-
-    # 检修铭牌：一块小矩形（淡蓝底 + 深色边），不带字
-    mx0, mx1 = 0.62 - 0.045, 0.62 + 0.045
-    my0, my1 = 0.24 - 0.020, 0.24 + 0.020
-    inside = ((x > mx0) & (x < mx1)) & ((y > my0) & (y < my1))
-    img = np.where(inside[..., None], img * 0.92 + np.array([8.0, 12.0, 22.0]), img)
-    dxe = np.minimum(np.abs(x - mx0), np.abs(x - mx1))
-    dye = np.minimum(np.abs(y - my0), np.abs(y - my1))
-    edge = np.maximum(np.clip(1.0 - dxe / 0.003, 0, 1) * ((y > my0) & (y < my1)),
-                      np.clip(1.0 - dye / 0.003, 0, 1) * ((x > mx0) & (x < mx1)))
-    img *= (1.0 - 0.50 * edge)[..., None]
-
-    # 雨痕：沿轴向（v）往下拖的浅灰带
-    rain = np.zeros_like(x)
-    for cx, ln in ((0.09, 0.55), (0.33, 0.40), (0.71, 0.62), (0.90, 0.30)):
-        px = np.minimum(np.abs(x - cx), 1.0 - np.abs(x - cx))
-        along = (y % 1.0)
-        rain = np.maximum(rain, np.clip(1.0 - px / 0.012, 0, 1) * np.clip(1.0 - along / ln, 0, 1))
-    img *= (1.0 - 0.10 * rain)[..., None]
-
-    img *= (1.0 - 0.09 * scratches(r, SIZE, 30, 120, 0.6, axis_bias=0.15))[..., None]
-    img += r.normal(0.0, 1.1, (SIZE, SIZE))[..., None]
+    # Paired flush fastener rows, recessed access cover and a brushed hinge.
+    riv = np.maximum(rivet_mask(x + .009, y + .04, 4, 10, .0035),
+                     rivet_mask(x - .009, y + .04, 4, 10, .0035))
+    dx = np.abs(x - .625) - .061
+    dy = np.abs(y - .36) - .093
+    sdf = np.hypot(np.maximum(dx, 0), np.maximum(dy, 0)) + np.minimum(np.maximum(dx, dy), 0) - .017
+    edge = np.exp(-(sdf / .0021) ** 2)
+    bevel = np.exp(-((sdf + .004) / .0025) ** 2)
+    hinge = ((np.abs(x - .701) < .004) & (np.abs(y - .36) < .043)).astype(np.float32)
+    img += (-75 * riv - 74 * edge + 17 * bevel - 5 * (sdf < 0) - 43 * hinge)[..., None]
+    fasteners(img, x, y, [(cx, cy) for cx in (.56, .69) for cy in (.264, .456)], radius=.0048)
+    wear = scratches(r, SIZE, 25, 95, .5, axis_bias=.12)
+    img += (r.normal(0, .85, x.shape) - 16 * wear)[..., None]
     img = img.clip(0, 255)
-
-    height = 1.0 - 0.30 * panel + 0.30 * riv - 0.20 * edge
-    height += (smooth_noise(r, SIZE, 36) - 0.5) * 0.05
+    height = 1 - .19 * panel - .17 * riv - .22 * edge + .04 * bevel + .12 * hinge + grain * .025
     save(img, "JetForge_Intake_Outer.png")
     save(normal_from_height(height, 1.7), "JetForge_Intake_Outer_N.png")
 
@@ -429,10 +433,10 @@ def intake_inner():
     r = rng(67)
     x, y = grid()
     base = np.array([74.0, 72.0, 70.0])
-    img = base[None, None, :] * (0.92 + 0.16 * smooth_noise(r, SIZE, 50))[..., None]
+    img = base[None, None, :] * (0.92 + 0.16 * wrap_noise(r, 50))[..., None]
 
     # 抗侵蚀涂层：大块色调略变（出厂是哑光灰绿，用旧了发褐）
-    coat = smooth_noise(r, SIZE, 90)
+    coat = wrap_noise(r, 90)
     img *= (1.0 - 0.09 * coat + 0.03)[..., None]
     img[..., 0] += coat * 6.0
 
@@ -444,7 +448,7 @@ def intake_inner():
     flow = np.zeros_like(x)
     for cx, ln in ((0.07, 0.7), (0.21, 0.5), (0.44, 0.85), (0.63, 0.45), (0.82, 0.75)):
         px = np.minimum(np.abs(x - cx), 1.0 - np.abs(x - cx))
-        along = (y % 1.0)
+        along = .5 - .5 * np.cos(2 * np.pi * (y + cx))
         flow = np.maximum(flow, np.clip(1.0 - px / 0.008, 0, 1) * np.clip(1.0 - along / ln, 0, 1))
     img *= (1.0 - 0.14 * flow)[..., None]
 
@@ -452,7 +456,12 @@ def intake_inner():
     img += r.normal(0.0, 1.4, (SIZE, SIZE))[..., None]
     img = img.clip(0, 255)
 
-    height = 1.0 + (smooth_noise(r, SIZE, 20) - 0.5) * 0.10 - 0.10 * flow + 0.08 * speck
+    height = 1.0 + (wrap_noise(r, 20) - 0.5) * 0.10 - 0.10 * flow + 0.08 * speck
+    # U repeats around the duct. V moves from either edge to the black centre.
+    light = np.clip((np.abs(y - .5) - .11) / .36, 0, 1)
+    light = light * light * (3 - 2 * light)
+    img = 3 + (img - 3) * light[..., None]
+    height = 1 + (height - 1) * light
     save(img, "JetForge_Intake_Inner.png")
     save(normal_from_height(height, 1.3), "JetForge_Intake_Inner_N.png")
 
@@ -463,6 +472,10 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     os.makedirs(OUT, exist_ok=True)
     print(f"生成到 {OUT}（{SIZE}²，每张代表 {TEX_WORLD} m 见方）")
+    if "--intake-only" in sys.argv:
+        intake_outer()
+        intake_inner()
+        sys.exit(0)
     cold()
     hot()
     petal()
