@@ -26,7 +26,7 @@ namespace JetForge.Core
         public double P3, P5;
         public Dictionary<int, double> Rpm = new Dictionary<int, double>();
         public double Thrust, ThrustCore, ThrustBypass, RamDrag, NetThrust;
-        public double FuelFlow, Sfc;
+        public double FuelFlow, AbFuelFlow, Sfc;
         public double VJetCore, VJetBypass;
         public double WComp, WFan;
         // The transient single-inertia law was calibrated on compression of
@@ -1158,6 +1158,7 @@ namespace JetForge.Core
             }
             res.FarAb = farAbUsed;
             res.T7 = t7;
+            res.AbFuelFlow = fuelAb;
             res.FuelFlow = mdotCore * farv + fuelAb;
 
             // ---- 喷管与推力 ----

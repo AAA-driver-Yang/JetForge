@@ -28,6 +28,7 @@ namespace JetForge.Test
         private static void Main()
         {
             Console.OutputEncoding = System.Text.Encoding.UTF8;
+            if (Environment.GetEnvironmentVariable("JF_PROBE") == "accel" || Environment.GetEnvironmentVariable("JF_PROBE") == "sweep") { RunAccelerationCases(); Environment.ExitCode = _fails == 0 ? 0 : 1; return; }
             if (Environment.GetEnvironmentVariable("JF_PROBE") == "idle") { IdleProbe.Run(); return; }
             if (Environment.GetEnvironmentVariable("JF_PROBE") == "audit") { AuditProbe.Run(); return; }
             if (Environment.GetEnvironmentVariable("JF_PROBE") == "axis") { AxisProbe.Run(); return; }
@@ -377,6 +378,8 @@ namespace JetForge.Test
 
             Console.WriteLine("== 第 67 段 油量控制：杆位给油、解算器反查转速、低于最低油量自己往下掉 ==");
             RunFuelControlCases();
+            RunMeterCases();
+            RunAccelerationCases();
 
             Console.WriteLine();
             Console.WriteLine("== 第 68 段 流量匹配：面马赫由面积比反解、供气不足时核心机被真限流 ==");

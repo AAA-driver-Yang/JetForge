@@ -105,6 +105,7 @@
     <Compile Include="..\KSP\Source\Core\Intake\IntakeProfile.Geometry.cs" Link="Core\Intake\IntakeProfile.Geometry.cs" />
     <Compile Include="..\KSP\Source\Core\Intake\IntakeProfile.Editing.cs" Link="Core\Intake\IntakeProfile.Editing.cs" />
     <Compile Include="..\KSP\Source\Core\FuelSchedule.cs" Link="Core\FuelSchedule.cs" />
+    <Compile Include="..\KSP\Source\Core\FuelController.cs" Link="Core\FuelController.cs" />
     <Compile Include="..\KSP\Source\Core\FuelLoop.cs" Link="Core\FuelLoop.cs" />
     <!-- 高空再起动窗口：熄火之后"还能不能点着"的判据，纯 Core，进回归。 -->
     <Compile Include="..\KSP\Source\Core\Relight.cs" Link="Core\Relight.cs" />

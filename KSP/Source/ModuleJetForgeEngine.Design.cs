@@ -158,7 +158,7 @@ namespace JetForge.KSP
         public void ApplyDesign(EngineDesignData d, bool rebuildGrid = true)
         {
             // 控制系统同理：换了一台机器，上一台的油门轨迹不该带过来。
-            _control.Reset();
+            _controller.Reset();
             _lastT4 = 0.0;
             _lastNPct = 0.0;
             ApplyDesign(d, rebuildGrid, true);

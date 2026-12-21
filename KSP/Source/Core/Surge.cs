@@ -91,11 +91,11 @@ namespace JetForge.Core
 
         private static double Clamp01(double v) { return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v); }
 
-        /// <summary>油门变化率（每秒）。dt 太小时不放大噪声。</summary>
+        /// <summary>仅加油产生加速冲击。收油时仍检查实时地图和进气畸变。</summary>
         public static double Rate(double prev, double now, double dt)
         {
             if (dt <= 1e-4) return 0.0;
-            return Math.Abs(now - prev) / dt;
+            return Math.Max(0, now - prev) / dt;
         }
 
         /// <summary>
@@ -293,7 +293,12 @@ namespace JetForge.Core
             CompressorChart.ChartFlags flags;
             var q = chart.Query(nc, wc, out flags);
             if (nc < chart.NcMin || nc > chart.NcMax || wc <= 0) return default(CompressorReading);
-            var op = new MapPoint(nc, wc, 1 + (q.Pr - 1) * (1 - collapse), q.Eta);
+            // Preserve the matched cycle pressure ratio at zero perturbation.
+            // The chart supplies the local change in head, not a second operating point.
+            var reference = chart.Query(steady.Point.Nc, steady.Point.Wc, out _);
+            double head = reference.Pr > 1.001
+                ? (steady.Point.Pr - 1) * (q.Pr - 1) / (reference.Pr - 1) : q.Pr - 1;
+            var op = new MapPoint(nc, wc, 1 + head * (1 - collapse), q.Eta);
             double sm = chart.SurgeMargin(op), cm = chart.ChokeMargin(op);
             // A collapsed pressure ratio can hide a low-flow crossing in SM.
             double left = (wc / chart.SurgeAt(nc).Wc - 1) * 100;
@@ -302,11 +307,11 @@ namespace JetForge.Core
         }
 
         public void Step(EngineDesignData design, DesignConstants c, PerformanceGrid.Sample sample,
-            double command, double spool, SurgeRuntime surge, double dt)
+            double command, double spool, SurgeRuntime surge, double dt, FuelController control = null)
         {
-            if (c == null || sample == null || !sample.Valid || !sample.Twin.Converged)
+            if (c == null || sample == null || !sample.Valid || (!sample.Twin.Converged && !sample.Low.Valid && !sample.High.Valid))
             { Reset(); return; }
-            if (_base != c)
+            if (_base != c && sample.Twin.Converged)
             {
                 Reset();
                 _base = c;
@@ -322,13 +327,19 @@ namespace JetForge.Core
             double bang = surge.Active ? Math.Max(0, 1 - surge.ThrustFactor) : 0;
             double lowLoss = bang * (_lowStall ? 1 : .35);
             double highLoss = bang * (_lowStall ? .35 : 1);
-            LowSpeed = Speed(LowSpeed, b.NLow, b.LowLoad, b.LptPower, _jl, lowLoss + Choke * .15, dt);
-            HighSpeed = Speed(HighSpeed, b.NHigh, b.HighLoad, b.HptPower, _jh, highLoss + Choke * .15, dt);
-            double l = LowSpeed / b.NLow, h = HighSpeed / b.NHigh;
+            double l = 1, h = 1;
+            if (b.Converged)
+            {
+                LowSpeed = Speed(LowSpeed, b.NLow, b.LowLoad, b.LptPower, _jl, lowLoss + Choke * .15, dt);
+                HighSpeed = Speed(HighSpeed, b.NHigh, b.HighLoad, b.HptPower, _jh, highLoss + Choke * .15, dt);
+                l = LowSpeed / b.NLow;
+                h = HighSpeed / b.NHigh;
+            }
+            else LowSpeed = HighSpeed = 0;
             double lag = Math.Max(0, command - spool);
             double demand = Math.Max(.45, Math.Min(1.1, .5 * (l + h) - .15 * lag - .38 * bang));
-            Low = Read(c.LpcMap, sample.Low, l, demand, lowLoss);
-            High = Read(c.HpcMap, sample.High, h, demand, highLoss);
+            Low = Read(c.LpcMap, sample.Low, l, demand + (control?.Low.FlowShift ?? 0), lowLoss);
+            High = Read(c.HpcMap, sample.High, h, demand + (control?.High.FlowShift ?? 0), highLoss);
             double smL = Low.Valid ? Low.Surge : 100, smH = High.Valid ? High.Surge : 100;
             if (!surge.Active) _lowStall = smL < smH;
             double sm = Math.Min(smL, smH);

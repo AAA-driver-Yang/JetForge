@@ -72,7 +72,8 @@ namespace JetForge.Core
             if (!w.Valid) return s;
             // 加力只多烧油、多一个推力增量，进气量不动（涡轮前那一段没变）。
             s.Thrust += (w.Thrust - s.Thrust) * abFrac;
-            s.FuelFlow += (w.FuelFlow - s.FuelFlow) * abFrac;
+            s.AbFuelFlow = Math.Max(0, w.FuelFlow - s.FuelFlow) * abFrac;
+            s.FuelFlow += s.AbFuelFlow;
             s.T7 += (w.T7 - s.T7) * abFrac;
             s.Sfc = s.Thrust > 1e-6 ? s.FuelFlow * 3600.0 / s.Thrust : s.Sfc;
             return s;
@@ -285,6 +286,8 @@ namespace JetForge.Core
                 s.MdotCore = o.MdotCore;
                 s.ThrustCore = o.ThrustCore;
                 s.FuelFlow = o.FuelFlow;
+                s.AbFuelFlow = o.AbFuelFlow;
+                s.T3 = o.T3;
                 s.N1 = o.N1Pct;
                 s.N2 = o.N2Pct;
                 s.N3 = o.N3Pct;

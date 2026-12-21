@@ -23,7 +23,7 @@ namespace JetForge.Core
     /// </summary>
     public sealed class ControlRuntime
     {
-        /// <summary>上一帧真正送进解算器的油门。限幅要从"上一次到过哪里"算，不是从指令算。</summary>
+        /// <summary>上一帧计量阀的归一化供油行程。限幅要从"上一次到过哪里"算，不是从指令算。</summary>
         public double Command = 1.0;
         public bool Primed;
 
@@ -31,7 +31,7 @@ namespace JetForge.Core
         /// <summary>超转保护正在切油（锁存到转速掉回 100% 以下）。</summary>
         public bool OverspeedTripped;
         /// <summary>超转保护的保持时间（秒）。切油不是一帧的事：收油后转子还要几秒才降下来。</summary>
-        public double OverspeedHold;
+        public double OverspeedHold, TripCeiling;
         public double Trim;
         public string Note = Loc.T("无控", "No control");
 
@@ -91,7 +91,7 @@ namespace JetForge.Core
 
         // 喘振抑制门槛：风险超过它就别再加车了（数字控制才会做这件事）
         public const double SurgeHoldRisk = 0.80;
-        public const double SurgeCutRisk = 1.05;   // 已经喘起来了：直接收 15%
+        public const double SurgeCutRisk = 1.05;   // 进入主动减油区
 
         // 纯机械调速器的速率：离心配重直接带动油量杆，没有放大器，只能慢给。
         public const double MechanicalSlewPerSec = 0.40;
@@ -186,7 +186,7 @@ namespace JetForge.Core
 // 早就自己写成同一个比较（还顺手给出人话解释），这个副本永远没人调，删掉省得两处各走各的。
 
         /// <summary>
-        /// 走一步控制。返回真正送进解算器的油门。
+        /// 按传感器反馈限制计量阀行程，零位对应慢车供油。
         ///
         /// 参数是"上一帧的结果"（nPct/t4/risk），这在真实系统里也是一样的：
         /// 调节器读的是传感器，传感器永远比指令慢一帧。
@@ -232,13 +232,13 @@ namespace JetForge.Core
             // 实测就停在限值上方 12 K、连着 9 秒——数字控制顶着红线飞，那还不如没有。
             double tempBand = rk >= 3 ? 0.995 : 0.98;
             double nLimit = rk >= 4 ? 100.0 : (rk >= 3 ? 99.5 : 98.5);
-            if (canTemp && t4Limit > 1.0)
+            if (want > 0 && canTemp && t4Limit > 1.0)
             {
                 double softT = (t4Limit * tempBand - t4) / Math.Max(1.0, t4Limit * 0.06);
                 if (softT < 1.0) maxStep *= softT > 0.0 ? softT : 0.0;
             }
             {
-                double softN = (nLimit - nPct) / 4.0;      // 最后 4 个百分点的转速
+                double softN = want <= 0 ? 1 : (nLimit - nPct) / 4.0;      // 最后 4 个百分点的转速
                 if (softN < 1.0) maxStep *= softN > 0.0 ? softN : 0.0;
             }
 
@@ -254,7 +254,7 @@ namespace JetForge.Core
             {
                 if (risk > SurgeCutRisk)
                 {
-                    c -= 0.15;
+                    c = Math.Min(c, prev - 2.5 * dtSafe);
                     rt.LimitingSurge = true;
                 }
                 else if (risk > SurgeHoldRisk && c > prev)
@@ -267,7 +267,7 @@ namespace JetForge.Core
             // ③ 限转：超过红线就收油（液压系统也有，靠离心配重或液压调速器）
             if (nPct > nLimit)
             {
-                c -= SpeedGain * (nPct - nLimit) / 100.0;
+                c -= Math.Min(1, 12 * dtSafe) * SpeedGain * (nPct - nLimit) / 100.0;
                 rt.LimitingSpeed = true;
             }
 
@@ -280,6 +280,7 @@ namespace JetForge.Core
             {
                 if (nPct > OverspeedTripPct)
                 {
+                    if (!rt.OverspeedTripped) rt.TripCeiling = Math.Min(prev, cmd) * OverspeedCutFrac;
                     rt.OverspeedTripped = true;
                     rt.OverspeedHold = OverspeedHoldSec;
                 }
@@ -296,7 +297,7 @@ namespace JetForge.Core
 
                 if (rt.OverspeedTripped)
                 {
-                    c = Math.Min(c, c * OverspeedCutFrac);
+                    c = Math.Min(c, rt.TripCeiling);
                     rt.LimitingSpeed = true;
                 }
             }
@@ -307,7 +308,7 @@ namespace JetForge.Core
             // 模拟/数字系统会真的把 T4 闭环顶在限值上（0.5% 余地）。
             if (canTemp && t4Limit > 1.0 && t4 > t4Limit * tempBand)
             {
-                c -= TempGain * (t4 / t4Limit - tempBand);
+                c -= Math.Min(1, 12 * dtSafe) * TempGain * (t4 / t4Limit - tempBand);
                 rt.LimitingTemp = true;
             }
 
@@ -317,12 +318,12 @@ namespace JetForge.Core
             rt.Primed = true;
 
             if (rt.OverspeedTripped) rt.Note = Loc.T("超转保护：切油（转速过 ", "Overspeed: cutting fuel (speed past ") + OverspeedTripPct.ToString("F0") + "%）";
-            else if (rt.LimitingSurge) rt.Note = Loc.T("喘振抑制：压住油门", "Surge suppression: holding the throttle back");
+            else if (rt.LimitingSurge) rt.Note = Loc.T("喘振抑制：限制供油", "Surge suppression: limiting fuel");
             else if (rt.LimitingTemp) rt.Note = Loc.T("限温：收到 T4 上限", "Over-temp: capped at the T4 limit");
             else if (rt.LimitingSpeed) rt.Note = Loc.T("限转：收到 ", "Over-speed: capped at ") + nLimit.ToString("F1") + "%";
             else if (rt.RateLimited) rt.Note = string.Format(Loc.T("加速度限幅（{0:F2}/s 加／{1:F2}/s 减）", "Acceleration limited ({0:F2}/s up, {1:F2}/s down)"),
                 rate, DecelOf(kind));
-            else rt.Note = KindName(kind) + Loc.T("：跟随油门", ": following the throttle");
+            else rt.Note = KindName(kind) + Loc.T("：燃油计量", ": metering fuel");
 
             return c;
         }
@@ -331,7 +332,7 @@ namespace JetForge.Core
         {
             if (rt == null) return Loc.T("控制系统：没有状态", "Control system: no state");
             if (kind == ControlKind.None) return Loc.T("控制系统：无控（油门直给油，无限制）", "Control system: none (throttle feeds fuel directly, no limits)");
-            return string.Format(Loc.T("控制系统：{0}｜油门 {1:F3}（削 {2:+0.00;-0.00;0}）｜{3}", "Control system: {0} | throttle {1:F3} (trimmed {2:+0.00;-0.00;0}) | {3}"),
+            return string.Format(Loc.T("控制系统：{0}｜供油行程 {1:F3}（削 {2:+0.00;-0.00;0}）｜{3}", "Control system: {0} | fuel travel {1:F3} (trimmed {2:+0.00;-0.00;0}) | {3}"),
                 KindName(kind), rt.Command, rt.Trim, rt.Note);
         }
 
