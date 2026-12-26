@@ -11,3 +11,4 @@ ToggleAfterburnerAction # [KSPAction] 处理函数：同上
 Awake # Unity 消息：MonoBehaviour 组件被 AddComponent 后由引擎调用
 OnDisable # Unity disables the intake designer on scene teardown. Release its editor locks.
 OnApplicationFocus # Unity reports loss of application focus during an intake handle drag.
+TakeMechanicalEnergyKJ # public mechanical-energy API called by external KSP mods; see docs/PowerTakeoff.md

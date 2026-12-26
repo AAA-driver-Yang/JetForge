@@ -35,8 +35,8 @@ namespace JetForge.Core
             {
                 Diameter = s.TipOf(index);
                 double eye = Diameter * s.EyeRatio;
-                Area = OffDesign.AnnulusArea(eye, s.HubTipRatio);
-                _inletRadius = s.EyeRatio * Math.Sqrt(.5 * (1 + s.HubTipRatio * s.HubTipRatio));
+                Area = OffDesign.AnnulusArea(eye, s.HubOf(index));
+                _inletRadius = s.EyeRatio * Math.Sqrt(.5 * (1 + s.HubOf(index) * s.HubOf(index)));
                 double beta = s.BacksweepDeg * Math.PI / 180;
                 // Wiesner slip approximation, without a radius-ratio correction.
                 Slip = 1 - Math.Sqrt(Math.Cos(beta)) / Math.Pow(s.ImpellerBlades, .7);
@@ -94,7 +94,7 @@ namespace JetForge.Core
                 _wheels = new Wheel[spec.Stages];
                 for (int i = 0; i < _wheels.Length; i++) _wheels[i] = new Wheel(spec, i);
                 ScaleInfo ignored;
-                _eta = Cycle.ScaleEta(spec.MaxTip(), spec.HubTipRatio, Cycle.TipSpeed(spec.MaxTip(), rpm),
+                _eta = Cycle.ScaleEta(spec.MaxTip(), spec.EquivalentHub(), Cycle.TipSpeed(spec.MaxTip(), rpm),
                     _tin, _pin, eta + CompressorPhysics.CentrifugalEtaDelta, tech, .55, out ignored);
                 double cap = Gas.ChokedFlow(_wheels[0].Area, _pin, _tin, Gas.Gamma(_tin));
                 double correction = Math.Sqrt(_tin / CompressorChart.T0Ref) * CompressorChart.P0Ref / _pin;

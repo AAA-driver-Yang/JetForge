@@ -194,7 +194,7 @@ namespace JetForge.Core
                 double rpm = ctx.ShaftRpm(_spec.Shaft);
                 double u = Cycle.TipSpeed(_spec.MaxTip(), rpm);
                 ScaleInfo si;
-                etaPol = Cycle.ScaleEta(_spec.MaxTip(), _spec.HubTipRatio, u, tt, pt,
+                etaPol = Cycle.ScaleEta(_spec.MaxTip(), _spec.EquivalentHub(), u, tt, pt,
                                         etaPol, tech, 0.55, out si);
                 if (si != null) r.Scale[_name] = si;
 
@@ -450,7 +450,7 @@ namespace JetForge.Core
             double u = Cycle.TipSpeed(_spec.MaxTip(), rpm);
             double etaT = _name == "LPT" ? tech.LptEtaPol : tech.HptEtaPol;
             ScaleInfo si;
-            etaT = Cycle.ScaleEta(_spec.MaxTip(), _spec.HubTipRatio, u,
+            etaT = Cycle.ScaleEta(_spec.MaxTip(), _spec.EquivalentHub(), u,
                                   inlet.TotalTemperature, inlet.TotalPressure, etaT, tech, 1.40, out si);
             if (si != null) r.Scale[_name] = si;
 

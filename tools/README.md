@@ -56,3 +56,16 @@ bash tools/run_tests.sh --ci     # 没有 KSP 的机器：闸门 + 回归（GitH
 
 游戏目录按三级来路找：`-p:KspDir=...` > 环境变量 `JETFORGE_KSP_DIR` > 仓库根的 `local.props`
 （模板见 `local.props.example`，那份不进版本库）。
+## Rebuild the licensed sound assets / 音源重建
+
+Run the following in order with NumPy and SoundFile installed. Both environment variables point to the sound folders in independently installed upstream mods. Do not copy input OGGs or upstream WAVs into Git.
+
+```powershell
+$env:JETFORGE_RSE_SOUNDS = "<RocketSoundEnhancementDefault>/Sounds/JetsTurbines"
+$env:JETFORGE_JETSOUNDS_DIR = "<JetSoundsUpdated>/Sounds"
+python tools/gen_sounds.py
+python tools/gen_rotor_sounds.py
+python tools/gen_recorded_rotors.py
+```
+
+The last command restores the recorded fan/compressor/start-stop roles. See [audio licenses](../GameData/JetForge/Sounds/AUDIO_LICENSE.md).

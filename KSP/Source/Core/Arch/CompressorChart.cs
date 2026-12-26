@@ -684,7 +684,7 @@ namespace JetForge.Core
 
             CompressorChart m = new CompressorChart();
             m.TipDiameter = spec.TipOf(0);
-            m.HubTipRatio = spec.HubTipRatio;
+            m.HubTipRatio = spec.HubOf(0);
             m.DesignPr = outlet.TotalPressure / inlet.TotalPressure;
             m.DesignEta = etaPol;
             m.DesignTt = inlet.TotalTemperature;

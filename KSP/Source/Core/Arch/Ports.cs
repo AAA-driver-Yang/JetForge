@@ -231,14 +231,14 @@ namespace JetForge.Core
 
         public static FlowPort CompressorPort(CompressorSpec c, int stage, string label)
         {
-            double tip = c.TipOf(stage);
-            return AnnulusOf(tip, c.HubTipRatio, label);
+            double tip = c.TipOf(stage) * (c.Radial ? c.EyeRatio : 1.0);
+            return AnnulusOf(tip, c.HubOf(stage), label);
         }
 
         public static FlowPort TurbinePort(TurbineSpec t, int stage, string label)
         {
             double tip = t.TipOf(stage);
-            return AnnulusOf(tip, t.HubTipRatio, label);
+            return AnnulusOf(tip, t.HubOf(stage), label);
         }
 
         private static FlowPort AnnulusOf(double tip, double hubTipRatio, string label)

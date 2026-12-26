@@ -59,10 +59,29 @@ def check_license():
         fail("缺 LICENSE")
         return
     if "MIT License" not in text and "MIT" not in text.split("\n")[0]:
-        fail("LICENSE 不是 MIT 的正文（发布包里的许可要和 netkan 的 license 字段一致）")
+        fail("LICENSE 不是 MIT 的正文（代码许可；音频另行声明）")
     # 版权行是唯一能证明"这份代码归谁"的东西，空着等于没有许可。
     if not re.search(r"Copyright\s*\(c\)\s*\d{4}", text, re.I):
         fail("LICENSE 里没有版权行（Copyright (c) 年份）")
+
+
+
+def check_audio_license():
+    """The source code license is MIT; bundled sound effects have separate CC terms."""
+    folder = os.path.join(ROOT, "GameData", "JetForge", "Sounds")
+    notice = read("GameData/JetForge/Sounds/AUDIO_LICENSE.md")
+    if not notice:
+        fail("缺独立音频署名与许可清单")
+        return
+    wavs = {os.path.relpath(os.path.join(dp, f), folder).replace(os.sep, "/")
+            for dp, _, fs in os.walk(folder) for f in fs if f.lower().endswith(".wav")}
+    rows = re.findall(r"(?m)^\| `([^`]+\.wav)` \| [^|]+ \| [^|]+ \| (CC-BY-NC(?:-SA)?-4\.0) \|$", notice)
+    listed = {name for name, _ in rows}
+    if listed != wavs or len(rows) != len(listed):
+        fail("逐文件音频许可未覆盖实际 WAV，或存在重复条目")
+    for license_name in {lic for _, lic in rows}:
+        if not read("GameData/JetForge/Sounds/LICENSE.%s.txt" % license_name):
+            fail("缺完整音频许可正文：%s" % license_name)
 
 
 def check_readme():
@@ -128,12 +147,12 @@ def check_pack_counts(text):
 
     这些数以前用中文数字写（"九层""七套"），读着顺但验不了 —— 而验不了的数字
     正是最容易腐烂的那一类（§225.5）。改成阿拉伯数字之后，它们就各自有了裁判：
-    羽流的 FX 条数在 Waterfall.cfg 里，音源层数在 Sounds/ 里，贴图套数在 Textures/ 里。
+    羽流的 FX 条数在 Waterfall.cfg 里，循环音层数在 RSE.cfg 里（启停短声不算循环），贴图套数在 Textures/ 里。
     """
     base = os.path.join(ROOT, "GameData", "JetForge")
     pairs = [
         (r"(\d+)\s*个\s*FX", os.path.join(base, "Waterfall.cfg"), "ModuleWaterfallFX", "羽流 FX 条数", False),
-        (r"(\d+)\s*层", os.path.join(base, "Sounds"), ".wav", "循环音源层数", False),
+        (r"(\d+)\s*层", os.path.join(base, "RSE.cfg"), "loop = true", "循环音源层数", False),
         (r"(\d+)\s*套贴图", os.path.join(base, "Textures"), ".png", "贴图套数", True),
     ]
     for pat, target, marker, what, base_only in pairs:
@@ -246,6 +265,7 @@ def main():
     NOTES.extend(cr.NOTES)
 
     check_license()
+    check_audio_license()
     check_readme()
     check_readme_paths()
     check_pack_readme()

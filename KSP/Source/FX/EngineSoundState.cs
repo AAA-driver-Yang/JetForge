@@ -13,6 +13,10 @@ namespace JetForge.FX
         public float N2 { get; private set; }
         public float Load { get; private set; }
 
+        public float Starter { get; private set; }
+        public float Rundown { get; private set; }
+        private bool lit, starting;
+
         private static float Unit(double x)
         {
             return x > 0 ? (float)Math.Min(1, x) : 0f;
@@ -21,8 +25,20 @@ namespace JetForge.FX
         public void Step(double dt, bool running, Core.RotorTransition shafts, double thrustFraction)
         {
             if (!(dt > 0)) return;
-            N1 = Unit(shafts.Low);
-            N2 = Unit(shafts.CoreSpeed);
+            N1 = (float)Math.Min(1.25, Math.Max(0, shafts.Low));
+            N2 = (float)Math.Min(1.25, Math.Max(0, shafts.CoreSpeed));
+            // Arm once at cold light-off. A throttle pull, airborne reload or
+            // hot relight above starter speed must not replay the starter.
+            if (running && !lit) starting = N2 < .44f && shafts.Delivery < .99;
+            if (!running || N2 >= .74f || shafts.Delivery >= .999) starting = false;
+            lit = running;
+            float crank = starting ? Unit(N2/.11) * Unit((.74-N2)/.23) : 0;
+            // CoastFraction excludes the sustained windmill floor.
+            float coast = running ? 0 : Unit(shafts.CoastFraction*4) * Unit(Math.Max(N1,N2)/.32);
+            Starter = (float)(crank + (Starter-crank)*Math.Exp(-dt/.065));
+            Rundown = (float)(coast + (Rundown-coast)*Math.Exp(-dt/.085));
+            if (Starter < .001f && crank == 0) Starter = 0;
+            if (Rundown < .001f && coast == 0) Rundown = 0;
             float target = running ? Unit(thrustFraction) : 0f;
             Load = (float)(target + (Load - target) * Math.Exp(-dt / 0.20));
             if (Load < 0.0001f && target == 0) Load = 0;
@@ -30,15 +46,23 @@ namespace JetForge.FX
 
         public float Speed(string role)
         {
-            return role == "fan" || role == "res50" ? N1 : N2;
+            return role == "fan" || role == "res50" || role == "blade" || role == "buzz" ? N1 : N2;
         }
 
         public float DryGain(string role)
         {
+            return DryGain(role, Speed(role));
+        }
+
+        public float DryGain(string role, float speed)
+        {
+            if (role == "starter") return Starter;
+            if (role == "rundown") return Rundown;
             // Jet noise follows thrust. The still-spinning compressor and fan
             // retain more of their tone at idle and during fuel cutoff.
             float floor = role == "air" || role == "air2" ? 0.035f : 0.30f;
-            return Speed(role) * (floor + (1f - floor) * Load);
+            if (role == "blade" || role == "row") floor = .51f;
+            return Math.Min(1f, speed) * (floor + (1f - floor) * Load);
         }
     }
 }

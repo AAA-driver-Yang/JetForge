@@ -36,11 +36,11 @@ namespace JetForge.FX
             public float Lag;       // 每层自己的跟随速度，越小越迟钝
             public float Scale;     // 这一层在总混音里的分量
             public float[] VolX, VolY, PitchX, PitchY;
-            public bool OnlyHighBypass;
+            public bool OnlyFan;
             public bool OnlyAfterburner;
         }
 
-        // 素材全部由 tools/gen_sounds.py 从 RSE 的 JetsTurbines 音源派生（GPL-3.0）。
+        // Base RSE layers, procedural textures and local recording edits (tools/gen_recorded_rotors.py).
         private static readonly Spec[] Specs = BuildSpecs();
 
         private static Spec[] BuildSpecs()
@@ -64,7 +64,7 @@ namespace JetForge.FX
             list.Add(Mk("JetForge/Sounds/jf_whine", "whine", true, 0.30f, 0.30f, false, false,
                 Keys(0f, 0.00f, 0.35f, 0.34f, 0.75f, 0.55f, 1f, 0.60f),
                 Keys(0f, 0.30f, 0.5f, 0.62f, 1f, 0.95f)));
-            // 风扇层只在大涵道机器上出现
+            // 风扇层按风扇尺寸和涵道比连续加权
             list.Add(Mk("JetForge/Sounds/jf_fan", "fan", false, 0.24f, 0.90f, true, false,
                 Keys(0f, 0f, 0.40f, 0.34f, 1f, 0.55f), Keys(0f, 0.62f, 1f, 1.38f)));
             // 加力两层：低频爆燃 + 高频啸叫，横轴是"烧到什么程度"
@@ -72,16 +72,30 @@ namespace JetForge.FX
                 Keys(0f, 0f, 1f, 0.80f), Keys(0f, 0.86f, 1f, 1.12f)));
             list.Add(Mk("JetForge/Sounds/jf_ab_screech", "ab_screech", false, 0.34f, 0.34f, false, true,
                 Keys(0f, 0f, 0.6f, 0.22f, 1f, 0.38f), Keys(0f, 0.98f, 1f, 1.22f)));
+            list.Add(Mk("JetForge/Sounds/jf_crackle", "crackle", true, 1f, 0.68f, false, false,
+                Keys(0f, 0f, 0.50f, 0.22f, 1f, 0.72f), Keys(0f, 0.78f, 1f, 1.0f)));
+            list.Add(RotorLayer("blade", true, .49f));
+            list.Add(RotorLayer("buzz", true, .19f));
+            list.Add(RotorLayer("row", false, .26f));
+            list.Add(RotorLayer("shear", false, .64f));
+            list.Add(RotorLayer("starter", false, .35f));
+            list.Add(RotorLayer("rundown", false, .32f));
             return list.ToArray();
         }
 
+        private static Spec RotorLayer(string role, bool fan, float peak)
+        {
+            return Mk("JetForge/Sounds/jf_" + role, role, true, 2f, 1f, fan, false,
+                Keys(0f, 0f, .55f, peak*.8f, 1f, peak), Keys(0f, .12f, 1f, 1f));
+        }
+
         private static Spec Mk(string clip, string name, bool useSpool, float lag, float scale,
-                               bool hbOnly, bool abOnly, float[] vol, float[] pitch)
+                               bool fanOnly, bool abOnly, float[] vol, float[] pitch)
         {
             return new Spec
             {
                 Clip = clip, Name = name, UseSpool = useSpool, Lag = lag, Scale = scale,
-                OnlyHighBypass = hbOnly, OnlyAfterburner = abOnly,
+                OnlyFan = fanOnly, OnlyAfterburner = abOnly,
                 VolX = TakeX(vol), VolY = TakeY(vol), PitchX = TakeX(pitch), PitchY = TakeY(pitch)
             };
         }
@@ -286,7 +300,45 @@ namespace JetForge.FX
         private readonly EngineSoundState _state = new EngineSoundState();
         private float _gain = 1f;
         private float _size = 1f;
-        private bool _highBypass;
+        private bool _hasFan;
+        private float _bypass, _frontCos, _jetCos;
+        private Transform _exit;
+        private bool _haveDirection;
+        private DirectionalMix _mix;
+        private EngineAcoustics _acoustics;
+        private float _n3;
+
+        private float SpeedOf(string role)
+        {
+            return _acoustics.Speed(role, _state.N1, _state.N2, _n3);
+        }
+
+        private float Weight(string role, float ab)
+        {
+            return _mix.Gain(role) * _acoustics.Gain(role, SpeedOf(role), _state.Load, ab);
+        }
+
+        private float PitchOf(string role, float legacy, float shockN)
+        {
+            return _acoustics.Pitch(role, SpeedOf(role), _state.Load, legacy * _voice.Pitch * (1f - .12f * shockN));
+        }
+
+        private void UpdateDirection(float dt, float ab)
+        {
+            var flight = FlightCamera.fetch;
+            Transform eye = flight != null && flight.mainCamera != null ? flight.mainCamera.transform : null;
+            Transform axis = _part.transform;
+            if (_exit == null) _exit = _part.FindModelTransform(JetForgeMeshBuilder.ExhaustTransformName);
+            Vector3 ray = eye != null ? eye.position - axis.position : Vector3.zero;
+            float front = Vector3.Dot(axis.up, ray.normalized);
+            float jet = eye != null && _exit != null
+                ? Vector3.Dot(-_exit.forward, (eye.position - _exit.position).normalized) : front;
+            float k = _haveDirection ? 1f - Mathf.Exp(-dt / 0.065f) : 1f;
+            _frontCos = Mathf.Lerp(_frontCos, front, k);
+            _jetCos = Mathf.Lerp(_jetCos, jet, k);
+            _haveDirection = eye != null;
+            _mix = DirectionalMix.At(_frontCos, _jetCos, _state.Load, ab, !_hasFan, _bypass);
+        }
         private float _lowpassCut = 20000f;
         private bool _attached;
         private bool _hasAb = true;
@@ -519,7 +571,10 @@ namespace JetForge.FX
             { "Turbine_Air", "air" }, { "Turbine_Air-2", "air2" },
             { "Turbofan_Resonance-250hz", "res250" }, { "Turbofan_Resonance-50hz", "res50" },
             { "Turbine_Big-180hz", "big180" }, { "Turbine_Whine-2.1khz", "whine" },
-            { "Turbofan_Fan", "fan" }, { "AB_Roar", "ab_roar" }, { "AB_Screech", "ab_screech" }
+            { "Turbofan_Fan", "fan" }, { "AB_Roar", "ab_roar" }, { "AB_Screech", "ab_screech" },
+            { "Jet_Crackle", "crackle" }, { "Fan_BPF", "blade" }, { "Fan_Orders", "buzz" },
+            { "Compressor_Row", "row" }, { "Jet_Shear", "shear" },
+            { "JF_Starter", "starter" }, { "JF_Rundown", "rundown" }
         };
 
         // RSE samples both curves at thrust/maxThrust. A single movable key makes the
@@ -540,7 +595,13 @@ namespace JetForge.FX
 
             public void Sample(float x, float gain)
             {
-                float value = original.Evaluate(x) * gain;
+                Write(original.Evaluate(x) * gain);
+            }
+
+            public float Read(float x) { return original.Evaluate(x); }
+
+            public void Write(float value)
+            {
                 if (value == last) return;
                 output.Curve.MoveKey(0, new Keyframe(0f, value));
                 last = value;
@@ -681,13 +742,13 @@ namespace JetForge.FX
             {
                 string role = layer.Role;
                 bool wet = role == "ab_roar" || role == "ab_screech";
-                float x = wet ? ab : _state.Speed(role);
+                float x = wet ? ab : SpeedOf(role);
                 float gain = (_volumeField == null ? _gain : 1f) * _voice.Gain * RoleGain(role, _voice);
-                if (!wet) gain *= _state.DryGain(role);
-                if (role == "fan") gain *= _highBypass ? _voice.Fan : 0f;
+                if (!wet) gain *= _state.DryGain(role, x);
+                if (role == "fan") gain *= _hasFan ? _voice.Fan : 0f;
                 if (wet && (!_hasAb || ab <= 0.02f)) gain = 0f;
-                layer.Volume.Sample(x, gain * (1f + (shock - 1f) * ShockShare(role)));
-                layer.Pitch.Sample(x, _voice.Pitch * (1f - 0.12f * shockN));
+                layer.Volume.Sample(role == "starter" || role == "rundown" ? 1f : x, Weight(role, ab) * gain * (1f + (shock - 1f) * ShockShare(role)));
+                layer.Pitch.Write(PitchOf(role, layer.Pitch.Read(x), shockN));
             }
             if (_sources == null || Time.time < _nextReport) return;
             _nextReport = Time.time + 0.5f;
@@ -800,7 +861,11 @@ namespace JetForge.FX
             // 这一层算不出来声音就会按缺省尺寸播——玩家没法知道为什么声音不对，所以要说一句
             catch (Exception e) { WarnSpecOnce("喷管出口半径", e); }
             _size = Mathf.Clamp(rNoz / 0.35f, 0.6f, 1.6f);
-            _highBypass = d.Kind == EngineKind.Turbofan && d.BypassRatio() > 1.6;
+            _acoustics = new EngineAcoustics(d);
+            _hasFan = d.HasFan;
+            _bypass = _hasFan ? (float)d.BypassRatio() : 0f;
+            _haveDirection = false;
+            _exit = null;
             _hasAb = d.Afterburner != null && d.Afterburner.Enabled;
 
             for (int i = 0; i < Specs.Length; i++)
@@ -901,15 +966,17 @@ namespace JetForge.FX
         }
 
         public void Update(double dtSeconds, bool running, Core.RotorTransition shafts,
-                           double thrustFraction, double abFrac)
+                           double thrustFraction, double abFrac, float n3 = 0f)
         {
+            _n3 = Mathf.Clamp(n3, 0f, 1.25f);
             if (_part == null) return;
             _state.Step(dtSeconds, running, shafts, thrustFraction);
             float dt = (float)dtSeconds;
             float sp = _state.N2;
             float ab = running && _hasAb && abFrac > 0.02 ? Mathf.Clamp01((float)abFrac) : 0f;
-            float tipMach = _voice.TipMach * sp;
-            float shock = ShockGain(tipMach, _voice.TipMach);
+            UpdateDirection(dt, ab);
+            float tipMach = _acoustics.TipMach * (_hasFan ? _state.N1 : SpeedOf("whine"));
+            float shock = ShockGain(tipMach, _acoustics.TipMach);
             float shockN = Mathf.Clamp01((shock - 1f) / 1.9f);
             SelectBackend(_wasRseOn ? RseReady(_rseModule) : RseActive(_part));
             if (_wasRseOn)
@@ -941,10 +1008,7 @@ namespace JetForge.FX
                 if (L.Src == null) continue;
                 Spec s = L.S;
 
-                bool dark = (s.OnlyHighBypass && !_highBypass) || (s.OnlyAfterburner && !(running && ab > 0.01f));
-                // 风扇层：涡喷上这一层必须是死的。它以前只按"是不是高涵道"开关，
-                // 而涡喷在 `_highBypass` 判定里本来就不该举旗——真正的漏子是下面的
-                // 窄带层在涡喷上封顶，听着像风扇。两层一起收，才是"涡喷没有风扇声"。
+                bool dark = (s.OnlyFan && !_hasFan) || (s.OnlyAfterburner && !(running && ab > 0.01f));
                 if (s.Name == "fan" && _voice.Fan <= 0.02f) dark = true;
                 float target = 0f;
                 if (!dark)
@@ -957,16 +1021,16 @@ namespace JetForge.FX
                     // 真机的声音是气流与转子发出来的：油门只是"下命令"，转子才是"执行"。
                     // 所以宽带层改用喷流状态（转速推出，开加力时略高），风扇层用转速原值。
                     float jetX = Mathf.Clamp01(sp * (1f + 0.10f * ab));
-                    float inX = s.UseSpool || s.Name == "fan" ? _state.Speed(s.Name) : jetX;
+                    float inX = s.UseSpool || s.Name == "fan" ? SpeedOf(s.Name) : jetX;
                     float tau = Mathf.Clamp(0.35f / Mathf.Max(s.Lag, 0.05f), 0.15f, 6f);
                     float k = 1f - Mathf.Exp(-dt / tau);
                     L.X += (inX - L.X) * k;
                     float v, p;
-                    LayerAt(L.Index, L.X, ab, sp, out v, out p);
-                    L.Src.pitch = Mathf.Clamp(p * _voice.Pitch * (1f - 0.12f * shockN), 0.35f, 2.8f);
+                    LayerAt(L.Index, s.Name == "starter" || s.Name == "rundown" ? 1f : L.X, ab, sp, out v, out p);
+                    L.Src.pitch = PitchOf(s.Name, p, shockN);
                     float sh = 1f + (shock - 1f) * ShockShare(s.Name);
-                    target = v * _gain * _size * _voice.Gain * RoleGain(s.Name, _voice) * sh
-                             * 0.42f * (s.OnlyAfterburner ? 1f : _state.DryGain(s.Name));
+                    target = Weight(s.Name, ab) * v * _gain * _size * _voice.Gain * RoleGain(s.Name, _voice) * sh
+                             * 0.42f * (s.OnlyAfterburner ? 1f : _state.DryGain(s.Name, SpeedOf(s.Name)));
                     // 风扇层的响度跟着"风扇直径 × 涵道比"连续变，不再是开/关两态：
                     // 2.6 m 的大涵道和 1.2 m 的小涡扇，风扇声本来就差一截。
                     if (s.Name == "fan") target *= Mathf.Clamp(_voice.Fan, 0f, 1.3f);
@@ -974,8 +1038,8 @@ namespace JetForge.FX
                 else if (s.OnlyAfterburner)
                 {
                     float v, p;
-                    LayerAt(L.Index, L.X, ab, sp, out v, out p);
-                    L.Src.pitch = Mathf.Clamp(p * _voice.Pitch * (1f - 0.12f * shockN), 0.35f, 2.8f);
+                    LayerAt(L.Index, s.Name == "starter" || s.Name == "rundown" ? 1f : L.X, ab, sp, out v, out p);
+                    L.Src.pitch = PitchOf(s.Name, p, shockN);
                 }
 
                 L.Src.volume = Mathf.MoveTowards(L.Src.volume, Mathf.Clamp01(target), dt * 2.2f);

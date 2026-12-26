@@ -293,6 +293,8 @@ namespace JetForge.Core
                 s.N3 = o.N3Pct;
                 s.Egt = o.T5;
                 s.T7 = o.T7;
+                s.NozzleMachE = o.NozzleMachE;
+                s.NozzlePeOverAmbient = o.NozzlePeOverAmbient;
                 if (_consts != null && _consts.A8 > 0 && o.A8Used > 0)
                     s.NozzleAreaRatio = o.A8Used / _consts.A8;
                 s.T4 = o.T4;

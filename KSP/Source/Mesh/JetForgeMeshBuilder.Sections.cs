@@ -27,7 +27,7 @@ namespace JetForge
             p.Add(yEdge + depth, rEdge * (1f - thickness) * 1.004f);
         }
 
-        private static Profile NacelleProfile(Dims m)
+        private static Profile NacelleProfile(Dims m, Profile core)
         {
             Profile p = new Profile();
             // 唇口外缘那一点（IntakeLipProfile 的末点）——外壳从这儿接上，高光才是连续的。
@@ -50,51 +50,36 @@ namespace JetForge
             }
             else p.Add(shoulder, rOut);
             p.Add(Mathf.Lerp(m.YIn, m.YFan, .70f), rOut * 0.995f);
-            // 风扇那一站：短舱不服（玩家把短舱填得比风扇罩粗很多）就别在这儿硬掐回风扇罩，
-            // 否则进气口后面会有一段陡收缩，看着像被捏了一下（§275）。
-            p.Add(m.YFan, m.HasFan
-                ? Mathf.Max(m.RFan * 1.045f, rOut * 0.98f)
-                : Mathf.Max(m.RCore * 1.10f, rOut * 0.98f));
+            // 风扇罩包住最后一级风扇，后面的外涵壁须同时避开核心机匣与环箍。
+            int start = p.Points.Count;
+            float front = Mathf.Max(m.HasFan ? m.RFan * 1.045f : m.RCore * 1.10f, rOut * .98f);
+            float gap = m.RCore * (m.HasFan ? .105f : .060f);
+            RequireRadius(p, m.YFan, front);
+            if (m.HasFan)
+            {
+                front = Mathf.Max(m.RFan * 1.023f, m.HighBypass ? m.RBypass * 1.06f : front * .88f);
+                RequireRadius(p, m.YFanEnd, front);
+            }
 
             if (m.HighBypass)
             {
-                // 高涵道：风扇舱到外涵喷口就结束，后缘一圈薄唇。
-                // 这一段后面露出来的是核心机——BPR 5 和 BPR 0.5 一眼能分开，靠的就是这个长度差。
-                p.Add(m.YFan - m.L * 0.08f, m.RFan * 1.015f);
-                p.Add(m.YBypass + m.L * 0.02f, m.RBypass * 1.06f);
-                p.Add(m.YBypass, m.RBypass * 1.03f);
-                p.Add(m.YBypass - m.L * 0.006f, m.RBypass * 0.985f);   // 唇口往里翻
-                FoldEdge(p, m.YBypass - m.L * 0.006f, m.RBypass * 0.985f, m.L * 0.055f, 0.020f);
+                float shoulderY = Mathf.Min(m.YFanEnd, m.YBypass + m.L * .02f);
+                RequireRadius(p, shoulderY, m.RBypass * 1.06f);
+                RequireRadius(p, m.YBypass, m.RBypass * 1.03f);
+                float edge = m.YBypass - m.L * .006f;
+                p.Add(edge, m.RBypass * .985f);
+                FoldEdge(p, edge, m.RBypass * .985f, m.L * .055f, .020f);
                 return p;
             }
 
-            if (m.HasAb && m.PetalLength > 0)
+            // 沿核心机各折点取外包线。不能只在首尾两站检查，否则扩张的低压涡轮会穿出蒙皮。
+            float end = core.Points[core.Points.Count - 1].y + gap;
+            foreach (var pt in core.Points)
             {
-                // End the nacelle at the reheat duct inlet so it cannot cut through the flare.
-                p.Add(Mathf.Lerp(m.YFan, m.YAb, .58f), Mathf.Max(m.RTail, m.HasFan ? m.RFan * .92f : m.RCore * 1.10f));
-                return p.Add(m.YAb, m.RTail);
+                float baseline = Mathf.Lerp(front, end, Mathf.InverseLerp(m.YFanEnd, m.YAb, pt.x));
+                RequireRadius(p, pt.x, Mathf.Max(pt.y + gap, baseline));
             }
-
-            if (m.HasFan)
-            {
-                // 低涵道：外壳一直包到尾部，末端收口，露出后面的喷管。
-                float yMid = Mathf.Lerp(m.YFan, m.YOut, 0.55f);
-                p.Add(yMid, m.RFan * 0.92f);
-                float yTail = m.YNoz + m.L * .052f;
-                float rTail = Mathf.Max(m.RNoz * 1.10f, m.RCore * 1.03f);
-                p.Add(yTail, rTail);
-                float rEnd = Mathf.Max(m.RNoz * 1.04f, m.RCore * 0.99f);
-                p.Add(m.YNoz + m.L * .012f, rEnd);
-                FoldEdge(p, m.YNoz + m.L * .012f, rEnd, m.L * 0.040f, 0.022f);
-                return p;
-            }
-
-            // 涡喷：一根筒子，尾部同样收口，让喷管露在外面
-            p.Add(Mathf.Lerp(m.YFan, m.YOut, 0.5f), m.RCore * 1.10f);
-            p.Add(m.YNoz + m.L * .052f, m.RNoz * 1.06f);
-            float rEndJ = m.RNoz * 1.00f;
-            p.Add(m.YNoz + m.L * .012f, rEndJ);
-            FoldEdge(p, m.YNoz + m.L * .012f, rEndJ, m.L * 0.036f, 0.024f);
+            FairShell(p, start, .32f);
             return p;
         }
 
@@ -105,11 +90,11 @@ namespace JetForge
         /// 真机这个位置就是一道连接法兰（燃烧室机匣跟压气机机匣对接），
         /// 给它加一圈箍，颜色变化就有了物理理由。箍本身走热端。
         /// </summary>
-        private static Profile CasingJointProfile(Dims m, EngineDesignData d)
+        private static Profile CasingJointProfile(Dims m, Profile core)
         {
             const float Grow = 1.035f;
             float y = CoreSplitY(m);
-            float r = CasingAt(CoreProfile(m, d), y) * Grow;
+            float r = CasingAt(core, y) * Grow;
             Profile p = new Profile();
             float h = m.L * 0.009f;
             // 两道法兰盘 + 中间一道槽：真机对接是两片法兰拿一圈螺栓夹起来的，中间那道槽
@@ -190,14 +175,16 @@ namespace JetForge
         /// 扭转靠把前缘偏移一个角度（camber），叶根转得多、叶尖转得少；前缘再往后掠一点。
         /// 这三样缺一样，叶片看上去就是一片片直板贴在轴上。
         /// </summary>
-        private static void AddFanBlades(MeshAcc acc, Dims m, EngineDesignData d, bool flip)
+        private static void AddFanBlades(MeshAcc acc, Dims m, EngineDesignData d, Profile nacelle, bool flip)
         {
             if (!m.HasFan) return;
             int blades = BladesOf(d);
             float rHub = m.RFan * Mathf.Clamp((float)d.Fan.HubTipRatio, .2f, .75f);
-            float rTip = m.RFan * 0.962f;
             float yLead = m.YFan;
             float chord = (m.YFan - m.YFanEnd) * .70f / Mathf.Max(1, d.Fan.Stages);
+            // 首排另有后掠，叶尖后缘在 0.48 + 0.84 倍弦长处。
+            float rTip = Mathf.Min(m.RFan * .962f, BladeClearance(nacelle, yLead, yLead - 1.32f * chord));
+            if (rTip <= rHub) return;
             float[] frac = { 0f, 0.55f, 1f };
 
             Vector3[] lead = new Vector3[3], trail = new Vector3[3];

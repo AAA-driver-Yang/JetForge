@@ -14,6 +14,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\KSP\Source\Core\PowerTakeoff.cs" />
     <!-- 只包含不依赖 KSP 的物理内核：这样同一份算法能在命令行里跑回归，
          不用启动游戏就能验证 C# 移植是否与 Python 原型一致。 -->
     <Compile Include="..\KSP\Source\Core\Gas.cs" Link="Core\Gas.cs" />
@@ -55,6 +56,8 @@
     <Compile Include="..\KSP\Source\Core\Presets.cs" Link="Core\Presets.cs" />
     <Compile Include="..\KSP\Source\Core\Spool.cs" Link="Core\Spool.cs" />
     <Compile Include="..\KSP\Source\FX\EngineSoundState.cs" Link="FX\EngineSoundState.cs" />
+    <Compile Include="..\KSP\Source\FX\EngineAcoustics.cs" Link="FX\EngineAcoustics.cs" />
+    <Compile Include="..\KSP\Source\FX\EngineSignature.cs" Link="FX\EngineSignature.cs" />
     <Compile Include="..\KSP\Source\Core\StockBridge.cs" Link="Core\StockBridge.cs" />
     <Compile Include="..\KSP\Source\Core\Windmill.cs" Link="Core\Windmill.cs" />
     <Compile Include="..\KSP\Source\Core\Afterburner.cs" Link="Core\Afterburner.cs" />

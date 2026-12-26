@@ -87,7 +87,7 @@ namespace JetForge.Core
             return lv == DetailLevel.High;
         }
 
-        /// <summary>附件机匣与管路。</summary>
+        /// <summary>外部机械附件（喷管作动杆）。</summary>
         public static bool Accessories(DetailLevel lv)
         {
             return lv != DetailLevel.Low;
@@ -106,7 +106,7 @@ namespace JetForge.Core
                 case DetailLevel.Low:
                     return Loc.T("低：只有外形与主要部件，最省三角", "Low: shell and main parts only, fewest triangles");
                 case DetailLevel.Medium:
-                    return Loc.T("中：加压气机/涡轮叶片排、附件机匣、点火器", "Medium: adds compressor and turbine blade rows, accessory gearbox, igniters");
+                    return Loc.T("中：加压气机/涡轮叶片排、点火器和可调喷管作动杆", "Medium: adds compressor and turbine blade rows, igniters and adjustable nozzle actuators");
                 default:
                     return Loc.T("高：再加静子叶排与机匣法兰，叶片数也加密", "High: adds stator rows and casing flanges, and denser blade counts");
             }

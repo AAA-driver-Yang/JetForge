@@ -98,9 +98,9 @@ meta = {
                     "plus a separate intake part with its own cross-section profile. The mod solves the gas path "
                     "from those parameters - thrust, specific fuel consumption, spool speeds, surge and choke "
                     "margins - instead of asking you for a performance curve. Includes a design wizard, a test "
-                    "bench, a cutaway view and a bilingual UI (English and Chinese)."),
+                    "bench, a cutaway view and a bilingual UI (English and Chinese). Code MIT; audio separately CC BY-NC-SA 4.0 and CC BY-NC 4.0."),
     "author": "JetForge contributors",
-    "license": "MIT",
+    "license": "CC-BY-NC-SA-4.0",  # mixed assets: conservative package-level CKAN license; code remains MIT
     "homepage": homepage,
     # 兼容区间只写真跑过的：本模组在 1.12.4 上每次发布都真机自检一遍，
     # 更早的版本（1.8~1.11）从没装过——写 1.8.0 等于许诺一个没人验过的区间，
@@ -119,7 +119,8 @@ meta = {
     "depends": [
         {"name": "ModuleManager"},
         {"name": "Waterfall"},
-        {"name": "RocketSoundEnhancement"}
+        {"name": "RocketSoundEnhancement"},
+        {"name": "RocketSoundEnhancement-Config-Default"}
     ],
     "install": [{"find": "GameData/JetForge", "install_to": "GameData"}],
 }

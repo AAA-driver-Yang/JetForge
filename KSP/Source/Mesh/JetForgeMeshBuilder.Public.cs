@@ -24,24 +24,21 @@ namespace JetForge
             int lpc = d.Lpc != null && d.Lpc.Kind == CompressorKind.Centrifugal ? d.Lpc.Stages : 0;
             int hpc = d.Hpc != null && d.Hpc.Kind == CompressorKind.Centrifugal ? d.Hpc.Stages : 0;
             if (lpc <= 0 && hpc <= 0) return;
-            if (lpc > 0) AddDiskRow(into, m, m.YCoreStart, m.YLpcEnd, d.Lpc);
-            if (hpc > 0) AddDiskRow(into, m, m.YHpcStart, m.YComp, d.Hpc);
+            if (lpc > 0) AddDiskRow(into, m.YCoreStart, m.YLpcEnd, d.Lpc);
+            if (hpc > 0) AddDiskRow(into, m.YHpcStart, m.YComp, d.Hpc);
         }
 
-        private static void AddDiskRow(List<Profile> into, Dims m, float front, float back, CompressorSpec spec)
+        private static void AddDiskRow(List<Profile> into, float front, float back, CompressorSpec spec)
         {
-            int n = Mathf.Clamp(spec.Stages, 1, 4);
+            int n = Mathf.Clamp(spec.Stages, 1, 64);
             float pitch = (front - back) / n;
             float half = pitch * .40f;
             float y0 = front - pitch * .5f;
             for (int i = 0; i < n; i++)
             {
                 float y = y0 - pitch * i;
-                float ratio = spec.HasStageEdit()
-                    ? (float)(spec.TipOf(i) / Math.Max(1e-6, spec.TipDiameter)) : 1f;
-                ratio = Mathf.Clamp(ratio, 0.70f, 1.35f);
-                float r0 = m.RCore * 0.99f;
-                float r1 = m.RCore * (n > 1 ? 1.13f : 1.16f) * ratio;
+                float r1 = CompressorTip(spec, i);
+                float r0 = CompressorHub(spec, i, r1);
                 Profile p = new Profile();
                 p.Add(y + half, r0);
                 p.Add(y + half * 0.55f, r1);
@@ -56,33 +53,33 @@ namespace JetForge
             Dims m = Measure(d);
             List<Piece> list = new List<Piece>();
 
-            list.Add(Single(Loc.T("短舱", "nacelle"), NacelleProfile(m), SubCold, false, flip));
+            Profile core, nacelle;
+            FitCasings(ref m, d, out core, out nacelle);
+            list.Add(Single(Loc.T("短舱", "nacelle"), nacelle, SubCold, false, flip));
             // 风扇盘撤了：它从轮毂一直盖到叶尖，正对进气口就是一块实心圆盘。
             if (m.HasFan) list.Add(Single(Loc.T("整流罩", "cowling"), SpinnerProfile(m, d), SubCold, false, flip));
             {
                 Profile coreF, coreR;
-                SplitProfile(CoreProfile(m, d), CoreSplitY(m), out coreF, out coreR);
+                SplitProfile(core, CoreSplitY(m), out coreF, out coreR);
                 list.Add(Single(Loc.T("核心机", "core"), coreF, SubCold, false, flip));
                 if (coreR != null) list.Add(Single(Loc.T("核心机后段", "core aft section"), coreR, SubHot, false, flip));
-                list.Add(Single(Loc.T("机匣对接箍", "casing joint ring"), CasingJointProfile(m, d), SubCasing, false, flip));
+                list.Add(Single(Loc.T("机匣对接箍", "casing joint ring"), CasingJointProfile(m, core), SubCasing, false, flip));
             }
-            list.Add(Single(Loc.T("机匣箍", "casing band"), NacelleBandProfile(m), SubCasing, false, flip));
+            list.Add(Single(Loc.T("机匣箍", "casing band"), NacelleBandProfile(m, nacelle), SubCasing, false, flip));
             list.Add(Single(Loc.T("进气唇口", "intake lip"), IntakeLipProfile(m, d), SubLip, false, flip));
             // 中心锥/斜板：锥体与斜板才有，独立成件（玩家拆开看能看到它）
             if (IntakeCenterBodyProfile(m, d).Points.Count >= 2)
                 list.Add(Single(Loc.T("进气中心锥", "intake centre cone"), IntakeCenterBodyProfile(m, d), SubHot, false, flip));
-            // 气道内壁撤掉了：有叶片之后，那层内壁挡在进气口前面，等于给风扇盖个罩子。
-            // 真机从进气口看进去看到的就是叶片本身，不是一圈管子。
-            if (m.HasFan) list.Add(SingleQuads(Loc.T("风扇叶片", "fan blades"), delegate (MeshAcc a) { AddFanBlades(a, m, d, flip); }, SubCold));
+            if (m.HasFan) list.Add(Single(Loc.T("风扇机匣", "fan casing"), FanCase(m), SubInner, true, flip));
+            if (m.HasFan) list.Add(SingleQuads(Loc.T("风扇叶片", "fan blades"), delegate (MeshAcc a) { AddFanBlades(a, m, d, nacelle, flip); }, SubCold));
             // 外涵出口导叶（OGV）也撤了：玩家说的是"发动机中部叶片不要"，
             // 那圈叶片在短舱和核心机之间的缝里，远看就是一排多余的板子。
-            list.Add(Single(Loc.T("燃油总管", "fuel manifold"), FuelManifoldProfile(m, d), SubCold, false, flip));
-            list.Add(SingleQuads(Loc.T("燃油喷嘴", "fuel injectors"), delegate (MeshAcc a) { AddFuelNozzles(a, m, d, flip); }, SubCold));
+            list.Add(Single(Loc.T("燃油总管", "fuel manifold"), FuelManifoldProfile(m, core), SubCold, false, flip));
             List<Profile> disks = new List<Profile>();
             AddCompressorDisks(disks, m, d);
             foreach (Profile dp in disks) list.Add(Single(Loc.T("离心盘", "centrifugal impeller"), dp, SubCold, false, flip));
             List<Profile> turb = new List<Profile>();
-            AddTurbineRings(turb, m, d);
+            AddTurbineRings(turb, m, d, core);
             foreach (Profile tp in turb) list.Add(Single(Loc.T("涡轮", "turbine"), tp, SubHot, false, flip));
             // 加力段：独立筒体 + 筒里的火焰稳定器（只在装了加力时存在）
             if (m.HasAb && m.AbLen > 0f)
@@ -97,21 +94,17 @@ namespace JetForge
             list.Add(Single(Loc.T("喷管内壁", "nozzle inner wall"), NozzleInnerProfile(m, d), SubInner, true, flip));
             list.Add(Single(Loc.T("排气锥", "exhaust cone"), TailConeProfile(m, d), SubHot, false, flip));
             if (m.HighBypass) list.Add(Single(Loc.T("外涵出口", "bypass outlet"), BypassDuctRing(m), SubCold, false, flip));
-            // 细节件单独成件：玩家拆开看的时候，"叶片""法兰""附件"各是一坨，而不是糊在核心机上
-            List<Profile> flanges = DetailFlangeProfiles(m, d);
+            // 细节件单独成件：玩家拆开看的时候，"叶片""法兰""点火器"各是一坨，而不是糊在核心机上
+            List<Profile> flanges = DetailFlangeProfiles(m, d, core);
             if (flanges.Count > 0) { foreach (Profile fp in flanges) list.Add(Single(Loc.T("机匣法兰", "casing flange"), fp, SubCasing, false, flip)); }
             if (JetForge.Core.DetailSpec.RotorBlades(d.Detail) > 0
                 || JetForge.Core.DetailSpec.TurbineBlades(d.Detail) > 0)
             {
-                list.Add(SingleQuads(Loc.T("叶片", "blades"), delegate (MeshAcc a) { AddBladeDetail(a, m, d, flip); }, SubCold));
-            }
-            if (JetForge.Core.DetailSpec.Accessories(d.Detail))
-            {
-                list.Add(SingleQuads(Loc.T("附件", "accessories"), delegate (MeshAcc a) { AddAccessoryDetail(a, m, d, flip); }, SubCold));
+                list.Add(SingleQuads(Loc.T("叶片", "blades"), delegate (MeshAcc a) { AddBladeDetail(a, m, d, core, nacelle, flip); }, SubCold));
             }
             if (JetForge.Core.DetailSpec.Igniters(d.Detail))
             {
-                list.Add(SingleQuads(Loc.T("点火器", "igniter"), delegate (MeshAcc a) { AddIgniterDetail(a, m, d, flip); }, SubHot));
+                list.Add(SingleQuads(Loc.T("点火器", "igniter"), delegate (MeshAcc a) { AddIgniterDetail(a, m, d, core, flip); }, SubHot));
             }
             if (ActuatorCount(d) > 0)
             {
@@ -127,7 +120,7 @@ namespace JetForge
             return new Piece { Name = name, Mesh = acc.ToMesh("JF_" + name) };
         }
 
-        /// <summary>不是回转体的部件（叶片、导叶、喷嘴支管）：交给调用方往累加器里塞四边形。</summary>
+        /// <summary>不是回转体的部件（叶片、导叶、作动杆）：交给调用方往累加器里塞四边形。</summary>
         private static Piece SingleQuads(string name, Action<MeshAcc> fill, int submesh = SubCold)
         {
             MeshAcc acc = new MeshAcc();
@@ -177,7 +170,9 @@ namespace JetForge
             Dims m = Measure(d);
             // 参考口径取"拿尺子能量到的最大外径"，不是风扇直径——涡喷根本没风扇，
             // 拿核心机当参考会把 L/D 算出 6.8 这种数字，只不过是把"细"换了个说法。
-            float dia = 2f * Mathf.Max(m.RNac, Mathf.Max(m.RFan, m.RCore));
+            Profile core, nacelle;
+            FitCasings(ref m, d, out core, out nacelle);
+            float dia = 2f * Mathf.Max(PeakRadius(nacelle), PeakRadius(core));
             float ld = m.L / Mathf.Max(dia, 0.01f);
             float coreRatio = m.RCore / Mathf.Max(dia * 0.5f, 0.01f);
             float abFrac = m.L > 0f ? m.AbLen / m.L : 0f;
@@ -200,32 +195,36 @@ namespace JetForge
             List<string> names = new List<string>();
             List<int> subs = new List<int>();
 
-            Profile nacelle = NacelleProfile(m);
+            Profile core, nacelle;
+            FitCasings(ref m, d, out core, out nacelle);
             AddGroup(groups, names, subs, Loc.T("短舱", "nacelle"), SubCold, nacelle);
-            AddGroup(groups, names, subs, Loc.T("机匣箍", "casing band"), SubCasing, NacelleBandProfile(m));
-            // 唇口留着，内壁撤了——有叶片之后内壁只会挡住叶片
+            AddGroup(groups, names, subs, Loc.T("机匣箍", "casing band"), SubCasing, NacelleBandProfile(m, nacelle));
             AddGroup(groups, names, subs, Loc.T("进气唇口", "intake lip"), SubLip, IntakeLipProfile(m, d));
             if (IntakeCenterBodyProfile(m, d).Points.Count >= 2)
                 AddGroup(groups, names, subs, Loc.T("进气中心锥", "intake centre cone"), SubHot, IntakeCenterBodyProfile(m, d));
             if (m.HasFan)
             {
+                AddGroup(groups, names, subs, Loc.T("风扇机匣", "fan casing"), SubInner, FanCase(m));
                 AddGroup(groups, names, subs, Loc.T("整流罩", "cowling"), SubCold, SpinnerProfile(m, d));
             }
             {
                 Profile coreF, coreR;
-                SplitProfile(CoreProfile(m, d), CoreSplitY(m), out coreF, out coreR);
+                SplitProfile(core, CoreSplitY(m), out coreF, out coreR);
                 AddGroup(groups, names, subs, Loc.T("核心机", "core"), SubCold, coreF);
                 // 燃烧室与涡轮外面的机匣会烧出回火色，走热端贴图
                 if (coreR != null) AddGroup(groups, names, subs, Loc.T("核心机后段", "core aft section"), SubHot, coreR);
-                AddGroup(groups, names, subs, Loc.T("机匣对接箍", "casing joint ring"), SubCasing, CasingJointProfile(m, d));
+                AddGroup(groups, names, subs, Loc.T("机匣对接箍", "casing joint ring"), SubCasing, CasingJointProfile(m, core));
             }
-            // 每级之间一道箍（只有高档才有）：真机压气机机匣就是一级一段、靠法兰连起来
-            List<Profile> flanges = DetailFlangeProfiles(m, d);
-            if (flanges.Count > 0)
+            // 整机只生成裸露在外涵出口之后的法兰。拆件预览仍保留全部级间法兰。
+            if (m.HighBypass && DetailSpec.Flanges(d.Detail))
             {
-                AddGroup(groups, names, subs, Loc.T("机匣法兰", "casing flange"), SubCasing, flanges.ToArray());
+                List<Profile> flanges = DetailFlangeProfiles(m, d, core);
+                float edge = m.YBypass - m.L * .006f;
+                flanges.RemoveAll(p => p.Points[0].x >= edge);
+                if (flanges.Count > 0)
+                    AddGroup(groups, names, subs, Loc.T("机匣法兰", "casing flange"), SubCasing, flanges.ToArray());
             }
-            AddGroup(groups, names, subs, Loc.T("燃油总管", "fuel manifold"), SubCold, FuelManifoldProfile(m, d));
+            AddGroup(groups, names, subs, Loc.T("燃油总管", "fuel manifold"), SubCold, FuelManifoldProfile(m, core));
             List<Profile> disks = new List<Profile>();
             AddCompressorDisks(disks, m, d);
             if (disks.Count > 0)
@@ -235,7 +234,7 @@ namespace JetForge
             }
             // 涡轮段接着燃烧室往后，它自己也是热的：环箍用热端贴图
             List<Profile> turb = new List<Profile>();
-            AddTurbineRings(turb, m, d);
+            AddTurbineRings(turb, m, d, core);
             if (turb.Count > 0)
             {
                 List<Profile> tg = new List<Profile>(turb);
@@ -268,16 +267,13 @@ namespace JetForge
                 foreach (Profile p in groups[i])
                     acc.Revolve(p, Segments, subs[i], inward, flip);
             }
-            // 叶片与喷嘴支管不是回转体，直接在同一个累加器上补四边形。
-            // 外涵导叶不再生成（玩家要求撤掉中部叶片）。
-            if (m.HasFan) AddFanBlades(rotor ?? acc, m, d, flip);
-            AddFuelNozzles(acc, m, d, flip);
-            // 程序化细节：压气机/涡轮叶片排、附件机匣与管路、点火器凸台。
+            // 叶片与作动杆不是回转体，直接在同一个累加器上补四边形。
+            if (m.HasFan) AddFanBlades(rotor ?? acc, m, d, nacelle, flip);
+            // 程序化细节：压气机/涡轮叶片排、喷管作动杆、点火器凸台。
             // 全部由 DetailLevel 控制，低档一台都不加。
-            AddBladeDetail(acc, m, d, flip, rotor);
+            AddBladeDetail(acc, m, d, core, nacelle, flip, rotor);
             AddNozzleActuators(acc, m, d, flip);
-            AddAccessoryDetail(acc, m, d, flip);
-            AddIgniterDetail(acc, m, d, flip);
+            AddIgniterDetail(acc, m, d, core, flip);
             if (hulls != null) BuildHulls(hulls, groups, m, d, acc.V);
 
             // 花瓣不并进来：它是会动的（可变喷管收放），单独一个网格由 UpdatePetals 更新

@@ -1,21 +1,60 @@
-# JetForge（开发仓库）
+# JetForge 1.3.0
 
-参数化喷气发动机与进气道的 KSP 插件。**画几何 → 算热力**：先定尺寸、级数、截面与流道，
-再由部件网络算出推力、耗油率、各轴转速与工作点，而不是"填性能反推曲线"。
+**参数化喷气发动机与进气道设计器 · Parametric jet engine & intake designer for Kerbal Space Program 1**
 
-玩家文档在 [`INSTALL.md`](INSTALL.md)（安装与首次使用，英文版 [`INSTALL.en.md`](INSTALL.en.md)）
-与 `GameData/JetForge/README.md`（随发布包一起走）。逐项技术记录在 `docs/phase2-mod.md`（开发文档，不随安装包分发）。
+[中文](#中文) · [English](#english) · [安装 / Install](INSTALL.md) · [English install](INSTALL.en.md) · [更新日志 / Changelog](CHANGELOG.md) · [English changelog](CHANGELOG.en.md)
 
-要发布？照 [`RELEASE.md`](RELEASE.md) 的清单走：A 段一条命令自动查（`python tools/check_readiness.py`），
-B 段只能人做（截图、英文审校、真地址与 stable、CKAN 提交）。
+![JetForge GTF high-detail model](screenshots/1.3.0-gtf-model.png)
 
-## 1.1.2 — 燃油控制与加速防喘振
+## 中文
 
-- 从慢车快速推满时，控制器根据转子状态调节主燃油流量。机械液压及以上系统会提前调节可调静子和放气活门，数字控制还会根据压气机裕度主动减油。
-- 修正高空和高速飞行时的慢车推力目标。加力燃油单独计入耗油量。飞行中右键发动机可查看主燃油流量、静子关度和放气比例。
-- 新加载的 J79、J57 和 J85 默认使用机械液压控制，RD-33 使用模拟控制，GTF1100 使用数字控制。旧设计保留原设置。如需启用保护，请在设计器的“总体”页选择控制系统并应用。
+JetForge 把发动机从预设性能零件变为可编辑的工程系统。在机库中设计风扇、压气机、燃烧室、涡轮、喷管与独立进气道，通过几何和部件网络获得模拟性能，而非直接填写推力曲线。适用于 KSP 1.12.x（开发和自检采用 1.12.4 系列）。
 
-[燃油控制与高空加速测试](docs/FuelControl.md) · [English release notes](CHANGELOG.en.md)
+### 1.3.0 亮点
+
+- **逐级几何编辑**：压气机与涡轮的轮毂比、环形通流面积和多种流道形态；三维外形与剖视同步改进。
+- **声音与视觉**：分层 Waterfall 羽流，按发动机类型、转速、工况、观察方位联动的 16 层循环音效与 3 类事件，启动与停车独立表现。
+- **取功与发电**：设计器管理电量与机械供能，提供游戏 API 供其他模组接入，设置随飞机设计保存。
+- **工程工作流**：独立可视化进气道、设计向导、预设与版本化设计库、压气机特性图、性能热力图和测试台。所有结果是游戏工程近似，不是真实发动机认证数据。
+
+## English
+
+JetForge turns a jet engine into an editable engineering system rather than a fixed performance curve. Design its components and a separate intake in the editor, inspect the generated geometry, and explore the simulated behaviour in KSP. Supports KSP 1.12.x (development and self-tests use the 1.12.4 series).
+
+**What's new in 1.3.0**
+
+- Stage-by-stage hub ratios and annulus-based profiles, with constant outer, mean and inner diameter options; improved casing and cutaway consistency.
+- Layered Waterfall plumes and engine-specific, RPM-, workload- and view-dependent audio, including startup and shutdown effects.
+- Electrical generation and a mechanical-energy interface for other game mods, configured in the designer and saved with the design.
+- Visual intake editing, design library, wizard, compressor maps, heatmaps and test bench. Simulation values are gameplay-oriented engineering approximations, not certified real-engine data.
+
+## 展示 / Gallery
+
+以下为开发过程中实际 KSP 渲染或界面截图（非 AI 生成）；部分为早期设计器界面，最新菜单布局可能不同。安装包不含展示图。
+
+These are actual KSP renders and editor screenshots from development, not AI-generated imagery. The earlier editor screenshot may differ from the final menu layout. Gallery images are repository-only.
+
+| 高涵道涡扇剖视 / High-bypass cutaway | 低涵道模型 / Low-bypass model |
+| --- | --- |
+| ![GTF cutaway](screenshots/1.3.0-gtf-cutaway.png) | ![Engine model](screenshots/1.3.0-rd33-model.png) |
+| **分层尾焰 / Layered plume** | **游戏内飞行 / In-game flight** |
+| ![Plume render](screenshots/1.3.0-plume.png) | ![Flight screenshot](screenshots/1.3.0-flight.png) |
+| **特性图 / Compressor map (earlier UI)** | **独立进气道 / Intake editor** |
+| ![Compressor map](screenshots/1.3.0-compressor-map.png) | ![Intake editor](screenshots/intake-tilt.png) |
+
+## 安装 / Installation
+
+1. 安装 **ModuleManager、Waterfall、RocketSoundEnhancement、RocketSoundEnhancement-Config-Default**（RSE 默认音效包）。 Install all four dependencies.
+2. 将安装包的 `GameData` 合并至 KSP 根目录。 Merge the archive's `GameData` into the KSP installation.
+3. 进入机库，搜索 JetForge，放置发动机或独立进气道，再打开设计器。 Search for JetForge in the editor and open the designer.
+
+请参考 [中文安装说明](INSTALL.md) / [English instructions](INSTALL.en.md)。
+
+## 使用与模型边界 / Usage and limitations
+
+使用简易、详细模式或向导编辑，应用设计后检查性能和诊断；旧设计升级前请备份。压气机特性图与取功计算为游戏近似，非逐型实机标定。正式安装包保留录音试听版音色，包含 RSE Default 与 JetSounds 派生音源以及原创效果，各音频的许可独立于代码。
+
+Use Simple or Detailed mode or the wizard; apply a design and review its performance and checks. Back up saves before upgrades. The compressor maps and power model are approximate. The release retains the recorded preview timbre, containing RSE Default and JetSounds adaptations plus original effects under separate audio licenses.
 
 ## 目录
 
@@ -27,7 +66,7 @@ B 段只能人做（截图、英文审校、真地址与 stable、CKAN 提交）
 | `KSP/Source/Core/Diagnostics/` | 状态审计、故障台账、模型档案（纯 .NET，可测） |
 | `KSP/Source/Mesh/` | 程序化网格（机身、进气道放样、花瓣、剖视） |
 | `KSP/Source/UI/` | 设计器、进气道窗口、型线编辑器、向导、测试台、剖视 |
-| `KSP/Source/FX/` | Waterfall 羽流与 RSE 干态声音（全部走反射） |
+| `KSP/Source/FX/` | Waterfall 羽流与 RSE 分层声音（全部走反射） |
 | `KSP/Source/Diagnostics/` | 实机自检（真启动游戏跑一遍） |
 | `KSP/Source/Properties/` | 程序集元数据（版本号与 `Core/Version.cs` 同步） |
 | `GameData/JetForge/` | 随包发布的内容：零件 cfg、贴图、声音、Waterfall/RSE 配置、`.version`、词条 |
@@ -61,7 +100,7 @@ dotnet build KSP/JetForge.csproj -c Release -p:KspDir="C:\Program Files (x86)\St
 # 插件（net472，产物自动复制到 KspDir 的 GameData/JetForge 下）
 dotnet build KSP/JetForge.csproj -c Release
 
-# 回归（84 段、1800 多条断言；末行必须是「全部回归通过。」）
+# 回归（末行必须是「全部回归通过。」）
 dotnet build JetForge.Test/JetForge.Test.csproj -c Release
 dotnet run --project JetForge.Test/JetForge.Test.csproj -c Release --no-build
 ```
@@ -82,9 +121,7 @@ GitHub Actions 跑的是 `--ci` 那一档（[`.github/workflows/ci.yml`](.github
 
 构建要求：.NET SDK 8+（`net472` 目标）、KSP 1.8~1.12 的 `Managed` 目录下的四个引用
 （`Assembly-CSharp` / `UnityEngine` / `UnityEngine.CoreModule` / `UnityEngine.AudioModule`）。
-Waterfall 与 RocketSoundEnhancement 是**硬依赖**：羽流只剩 Waterfall 一条路（自绘加法锥已删），
-干态声音交给 RSE。少一样不会崩，但玩家会看到「发动机在转却不出火」或「一点声都没有」——
-所以 `Core/Dependencies.cs` 在启动时就报一次缺什么，`netkan` 里也写成了 `depends`。
+ModuleManager、Waterfall、RocketSoundEnhancement 和 RSE Default 音效包为使用完整功能所需的依赖。新生成的 NetKAN 元数据声明这些依赖。
 
 ## 回归与自检
 
@@ -109,7 +146,9 @@ tools/make_release.sh          # 产出 _release/JetForge-<version>.zip 与解�
 只差一个 `download` 地址（填你上传后的直链，或删掉这一行改用 `$kref`）。
 这份元数据是给 CKAN 索引用的，字段都写在文件里，不需要再另写一份。
 
-## 许可
+## 许可 / License
 
-MIT，见 [LICENSE](LICENSE)。`GameData/JetForge/Sounds/` 下的音源由 RSE 的 JetsTurbines 派生，
-遵循其 GPL-3.0；贴图与网格由本仓库脚本生成。
+- **Code / 代码：** JetForge 原创代码、脚本及其他原创非音频资产采用 [MIT](LICENSE)。Original code, scripts and non-audio assets are MIT.
+- **Audio / 音频：** RSE Default (ensou04 / KSPModStewards) 派生音效保留 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)；JetSounds / JetSoundsUpdated (JeanTheDragon, Patrick_the_big, linuxgurugamer) 派生音效保留 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)。三项原创效果本次分发采用 CC BY-NC-SA 4.0。Audio assets are separately licensed; the complete distribution is non-commercial.
+- **Credits / 署名：** [完整音频来源、修改说明、逐文件协议及许可证全文 / file-by-file credits and license texts](GameData/JetForge/Sounds/AUDIO_LICENSE.md)。上游发行者：[RocketSoundEnhancementDefault](https://github.com/KSPModStewards/RocketSoundEnhancementDefault)、[JetSoundsUpdated](https://github.com/linuxgurugamer/JetSoundsUpdated)、[JetSounds 原作者](https://forum.kerbalspaceprogram.com/topic/145737-113-jetsounds-jet-sound-replacement-mod-updated-82116/)。
+- KSP 及第三方模组画面权利归其相应权利人，截图内容不转授 MIT。KSP and other mods in screenshots retain their respective rights.

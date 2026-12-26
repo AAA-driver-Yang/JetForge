@@ -7,6 +7,13 @@ pressure ratio and every spool speed. You do not type in performance and get a c
 Installing, first flight and common questions are in `INSTALL.md` at the package root
 (`INSTALL.en.md` is the English version).
 
+## 1.3.0 — Engine geometry, audio and power extraction
+
+- Stage editing for compressors and turbines includes hub-to-tip ratio and annulus area, with constant outer, mean and inner diameters as alternatives to tapering. The casing, blade clearances and cutaway views are better aligned.
+- Waterfall plumes have distinct core, translucent body and turbulent edge layers that follow the active nozzle. Updated startup, shutdown, fan and compressor audio uses 16 runtime loop roles and 3 event types, with engine-specific, RPM-, load- and view-dependent mixing.
+- A designer page supports electrical generation and a mechanical-energy API; settings are saved with the design. Fixed a false lean-flameout condition affecting high-bypass turbofan presets.
+- **Audio assets:** the distributable package retains the recorded-audio preview timbre, with adaptations of Rocket Sound Enhancement Default (CC BY-NC-SA 4.0) and JetSoundsUpdated / JetSounds (CC BY-NC 4.0), plus three original synthesized effects. Source code remains MIT; audio is separately licensed, and the complete package is for non-commercial use.
+
 ## 1.1.2 — Fuel control and surge protection
 
 - When you advance the throttle from idle, the controller meters main fuel according to rotor response. Hydromechanical and later systems adjust variable vanes and open bleed valves ahead of acceleration. FADEC also trims fuel using live compressor margins.
@@ -19,8 +26,8 @@ Since phase five this mod **requires** both of these:
 
 | Mod | What for | Without it |
 | --- | --- | --- |
-| **Waterfall** | Plume (exhaust, shock diamonds, heat haze, colour temperature all live there) | No plume. The self-drawn plume was removed in phase five and is not coming back. |
-| **RocketSoundEnhancement** | Install RocketSoundEnhancementDefault with RSE. Fan and core pitch track N1 and N2. Dry volume follows thrust load. Reheat uses actual afterburner fraction. | Local audio plays until RSE takes over. Installing RSE without the default sound pack leaves six dry layers without clips. |
+| **Waterfall** | Layered plume and heat haze. Nozzle pressure mismatch affects shock visibility. Burner type and operating point affect colour. | No plume. The self-drawn plume was removed in phase five and is not coming back. |
+| **RocketSoundEnhancement** | Install RocketSoundEnhancementDefault with RSE. Inlet, exhaust and crackle levels depend on viewing angle. Blade tones follow fan RPM, reduction gear and blade count. Compressor rows follow their own shafts. Dry volume follows thrust load. Reheat uses actual afterburner fraction. | Local audio plays until RSE takes over. Installing RSE without the default sound pack leaves six dry layers without clips. |
 
 Nothing to configure once both are in `GameData`: `Waterfall.cfg` / `RSE.cfg` attach themselves
 when they detect them (`NEEDS[...]`).
@@ -37,7 +44,7 @@ GameData/JetForge/
   Localization/{zh-cn,en-us}.cfg  part names and descriptions in two languages
   Waterfall.cfg / WaterfallTemplates.cfg   plume (9 FX: dry/afterburner × cold/mid/hot)
   RSE.cfg                         RSE sound group (group name = engineID = JetForge)
-  Sounds/                         9 looping layers (derived from RSE's JetsTurbines, GPL-3.0)
+  Sounds/                         16 loops (RSE Default and JetSounds derivatives plus original effects; separate CC licenses)
   Sounds/Events/                  Pressure release on shutdown. The rotor loops continue to wind down.
   Textures/                       8 texture sets (cold/hot/inner/casing/lip/nozzle petals/intake in+out) + normals
   UserDesigns/                    your saved designs (appears once you run the game)
@@ -46,7 +53,7 @@ GameData/JetForge/
 
 ## Using it
 
-Right-click the engine in the VAB or SPH and open **Engine designer**. Detailed mode groups ten pages under Design, Components and Analysis. Turbojets hide the Fan page. Simple mode has **Parameters** and **Performance**. Each mode keeps a separate draft. Select **Apply** to update the part’s shape and performance.
+Right-click the engine in the VAB or SPH and open **Engine designer**. Detailed mode groups eleven pages under Design, Components and Analysis. Turbojets hide the Fan page. Simple mode has **Parameters** and **Performance**. Each mode keeps a separate draft. Select **Apply** to update the part’s shape and performance.
 
 - **General** sets the engine type, technology era, design conditions and controls. **Exhaust** covers nozzles, thrust vectoring and afterburning.
 - **Design wizard** generates a starting design from the mission, technology era and thrust target. In **Library**, load presets, save drafts, compare designs or restore previous versions. Select a saved name to see the available actions.
@@ -84,3 +91,6 @@ Attach a standalone intake, open its designer from the part menu and choose **Ed
 - The gearbox models mass, 1/η loss and inertia only — **no compliance (torsional vibration)**.
 - Three-spool engines do not decouple spool speeds (under-determined without real maps); turbine
   supply/demand is checked per stage instead.
+## Audio licenses
+
+See [Sounds/AUDIO_LICENSE.md](Sounds/AUDIO_LICENSE.md) for file-by-file credits, source clips and full license texts. MIT does not cover the audio.

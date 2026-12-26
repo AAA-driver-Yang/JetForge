@@ -140,6 +140,7 @@ namespace JetForge.UI
 
         private void RestoreDraft()
         {
+            ReadPowerDraft();
             if (_useSimple)
             {
                 _simpleEdit = _target.SimpleCfg != null ? _target.SimpleCfg.Clone() : new SimpleDesign();
@@ -218,6 +219,7 @@ namespace JetForge.UI
                     else DrawGeneral();
                     DrawSync();
                     break;
+                case DesignTabs.Power: DrawPowerPage(); break;
                 case DesignTabs.Library: DrawLibrary(); break;
                 case DesignTabs.Fan: DrawFan(); break;
                 case DesignTabs.Compressor: DrawCompressors(); break;

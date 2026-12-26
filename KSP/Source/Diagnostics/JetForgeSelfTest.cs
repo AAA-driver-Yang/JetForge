@@ -74,19 +74,6 @@ namespace JetForge.Diagnostics
             catch { }
         }
 
-        /// <summary>
-        /// 火色的"蓝红比"：温度越高该越大。
-        /// 用比值而不是绝对色，是因为亮度倍数也乘在颜色上（颜色 &gt; 1 就是 HDR 更亮），
-        /// 比绝对通道会跟着推力一起漂。
-        /// </summary>
-        static double Ratio(double t7, double thrustN, double refN)
-        {
-            Color s, e;
-            float glow, t;
-            JetForgeWaterfall.Colors(t7, thrustN, refN, out s, out e, out glow, out t);
-            return s.r > 1e-4f ? (double)s.b / s.r : 0.0;
-        }
-
         private void CheckDynamicPetals(EngineDesignData design)
         {
             var d = design.Clone();
@@ -804,24 +791,16 @@ namespace JetForge.Diagnostics
                             hbD.Fan.Diameter, hbDry, hbWet,
                             hbDry > hbWet * 1.05f ? "干态确实比核心粗：对" : "干态比核心粗：不对"));
 
-                        // 火色跟排气温度：低温偏黄、高温偏蓝紫，亮度跟推力。
-                        // 主菜单里 FX 还没建、写不进材质，但颜色是纯算术，可以先把它钉住。
-                        double refN = 80000.0;
-                        double r1 = Ratio(800.0, refN, refN);
-                        double r2 = Ratio(1600.0, refN, refN);
-                        double r3 = Ratio(2100.0, refN, refN);
-                        Log("  尾焰色温：" + JetForgeWaterfall.DescribeColor(800.0, refN, refN));
-                        Log("            " + JetForgeWaterfall.DescribeColor(1600.0, refN, refN));
-                        Log("            " + JetForgeWaterfall.DescribeColor(2100.0, refN, refN));
-                        Log(string.Format("  温度越高越蓝：蓝红比 {0:F2} → {1:F2} → {2:F2}｜单调 {3}",
-                            r1, r2, r3, (r1 < r2 && r2 < r3) ? "对" : "不对"));
-                        Log(string.Format("  低温偏黄（蓝红比 < 0.35）：{0}｜高温偏蓝紫（蓝红比 > 0.90）：{1}",
-                            r1 < 0.35 ? "对" : "不对", r3 > 0.90 ? "对" : "不对"));
-                        Color cLo, cHi; float gLo, gHi, tIgnored;
-                        JetForgeWaterfall.Colors(1800.0, 20000.0, refN, out cLo, out cHi, out gLo, out tIgnored);
-                        JetForgeWaterfall.Colors(1800.0, refN, refN, out cLo, out cHi, out gHi, out tIgnored);
-                        Log(string.Format("  推力越大越亮：慢推力 {0:F2}× → 满推力 {1:F2}×｜{2}",
-                            gLo, gHi, gHi > gLo * 1.3f ? "对" : "不对"));
+                        var jetLight = PlumeLight.At(true, false, AfterburnerKind.Ring, 1800, 1, 1, 1, 1.5);
+                        var fanLight = PlumeLight.At(false, false, AfterburnerKind.Ring, 1800, 1, 1, 1, 1.5);
+                        Color jetColor, fanColor, tail;
+                        JetForgeWaterfall.Tint("plume", jetLight, 0, out jetColor, out tail);
+                        JetForgeWaterfall.Tint("plume", fanLight, 0, out fanColor, out tail);
+                        Log("  同温加力涡喷和涡扇色差 " + (jetColor.r > fanColor.r && jetColor.b < fanColor.b ? "对" : "不对"));
+                        Color first, last;
+                        JetForgeWaterfall.Tint("shock1", jetLight, 0, out first, out tail);
+                        JetForgeWaterfall.Tint("shock5", jetLight, 0, out last, out tail);
+                        Log("  激波下游衰减 " + (first.r > last.r && last.r > 0 ? "对" : "不对"));
 
                         // 热浪：**已经回退成模板原值，一行都不写**。
                         // 那两个数是折射的横向偏移和模糊半径，往上推一点整片羽流就开始晃
@@ -946,7 +925,7 @@ namespace JetForge.Diagnostics
                     }
                     catch (Exception e) { Log("  热力图异常: " + e.Message); }
 
-                    // ---- 音效：九条音层都在不在，曲线是不是跟着物理量走 ----
+                    // ---- 音效：十六条音层都在不在，曲线是不是跟着物理量走 ----
                     //
                     // 上一版只有三层、每层一条线性公式，实飞听着是一层噪声。
                     // 现在按 RSE 的结构改成"一层一音源，各自音量/音高曲线 + 各自滞后"，
@@ -988,7 +967,7 @@ namespace JetForge.Diagnostics
                             ? "装在本机" + (rseHere ? "，且给这个零件挂了 RSE_Engines" : "，但没给这个零件挂 RSE_Engines")
                               + "｜状态：" + rseState + " → " + (rseDuck ? "RSE 接管，本地音源静音" : "它没声，我们满音量（不让位）")
                               + "｜声音组：" + rseGroups
-                            : "不在 → 九层都我们放"));
+                            : "不在 → 十六层都我们放"));
                         if (rseHere && ap0 != null && ap0.partPrefab != null)
                         {
                             // 主菜单里 Start() 不跑，所以"在放声"永远测不到；
@@ -1025,8 +1004,8 @@ namespace JetForge.Diagnostics
                         JetForgeSound.LayerAt(ifa, 1.0f, 0f, 1.0, out fanV, out v);
                         Log(string.Format("  曲线：啸叫音高 {0:F2}→{1:F2}→{2:F2}（转速升，音调升）｜共振层 0 转速时 {3:F2}、25% 时 {4:F2}｜加力层关 {5:F2} 开 {6:F2}",
                             pLo, pMd, pHi, vLo, vMd, abOff, abOn));
-                        Log(string.Format("  断言：九条音层 {0}｜转速升高啸叫变高 {1}｜静止时共振层静音 {2}｜加力层只随加力开 {3}",
-                            specN == 9 ? "对" : "不对",
+                        Log(string.Format("  断言：十六条音层 {0}｜转速升高啸叫变高 {1}｜静止时共振层静音 {2}｜加力层只随加力开 {3}",
+                            specN == 16 ? "对" : "不对",
                             (pLo < pMd && pMd < pHi) ? "对" : "不对",
                             vLo <= 0.001f ? "对" : "不对",
                             (abOff <= 0.001f && abOn > 0.05f) ? "对" : "不对"));

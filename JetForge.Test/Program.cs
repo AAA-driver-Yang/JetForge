@@ -28,6 +28,33 @@ namespace JetForge.Test
         private static void Main()
         {
             Console.OutputEncoding = System.Text.Encoding.UTF8;
+            var pto = PowerTakeoff.Solve(10000, 50, 100, 1, 1, false, 100, 60);
+            Check("PTO EC/s", pto.ElectricRate, .0675, 1e-8);
+            Check("PTO custom", PowerTakeoff.Solve(10000,50,100,1,1,false,100,60,
+                PowerTakeoff.ParseKJPerEC("400")).ElectricRate, .135, 1e-8);
+            foreach (string raw in new string[] { null, "0", "-1", "NaN", "Infinity", "bad" })
+                Check("PTO config fallback", PowerTakeoff.ParseKJPerEC(raw), 800, 0);
+            var triple = new EngineDesignData { ShaftCount = 3, Kind = EngineKind.Turbojet };
+            triple.Lpc.Stages = 0;
+            triple.Hpc.Stages = 5;
+            triple.Hpc.Shaft = 3;
+            var speeds = new Dictionary<int,double> { {1,80}, {2,0}, {3,95} };
+            Check("PTO HP with unused IP", Cycle.SpoolReadout(triple,speeds,speeds)["N3%"],95,0);
+            triple.Hpc.Shaft = 2;
+            Check("PTO stopped HP", Cycle.SpoolReadout(triple,speeds,speeds)["N3%"],0,0);
+            Check("PTO mechanical kW", pto.MechanicalKW, 40, 1e-8);
+            Check("PTO jet energy", (2000000 - pto.ThrustN * (100 + pto.ThrustN / 100)) * .95, 100000, 1e-8);
+            Check("PTO stopped", PowerTakeoff.Solve(10000,50,100,1,0,false,100,0).MechanicalKW,0,0);
+            Check("PTO free", PowerTakeoff.Solve(10000,50,100,1,0,true,5000,0).MechanicalKW,1615,1e-8);
+            Check("PTO partial rpm", PowerTakeoff.Solve(10000,50,100,1,.5,false,5000,0).MechanicalKW,118.75,1e-8);
+            Check("PTO disabled", PowerTakeoff.Solve(10000,50,100,1,1,false,0,0).ThrustN,10000,0);
+            Check("PTO no fuel", PowerTakeoff.Solve(10000,50,100,0,1,true,100,100).ElectricRate,0,0);
+            var budget = new ShaftBudget();
+            budget.Reset(pto.MechanicalKW * .02);
+            Check("PTO invalid draw",budget.Draw(double.NaN),0,0);
+            Check("PTO first consumer",budget.Draw(.5),.5,0);
+            Check("PTO second consumer",budget.Draw(1),.3,1e-8);
+            Check("PTO depleted",budget.Draw(1),0,0);
             if (Environment.GetEnvironmentVariable("JF_PROBE") == "accel" || Environment.GetEnvironmentVariable("JF_PROBE") == "sweep") { RunAccelerationCases(); Environment.ExitCode = _fails == 0 ? 0 : 1; return; }
             if (Environment.GetEnvironmentVariable("JF_PROBE") == "idle") { IdleProbe.Run(); return; }
             if (Environment.GetEnvironmentVariable("JF_PROBE") == "audit") { AuditProbe.Run(); return; }
@@ -284,6 +311,7 @@ namespace JetForge.Test
             RunSurgeCases();
             RunSpoolDynamicsCases();
             RunSoundRegression();
+            RunAnnulusRegression();
 
             Console.WriteLine();
             Console.WriteLine("== 第 43 段 进气道：从「函数」变成「零件」 ==");
@@ -814,8 +842,8 @@ namespace JetForge.Test
                 Expect("详细模式导航无重复", pages.Count, DesignTabs.DetailedPages.Length);
                 for (int i = 0; i < DesignTabs.Names.Length; i++)
                     Expect("详细模式可达页面 " + DesignTabs.Names[i], pages.Contains(i), true);
-                Expect("简单模式只保留参数和性能", DesignTabs.SimplePages.Length == 2 &&
-                    DesignTabs.SimplePages[0] == DesignTabs.General && DesignTabs.SimplePages[1] == DesignTabs.Readout, true);
+                Expect("简单模式包含取功与发电", DesignTabs.SimplePages.Length == 3 &&
+                    DesignTabs.SimplePages[0] == DesignTabs.General && DesignTabs.SimplePages[1] == DesignTabs.Power && DesignTabs.SimplePages[2] == DesignTabs.Readout, true);
                 Expect("中文界面：成对写法原样拿中文", Loc.T("推力", "Thrust"), "推力");
 
                 Loc.Current = Lang.English;
@@ -7182,7 +7210,8 @@ namespace JetForge.Test
             mine.DesignMach = 0.62;
             mine.DesignAlt = 8500.0;
 
-            string p1 = UserLibrary.Save(dir, mine.DesignName, mine);
+            mine.PowerSettings = new LibraryPower("Free", 1.5f, 237, 42);
+            string p1 = UserLibrary.Save(dir, mine.DesignName, mine.Clone());
             Console.WriteLine("存到：" + p1);
             Expect("文件真的写出来了", System.IO.File.Exists(p1), true);
 
@@ -7200,17 +7229,27 @@ namespace JetForge.Test
                 ExpectEq("读回来字段一致", diffs.Count, 0);
                 if (diffs.Count > 0) Console.WriteLine("  不一致：" + string.Join("；", diffs.ToArray()));
                 ExpectEq("燃烧室形状也回来了", back.Burner.CanCount, 12);
+                var savedPower = back.PowerSettings;
+                Expect("设计库取功与分配往返", savedPower != null && savedPower.Source == "Free" &&
+                    savedPower.MW == 1.5f && savedPower.KW == 237 && savedPower.GeneratorPercent == 42, true);
                 Expect("压气机形式也回来了", back.Hpc.Kind == CompressorKind.Centrifugal, true);
             }
 
             // 同名再存一次：覆盖，不是新增
+            mine.PowerSettings = new LibraryPower("LP", 0, 0, 0);
             UserLibrary.Save(dir, mine.DesignName, mine);
+            var off = UserLibrary.Load(p1, out err)?.PowerSettings;
+            Expect("同名覆盖保留零取功与零发电比例", off != null && off.Source == "LP" &&
+                off.MW == 0 && off.KW == 0 && off.GeneratorPercent == 0, true);
             ExpectEq("同名再存不新增文件", UserLibrary.List(dir).Count, 1);
 
             // 存第二台
             EngineDesignData second = d.Clone();
             second.DesignName = "二号机";
-            UserLibrary.Save(dir, second.DesignName, second);
+            second.PowerSettings = null;
+            string oldDesign = UserLibrary.Save(dir, second.DesignName, second);
+            var legacyDesign = UserLibrary.Load(oldDesign, out err);
+            Expect("旧设计不强制覆盖零件取功", legacyDesign != null && legacyDesign.PowerSettings == null, true);
             ExpectEq("两台机两个文件", UserLibrary.List(dir).Count, 2);
 
             // 名字里的非法字符
@@ -11830,5 +11869,52 @@ namespace JetForge.Test
             Console.WriteLine("  齿轮箱：筒 Ø{0:F2}×{1:F2} m｜壁厚 {2:F1} mm｜{3:F0} kN·m 下扭 {4:F3}°｜本体扭振 {5:F0} Hz",
                 2.0 * t2.Radius, t2.Length, t2.Wall * 1000.0, t2.Torque / 1000.0, t2.TwistDeg, t2.FreqHz);
         }
+        private static void RunAnnulusRegression()
+        {
+            var plainC = new CompressorSpec { Stages = 2 };
+            var plainT = new TurbineSpec { Stages = 2 };
+            plainC.SyncStages(); plainT.SyncStages();
+            Expect("No implicit stage edits", !plainC.HasStageEdit() && !plainT.HasStageEdit(), true);
+            plainC.StageHub[0] = .6; plainT.StageHub[1] = .7;
+            Expect("Per-stage hub overrides recognized", plainC.HasStageEdit() && plainT.HasStageEdit(), true);
+            var d = Presets.Build("RD-33");
+            var c = d.Hpc;
+            var t = d.Lpt;
+            c.Stages = t.Stages = 5;
+            c.SyncStages();
+            t.SyncStages();
+            foreach (AnnulusMode mode in Enum.GetValues(typeof(AnnulusMode)))
+            {
+                bool fit = true;
+                foreach (double factor in new[] { .72 * .72, 1.12 * 1.12 })
+                {
+                    c.TipDiameter = 1;
+                    c.HubTipRatio = .7;
+                    StageAnnulus.Generate(c.StageTip, c.StageHub, 1, .7, factor, mode);
+                    for (int i = 0; i < 5; i++)
+                    {
+                        double od = c.TipOf(i), id = od * c.HubOf(i);
+                        if (mode == AnnulusMode.Outer) fit &= Math.Abs(od - 1) < 1e-9;
+                        if (mode == AnnulusMode.Mean) fit &= Math.Abs(od + id - 1.7) < 1e-9;
+                        if (mode == AnnulusMode.Inner) fit &= Math.Abs(id - .7) < 1e-9;
+                        fit &= Math.Abs(Ports.CompressorPort(c, i, "").Area -
+                            Math.PI * .25 * .51 * (1 + (factor - 1) * i / 4)) < 1e-9;
+                    }
+                }
+                Expect("Annulus " + mode, fit, true);
+            }
+            c.StageHub[1] = .63;
+            t.StageHub[2] = .81;
+            var clone = d.Clone();
+            clone.Hpc.StageHub[1] = .45;
+            Expect("Independent stage hub", c.HubOf(1) == .63, true);
+            var node = new ConfigNode(EngineDesignData.NodeName);
+            d.Save(node);
+            var loaded = EngineDesignData.Load(node);
+            Expect("Stage hub persistence", loaded.Hpc.HubOf(1) == .63 && loaded.Lpt.HubOf(2) == .81, true);
+            Expect("Turbine area", Math.Abs(Ports.TurbinePort(t,2,"").Area -
+                OffDesign.AnnulusArea(t.TipOf(2), .81)) < 1e-9, true);
+        }
+
     }
 }

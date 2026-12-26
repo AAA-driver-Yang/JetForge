@@ -38,6 +38,7 @@ namespace JetForge.Core
         public bool ChokedTurbine, ChokedNozzle;
         public bool NozzleSeparated, NozzleBackPressure;
         public double NozzleAreaRatio = 1.0, NozzleExitArea, NozzleMachE;
+        public double NozzlePeOverAmbient;
         /// <summary>出口面积用的是几何值（A9 = 面积比 × A8）时，与"流量要求的面积"的相对偏差。
         /// 相差大说明喉道没壅塞或上游限流，此时压力项按几何面积算才是对的。</summary>
         public double NozzleAeMismatch;
@@ -1204,6 +1205,7 @@ namespace JetForge.Core
             res.NozzleAreaRatio = consts.NozzleAreaRatio;
             res.NozzleExitArea = nz.Ae;
             res.NozzleMachE = nz.MachE;
+            res.NozzlePeOverAmbient = p0 > 0 && nz.Choked && !nz.Separated ? nz.Pe / p0 : 0;
             res.NozzleAeMismatch = nz.AeMismatch;
 
             // ---- 排气喷管的通过能力，也是一道限流 ----
@@ -1403,6 +1405,7 @@ namespace JetForge.Core
                 res.ChokedNozzle = nz2.Choked;
                 res.NozzleSeparated = nz2.Separated;
                 res.NozzleMachE = nz2.MachE;
+                res.NozzlePeOverAmbient = 0;
                 res.Thrust = res.ThrustCore + fByp;
                 res.NetThrust = res.Thrust - res.RamDrag;
                 res.Sfc = res.NetThrust > 0.0

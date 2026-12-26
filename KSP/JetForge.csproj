@@ -89,6 +89,7 @@
       <CfgFiles Include="$(CfgSource)**\*.wav" />
       <CfgFiles Include="$(CfgSource)**\*.version" />
       <CfgFiles Include="$(CfgSource)**\*.md" />
+      <CfgFiles Include="$(CfgSource)**\*.txt" />
     </ItemGroup>
     <Copy SourceFiles="@(CfgFiles)" DestinationFiles="@(CfgFiles->'$(CfgTarget)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" Condition="Exists('$(CfgSource)')" />
     <Message Importance="high" Text="JetForge.dll -> $(OutDir)（配置 @(CfgFiles->Count()) 个文件）" />

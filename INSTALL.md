@@ -11,11 +11,11 @@ JetForge 把"发动机"从一堆写死的数值改成一个能设计的部件：
 | 项 | 值 |
 | --- | --- |
 | KSP 版本 | 1.12.0 – 1.12.99（开发和自检在 1.12.4 上做的） |
-| 必需 | **Waterfall**（尾焰）、**RocketSoundEnhancement**（含 RocketSoundEnhancementDefault 音效包，负责干态、风扇与加力声） |
+| 必需 | **ModuleManager**、**Waterfall**、**RocketSoundEnhancement**、**RocketSoundEnhancement-Config-Default**（RSE 默认音效包） |
 | 可选 | ReStock 之类换贴图的、Real Solar System（基础声让位） |
 | 未验证 | FAR、RO/RP-1（气动与规模都改过，读数会不一样） |
 
-从第五阶段起 Waterfall 与 RSE 是硬依赖：自绘尾焰已经删掉，不会再退回。
+请同时安装上述四项依赖。CKAN 会按依赖配置安装，手动安装尤其不要漏掉 RSE 默认音效包。
 两者装进 `GameData` 就完事，不用配置——本 mod 的 `Waterfall.cfg` / `RSE.cfg` 靠 `NEEDS[...]` 自动挂上。
 缺了不会崩，只是没有尾焰、干态声音只剩本 mod 自己那几层，`KSP.log` 里有一行
 `[JetForge] 缺少必需依赖：…`。
@@ -78,3 +78,6 @@ JetForge 把"发动机"从一堆写死的数值改成一个能设计的部件：
 
 模型分级写在开发文档里，哪些是守恒方程、哪些是经验关联、哪些是游戏化简化，都标了。
 不为了好看提高等级：算不出来的地方会明说"这里不确定"。
+## 音频许可
+
+本安装包含独立 CC BY-NC-SA 4.0 与 CC BY-NC 4.0 音源，需要遵守非商业使用及相应署名/相同方式共享条件。具体见 [GameData/JetForge/Sounds/AUDIO_LICENSE.md](GameData/JetForge/Sounds/AUDIO_LICENSE.md)。源代码仍为 MIT。

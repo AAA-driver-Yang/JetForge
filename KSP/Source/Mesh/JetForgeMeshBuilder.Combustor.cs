@@ -14,54 +14,17 @@ namespace JetForge
         // ---------- 燃烧室外部件 ----------
 
         /// <summary>燃油总管：燃烧室外面一圈凸环，真机的燃油从这里分到各个喷嘴。</summary>
-        private static Profile FuelManifoldProfile(Dims m, EngineDesignData d)
+        private static Profile FuelManifoldProfile(Dims m, Profile core)
         {
             Profile p = new Profile();
             float y = m.YBurnStart;
-            float r = m.RCore * BurnerShellFactor(d);
+            float r = CasingAt(core, y);
             float h = m.L * 0.013f;
             p.Add(y + h, r * 0.999f);
             p.Add(y + h * 0.45f, r * 1.028f);
             p.Add(y - h * 0.45f, r * 1.028f);
             p.Add(y - h, r * 0.999f);
             return p;
-        }
-
-        /// <summary>
-        /// 燃油喷嘴支管：环式 8 根，罐式按罐数取 4~18 根。
-        /// 只画凸台（两片交叉四边形），不画内部油路——那些在机匣里看不见。
-        /// </summary>
-        private static void AddFuelNozzles(MeshAcc acc, Dims m, EngineDesignData d, bool flip)
-        {
-            int n = BurnerCans(d);
-            if (n <= 0) n = 8;
-            n = Mathf.Clamp(n, 4, 18);
-            float y = m.YBurnStart;
-            float r = m.RCore * BurnerShellFactor(d) * 1.028f;
-            float len = m.L * 0.020f;
-            float half = m.L * 0.006f;
-
-            for (int i = 0; i < n; i++)
-            {
-                float a = (i + 0.5f) / n * Mathf.PI * 2f;
-                Vector3 radial = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
-                Vector3 tang = new Vector3(-Mathf.Sin(a), 0f, Mathf.Cos(a));
-                Vector3 p0 = new Vector3(radial.x * r, y, radial.z * r);
-                Vector3 p1 = new Vector3(radial.x * (r + len), y, radial.z * (r + len));
-                Vector3 nrm = radial;
-
-                acc.AddQuad(p0 - tang * half, p0 + tang * half, p1 + tang * half, p1 - tang * half,
-                            nrm, nrm, nrm, nrm,
-                            Vector2.zero, new Vector2(half * 2f / UvWorldSize, 0f),
-                            new Vector2(half * 2f / UvWorldSize, len / UvWorldSize),
-                            new Vector2(0f, len / UvWorldSize), SubCold, flip);
-                Vector3 up = Vector3.up * half;
-                acc.AddQuad(p0 + up, p0 - up, p1 - up, p1 + up,
-                            Vector3.up, Vector3.up, Vector3.up, Vector3.up,
-                            Vector2.zero, new Vector2(half * 2f / UvWorldSize, 0f),
-                            new Vector2(half * 2f / UvWorldSize, len / UvWorldSize),
-                            new Vector2(0f, len / UvWorldSize), SubCold, flip);
-            }
         }
 
         /// <summary>外涵出口环（只有高涵道才加）：外圈写到内圈，轴向切向朝后，法线朝后。</summary>
@@ -73,13 +36,13 @@ namespace JetForge
             p.Add(m.YBypass - m.L * .006f, m.RBypass * .985f);
             return p;
         }
-        private static Profile NacelleBandProfile(Dims m)
+        private static Profile NacelleBandProfile(Dims m, Profile nacelle)
         {
             Profile p = new Profile();
             float y = Mathf.Lerp(m.YIn, m.HasFan ? m.YFan : m.YOut, 0.62f);
             // 箍压在短舱外皮上，半径得跟着外壳走。以前高涵道拿外涵喷口半径当箍半径，
             // 而箍画在风扇前头那段——那个半径比这段外壳小一截，箍整圈埋在蒙皮里看不见（§275）。
-            float rSkin = Mathf.Lerp(m.RNac, m.HasFan ? m.RFan * 1.045f : m.RCore * 1.10f, 0.62f);
+            float rSkin = CasingAt(nacelle, y);
             float r = rSkin;
             float h = m.L * 0.010f;
             // 卡箍带宽 + 中间一道凸筋：以前是个光滑鼓包，跟短舱的弧度连在一起看不出来是箍。
@@ -159,27 +122,8 @@ namespace JetForge
         /// </summary>
         private static float CoreTailR(Dims m)
         {
-            // 数在 Core.EngineGeometry（站位表）里算，网格只搬——剖视图与网格必须是同一个数。
+            // FitCasings 已将外壁收口对齐到实际的机匣末站。
             return m.RTail;
-        }
-
-        private static Profile CoreProfile(Dims m, EngineDesignData d)
-        {
-            Profile p = new Profile();
-            float rStart = m.HasFan ? m.RCore * 0.96f : m.RIn * 0.92f;
-            p.Add(m.YCoreStart, rStart);
-            p.Add(Mathf.Lerp(m.YCoreStart, m.YComp, 0.22f), m.RCore);
-            // 压气机段略微收缩（真实机匣是前粗后细）
-            float yComp = m.YComp;
-            p.Add(yComp, m.RCore * 0.97f);
-            // 燃烧室段：罐式要多包一圈筒体（真机 J79 有 10 个单罐），环形最瘦
-            float yBurn = m.YBurn;
-            p.Add(yBurn, m.RCore * BurnerShellFactor(d));
-            p.Add(m.YTurb, m.RCore * 1.01f);
-            // 末点收在喷管起点上。以前这里之后还有一段"机匣一路收到喷管"，
-            // 那段越过了喷管起点、半径还比喷管大，两个壳互相穿（见 CoreTailR）。
-            p.Add(m.YAb, CoreTailR(m));
-            return p;
         }
 
         /// <summary>加力筒体的半径（比核心机粗一圈：里面有筒衬 + 火焰稳定器）。</summary>
@@ -215,7 +159,7 @@ namespace JetForge
                 AddShoulder(p, shoulder, m.YNoz, r, m.RBarrel);
                 return p;
             }
-            p.Add(m.YAb, m.RCore * 1.06f);
+            p.Add(m.YAb, m.RTail);
             p.Add(m.YAb - m.AbLen * 0.16f, r);
             p.Add(m.YNoz + m.AbLen * 0.12f, r * 1.01f);
             p.Add(m.YNoz, m.RNoz * 1.05f);
@@ -384,19 +328,19 @@ namespace JetForge
         /// 真机数级数最直观：高压涡轮一级两级的机匣很短，低压涡轮三四级的机匣一段一段往下排。
         /// 高压涡轮贴着燃烧室（粗），低压涡轮往后越走越粗（流道面积要放大）。
         /// </summary>
-        private static void AddTurbineRings(List<Profile> into, Dims m, EngineDesignData d)
+        private static void AddTurbineRings(List<Profile> into, Dims m, EngineDesignData d, Profile core)
         {
             if (d == null) return;
             if (d.Hpt != null && d.Hpt.Stages > 0)
-                AddTurbineRow(into, m, m.YBurnEnd, m.YHptEnd, d.Hpt, 1.045f, 0.019f);
+                AddTurbineRow(into, core, m.YBurnEnd, m.YHptEnd, d.Hpt, 0.019f);
             if (m.HasIpt && d.Ipt != null && d.Ipt.Stages > 0)
-                AddTurbineRow(into, m, m.YHptEnd, m.YIptEnd, d.Ipt, 1.065f, 0.017f);
+                AddTurbineRow(into, core, m.YHptEnd, m.YIptEnd, d.Ipt, 0.017f);
             if (d.Lpt != null && d.Lpt.Stages > 0)
-                AddTurbineRow(into, m, m.YIptEnd, m.YAb, d.Lpt, 1.095f, 0.021f);
+                AddTurbineRow(into, core, m.YIptEnd, m.YAb, d.Lpt, 0.021f);
         }
 
-        private static void AddTurbineRow(List<Profile> into, Dims m, float front, float back, TurbineSpec spec,
-                                          float bump, float half)
+        private static void AddTurbineRow(List<Profile> into, Profile core, float front, float back, TurbineSpec spec,
+                                          float half)
         {
             int n = Mathf.Clamp(spec.Stages, 1, 16);
             float pitch = (front - back) / n;
@@ -405,18 +349,12 @@ namespace JetForge
             for (int i = 0; i < n; i++)
             {
                 float y = y0 - pitch * i;
-                // 逐级直径：玩家填了就以他的为准（相对部件缺省直径的比值），
-                // 没填时比值恒为 1，与上一版逐位相同。
-                float ratio = spec.HasStageEdit()
-                    ? (float)(spec.TipOf(i) / Math.Max(1e-6, spec.TipDiameter)) : 1f;
-                ratio = Mathf.Clamp(ratio, 0.70f, 1.35f);
-                float rBase = m.RCore * 0.99f;
-                float rTop = m.RCore * bump * (n > 1 ? 1f : 1.02f) * ratio;
+                // 法兰从这一站的机匣表面起伏，不能再对逐级直径乘第二遍比例。
                 Profile p = new Profile();
-                p.Add(y + half, rBase);
-                p.Add(y + half * 0.45f, rTop);
-                p.Add(y - half * 0.45f, rTop);
-                p.Add(y - half, rBase);
+                p.Add(y + half, CasingAt(core, y + half));
+                p.Add(y + half * .45f, CasingAt(core, y + half * .45f) * 1.026f);
+                p.Add(y - half * .45f, CasingAt(core, y - half * .45f) * 1.026f);
+                p.Add(y - half, CasingAt(core, y - half));
                 into.Add(p);
             }
         }
@@ -446,18 +384,14 @@ namespace JetForge
             Profile p = new Profile();
             if (m.HasAb)
             {
-                // 有加力段：锥体在加力段之前就收完，喷口里看到的是筒衬和火焰稳定器。
-                // （玩家原话："喷口处有个锥体这不符合现实"——真机加力机的锥体也确实
-                //   止于涡轮后机匣，不会伸进加力筒，更不会露在出口上。）
-                p.Add(m.YAb + m.AbLen * 0.30f, m.RCore * 0.58f);
-                p.Add(m.YAb + m.AbLen * 0.10f, m.RCore * 0.40f);
-                p.Add(m.YAb, m.RCore * 0.26f);
-                // 尖端正好停在加力段起点：它得把内通道封底那圈小孔堵上（半径 0.012），
-                // 但不能往后多伸一公分——多伸就又是"喷口里插着一根锥子"。
-                p.Add(m.YAb, 0.02f);
+                // 加力型只留末级盘后的短封帽，不用加力筒长度向前反推锥根。
+                int n = Mathf.Max(1, (d.Hpt?.Stages ?? 0) + (d.Ipt?.Stages ?? 0) + (d.Lpt?.Stages ?? 0));
+                float cap = (m.YBurnEnd - m.YAb) * .018f / n;
+                p.Add(m.YAb + cap, m.RCore * .34f);
+                p.Add(m.YAb, .02f);
                 return p;
             }
-            p.Add(m.YBurnEnd, m.RCore * 0.54f);
+            // 排气锥从末级涡轮之后开始，不能穿过涡轮盘。
             p.Add(m.YNoz, m.RCore * 0.40f);
             p.Add(Mathf.Lerp(m.YNoz, m.YHinge, .74f), m.RCore * 0.13f);
             p.Add(m.YHinge, 0.012f);

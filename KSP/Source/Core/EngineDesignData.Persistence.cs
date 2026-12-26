@@ -176,6 +176,7 @@ namespace JetForge.Core
             n.SetValue("impellerBlades", F(c.ImpellerBlades), true);
             n.SetValue("prewhirl", F(c.PrewhirlDeg), true);
             n.SetValue("diffuserRecovery", F(c.DiffuserRecovery), true);
+            n.SetValue("stageHub", JoinList(c.StageHub), true);
             n.SetValue("stageTip", JoinList(c.StageTip), true);
             n.SetValue("stagePsi", JoinList(c.StagePsi), true);
             // 可调静子：只写"关掉"的那一种。老存档没有这个键 = 有静子，
@@ -199,6 +200,7 @@ namespace JetForge.Core
             n.SetValue("hubTip", F(t.HubTipRatio), true);
             // 导向器喉道面积：填了才写，0 不落盘（老存档没有这个键 = 不装这道闸）
             if (t.ThroatArea > 0.0) n.SetValue("throatArea", F(t.ThroatArea), true);
+            n.SetValue("stageHub", JoinList(t.StageHub), true);
             n.SetValue("stageTip", JoinList(t.StageTip), true);
             n.SetValue("stagePsi", JoinList(t.StagePsi), true);
         }
@@ -319,6 +321,7 @@ namespace JetForge.Core
                 ImpellerBlades = (int)GetD(n, "impellerBlades", def.ImpellerBlades),
                 PrewhirlDeg = GetD(n, "prewhirl", def.PrewhirlDeg),
                 DiffuserRecovery = GetD(n, "diffuserRecovery", def.DiffuserRecovery),
+                StageHub = SplitList(n.GetValue("stageHub")),
                 StageTip = SplitList(n.GetValue("stageTip")),
                 StagePsi = SplitList(n.GetValue("stagePsi")),
                 Bleed = GetB(n, "bleed", true),
@@ -346,6 +349,7 @@ namespace JetForge.Core
                 Shaft = (int)GetD(n, "shaft", 1),
                 HubTipRatio = GetD(n, "hubTip", 0.75),
                 ThroatArea = GetD(n, "throatArea", 0.0),
+                StageHub = SplitList(n.GetValue("stageHub")),
                 StageTip = SplitList(n.GetValue("stageTip")),
                 StagePsi = SplitList(n.GetValue("stagePsi"))
             };

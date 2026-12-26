@@ -8,32 +8,9 @@ using JetForge.Core;
 namespace JetForge.FX
 {
 
-    /// <summary>
-    /// partial：看得见的那部分——颜色随排气温度走、亮度随推力走、喘振时闪。
-    /// 它只写材质属性，不决定"该不该有羽流"（那是 Sync 那半边的事）。
-    /// </summary>
+    /// <summary>Waterfall visible emission. Refraction and smoke keep the template materials.</summary>
     public sealed partial class JetForgeWaterfall
     {
-        /// <summary>
-        /// 尾焰颜色跟着**排气温度**走：低温偏黄、高温偏蓝紫；亮度跟推力。
-        ///
-        /// 为什么直接写材质、不走 COLORMODIFIER：
-        /// 我们的模板里 `_StartTint`/`_EndTint` 是静态 `COLOR{...}`，全文 279 个
-        /// FLOATMODIFIER 里**没有任何一个颜色修改器**碰这两个名字。既然没人碰，
-        /// 我们写进去就不会被 Waterfall 的 modifier 每帧回灌覆盖——比新加一个
-        /// 需要自定义控制器的 COLORMODIFIER 更可控（控制器子类里只有
-        /// Throttle/Thrust/Atmosphere/... 那些，温度得自己造，而原版没有任何
-        /// `CustomPush` 的 cfg 范例，吃不准 `LoadControllers` 认不认）。
-        ///
-        /// `_Brightness` **不能碰**：`tBright` 那个 FLOATMODIFIER 是 REPLACE，
-        /// 我们乘上去会一帧乘一次，最后爆掉。要更亮就抬颜色本身——这几个羽流
-        /// 材质是加法混合，颜色值大于 1 就是更亮（HDR），不需要改 shader。
-        /// </summary>
-        /// <summary>
-        /// 喘振的视觉：真实喘振是燃烧室里"砰、砰"地回火，尾焰不是变亮，
-        /// 是**一亮一暗地闪**，而且每次闪的那一下颜色发白发橙（没烧完的油在喷口外接着烧）。
-        /// 所以这里只给三个数：在不在喘、闪到第几拍了、这一拍的强度。
-        /// </summary>
         public void SetSurge(bool active, double phase01, double strength)
         {
             bool changed = active != _surgeOn;
@@ -63,82 +40,82 @@ namespace JetForge.FX
             return Flicker(_surgePhase, _surgeStrength);
         }
 
-        public void SetVisualState(double t7, double thrustN, double refThrustN)
+        public void SetVisualState(double t7, double thrustN, double refThrustN,
+                                   double ab, double exitMach, double peOverAmbient)
         {
-            if (!Attached) return;
-
-            Color s0, e0;
-            float glow, t;
-            Colors(t7, thrustN, refThrustN, out s0, out e0, out glow, out t);
-
-            // 喘振：亮度按拍子闪，颜色往白热/橙推。
-            // "闪"比"整体变亮"更像回火——玩家看到的是断续的火，不是一根更粗的火。
+            if (!Attached || _design == null) return;
+            if (!_allowWet || ab <= 0.02)
+            {
+                _visT7 = -1;
+                _visNote = DryClass == PlumeClass.DryOld ? Loc.T("热浪 / 尾烟", "Heat haze and smoke") : Loc.T("干态热流", "Dry exhaust");
+                return;
+            }
+            var burner = _design.Afterburner;
+            var light = PlumeLight.At(_isTurbojet, DryClass == PlumeClass.DryOld,
+                burner != null ? burner.Kind : AfterburnerKind.Ring, t7,
+                thrustN / Math.Max(1, refThrustN), ab, exitMach, peOverAmbient);
             float flick = SurgeFlicker();
-            if (flick > 0.001f)
-            {
-                glow *= 1f + 1.35f * flick;
-                s0 = Color.Lerp(s0, new Color(1.00f, 0.97f, 0.90f), 0.60f * flick);
-                e0 = Color.Lerp(e0, new Color(1.00f, 0.52f, 0.18f), 0.60f * flick);
-            }
-
-            // 温度差 8 K、亮度差 2%、闪动差 4% 以内不必重写（每帧写材质是白烧）。
-            if (Math.Abs(t7 - _visT7) < 8.0 && Math.Abs(glow - _visGlow) < 0.02
-                && Math.Abs(flick - _visFlick) < 0.04) return;
+            int slot = (int)WetClass;
+            if (!_known[slot] || !_isOn[slot]) return;
+            if (_visSlot == slot && _visWritten > 0 && Math.Abs(t7 - _visT7) < 8
+                && Math.Abs(light.Glow - _visGlow) < 0.015f && Math.Abs(light.Cells - _visCells) < 0.02f
+                && Math.Abs(light.Cool - _visCool) < 0.01f && Math.Abs(flick - _visFlick) < 0.04f) return;
+            _visSlot = slot;
             _visT7 = t7;
-            _visGlow = glow;
+            _visGlow = light.Glow;
             _visFlick = flick;
-
-            int n = 0;
-            for (int i = 0; i < _mods.Length; i++)
-            {
-                if (!_known[i] || !_isOn[i]) continue;
-                n += Paint(FxList(_mods[i]), s0, e0);
-            }
-            _visWritten = n;
-            _visNote = string.Format("T7 {0:F0} K → 温度档 {1:F2}｜亮 {2:F2}×｜着色 {3} 个渲染体",
-                t7, t, glow, n);
+            _visCool = light.Cool;
+            _visCells = light.Cells;
+            _visWritten = Paint(FxList(_mods[slot]), light, flick);
+            _visNote = string.Format(Loc.T("T7 {0:F0} K｜冷色 {1:P0}｜亮 {2:F2}×｜激波 {3:P0}｜着色 {4}",
+                "T7 {0:F0} K | cool {1:P0} | glow {2:F2}x | shocks {3:P0} | tinted {4}"),
+                t7, light.Cool, light.Glow, light.Cells, _visWritten);
         }
 
-        /// <summary>
-        /// 纯函数：排气温度 → 两个 tint 颜色 + 亮度倍数。拆出来是为了自检能验
-        /// "温度高就该更蓝"而不用真去建材质（主菜单里 FX 还没建，写不进任何东西）。
-        /// </summary>
-        public static void Colors(double t7, double thrustN, double refThrustN,
-            out Color start, out Color end, out float glow, out float tNorm)
+        // Do not write _Brightness: Waterfall owns its throttle and altitude modifiers.
+        internal static void Tint(string name, PlumeLight light, float flick, out Color start, out Color end)
         {
-            // 750 K 以下算"最黄"，2050 K 以上算"最蓝紫"。中间线性。
-            float t = (float)Clamp01((t7 - 750.0) / 1300.0);
-            tNorm = t;
-
-            // 三档色标：暖黄（老涡喷干态/小加力）→ 亮白黄（中等加力）→ 蓝紫（高温加力）
-            start = Color.Lerp(new Color(1.00f, 0.70f, 0.28f), new Color(1.00f, 0.88f, 0.62f), Mathf.Clamp01(t / 0.55f));
-            end = Color.Lerp(new Color(0.95f, 0.42f, 0.16f), new Color(0.78f, 0.62f, 0.86f), Mathf.Clamp01(t / 0.55f));
-            if (t > 0.55f)
+            Color body = Color.Lerp(new Color(1f, .405f, .10f), new Color(.26f, .47f, 1f), light.Cool);
+            Color tail = Color.Lerp(new Color(.89f, .38f, .17f), new Color(.28f, .42f, .82f), light.Cool);
+            float scale = light.Glow * (1f + 1.35f * flick);
+            if (name == "plume-core")
             {
-                float u = Mathf.Clamp01((t - 0.55f) / 0.45f);
-                start = Color.Lerp(start, new Color(0.80f, 0.86f, 1.00f), u);
-                end = Color.Lerp(end, new Color(0.46f, 0.36f, 1.00f), u);
+                body = Color.Lerp(new Color(1f, .80f, .45f), new Color(.81f, .92f, 1f), light.Cool);
+                tail = Color.Lerp(new Color(1f, .37f, .095f), new Color(.49f, .36f, 1f), light.Cool);
+                scale *= .68f;
             }
-
-            // 亮度：满推力 = 1.60 倍，零推力 = 0.75 倍。推力越大越亮。
-            double refN = refThrustN > 1.0 ? refThrustN : 1.0;
-            glow = 0.75f + 0.85f * (float)Clamp01(thrustN / refN);
-            start *= glow;
-            end *= glow;
+            else if (name == "core" || name == "edgeCore")
+            {
+                body = Color.Lerp(body, new Color(1f, .95f, .85f), .72f);
+                tail = Color.Lerp(body, tail, .43f);
+                scale *= name == "core" ? 1.05f : .58f;
+            }
+            else if (name.StartsWith("shock", StringComparison.Ordinal))
+            {
+                int index = name.Length == 6 ? Mathf.Clamp(name[5] - '1', 0, 4) : 0;
+                body = Color.Lerp(body, Color.white, .63f);
+                tail = Color.Lerp(tail, body, .45f);
+                // Do not expose the far cylinder caps when pressure mismatch is slight.
+                float contrast = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.06f, .86f, light.Cells));
+                scale *= contrast * (1.02f - .19f * index);
+            }
+            else
+            {
+                if (name == "edgePlume")
+                {
+                    body = Color.Lerp(new Color(.86f, .48f, .26f), new Color(.44f, .60f, .84f), light.Cool);
+                    scale *= .46f;
+                }
+                else scale *= .46f;
+                tail *= .27f;
+            }
+            start = Color.Lerp(body, new Color(1f,.86f,.62f), flick) * scale;
+            end = Color.Lerp(tail, new Color(1f,.35f,.12f), flick) * scale;
+            start.a = end.a = 1f;
         }
 
-
-        /// <summary>自检用的一句话：某温度下的火色（RGB + 蓝红比）。</summary>
-        public static string DescribeColor(double t7, double thrustN, double refThrustN)
-        {
-            Color s, e;
-            float glow, t;
-            Colors(t7, thrustN, refThrustN, out s, out e, out glow, out t);
-            double ratio = s.r > 1e-4 ? s.b / s.r : 0.0;
-            return string.Format("T7 {0:F0} K：起 {1:F2},{2:F2},{3:F2} 尾 {4:F2},{5:F2},{6:F2}｜亮 {7:F2}×｜蓝红比 {8:F2}",
-                t7, s.r, s.g, s.b, e.r, e.g, e.b, glow, ratio);
-        }
-
+        private int _visSlot = -1;
+        private float _visCells, _visCool;
         private double _visT7 = -1.0;
         private float _visGlow = -1f;
         private float _visFlick = -1f;
@@ -151,8 +128,8 @@ namespace JetForge.FX
         /// <summary>自检用：最近一次着色的温度档、亮度倍数、写到几个渲染体。</summary>
         public string VisualNote { get { return _visNote; } }
 
-        /// <summary>遍历一个模块的 FX，把两个 tint 颜色（和热浪的抖/糊）写进它们的渲染材质。返回写到几个材质。</summary>
-        private static int Paint(IList fxList, Color start, Color end)
+        /// <summary>只写当前加力模板的发光材质。</summary>
+        private static int Paint(IList fxList, PlumeLight light, float flick)
         {
             if (fxList == null) return 0;
             int n = 0;
@@ -161,6 +138,10 @@ namespace JetForge.FX
                 if (fx == null) continue;
                 try
                 {
+                    string name = FxName(fx);
+                    if (string.IsNullOrEmpty(name) || name == "refraction" || name == "exitSmoke") continue;
+                    Color start, end;
+                    Tint(name, light, flick, out start, out end);
                     FieldInfo mf = fx.GetType().GetField("effectRendererMaterials",
                         BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
                     IList mats = mf != null ? mf.GetValue(fx) as IList : null;

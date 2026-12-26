@@ -4,7 +4,7 @@
 
 不再自己合成噪声——上一版合成出来"难听且不真实"，根子在**没有叶片通过频率的谐波结构**，
 那是靠调滤波器参数补不出来的。现在直接拿 RocketSoundEnhancement 的喷气音源做派生
-（RSE 是 GPL-3.0，用户已明确授权使用），并沿用它的分层思路：
+（RSE Default 音效包是 CC BY-NC-SA 4.0；与 RSE 插件许可证分开），并沿用它的分层思路：
 每个音源一层，各自有自己的音量/音高曲线，靠叠加出"细"的质感。
 
 处理只做三件事：混单声道、截一段稳态、等功率交叉淡化做成无缝循环。
@@ -112,10 +112,33 @@ def cutoff():
         w.writeframes((norm(y) * 32767).astype("<i2").tobytes())
 
 
+def crackle():
+    """Irregular pressure fronts with a slower recovery. Original mono loop."""
+    rng = np.random.default_rng(113)
+    n = int((8 + FADE) * OUT_SR)
+    x = np.zeros(n)
+    t = np.arange(int(.027 * OUT_SR)) / OUT_SR
+    # Vary burst density and rise time to avoid a repeated mechanical beat.
+    for start in rng.integers(0, n, 250):
+        amp = rng.uniform(.25, 1)
+        for _ in range(rng.integers(4, 24)):
+            pos = int(start + rng.exponential(.012) * OUT_SR) % n
+            rise = rng.uniform(.000034, .00018)
+            decay = rng.uniform(.00042, .0024)
+            pulse = (1 - np.exp(-t / rise)) * np.exp(-t / decay)
+            pulse -= .34 * (1 - np.exp(-t / decay)) * np.exp(-t / (3 * decay))
+            length = min(len(t), n - pos)
+            x[pos:pos+length] += amp * rng.uniform(.28, 1) * pulse[:length]
+    # Suppress DC, sub-bass and brittle ultrasonic edges before looping.
+    f = np.fft.rfftfreq(n, 1 / OUT_SR)
+    x = np.fft.irfft(np.fft.rfft(x) * f**2 / (f**2 + 100**2) / (1 + (f / 8500)**4), n)
+    write("jf_crackle", np.tanh(1.35 * x))
+
+
 def main():
     if not os.path.isdir(DST):
         os.makedirs(DST)
-    print("从 RSE 音源派生（GPL-3.0）：")
+    print("从 RSE Default 音源派生（CC BY-NC-SA 4.0）：")
 
     # ---- 巡航层：照抄 RSE 给原版涡扇的那几层，一层一个音源 ----
     write("jf_air", cut(load("Turbine_Air")))
@@ -124,7 +147,7 @@ def main():
     write("jf_res50", cut(load("Turbofan_Resonance-50hz")))
     write("jf_big180", cut(load("Turbine_Big-180hz")))
     write("jf_whine", cut(load("Turbine_Whine-2.1khz")))
-    # 大涵道才有的风扇层：扇叶通过频率那一声"呜——"
+    # 按涵道比加权的风扇层：扇叶通过频率那一声"呜——"
     write("jf_fan", cut(load("Turbine_Small-1.8khz")))
 
     # ---- 加力层：低频轰鸣 + 高频啸叫（真机加力是这两样一起上）----
@@ -135,6 +158,7 @@ def main():
     scr2 = cut(load("Turbine_Small-1.28khz"))
     write("jf_ab_screech", soft(0.55 * scr + 0.45 * scr2, 2.2))
 
+    crackle()
     cutoff()
 
     # 旧的三个文件已经没人引用，删掉免得混淆

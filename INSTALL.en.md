@@ -12,7 +12,7 @@ standing, with its own panel for capture area, throat ratio and compression surf
 | Item | Value |
 | --- | --- |
 | KSP version | 1.12.0 – 1.12.99 (development and self-test run on 1.12.4) |
-| Required | **Waterfall** (plumes), **RocketSoundEnhancement** (include RocketSoundEnhancementDefault for dry, fan and afterburner audio) |
+| Required | **ModuleManager**, **Waterfall**, **RocketSoundEnhancement**, **RocketSoundEnhancement-Config-Default** (RSE Default sound pack) |
 | Optional | texture replacers such as ReStock, Real Solar System (the base sound layer steps aside) |
 | Not verified | FAR, RO/RP-1 (both change aerodynamics and scale, so the numbers will differ) |
 
@@ -88,3 +88,6 @@ have to balance. Conventional twin-spool engines solve for independent steady sp
 Model grades live in the development docs: which parts are conservation equations, which are empirical
 correlations, which are game approximations — all marked. Grades are not inflated for looks: where the
 model cannot say, it says so.
+## Audio licensing
+
+The bundled audio has separate CC BY-NC-SA 4.0 and CC BY-NC 4.0 licenses; the complete distribution is non-commercial. See [GameData/JetForge/Sounds/AUDIO_LICENSE.md](GameData/JetForge/Sounds/AUDIO_LICENSE.md) for file-by-file terms and credits. Original source code remains MIT.

@@ -106,11 +106,11 @@ namespace JetForge.Core
             double dt = 0.0, hr = 0.45;
             if (d != null && d.Hpc != null)
             {
-                dt = d.Hpc.TipDiameter;
-                if (d.Hpc.HubTipRatio > 0.0) hr = d.Hpc.HubTipRatio;
+                dt = d.Hpc.TipOf(d.Hpc.Stages - 1) * (d.Hpc.Radial ? d.Hpc.EyeRatio : 1.0);
+                if (d.Hpc.HubOf(d.Hpc.Stages - 1) > 0.0) hr = d.Hpc.HubOf(d.Hpc.Stages - 1);
             }
             if (!(dt > 0.0)) dt = Math.Max(Dia(d) * 0.60, 0.06);
-            hr = Math.Min(Math.Max(hr, 0.20), 0.85);
+            hr = Math.Min(Math.Max(hr, 0.10), 0.99);
             diameter = Math.Max(dt * (1.0 - hr), 0.05);
             flowArea = Math.PI * 0.25 * dt * dt * (1.0 - hr * hr);
         }
