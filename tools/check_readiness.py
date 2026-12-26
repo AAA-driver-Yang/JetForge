@@ -59,10 +59,29 @@ def check_license():
         fail("缺 LICENSE")
         return
     if "MIT License" not in text and "MIT" not in text.split("\n")[0]:
-        fail("LICENSE 不是 MIT 的正文（发布包里的许可要和 netkan 的 license 字段一致）")
+        fail("LICENSE 不是 MIT 的正文（代码许可；音频另行声明）")
     # 版权行是唯一能证明"这份代码归谁"的东西，空着等于没有许可。
     if not re.search(r"Copyright\s*\(c\)\s*\d{4}", text, re.I):
         fail("LICENSE 里没有版权行（Copyright (c) 年份）")
+
+
+
+def check_audio_license():
+    """The source code license is MIT; bundled sound effects have separate CC terms."""
+    folder = os.path.join(ROOT, "GameData", "JetForge", "Sounds")
+    notice = read("GameData/JetForge/Sounds/AUDIO_LICENSE.md")
+    if not notice:
+        fail("缺独立音频署名与许可清单")
+        return
+    wavs = {os.path.relpath(os.path.join(dp, f), folder).replace(os.sep, "/")
+            for dp, _, fs in os.walk(folder) for f in fs if f.lower().endswith(".wav")}
+    rows = re.findall(r"(?m)^\| `([^`]+\.wav)` \| [^|]+ \| [^|]+ \| (CC-BY-NC(?:-SA)?-4\.0) \|$", notice)
+    listed = {name for name, _ in rows}
+    if listed != wavs or len(rows) != len(listed):
+        fail("逐文件音频许可未覆盖实际 WAV，或存在重复条目")
+    for license_name in {lic for _, lic in rows}:
+        if not read("GameData/JetForge/Sounds/LICENSE.%s.txt" % license_name):
+            fail("缺完整音频许可正文：%s" % license_name)
 
 
 def check_readme():
@@ -246,6 +265,7 @@ def main():
     NOTES.extend(cr.NOTES)
 
     check_license()
+    check_audio_license()
     check_readme()
     check_readme_paths()
     check_pack_readme()

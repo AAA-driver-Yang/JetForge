@@ -5,7 +5,7 @@ using JetForge.Core;
 namespace JetForge.FX
 {
     // Per design, built only on attach. All dimensional frequencies are in Hz.
-    // Reference tones match tools/gen_rotor_sounds.py and tools/gen_sounds.py.
+    // Reference tones match tools/gen_recorded_rotors.py and tools/gen_rotor_sounds.py.
     internal sealed class EngineAcoustics
     {
         public readonly float FanHz, BladeHz, TipMach, RowHz, Cold;

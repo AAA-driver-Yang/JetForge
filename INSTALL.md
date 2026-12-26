@@ -78,3 +78,6 @@ JetForge 把"发动机"从一堆写死的数值改成一个能设计的部件：
 
 模型分级写在开发文档里，哪些是守恒方程、哪些是经验关联、哪些是游戏化简化，都标了。
 不为了好看提高等级：算不出来的地方会明说"这里不确定"。
+## 音频许可
+
+本安装包含独立 CC BY-NC-SA 4.0 与 CC BY-NC 4.0 音源，需要遵守非商业使用及相应署名/相同方式共享条件。具体见 [GameData/JetForge/Sounds/AUDIO_LICENSE.md](GameData/JetForge/Sounds/AUDIO_LICENSE.md)。源代码仍为 MIT。

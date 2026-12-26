@@ -52,9 +52,9 @@ These are actual KSP renders and editor screenshots from development, not AI-gen
 
 ## 使用与模型边界 / Usage and limitations
 
-使用简易、详细模式或向导编辑，应用设计后检查性能和诊断；旧设计升级前请备份。压气机特性图与取功计算为游戏近似，非逐型实机标定。正式安装包采用自行程序合成的音源，独立依赖提供其自身的默认声音；本地录音试听素材未随包分发。
+使用简易、详细模式或向导编辑，应用设计后检查性能和诊断；旧设计升级前请备份。压气机特性图与取功计算为游戏近似，非逐型实机标定。正式安装包保留录音试听版音色，包含 RSE Default 与 JetSounds 派生音源以及原创效果，各音频的许可独立于代码。
 
-Use Simple or Detailed mode or the wizard; apply a design and review its performance and checks. Back up saves before upgrades. The compressor maps and power model are approximate. The release contains original procedural JetForge sounds; the separately installed RSE Default pack supplies its referenced assets. Unverified local recordings are excluded.
+Use Simple or Detailed mode or the wizard; apply a design and review its performance and checks. Back up saves before upgrades. The compressor maps and power model are approximate. The release retains the recorded preview timbre, containing RSE Default and JetSounds adaptations plus original effects under separate audio licenses.
 
 ## 目录
 
@@ -148,6 +148,7 @@ tools/make_release.sh          # 产出 _release/JetForge-<version>.zip 与解�
 
 ## 许可 / License
 
-JetForge's original source and procedural assets are released under the [MIT License](LICENSE). The separately installed RocketSoundEnhancement and RocketSoundEnhancementDefault projects retain their own licenses; their audio files are not redistributed in this release. KSP and other mods appearing in screenshots retain their respective rights. The screenshot subject matter is not relicensed under MIT.
-
-JetForge 原创源代码与程序生成资产采用 MIT 协议。RSE 插件及 RSE 默认音效包保持各自上游许可证；本版未再分发该音效包中的音频。KSP 及第三方模组画面权利归其相应权利人，截图中涉及的第三方内容不转授 MIT。
+- **Code / 代码：** JetForge 原创代码、脚本及其他原创非音频资产采用 [MIT](LICENSE)。Original code, scripts and non-audio assets are MIT.
+- **Audio / 音频：** RSE Default (ensou04 / KSPModStewards) 派生音效保留 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)；JetSounds / JetSoundsUpdated (JeanTheDragon, Patrick_the_big, linuxgurugamer) 派生音效保留 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)。三项原创效果本次分发采用 CC BY-NC-SA 4.0。Audio assets are separately licensed; the complete distribution is non-commercial.
+- **Credits / 署名：** [完整音频来源、修改说明、逐文件协议及许可证全文 / file-by-file credits and license texts](GameData/JetForge/Sounds/AUDIO_LICENSE.md)。上游发行者：[RocketSoundEnhancementDefault](https://github.com/KSPModStewards/RocketSoundEnhancementDefault)、[JetSoundsUpdated](https://github.com/linuxgurugamer/JetSoundsUpdated)、[JetSounds 原作者](https://forum.kerbalspaceprogram.com/topic/145737-113-jetsounds-jet-sound-replacement-mod-updated-82116/)。
+- KSP 及第三方模组画面权利归其相应权利人，截图内容不转授 MIT。KSP and other mods in screenshots retain their respective rights.

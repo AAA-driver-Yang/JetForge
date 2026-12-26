@@ -12,7 +12,7 @@ Installing, first flight and common questions are in `INSTALL.md` at the package
 - Stage editing for compressors and turbines includes hub-to-tip ratio and annulus area, with constant outer, mean and inner diameters as alternatives to tapering. The casing, blade clearances and cutaway views are better aligned.
 - Waterfall plumes have distinct core, translucent body and turbulent edge layers that follow the active nozzle. Updated startup, shutdown, fan and compressor audio uses 16 runtime loop roles and 3 event types, with engine-specific, RPM-, load- and view-dependent mixing.
 - A designer page supports electrical generation and a mechanical-energy API; settings are saved with the design. Fixed a false lean-flameout condition affecting high-bypass turbofan presets.
-- **Audio assets:** the distributable package contains original procedurally synthesized JetForge WAV files and references the separately installed RSE Default sound pack. Local reference recordings with unverified redistribution rights are not distributed. The mixing logic is retained; the timbre differs from the local recorded-audio preview.
+- **Audio assets:** the distributable package retains the recorded-audio preview timbre, with adaptations of Rocket Sound Enhancement Default (CC BY-NC-SA 4.0) and JetSoundsUpdated / JetSounds (CC BY-NC 4.0), plus three original synthesized effects. Source code remains MIT; audio is separately licensed, and the complete package is for non-commercial use.
 
 ## 1.1.2 — Fuel control and surge protection
 
@@ -44,7 +44,7 @@ GameData/JetForge/
   Localization/{zh-cn,en-us}.cfg  part names and descriptions in two languages
   Waterfall.cfg / WaterfallTemplates.cfg   plume (9 FX: dry/afterburner × cold/mid/hot)
   RSE.cfg                         RSE sound group (group name = engineID = JetForge)
-  Sounds/                         16 loops (original procedural JetForge audio; RSE Default is installed separately)
+  Sounds/                         16 loops (RSE Default and JetSounds derivatives plus original effects; separate CC licenses)
   Sounds/Events/                  Pressure release on shutdown. The rotor loops continue to wind down.
   Textures/                       8 texture sets (cold/hot/inner/casing/lip/nozzle petals/intake in+out) + normals
   UserDesigns/                    your saved designs (appears once you run the game)
@@ -91,3 +91,6 @@ Attach a standalone intake, open its designer from the part menu and choose **Ed
 - The gearbox models mass, 1/η loss and inertia only — **no compliance (torsional vibration)**.
 - Three-spool engines do not decouple spool speeds (under-determined without real maps); turbine
   supply/demand is checked per stage instead.
+## Audio licenses
+
+See [Sounds/AUDIO_LICENSE.md](Sounds/AUDIO_LICENSE.md) for file-by-file credits, source clips and full license texts. MIT does not cover the audio.

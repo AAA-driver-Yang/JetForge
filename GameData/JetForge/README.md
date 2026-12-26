@@ -10,7 +10,7 @@
 - 压气机与涡轮逐级编辑加入轮毂比和环形通流面积显示，可选择等外径、等中径、等内径或原收敛/扩张形态。剖视、三维机匣与叶尖关系同步改进。
 - Waterfall 尾焰采用亮芯、半透明主焰和扰动外缘，跟随活动喷口。完善启停、风扇、压气机和观察方位音效；16 层循环混音及 3 类事件随发动机类型、转速和负载变化。
 - 设计器加入取功与发电页面，支持游戏内电量及机械供能 API，并将设置随设计保存。高涵道比涡扇的贫油误判得到修正。
-- **音源说明**：正式安装包使用 JetForge 自行程序合成的 WAV。RSE Default 音效由玩家单独安装，未确认再分发授权的本地测试录音不随发布包分发。音效逻辑和界面保持一致，音色与本地录音试听版会有差别。
+- **音源说明**：正式安装包保留录音试听版的音色。音效派生自 Rocket Sound Enhancement Default（CC BY-NC-SA 4.0）和 JetSoundsUpdated／JetSounds（CC BY-NC 4.0），另有 3 个原创合成效果。代码继续 MIT，音频单独授权；完整包须非商业使用。
 
 ## 1.1.2 — 燃油控制与加速防喘振
 
@@ -42,7 +42,7 @@ GameData/JetForge/
   Localization/{zh-cn,en-us}.cfg  零件名与描述的两种语言
   Waterfall.cfg / WaterfallTemplates.cfg   羽流（9 个 FX，干/加力 × 冷/中/热）
   RSE.cfg                         RSE 声音组（组名 = engineID = JetForge）
-  Sounds/                         16 层循环音源（全部由仓库脚本程序合成；RSE Default 外部素材单独安装）
+  Sounds/                         16 层循环音源（RSE Default 与 JetSounds 派生及原创效果，独立 CC 许可）
   Sounds/Events/                  关车泄气声。转子降调由循环音源延续。
   Textures/                       8 套贴图（冷/热/内壁/机匣/唇口/喷口调节片/进气道内外）+ 法线
   UserDesigns/                    你自己存的设计（进游戏后才会出现）
@@ -86,3 +86,6 @@ GameData/JetForge/
 - GTF1100 的涵道比算出 6.8，真机 12.5：本模型压不到那么小的核心通流面积。
 - 齿轮箱只建模了重量、1/η 损失与惯量，**没有建模柔度（扭振）**。
 - 三轴机不做转速解耦（缺压气机特性线时是欠定问题），改为逐台核对涡轮需/供。
+## 音频许可
+
+逐文件署名、源文件对应关系及完整许可见 [Sounds/AUDIO_LICENSE.md](Sounds/AUDIO_LICENSE.md)。代码 MIT 不覆盖音频。

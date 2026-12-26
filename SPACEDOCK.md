@@ -217,3 +217,6 @@ Source and issue tracker: https://github.com/AAA-driver-Yang/JetForge
 * My designs: history, side-by-side comparison, exchange folder
 * Undo stacks (detailed and simple modes)
 * Chinese/English UI
+## 许可 / Licensing
+
+Code MIT; audio separately licensed under CC BY-NC-SA 4.0 (RSE Default, original effects) and CC BY-NC 4.0 (JetSounds adaptations). Non-commercial distribution. See [audio credits](GameData/JetForge/Sounds/AUDIO_LICENSE.md). 代码 MIT，音频素材按独立协议署名，完整包为非商业分发。
