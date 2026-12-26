@@ -442,7 +442,7 @@ namespace JetForge.Core
         /// <summary>
         /// 轴号 → 驾驶舱里的名字（N1/N2/N3）。
         /// 单转子机那根唯一的轴就叫 N1（J79/J85 手册第一页写的也是 N1）；
-        /// 双转子把带风扇的那根叫 N1；三转子按叶尖直径从大到小排 N1/N2/N3。
+        /// 双转子把带风扇的那根叫 N1；三转子优先把高压压气机所在轴标为 N3，未分配时按直径排序。
         /// 设计点、非设计点、瞬态三条算路共用这一份命名，不许各写一套。
         /// </summary>
         public static Dictionary<int, string> ShaftNames(EngineDesignData d, List<int> shafts)
@@ -468,6 +468,9 @@ namespace JetForge.Core
                 List<int> rest = new List<int>();
                 foreach (int s in sorted) if (s != fanShaft) rest.Add(s);
                 rest.Sort((x, y) => DiameterOn(d, y).CompareTo(DiameterOn(d, x)));
+                // An unused intermediate shaft can have zero diameter. It is not the HP spool.
+                if (rest.Count == 2 && d.Hpc.Stages > 0 && rest[0] == d.Hpc.Shaft)
+                    rest.Reverse();
                 for (int i = 0; i < rest.Count; i++) names[rest[i]] = "N" + (i + 2);
             }
             return names;

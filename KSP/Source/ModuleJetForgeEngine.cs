@@ -605,6 +605,7 @@ namespace JetForge.KSP
         public override void OnStart(StartState state)
         {
             base.OnStart(state);
+            LoadPowerSettings();
             if (Design == null) Design = new EngineDesignData();
             if (SimpleCfg == null) SimpleCfg = new SimpleDesign();
             // 设计参数、常数、网格这一串依赖关系要先联动一遍再对外报数。
@@ -772,6 +773,7 @@ namespace JetForge.KSP
         public override void UpdateThrottle()
         {
             base.UpdateThrottle();
+            if (_powerTime != Time.fixedTime || !PowerLive) ResetPower();
 
             // 判"有没有解算器"，不是判"有没有网格"：实时解算下 Grid 永远是 null。
             if (Sampler == null)
@@ -1265,8 +1267,11 @@ namespace JetForge.KSP
                 _lagN2.Step(_compression.HighSpeed > 0 ? 100 * _compression.HighSpeed : s.N2, spoolDt, OutputTau));
             double delivery = _shafts.Delivery;
             double thrustOut = _lagThrust.Step(thrustN, spoolDt, OutputTau) * delivery;
-            _lastThrustN = thrustOut;
+
             double fuelOutTps = _lagFuel.Step(r.FuelTps * 1000.0, spoolDt, OutputTau) * delivery / 1000.0;
+            if (burning) thrustOut = SupplyPower(thrustOut, s.MassFlow * _compression.Flow * Math.Sqrt(delivery),
+                fuelOutTps, spoolDt, s.N3 * delivery);
+            _lastThrustN = thrustOut;
             double sfcOut = thrustOut > 1.0 ? fuelOutTps * 1000.0 * 3600.0 / thrustOut : 0.0;
             double thrOut = _lagThr.Step(thr, spoolDt, 0.12);
             double abOut = _lagAb.Step(_abFrac, spoolDt, 0.12);

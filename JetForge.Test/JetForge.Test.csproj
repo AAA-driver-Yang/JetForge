@@ -14,6 +14,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\KSP\Source\Core\PowerTakeoff.cs" />
     <!-- 只包含不依赖 KSP 的物理内核：这样同一份算法能在命令行里跑回归，
          不用启动游戏就能验证 C# 移植是否与 Python 原型一致。 -->
     <Compile Include="..\KSP\Source\Core\Gas.cs" Link="Core\Gas.cs" />

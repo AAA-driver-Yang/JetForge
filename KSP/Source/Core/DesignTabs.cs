@@ -13,10 +13,11 @@ namespace JetForge.Core
         public const int Library = 7;
         public const int Cutaway = 8;
         public const int Map = 9;
+        public const int Power = 10;
 
         public static readonly int[] DetailedPages =
-            { General, Library, Fan, Compressor, Burner, Turbine, Exhaust, Cutaway, Map, Readout };
-        public static readonly int[] SimplePages = { General, Readout };
+            { General, Power, Library, Fan, Compressor, Burner, Turbine, Exhaust, Cutaway, Map, Readout };
+        public static readonly int[] SimplePages = { General, Power, Readout };
 
         private static string[] _names;
         private static Lang _namesLang;
@@ -40,7 +41,8 @@ namespace JetForge.Core
                         Loc.T("性能", "Performance"),
                         Loc.T("设计库", "Library"),
                         Loc.T("剖视图", "Cutaway"),
-                        Loc.T("压气机特性图", "Compressor map")
+                        Loc.T("压气机特性图", "Compressor map"),
+                        Loc.T("取功与发电", "Shaft power")
                     };
                     _namesLang = Loc.Current;
                 }

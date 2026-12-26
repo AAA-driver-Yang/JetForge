@@ -76,6 +76,7 @@ namespace JetForge.UI
         public void Bind(ModuleJetForgeEngine target)
         {
             _target = target;
+            ReadPowerDraft();
             _tab = DesignTabs.General;
             _mapAlt = 11000;
             _mapMach = .85;
@@ -300,6 +301,7 @@ namespace JetForge.UI
 
         private void Apply()
         {
+            ApplyPowerDraft();
             if (_useSimple) _target.ApplySimpleDesign(_simpleEdit.Clone());
             else _target.ApplyDesign(_edit.Clone());
             _boundDesign = _target.Design;
