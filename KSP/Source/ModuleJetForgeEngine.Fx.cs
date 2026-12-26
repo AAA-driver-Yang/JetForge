@@ -126,36 +126,24 @@ namespace JetForge.KSP
 
         private int _plumeTextState = -1;
 
-        /// <summary>
-        /// 尾焰取数，全部来自求解器真量，没有一个装饰系数：
-        /// 出口速度由「净推力 + 进气量」反推（Vj = V0 + F/ṁ）；
-        /// 出口静温由能量平衡反推（h_t = h_e + V²/2）；
-        /// 出口马赫再由静温算出来。这样壅塞与否自动一致——
-        /// 收敛喷管壅塞时 Te/Tt 落在 0.83 附近，算出来 Me 就是 1 出头。
-        /// 加力判据用 EGT &gt; T4 上限：干态下 T5 永远低于 T4，超过就只能是加力或喷油过量。
-        /// </summary>
+        // Read-only diagnostics from the same operating point used for thrust.
         private void UpdatePlume(double throttle, double thrustN, PerformanceGrid.Sample s, double abFrac)
         {
             // Waterfall 在管羽流时，我们只负责告诉它"现在是干态还是加力"。
             if (_waterfall != null && _waterfall.Attached)
             {
-                // 没加力的机器只留热浪：喷流层（plume/shock/core）全部关掉。
-                // 它们由马赫驱动，不是由我们灌的油门控制器驱动，所以强度灌 0 也关不干净。
-                //
-                // 热浪自己还有一道闸：它是"喷口里那股热气的折射"，关车以后就该没有。
-                // 以前它被无条件留着，于是玩家关掉发动机还能看见一根在抖的柱子。
                 bool alive = EngineIgnited && !flameout && thrustN > 1.0;
                 if (!alive) { StopPlume(); return; }
-                _waterfall.SetPlumeLayers(HasAfterburner(), throttle > 0.04);
+                _waterfall.SetPlumeLayers(HasAfterburner() || _waterfall.DryClass == PlumeClass.DryOld,
+                    throttle > 0.04);
                 AfterburnerPlumeTick(abFrac, throttle, s.T7);
                 // 喘振的视觉：真机回火是"砰、砰"地一闪一闪，不是整体变亮。
                 // Phase 是累计秒数，除以拍长才是 0~1 的位相。
                 double bangPeriod = Math.Max(0.05, JetForge.Core.Surge.BangPeriod);
                 _waterfall.SetSurge(_surge.Active, _surge.Phase / bangPeriod,
                                     _surge.Active ? Math.Min(1.0, 0.55 + 0.45 * _surge.PeakRisk) : 0.0);
-                // 颜色跟排气温度、亮度跟推力：Waterfall 只认"干/加力谁亮"，火色是我们写进材质的。
-                // 参考推力取设计点：满油门时正好 1.0，慢车就暗下去。
-                _waterfall.SetVisualState(s.T7 > 1.0 ? s.T7 : DpT5(), thrustN, DpThrust());
+                _waterfall.SetVisualState(s.T7 > 1.0 ? s.T7 : DpT5(), thrustN, DpThrust(),
+                    abFrac, s.NozzleMachE, s.NozzlePeOverAmbient);
                 readPlumeColor = _waterfall.VisualNote;
             }
             // 没有自绘尾焰可退：Waterfall 硬依赖，挂不上就是没羽流（状态栏会写原因）。

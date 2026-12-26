@@ -142,6 +142,7 @@ namespace JetForge.UI
         /// <summary>把一套真机参数装进草稿。只改草稿，不碰零件——玩家点「应用」才生效。</summary>
         private void LoadPreset(PresetInfo p)
         {
+            ReadPowerDraft();
             _edit = Presets.Build(p.Key);
             _stageEditor = null;
             _presetNote = p.Label + "  " + p.Note;
@@ -163,7 +164,10 @@ namespace JetForge.UI
 
         private void SaveCurrentAsUserDesign()
         {
-            string path = UserLibrary.Save(UserDesignDir, _edit.DesignName, _edit.Clone());
+            if (!_powerEdited) ReadPowerDraft();
+            var snapshot = _edit.Clone();
+            snapshot.PowerSettings = new LibraryPower(_drive, _mw, _kw, _share);
+            string path = UserLibrary.Save(UserDesignDir, snapshot.DesignName, snapshot);
             if (path == null)
             {
                 _userMessage = Loc.T("无法保存，请检查目录权限和剩余空间。", "Could not save. Check folder permissions and free space.");
@@ -182,6 +186,22 @@ namespace JetForge.UI
             RefreshUserList();
         }
 
+        private void LoadLibraryDraft(EngineDesignData design)
+        {
+            _edit = design;
+            var power = design.PowerSettings;
+            if (power == null)
+            {
+                ReadPowerDraft();
+                return;
+            }
+            _drive = power.Source;
+            _mw = power.MW;
+            _kw = power.KW;
+            _share = power.GeneratorPercent;
+            _powerEdited = true;
+        }
+
         private void LoadUserDesign(UserDesignEntry e)
         {
             string err;
@@ -191,7 +211,7 @@ namespace JetForge.UI
                 _userMessage = Loc.T("无法读取「", "Cannot read '") + e.Name + Loc.T("」：", "': ") + err;
                 return;
             }
-            _edit = loaded;
+            LoadLibraryDraft(loaded);
             _stageEditor = null;
             _undo.Reset(_edit);
             _presetNote = "";
@@ -341,7 +361,7 @@ namespace JetForge.UI
                         }
                         else
                         {
-                            _edit = got;
+                            LoadLibraryDraft(got);
                             _undo.Reset(_edit);
                             _presetNote = "";
                             _userMessage = Loc.T("已恢复 ", "Restored ") + h.Name

@@ -56,6 +56,8 @@
     <Compile Include="..\KSP\Source\Core\Presets.cs" Link="Core\Presets.cs" />
     <Compile Include="..\KSP\Source\Core\Spool.cs" Link="Core\Spool.cs" />
     <Compile Include="..\KSP\Source\FX\EngineSoundState.cs" Link="FX\EngineSoundState.cs" />
+    <Compile Include="..\KSP\Source\FX\EngineAcoustics.cs" Link="FX\EngineAcoustics.cs" />
+    <Compile Include="..\KSP\Source\FX\EngineSignature.cs" Link="FX\EngineSignature.cs" />
     <Compile Include="..\KSP\Source\Core\StockBridge.cs" Link="Core\StockBridge.cs" />
     <Compile Include="..\KSP\Source\Core\Windmill.cs" Link="Core\Windmill.cs" />
     <Compile Include="..\KSP\Source\Core\Afterburner.cs" Link="Core\Afterburner.cs" />

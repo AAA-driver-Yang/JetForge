@@ -119,7 +119,8 @@ meta = {
     "depends": [
         {"name": "ModuleManager"},
         {"name": "Waterfall"},
-        {"name": "RocketSoundEnhancement"}
+        {"name": "RocketSoundEnhancement"},
+        {"name": "RocketSoundEnhancement-Config-Default"}
     ],
     "install": [{"find": "GameData/JetForge", "install_to": "GameData"}],
 }

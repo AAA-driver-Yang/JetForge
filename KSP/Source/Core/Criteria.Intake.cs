@@ -169,11 +169,11 @@ namespace JetForge.Core
                     double rim = 0;
                     for (int j = 0; j < spec.Stages; j++) rim = Math.Max(rim, Cycle.TipSpeed(spec.TipOf(j), rpmSpec));
                     o.AddRange(CheckRotor(part, mdotCore, tIn, pIn, spec.EyeDiameter,
-                        spec.HubTipRatio, rim, nOf(spec.Shaft), tech, "radial"));
+                        spec.EquivalentHub(), rim, nOf(spec.Shaft), tech, "radial"));
                     continue;
                 }
                 o.AddRange(CheckRotor(part, mdotCore, tIn, pIn, spec.TipDiameter,
-                    spec.HubTipRatio, u, nOf(spec.Shaft), tech));
+                    spec.EquivalentHub(), u, nOf(spec.Shaft), tech));
             }
             return o;
         }

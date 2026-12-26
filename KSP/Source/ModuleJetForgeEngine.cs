@@ -582,7 +582,7 @@ namespace JetForge.KSP
         private void UpdateSound(double dt, bool running, double load = 0, double ab = 0)
         {
             if (_sound == null) return;
-            _sound.Update(dt, running, _shafts, load, ab);
+            _sound.Update(dt, running, _shafts, load, ab, readN3 * .01f);
             readSound = _sound.Status;
         }
 
@@ -1136,7 +1136,9 @@ namespace JetForge.KSP
             // 缺陷兑现：判据说"级负荷过高"，这里就该听见喘振；说"超温"，这里就该开始烧涡轮。
             // 放在查表之后、桥接之前——推力与油耗必须是同一套数，否则 SFC 会自相矛盾。
             double t4Lim = (Design != null && Design.Tech != null) ? Design.Tech.T4Limit : 1200.0;
-            double far = s.MassFlow > 1e-6 ? (r.FuelTps * 1000.0) / s.MassFlow : 0.0;
+            // Only core air and main-burner fuel participate in primary flame stability.
+            double coreAir, mainFuel;
+            double far = s.PrimaryFar(r.FuelTps, out coreAir, out mainFuel);
             // 过载也算进去：大幅机动（回杆、拉起）是"用坏了"的一条独立路径，
             // 与判据无关——一台判据全绿的好机器，连续 12 g 回杆也一样会断。
             double gNow = 0.0;
@@ -1179,8 +1181,8 @@ namespace JetForge.KSP
                     // 空中贫油熄火：不是慢车那一档的"设定太低"，是这一手油门配这点进气量
                     // 根本留不住火。给玩家留一句能照着改的话。
                     flameout = true;
-                    SetState(string.Format(Loc.T("贫油熄火：油气比 {0:F4} 低于下限 {1:F4}（进气 {2:F1} kg/s，喷油 {3:F4} kg/s）", "lean flameout: FAR {0:F4} is below the limit {1:F4} (air {2:F1} kg/s, fuel {3:F4} kg/s)"),
-                        far, Consts.LeanFar, s.MassFlow, r.FuelTps));
+                    SetState(string.Format(Loc.T("贫油熄火：油气比 {0:F4} 低于下限 {1:F4}（核心进气 {2:F1} kg/s，主喷油 {3:F4} kg/s）", "lean flameout: FAR {0:F4} is below the limit {1:F4} (core air {2:F1} kg/s, main fuel {3:F4} kg/s)"),
+                        far, Consts.LeanFar, coreAir, mainFuel));
                 }
                 else if (!_defect.Failed && !flameout && EngineIgnited && far > Consts.RichFar)
                 {

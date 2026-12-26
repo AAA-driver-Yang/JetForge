@@ -3,6 +3,48 @@ using System.Collections.Generic;
 
 namespace JetForge.Core
 {
+    public enum AnnulusMode { ConstantRatio, Outer, Mean, Inner }
+
+    public static class StageAnnulus
+    {
+        // 同一条面积曲线，依约束反求外径和内径。离心级的 D2 与眼径成固定比例。
+        public static void Generate(List<double> tips, List<double> hubs, double diameter,
+                                    double ratio, double endAreaRatio, AnnulusMode mode)
+        {
+            if (!(diameter > 0 && ratio > 0 && ratio < 1 && endAreaRatio > 0) || tips.Count != hubs.Count)
+                return;
+            double inner = diameter * ratio;
+            double sum = diameter + inner;
+            double initial = diameter * diameter - inner * inner;
+            for (int i = 0; i < tips.Count; ++i)
+            {
+                double fraction = (double)i / Math.Max(1, tips.Count - 1);
+                double a = initial * (1 + (endAreaRatio - 1) * fraction);
+                double outer = diameter, hub = inner;
+                switch (mode)
+                {
+                    case AnnulusMode.Outer:
+                        // 达到最小轮毂比后停止扩张，避免负的开方项。
+                        hub = Math.Sqrt(Math.Max(.01 * diameter * diameter, diameter * diameter - a));
+                        break;
+                    case AnnulusMode.Inner:
+                        outer = Math.Sqrt(inner * inner + a);
+                        break;
+                    case AnnulusMode.Mean:
+                        outer = .5 * (sum + a / sum);
+                        hub = sum - outer;
+                        break;
+                    default:
+                        outer = Math.Sqrt(a / (1 - ratio * ratio));
+                        hub = outer * ratio;
+                        break;
+                }
+                tips[i] = outer;
+                hubs[i] = mode == AnnulusMode.ConstantRatio ? 0 : hub / outer;
+            }
+        }
+    }
+
     public enum EngineKind { Turbojet, Turbofan }
     /// <summary>压气机形式：轴流 / 离心。</summary>
     public enum CompressorKind { Axial, Centrifugal }
@@ -119,6 +161,28 @@ namespace JetForge.Core
         /// 叶尖直径，等于假设所有级的轮盘一样大，那只有第一级是对的。
         /// </summary>
         public List<double> StageTip = new List<double>();
+        public List<double> StageHub = new List<double>();
+
+        // 整组效率修正只接受一个轮毂比。按叶尖圆面积加权，使环面积总和保持不变。
+        public double EquivalentHub()
+        {
+            if (Stages <= 0 || !StageHub.Exists(x => x > 0)) return HubTipRatio;
+            double hub2 = 0, tip2 = 0;
+            for (int i = 0; i < Stages; ++i)
+            {
+                double d = TipOf(i), h = d * HubOf(i);
+                hub2 += h * h;
+                tip2 += d * d;
+            }
+            return tip2 > 0 ? Math.Sqrt(hub2 / tip2) : HubTipRatio;
+        }
+
+        public double HubOf(int stage)
+        {
+            double value = stage >= 0 && stage < StageHub.Count ? StageHub[stage] : 0;
+            return value > 0 && value < 1 ? value : HubTipRatio;
+        }
+
 
         /// <summary>逐级 ψ 倍率（0 = 用 <see cref="PsiScale"/>）。前面的级负荷低、后面高，是分级设计的常态。</summary>
         public List<double> StagePsi = new List<double>();
@@ -146,12 +210,14 @@ namespace JetForge.Core
 
         public bool HasStageEdit()
         {
-            return (StageTip.Count > 0) || (StagePsi.Count > 0);
+            return StageTip.Exists(x => x > 0) || StageHub.Exists(x => x > 0) || StagePsi.Exists(x => x > 0);
         }
 
         /// <summary>逐级表跟级数对齐：级数加了补缺省，减了截断。改级数时要调。</summary>
         public void SyncStages()
         {
+            while (StageHub.Count < Stages) StageHub.Add(0.0);
+            while (StageHub.Count > Stages) StageHub.RemoveAt(StageHub.Count - 1);
             while (StageTip.Count < Stages) StageTip.Add(0.0);
             while (StageTip.Count > Stages) StageTip.RemoveAt(StageTip.Count - 1);
             while (StagePsi.Count < Stages) StagePsi.Add(0.0);
@@ -161,6 +227,7 @@ namespace JetForge.Core
         public CompressorSpec Clone()
         {
             CompressorSpec c = (CompressorSpec)MemberwiseClone();
+            c.StageHub = new List<double>(StageHub);
             c.StageTip = new List<double>(StageTip);
             c.StagePsi = new List<double>(StagePsi);
             return c;
@@ -198,6 +265,28 @@ namespace JetForge.Core
 
         /// <summary>逐级叶尖直径（m），空表 = 全用 <see cref="TipDiameter"/>。涡轮流道也是外扩的。</summary>
         public List<double> StageTip = new List<double>();
+        public List<double> StageHub = new List<double>();
+
+        // 整组效率修正只接受一个轮毂比。按叶尖圆面积加权，使环面积总和保持不变。
+        public double EquivalentHub()
+        {
+            if (Stages <= 0 || !StageHub.Exists(x => x > 0)) return HubTipRatio;
+            double hub2 = 0, tip2 = 0;
+            for (int i = 0; i < Stages; ++i)
+            {
+                double d = TipOf(i), h = d * HubOf(i);
+                hub2 += h * h;
+                tip2 += d * d;
+            }
+            return tip2 > 0 ? Math.Sqrt(hub2 / tip2) : HubTipRatio;
+        }
+
+        public double HubOf(int stage)
+        {
+            double value = stage >= 0 && stage < StageHub.Count ? StageHub[stage] : 0;
+            return value > 0 && value < 1 ? value : HubTipRatio;
+        }
+
 
         /// <summary>逐级 ψ 倍率（0 = 用 <see cref="PsiScale"/>）。</summary>
         public List<double> StagePsi = new List<double>();
@@ -224,11 +313,13 @@ namespace JetForge.Core
 
         public bool HasStageEdit()
         {
-            return (StageTip.Count > 0) || (StagePsi.Count > 0);
+            return StageTip.Exists(x => x > 0) || StageHub.Exists(x => x > 0) || StagePsi.Exists(x => x > 0);
         }
 
         public void SyncStages()
         {
+            while (StageHub.Count < Stages) StageHub.Add(0.0);
+            while (StageHub.Count > Stages) StageHub.RemoveAt(StageHub.Count - 1);
             while (StageTip.Count < Stages) StageTip.Add(0.0);
             while (StageTip.Count > Stages) StageTip.RemoveAt(StageTip.Count - 1);
             while (StagePsi.Count < Stages) StagePsi.Add(0.0);
@@ -238,6 +329,7 @@ namespace JetForge.Core
         public TurbineSpec Clone()
         {
             TurbineSpec t = (TurbineSpec)MemberwiseClone();
+            t.StageHub = new List<double>(StageHub);
             t.StageTip = new List<double>(StageTip);
             t.StagePsi = new List<double>(StagePsi);
             return t;
@@ -438,7 +530,7 @@ namespace JetForge.Core
         /// </summary>
         public ControlKind Control = ControlKind.None;
         /// <summary>
-        /// 细节等级：叶片排、静子、机匣法兰、附件机匣、点火器加多少。
+        /// 细节等级：叶片排、静子、机匣法兰、作动杆、点火器加多少。
         ///
         /// 这些东西一个都不参与气动，只会让三角数往上翻——高档一台一万多三角，
         /// 二十台同款零件就是几十万。所以它必须是一个可以调下来的选项，不是硬编码的"尽量多"。

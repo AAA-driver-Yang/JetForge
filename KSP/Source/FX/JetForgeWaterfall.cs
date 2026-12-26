@@ -8,9 +8,7 @@ using JetForge.Core;
 namespace JetForge.FX
 {
     /// <summary>
-    /// 羽流构型。原版 AJE 那套的分组依据就是"实际架构"；我们又多切了一刀：
-    /// **同一台机器，加力温度不同，火色不是一个东西**。1900 K 的老涡喷是暖白黄，
-    /// 2100 K 的三代机是蓝白甚至发紫——这个差别玩家一眼就能看见，所以按温度分三档。
+    /// 温度档选择模板形状。每层材质的实际颜色由 PlumeLight 和 Tint 控制。
     /// </summary>
     public enum PlumeClass
     {

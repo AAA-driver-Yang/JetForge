@@ -6,7 +6,7 @@ using JetForge.Core;
 namespace JetForge
 {
     /// <summary>
-    /// 程序化细节：叶片排、静子、机匣法兰、附件机匣、点火器。
+    /// 程序化细节：叶片排、静子、机匣法兰、喷口作动筒、点火器。
     ///
     /// 这些东西一个都不参与气动，纯粹是"让玩家看出这台机器有几个级"。
     /// 所以它们全部受 DetailLevel 控制：低档一台都不加，高档才有静子和法兰。
@@ -15,17 +15,42 @@ namespace JetForge
     {
         // ---------- 叶片排 ----------
 
+        // 覆盖整段叶弦及其间的折点。机匣是内接多边形，旋转时叶尖也要避开平面中点。
+        // 只限制渲染半径，逐级直径仍由设计和循环计算使用。
+        private static float BladeClearance(Profile shell, float front, float back)
+        {
+            var pts = shell.Points;
+            float radius = float.PositiveInfinity;
+            for (int i = 1; i < pts.Count; ++i)
+            {
+                Vector2 a = pts[i - 1], b = pts[i];
+                // 只取外壁与叶弦重叠的段，跳过短舱尾唇向前折回的内边。
+                if (a.x <= b.x || b.x > front || a.x < back) continue;
+                float y = a.y < b.y ? front : back;
+                radius = Mathf.Min(radius, Mathf.Lerp(a.y, b.y, Mathf.InverseLerp(a.x, b.x, y)));
+            }
+            if (float.IsInfinity(radius)) return 0f;
+            return radius * Mathf.Cos(Mathf.PI / Segments) * .985f;
+        }
+
         /// <summary>
         /// 一排叶片。每片 2 段（根—中—尖），4 个顶点一个四边形，成本 2 个三角。
         ///
         /// 叶片的"扭转"用前后缘周向错开来表示：camber 越大，前缘比后缘更靠周向一边。
         /// 真机转子从根到尖扭转角变小（尖部线速度大），所以 camber 随半径往下收。
         /// </summary>
-        private static void AddBladeRow(MeshAcc acc, float yCenter, float rHub, float rTip,
+        private static void AddBladeRow(MeshAcc acc, Profile shell, float yCenter, float rHub, float rTip,
                                         int count, float chord, float camber, int submesh,
                                         bool flip, float phase)
         {
             if (count <= 0) return;
+            // 前缘最靠前处在叶根，后缘最靠后处在叶尖，均计入后掠。
+            float limit = BladeClearance(shell, yCenter + .40f * chord, yCenter - .88f * chord);
+            if (rTip > limit)
+            {
+                rHub *= limit / rTip;
+                rTip = limit;
+            }
             float span = rTip - rHub;
             if (span < 0.008f || chord < 0.004f) return;
 
@@ -65,7 +90,7 @@ namespace JetForge
         }
 
         /// <summary>一组压气机：转子每级一排，静子夹在级间（只有高档才有）。</summary>
-        private static int AddCompressorSet(MeshAcc acc, Dims m, EngineDesignData d, CompressorSpec spec,
+        private static int AddCompressorSet(MeshAcc acc, Profile core, EngineDesignData d, CompressorSpec spec,
                                             float yFront, float yBack, bool flip, MeshAcc rotor)
         {
             if (spec == null || spec.Stages <= 0) return 0;
@@ -76,44 +101,33 @@ namespace JetForge
             int vanes = DetailSpec.StatorVanes(d.Detail);
 
             int n = spec.Stages;
-            float rTip0 = Mathf.Max((float)(spec.TipDiameter * 0.5), m.RCore * 0.30f);
-            float rHub0 = rTip0 * Mathf.Clamp((float)spec.HubTipRatio, 0.25f, 0.85f);
             float pitch = span / n;
             int rows = 0;
 
             for (int i = 0; i < n; i++)
             {
-                float t = n > 1 ? (float)i / (n - 1) : 0.5f;
-                float y = yFront + pitch * (i + 0.5f);
-                // 往后一级，叶尖矮一点、轮毂粗一点：压比越高压气机越"瘦"，通流面积是缩的。
-                float rTip = rTip0 * (1f - 0.10f * t);
-                // 玩家逐级填过直径就以他的为准：那套数字是"这台机器每级多粗"的
-                // 全部信息，外面再用缺省的 0.90 收口等于把他填的盖掉一半。
-                if (spec.HasStageEdit())
-                {
-                    float ratio = (float)(spec.TipOf(i) / Math.Max(1e-6, spec.TipDiameter));
-                    rTip = rTip0 * Mathf.Clamp(ratio, 0.45f, 1.35f);
-                }
-                float rHub = Mathf.Min(rTip * .91f, rHub0 * (1f + 0.16f * t));
-                float chord = Mathf.Clamp(Mathf.Abs(pitch) * 0.62f, 0.006f, 0.05f);
+                float y = yFront + pitch * (i + CompressorRotorStation);
+                float rTip = CompressorTip(spec, i);
+                float rHub = CompressorHub(spec, i, rTip);
+                float chord = Mathf.Min(Mathf.Abs(pitch) * .41f, .05f);
 
                 if (blades > 0)
                 {
-                    AddBladeRow(rotor ?? acc, y, rHub, rTip, blades, chord, 0.34f, SubCold, flip, 0.0f);
+                    AddBladeRow(rotor ?? acc, core, y, rHub, rTip, blades, chord, 0.34f, SubCold, flip, 0.0f);
                     rows++;
                 }
                 if (vanes > 0 && i < n - 1)
                 {
-                    float yv = yFront + pitch * (i + 1f);
-                    AddBladeRow(acc, yv, rHub, rTip * 1.02f, vanes, chord * 0.80f, -0.22f, SubCold, flip, 0.5f);
+                    float yv = yFront + pitch * (i + CompressorStatorStation);
+                    AddBladeRow(acc, core, yv, rHub, rTip, vanes, chord * 0.80f, -0.22f, SubCold, flip, 0.5f);
                     rows++;
                 }
             }
             return rows;
         }
 
-        /// <summary>一组涡轮：最多画 4 环（真机涡轮级数再多，肉眼也就是几环）。</summary>
-        private static int AddTurbineSet(MeshAcc acc, Dims m, EngineDesignData d, TurbineSpec spec,
+        /// <summary>涡轮转子位于每级导向器之后，后缘留在本级内。</summary>
+        private static int AddTurbineSet(MeshAcc acc, Profile core, EngineDesignData d, TurbineSpec spec,
                                          float front, float back, bool flip)
         {
             if (spec == null || spec.Stages <= 0) return 0;
@@ -121,31 +135,24 @@ namespace JetForge
             if (blades <= 0) return 0;
 
             int rowsN = Mathf.Min(spec.Stages, 16);
-            float yc = (front + back) * .5f;
             float pitch = (front - back) / rowsN;
-            float rTip = Mathf.Max((float)(spec.TipDiameter * 0.5), m.RCore * 0.45f);
-            float rHub = rTip * Mathf.Clamp((float)spec.HubTipRatio, 0.25f, 0.85f);
-            float chord = Mathf.Clamp(pitch * 0.66f, 0.006f, 0.04f);
+            float chord = Mathf.Min(pitch * .32f, .04f);
             int rows = 0;
             for (int i = 0; i < rowsN; i++)
             {
-                float y = yc + pitch * ((rowsN - 1) * 0.5f - i);
-                if (spec.HasStageEdit())
-                {
-                    float ratio = (float)(spec.TipOf(i) / Math.Max(1e-6, spec.TipDiameter));
-                    rTip = Mathf.Max((float)(spec.TipDiameter * 0.5), m.RCore * 0.45f)
-                           * Mathf.Clamp(ratio, 0.55f, 1.40f);
-                    rHub = rTip * Mathf.Clamp((float)spec.HubTipRatio, 0.25f, 0.85f);
-                }
+                float y = front - pitch * (i + TurbineRotorStation);
+                float rTip = (float)spec.TipOf(i) * .5f;
+                float rHub = rTip * (float)spec.HubOf(i);
                 // 涡轮叶片弯得比压气机厉害：一个是把气流拧着加速，一个是被气流拧着转。
-                AddBladeRow(acc, y, rHub, rTip, blades, chord, 0.55f, SubHot, flip, 0.0f);
+                AddBladeRow(acc, core, y, rHub, rTip, blades, chord, 0.55f, SubHot, flip, 0.0f);
                 rows++;
             }
             return rows;
         }
 
         /// <summary>把压气机与涡轮的叶片排都加进网格，返回加了排数（供自检对账）。</summary>
-        private static int AddBladeDetail(MeshAcc acc, Dims m, EngineDesignData d, bool flip, MeshAcc rotor = null)
+        private static int AddBladeDetail(MeshAcc acc, Dims m, EngineDesignData d, Profile core, Profile nacelle,
+                                          bool flip, MeshAcc rotor = null)
         {
             DetailLevel lv = d.Detail;
             if (DetailSpec.RotorBlades(lv) <= 0 && DetailSpec.TurbineBlades(lv) <= 0)
@@ -159,17 +166,17 @@ namespace JetForge
                 float pitch = (m.YFan - m.YFanEnd) / stages;
                 for (int i = 1; i < stages; i++)
                 {
-                    AddBladeRow(rotor ?? acc, m.YFan - (i + .5f) * pitch, m.RFan * (float)d.Fan.HubTipRatio,
-                        m.RFan * .96f, BladesOf(d), pitch * .5f, .36f, SubCold, flip, .5f);
+                    AddBladeRow(rotor ?? acc, nacelle, m.YFan - (i + .5f) * pitch, m.RFan * (float)d.Fan.HubTipRatio,
+                        m.RFan * .962f, BladesOf(d), pitch * .5f, .36f, SubCold, flip, .5f);
                     rows++;
                 }
             }
-            rows += AddCompressorSet(acc, m, d, d.Lpc, m.YCoreStart, m.YLpcEnd, flip, rotor);
-            rows += AddCompressorSet(acc, m, d, d.Hpc, m.YHpcStart, m.YComp, flip, m.HasFan || (d.Lpc != null && d.Lpc.Stages > 0) ? null : rotor);
+            rows += AddCompressorSet(acc, core, d, d.Lpc, m.YCoreStart, m.YLpcEnd, flip, rotor);
+            rows += AddCompressorSet(acc, core, d, d.Hpc, m.YHpcStart, m.YComp, flip, m.HasFan || (d.Lpc != null && d.Lpc.Stages > 0) ? null : rotor);
 
-            if (d.Hpt != null) rows += AddTurbineSet(acc, m, d, d.Hpt, m.YBurnEnd, m.YHptEnd, flip);
-            if (m.HasIpt && d.Ipt != null) rows += AddTurbineSet(acc, m, d, d.Ipt, m.YHptEnd, m.YIptEnd, flip);
-            if (d.Lpt != null) rows += AddTurbineSet(acc, m, d, d.Lpt, m.YIptEnd, m.YAb, flip);
+            if (d.Hpt != null) rows += AddTurbineSet(acc, core, d, d.Hpt, m.YBurnEnd, m.YHptEnd, flip);
+            if (m.HasIpt && d.Ipt != null) rows += AddTurbineSet(acc, core, d, d.Ipt, m.YHptEnd, m.YIptEnd, flip);
+            if (d.Lpt != null) rows += AddTurbineSet(acc, core, d, d.Lpt, m.YIptEnd, m.YAb, flip);
             return rows;
         }
 
@@ -204,12 +211,11 @@ namespace JetForge
         }
 
         /// <summary>每级之间一道箍：真机压气机机匣就是一级一段、靠法兰连起来的。</summary>
-        internal static List<Profile> DetailFlangeProfiles(Dims m, EngineDesignData d)
+        internal static List<Profile> DetailFlangeProfiles(Dims m, EngineDesignData d, Profile core)
         {
             List<Profile> list = new List<Profile>();
             if (!DetailSpec.Flanges(d.Detail)) return list;
 
-            Profile core = CoreProfile(m, d);
 
             float half = Mathf.Max(m.L * 0.0035f, 0.002f);
             int made = 0;
@@ -236,72 +242,7 @@ namespace JetForge
             return n;
         }
 
-        // ---------- 附件机匣、管路、点火器 ----------
-
-        private static void AddBox(MeshAcc acc, Vector3 c, Vector3 ax, Vector3 ay, Vector3 az,
-                                   int submesh, bool flip)
-        {
-            Vector3[] p = new Vector3[8];
-            int k = 0;
-            for (int i = -1; i <= 1; i += 2)
-                for (int j = -1; j <= 1; j += 2)
-                    for (int l = -1; l <= 1; l += 2)
-                        p[k++] = c + ax * i + ay * j + az * l;
-
-            // 顶点编号：i 最快、l 最慢 → (x,y,z) 的符号组合
-            // 0(-,-,-) 1(+,-,-) 2(-,+,-) 3(+,+,-) 4(-,-,+) 5(+,-,+) 6(-,+,+) 7(+,+,+)
-            AddFace(acc, p, 0, 1, 3, 2, -az, submesh, flip, 1f);
-            AddFace(acc, p, 4, 6, 7, 5, az, submesh, flip, 1f);
-            AddFace(acc, p, 0, 4, 5, 1, -ay, submesh, flip, 1f);
-            AddFace(acc, p, 2, 3, 7, 6, ay, submesh, flip, 1f);
-            AddFace(acc, p, 0, 2, 6, 4, -ax, submesh, flip, 1f);
-            AddFace(acc, p, 1, 5, 7, 3, ax, submesh, flip, 1f);
-        }
-
-        private static void AddFace(MeshAcc acc, Vector3[] p, int a, int b, int c, int d,
-                                    Vector3 n, int submesh, bool flip, float uvScale)
-        {
-            Vector3 nn = n.normalized;
-            float u = uvScale / UvWorldSize;
-            acc.AddQuad(p[a], p[b], p[c], p[d], nn, nn, nn, nn,
-                        new Vector2(0f, 0f), new Vector2(u, 0f), new Vector2(u, u), new Vector2(0f, u),
-                        submesh, flip);
-        }
-
-        /// <summary>
-        /// 附件机匣与管路。真机都挂在压气机下侧：齿轮箱从压气机前轴承取功率，
-        /// 带动燃油泵、滑油泵、发电机。这正是"固定开销"那 3% 功率的去处。
-        /// </summary>
-        private static int AddAccessoryDetail(MeshAcc acc, Dims m, EngineDesignData d, bool flip)
-        {
-            if (!DetailSpec.Accessories(d.Detail)) return 0;
-
-            Profile core = CoreProfile(m, d);
-            float yCase = Mathf.Lerp(m.YCoreStart, m.YAb, 0.22f);
-            float rCase = CasingAt(core, yCase);
-            float len = Mathf.Max(m.L * 0.075f, 0.03f);
-            float wide = Mathf.Max(m.L * 0.045f, 0.018f);
-            float depth = Mathf.Max(rCase * 0.30f, 0.02f);
-
-            // 机匣外表面朝下（-z）一点，别穿进壳体里
-            Vector3 c = new Vector3(0f, yCase, -(rCase + depth * 0.85f));
-            AddBox(acc, c, new Vector3(depth, 0f, 0f), new Vector3(0f, len * 0.5f, 0f),
-                   new Vector3(0f, 0f, wide * 0.5f), SubCold, flip);
-
-            // 两根管：从前轴承往后走，绕到机匣侧上方
-            for (int i = 0; i < 2; i++)
-            {
-                float ang = i == 0 ? -0.55f : 3.69f;   // 两侧偏下
-                float r = rCase * 1.02f;
-                float y0 = yCase + len * 1.15f;
-                float y1 = yCase - len * 0.85f;
-                float pr = Mathf.Max(rCase * 0.045f, 0.006f);
-                Vector3 a = new Vector3(r * Mathf.Cos(ang), y0, r * Mathf.Sin(ang));
-                Vector3 b = new Vector3(r * Mathf.Cos(ang), y1, r * Mathf.Sin(ang));
-                AddPipe(acc, a, b, pr, 4, SubCold, flip);
-            }
-            return 3;
-        }
+        // ---------- 喷管作动杆与点火器 ----------
 
         /// <summary>一根方管（4 面），够看清就行——真机那些管子在这个尺度上也就是几像素。</summary>
         private static void AddPipe(MeshAcc acc, Vector3 a, Vector3 b, float radius, int sides,
@@ -329,23 +270,33 @@ namespace JetForge
         }
 
         /// <summary>点火器凸台：燃烧室两侧各一个，真机也就这么两个。</summary>
-        private static int AddIgniterDetail(MeshAcc acc, Dims m, EngineDesignData d, bool flip)
+        private static int AddIgniterDetail(MeshAcc acc, Dims m, EngineDesignData d, Profile core, bool flip)
         {
             if (!DetailSpec.Igniters(d.Detail)) return 0;
 
-            float yBurn = m.YBurn;
-            float rShell = m.RCore * BurnerShellFactor(d);
-            float size = Mathf.Max(m.L * 0.016f, 0.008f);
-            float[] angs = { 1.05f, 4.19f };
-            for (int i = 0; i < angs.Length; i++)
+            // 按局部机匣半径缩放，根部埋入机匣，避免细长发动机上出现悬空方块。
+            float shell = CasingAt(core, m.YBurn);
+            float half = Mathf.Min(shell * .038f, (m.YBurnStart - m.YBurnEnd) * .12f);
+            if (half <= 0f) return 0;
+            for (int i = 0; i < 2; i++)
             {
-                float a = angs[i];
-                Vector3 c = new Vector3(Mathf.Cos(a) * (rShell * 1.02f + size * 0.5f), yBurn,
-                                        Mathf.Sin(a) * (rShell * 1.02f + size * 0.5f));
-                AddBox(acc, c, new Vector3(size * 0.5f, 0f, 0f), new Vector3(0f, size * 0.5f, 0f),
-                       new Vector3(0f, 0f, size * 0.5f), SubHot, flip);
+                float a = 1.05f + i * Mathf.PI;
+                Vector3 radial = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                Vector3 seat = Vector3.up * m.YBurn + radial * shell;
+                Vector3 head = seat + radial * (half * .75f);
+                AddPipe(acc, seat - radial * half, head, half, 6, SubHot, flip);
+                // 六边形端面由两个四边形封闭，与管壁使用同一组局部轴。
+                Vector3 u = Vector3.Cross(radial, Vector3.up).normalized * half;
+                Vector3 v = Vector3.Cross(radial, u) * .8660254f;
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    Vector3 offset = side * v;
+                    acc.AddQuad(head + u, head + u * .5f + offset, head - u * .5f + offset, head - u,
+                        radial, radial, radial, radial, Vector2.right, Vector2.one, Vector2.up, Vector2.zero,
+                        SubHot, flip);
+                }
             }
-            return angs.Length;
+            return 2;
         }
 
         /// <summary>
@@ -401,11 +352,11 @@ namespace JetForge
             int statorRows = van > 0 ? Mathf.Max(0, compStages - ((d.Lpc != null && d.Lpc.Stages > 0 ? 1 : 0)
                                                                  + (d.Hpc != null && d.Hpc.Stages > 0 ? 1 : 0))) : 0;
             return string.Format(
-                "细节：{0}｜压气机叶排 {1} 排 × {2} 片｜静子 {3} 排 × {4} 片｜涡轮叶排 {5} 排 × {6} 片｜法兰 {7}｜附件 {8}｜点火器 {9}",
+                "细节：{0}｜压气机叶排 {1} 排 × {2} 片｜静子 {3} 排 × {4} 片｜涡轮叶排 {5} 排 × {6} 片｜法兰 {7}｜喷口作动筒 {8}｜点火器 {9}",
                 DetailSpec.Name(lv),
                 compStages, rot, statorRows, van, turbStages, tur,
                 DetailSpec.Flanges(lv) ? "有" : "无",
-                DetailSpec.Accessories(lv) ? "有" : "无",
+                ActuatorCount(d),
                 DetailSpec.Igniters(lv) ? "有" : "无");
         }
     }

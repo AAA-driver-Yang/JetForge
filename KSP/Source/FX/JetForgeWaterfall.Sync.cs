@@ -73,6 +73,7 @@ namespace JetForge.FX
             if (!_scaleApplied || sig != _sig)
             {
                 ApplyScale(d);
+                _visT7 = -1;
                 EnableOnly(DryClass, WetClass);
                 _sig = sig;
                 _wetLevel = -1.0;
@@ -106,9 +107,12 @@ namespace JetForge.FX
                 else
                 {
                     ScaleR = PlumeScale(rDry);
-                    ScaleRWet = PlumeScale(rWet);
+                    // A minimum visual scale must not enlarge reheat on a micro nozzle.
+                    ScaleRWet = Math.Min(MaxScale, rWet * PlumeRadiusFactor / RefNozzleRadius);
                 }
                 if (ScaleR <= 0.0) return;
+                // Reference length before Waterfall throttle / flight modifiers.
+                ScaleL = _allowWet ? ScaleRWet * (_isTurbojet ? 5.6 : 4.8) : 0.0;
 
                 // 热浪按**核心喷口**出口半径定，与外涵风扇直径无关。
                 // 归一除的必须是"这一档模板自己 authored 的半径"，否则干态会胖 17%。
@@ -244,11 +248,9 @@ namespace JetForge.FX
             if (!_allowWet || abFrac <= 0.02) abFrac = 0;
             double dry = DryLevel(_design, throttle, abFrac);
 
-            // 没有加力燃烧室的机器：干羽流层本来就被关掉了（见 SetPlumeLayers），
-            // 但热浪那一层要靠这个数才动得起来。以前这里给 0（因为"没加力就不该有火"），
-            // 于是热浪被钉在一个固定强度上——玩家看到的是"关车了还在、也不随油门变"。
+            // 非加力发动机以较弱的干态信号控制热浪和早期涡喷的烟迹。
             bool abFitted = _design != null && _design.Afterburner != null && _design.Afterburner.Enabled;
-            if (!abFitted) dry = HazeLevel(throttle);
+            if (!abFitted) dry = HazeLevel(throttle) * (DryClass == PlumeClass.DryHigh ? 0.58 : 1.0);
 
             // 再加一道硬闸：加力没点亮（比例 <0.02）就把湿模块整块关掉。
             // 曲线本身在 0 处是不透明的，但模板里还有 `core`/`edgeCore` 这类由 mach

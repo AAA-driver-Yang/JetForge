@@ -58,11 +58,19 @@ namespace JetForge.Core
             public CompressorReading Low, High;
             public double Thrust, Sfc, MassFlow, MdotCore, ThrustCore, FuelFlow, N1, N2, N3, Egt, T7;
             public double NozzleAreaRatio; // installed A8 / dry design A8, zero for legacy grids
+            public double NozzleMachE, NozzlePeOverAmbient; // live nozzle diagnostics only
             /// <summary>
             /// 涡轮前温度（K）。控制系统的限温闸要读它，所以它必须跟着采样点一起出来。
             /// 以前 Sample 里没有这个数，控制器只能拿 EGT 当替身——那差着 300 K，限温会限错地方。
             /// </summary>
             public double T4, T3, AbFuelFlow;
+
+            public double PrimaryFar(double totalFuelTps, out double air, out double fuel)
+            {
+                air = MdotCore > 1e-6 ? MdotCore : MassFlow;
+                fuel = Math.Max(0, totalFuelTps * 1000.0 - AbFuelFlow);
+                return air > 1e-6 ? fuel / air : 0.0;
+            }
             /// <summary>压气机在这点吃的功（W）。转子加速要跟它比。</summary>
             public double WComp;
             /// <summary>涡轮还能多给出来的功（W）：逐台"能提供"减"必须提供"。0 = 一点余量都没有。</summary>

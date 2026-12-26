@@ -84,19 +84,29 @@ namespace JetForge.Core
             foreach (CompressorSpec c in new[] { d.Lpc, d.Hpc })
             {
                 if (c == null || c.Stages <= 0) continue;
-                double a = Annulus(c.TipDiameter, c.HubTipRatio);
-                double per = a * Taper * RotorT * RotorDensity * ScaleF(c.TipDiameter) + DiskKComp * c.TipDiameter * c.TipDiameter;
-                m.Compressor += per * c.Stages;
-                m.RotorParts[c == d.Lpc ? "LPC" : "HPC"] = per * c.Stages;
+                double total = 0;
+                for (int i = 0; i < c.Stages; ++i)
+                {
+                    double diameter = c.TipOf(i);
+                    double a = Annulus(diameter, c.HubOf(i));
+                    total += a * Taper * RotorT * RotorDensity * ScaleF(diameter) + DiskKComp * diameter * diameter;
+                }
+                m.Compressor += total;
+                m.RotorParts[c == d.Lpc ? "LPC" : "HPC"] = total;
             }
             foreach (TurbineSpec t in new[] { d.Hpt, d.Ipt, d.Lpt })
             {
                 if (t == null || t.Stages <= 0) continue;
-                double a = Annulus(t.TipDiameter, t.HubTipRatio);
-                double per = a * TurbTaper * RotorT * RotorDensity * TurbineFactor * ScaleF(t.TipDiameter)
-                             + DiskKTurb * t.TipDiameter * t.TipDiameter;
-                m.Turbine += per * t.Stages;
-                m.RotorParts[t == d.Hpt ? "HPT" : (t == d.Ipt ? "IPT" : "LPT")] = per * t.Stages;
+                double total = 0;
+                for (int i = 0; i < t.Stages; ++i)
+                {
+                    double diameter = t.TipOf(i);
+                    double a = Annulus(diameter, t.HubOf(i));
+                    total += a * TurbTaper * RotorT * RotorDensity * TurbineFactor * ScaleF(diameter)
+                                 + DiskKTurb * diameter * diameter;
+                }
+                m.Turbine += total;
+                m.RotorParts[t == d.Hpt ? "HPT" : (t == d.Ipt ? "IPT" : "LPT")] = total;
             }
 
             // ---------- 静子 ----------

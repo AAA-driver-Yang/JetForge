@@ -76,7 +76,6 @@ namespace JetForge.UI
         public void Bind(ModuleJetForgeEngine target)
         {
             _target = target;
-            ReadPowerDraft();
             _tab = DesignTabs.General;
             _mapAlt = 11000;
             _mapMach = .85;
@@ -101,6 +100,7 @@ namespace JetForge.UI
         /// </summary>
         private void ReloadFromPart(bool quiet)
         {
+            ReadPowerDraft();
             _useSimple = _target != null && _target.UseSimple;
             _edit = _target != null && _target.Design != null ? _target.Design.Clone() : new EngineDesignData();
             _simpleEdit = _target != null && _target.SimpleCfg != null ? _target.SimpleCfg.Clone() : new SimpleDesign();
@@ -480,13 +480,23 @@ namespace JetForge.UI
             DrawCompStages(c);
         }
 
-        /// <summary>
-        /// 逐级编辑：每一级自己的叶尖直径与载荷系数。
-        ///
-        /// 为什么值得做：真机的压气机流道是**收敛**的（气流越压越窄），一台九级机
-        /// 从第一级到最后一级叶尖能缩掉三成；这里以前只有一个叶尖直径，等于把九级
-        /// 画成一样粗。改了以后求解器逐级算压比与温升，网格也逐级画环。
-        /// </summary>
+        // 四个按钮都按部件基准直径和轮毂比生成，重复点击不会累积变形。
+        private void DrawAnnulusButtons(System.Collections.Generic.List<double> tips,
+            System.Collections.Generic.List<double> hubs, double diameter, double ratio, double scale)
+        {
+            AnnulusMode? mode = null;
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(scale < 1 ? Loc.T("生成收敛流道", "Taper inward") : Loc.T("生成扩张流道", "Taper outward"), _button))
+                mode = AnnulusMode.ConstantRatio;
+            if (GUILayout.Button(Loc.T("等外径", "Fixed OD"), _button)) mode = AnnulusMode.Outer;
+            if (GUILayout.Button(Loc.T("等中径", "Fixed mean"), _button)) mode = AnnulusMode.Mean;
+            if (GUILayout.Button(Loc.T("等内径", "Fixed ID"), _button)) mode = AnnulusMode.Inner;
+            GUILayout.EndHorizontal();
+            if (!mode.HasValue) return;
+            StageAnnulus.Generate(tips, hubs, diameter, ratio, scale * scale, mode.Value);
+            Recompute();
+        }
+
         private void DrawCompStages(CompressorSpec c)
         {
             if (c.Stages <= 0) return;
@@ -496,34 +506,31 @@ namespace JetForge.UI
             if (OptionButton(expanded, expanded ? Loc.T("收起逐级编辑", "Hide stages") : Loc.T("逐级编辑", "Edit stages")))
                 _stageEditor = expanded ? null : c;
             if (!expanded) { GUILayout.EndHorizontal(); return; }
-            if (GUILayout.Button(Loc.T("生成收敛流道", "Taper inward"), _button))
-            {
-                // 轴流：叶尖从大到小（0.72 倍收口）；离心：一级一个叶轮，几乎不收。
-                double taper = c.Kind == CompressorKind.Centrifugal ? 0.94 : 0.72;
-                for (int i = 0; i < c.Stages; i++)
-                {
-                    double f = c.Stages <= 1 ? 1.0 : (double)i / (c.Stages - 1);
-                    c.StageTip[i] = c.TipDiameter * (1.0 + (taper - 1.0) * f);
-                    c.StagePsi[i] = 0.0;
-                }
-                Recompute();
-            }
             if (GUILayout.Button(Loc.T("重置各级", "Reset stages"), _button))
             {
+                c.StageHub.Clear();
                 c.StageTip.Clear();
                 c.StagePsi.Clear();
                 c.SyncStages();
                 Recompute();
             }
             GUILayout.EndHorizontal();
+            DrawAnnulusButtons(c.StageTip, c.StageHub, c.TipDiameter, c.HubTipRatio, c.Radial ? .94 : .72);
             for (int i = 0; i < c.Stages; i++)
             {
                 double tip = c.StageTip[i] > 0.0 ? c.StageTip[i] : c.TipDiameter;
-                if (Slider(Loc.T("叶尖直径", "Tip diameter") + " · " + (i + 1), ref tip, 0.05f, 1.60f, "F3", " m", false))
+                if (Slider(Loc.T("叶尖直径", "Tip diameter") + " · " + (i + 1), ref tip, 0.03f, 1.85f, "F3", " m", false))
                 {
                     c.StageTip[i] = tip;
                     Recompute();
                 }
+                double hub = c.HubOf(i);
+                if (Slider(Loc.T("轮毂比", "Hub-to-tip ratio") + " · " + (i + 1), ref hub, .10f, .99f, "F3", "", false))
+                {
+                    c.StageHub[i] = hub;
+                    Recompute();
+                }
+                Row(Loc.T("有效通流面积", "Flow area") + " · " + (i + 1), OffDesign.AnnulusArea(tip * (c.Radial ? c.EyeRatio : 1.0), hub), "m²", "F5");
                 double psi = c.StagePsi[i] > 0.0 ? c.StagePsi[i] : c.PsiScale;
                 if (Slider(Loc.T("载荷系数倍率", "Loading factor") + " · " + (i + 1), ref psi, 0.20f, 1.60f, "F3", "", false))
                 {
@@ -564,32 +571,31 @@ namespace JetForge.UI
             if (OptionButton(expanded, expanded ? Loc.T("收起逐级编辑", "Hide stages") : Loc.T("逐级编辑", "Edit stages")))
                 _stageEditor = expanded ? null : t;
             if (!expanded) { GUILayout.EndHorizontal(); return; }
-            if (GUILayout.Button(Loc.T("生成扩张流道", "Taper outward"), _button))
-            {
-                for (int i = 0; i < t.Stages; i++)
-                {
-                    double f = t.Stages <= 1 ? 0.0 : (double)i / (t.Stages - 1);
-                    t.StageTip[i] = t.TipDiameter * (1.0 + 0.12 * f);
-                    t.StagePsi[i] = 0.0;
-                }
-                Recompute();
-            }
             if (GUILayout.Button(Loc.T("重置各级", "Reset stages"), _button))
             {
+                t.StageHub.Clear();
                 t.StageTip.Clear();
                 t.StagePsi.Clear();
                 t.SyncStages();
                 Recompute();
             }
             GUILayout.EndHorizontal();
+            DrawAnnulusButtons(t.StageTip, t.StageHub, t.TipDiameter, t.HubTipRatio, 1.12);
             for (int i = 0; i < t.Stages; i++)
             {
                 double tip = t.StageTip[i] > 0.0 ? t.StageTip[i] : t.TipDiameter;
-                if (Slider(Loc.T("叶尖直径", "Tip diameter") + " · " + (i + 1), ref tip, 0.05f, 1.60f, "F3", " m", false))
+                if (Slider(Loc.T("叶尖直径", "Tip diameter") + " · " + (i + 1), ref tip, 0.03f, 1.85f, "F3", " m", false))
                 {
                     t.StageTip[i] = tip;
                     Recompute();
                 }
+                double hub = t.HubOf(i);
+                if (Slider(Loc.T("轮毂比", "Hub-to-tip ratio") + " · " + (i + 1), ref hub, .10f, .99f, "F3", "", false))
+                {
+                    t.StageHub[i] = hub;
+                    Recompute();
+                }
+                Row(Loc.T("有效通流面积", "Flow area") + " · " + (i + 1), OffDesign.AnnulusArea(tip, hub), "m²", "F5");
                 double psi = t.StagePsi[i] > 0.0 ? t.StagePsi[i] : t.PsiScale;
                 if (Slider(Loc.T("载荷系数倍率", "Loading factor") + " · " + (i + 1), ref psi, 0.20f, 1.60f, "F3", "", false))
                 {

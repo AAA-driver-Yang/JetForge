@@ -141,7 +141,7 @@ namespace JetForge.Core
             if (spec.MaxTip() > 0.0 && u > 0.0)
             {
                 ScaleInfo si;
-                eta = Cycle.ScaleEta(spec.MaxTip(), spec.HubTipRatio, u, Math.Max(tIn, 120.0),
+                eta = Cycle.ScaleEta(spec.MaxTip(), spec.EquivalentHub(), u, Math.Max(tIn, 120.0),
                     Math.Max(res.P5, 1000.0), etaPol, tech, 1.40, out si);
             }
             if (!(eta > 0.05)) eta = etaPol;

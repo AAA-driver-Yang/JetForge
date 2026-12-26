@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 
 namespace JetForge.Core
 {
@@ -16,6 +17,51 @@ namespace JetForge.Core
         public string Name;
         public string Path;
         public DateTime Modified;
+    }
+
+    // Library metadata only. Part saves use the module's persistent KSPFields.
+    // Keep this out of the public fields used for the thermodynamic design signature.
+    public partial class EngineDesignData
+    {
+        internal LibraryPower PowerSettings { get; set; }
+    }
+
+    internal sealed class LibraryPower
+    {
+        public readonly string Source;
+        public readonly float MW, KW, GeneratorPercent;
+
+        public LibraryPower(string source, float mw, float kw, float percent)
+        {
+            Source = source == "LP" || source == "Free" ? source : "HP";
+            MW = mw;
+            KW = kw;
+            GeneratorPercent = percent;
+        }
+
+        public void Save(ConfigNode design)
+        {
+            var node = design.AddNode("POWER_TAKEOFF");
+            node.SetValue("powerSource", Source, true);
+            node.SetValue("shaftMW", MW.ToString("R", CultureInfo.InvariantCulture), true);
+            node.SetValue("shaftKW", KW.ToString("R", CultureInfo.InvariantCulture), true);
+            node.SetValue("generatorPercent", GeneratorPercent.ToString("R", CultureInfo.InvariantCulture), true);
+        }
+
+        private static float Read(ConfigNode node, string key, float max, float fallback)
+        {
+            float value;
+            return float.TryParse(node.GetValue(key), NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                && value >= 0 && value <= max ? value : fallback;
+        }
+
+        public static LibraryPower Load(ConfigNode design)
+        {
+            var node = design.GetNode("POWER_TAKEOFF");
+            if (node == null) return null;
+            return new LibraryPower(node.GetValue("powerSource"), Read(node, "shaftMW", 30, 0),
+                Read(node, "shaftKW", 500, 0), Read(node, "generatorPercent", 100, 100));
+        }
     }
 
     public static class UserLibrary
@@ -89,6 +135,7 @@ namespace JetForge.Core
                 ConfigNode root = new ConfigNode("JETFORGE_USER");
                 ConfigNode node = root.AddNode(EngineDesignData.NodeName);
                 design.Save(node);
+                design.PowerSettings?.Save(node);
                 root.Save(path);
                 return path;
             }
@@ -126,7 +173,9 @@ namespace JetForge.Core
                     error = "文件里没有 " + EngineDesignData.NodeName + " 节点";
                     return null;
                 }
-                return EngineDesignData.Load(node);
+                var design = EngineDesignData.Load(node);
+                design.PowerSettings = LibraryPower.Load(node);
+                return design;
             }
             catch (Exception e)
             {

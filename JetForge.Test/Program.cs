@@ -311,6 +311,7 @@ namespace JetForge.Test
             RunSurgeCases();
             RunSpoolDynamicsCases();
             RunSoundRegression();
+            RunAnnulusRegression();
 
             Console.WriteLine();
             Console.WriteLine("== 第 43 段 进气道：从「函数」变成「零件」 ==");
@@ -7209,7 +7210,8 @@ namespace JetForge.Test
             mine.DesignMach = 0.62;
             mine.DesignAlt = 8500.0;
 
-            string p1 = UserLibrary.Save(dir, mine.DesignName, mine);
+            mine.PowerSettings = new LibraryPower("Free", 1.5f, 237, 42);
+            string p1 = UserLibrary.Save(dir, mine.DesignName, mine.Clone());
             Console.WriteLine("存到：" + p1);
             Expect("文件真的写出来了", System.IO.File.Exists(p1), true);
 
@@ -7227,17 +7229,27 @@ namespace JetForge.Test
                 ExpectEq("读回来字段一致", diffs.Count, 0);
                 if (diffs.Count > 0) Console.WriteLine("  不一致：" + string.Join("；", diffs.ToArray()));
                 ExpectEq("燃烧室形状也回来了", back.Burner.CanCount, 12);
+                var savedPower = back.PowerSettings;
+                Expect("设计库取功与分配往返", savedPower != null && savedPower.Source == "Free" &&
+                    savedPower.MW == 1.5f && savedPower.KW == 237 && savedPower.GeneratorPercent == 42, true);
                 Expect("压气机形式也回来了", back.Hpc.Kind == CompressorKind.Centrifugal, true);
             }
 
             // 同名再存一次：覆盖，不是新增
+            mine.PowerSettings = new LibraryPower("LP", 0, 0, 0);
             UserLibrary.Save(dir, mine.DesignName, mine);
+            var off = UserLibrary.Load(p1, out err)?.PowerSettings;
+            Expect("同名覆盖保留零取功与零发电比例", off != null && off.Source == "LP" &&
+                off.MW == 0 && off.KW == 0 && off.GeneratorPercent == 0, true);
             ExpectEq("同名再存不新增文件", UserLibrary.List(dir).Count, 1);
 
             // 存第二台
             EngineDesignData second = d.Clone();
             second.DesignName = "二号机";
-            UserLibrary.Save(dir, second.DesignName, second);
+            second.PowerSettings = null;
+            string oldDesign = UserLibrary.Save(dir, second.DesignName, second);
+            var legacyDesign = UserLibrary.Load(oldDesign, out err);
+            Expect("旧设计不强制覆盖零件取功", legacyDesign != null && legacyDesign.PowerSettings == null, true);
             ExpectEq("两台机两个文件", UserLibrary.List(dir).Count, 2);
 
             // 名字里的非法字符
@@ -11857,5 +11869,52 @@ namespace JetForge.Test
             Console.WriteLine("  齿轮箱：筒 Ø{0:F2}×{1:F2} m｜壁厚 {2:F1} mm｜{3:F0} kN·m 下扭 {4:F3}°｜本体扭振 {5:F0} Hz",
                 2.0 * t2.Radius, t2.Length, t2.Wall * 1000.0, t2.Torque / 1000.0, t2.TwistDeg, t2.FreqHz);
         }
+        private static void RunAnnulusRegression()
+        {
+            var plainC = new CompressorSpec { Stages = 2 };
+            var plainT = new TurbineSpec { Stages = 2 };
+            plainC.SyncStages(); plainT.SyncStages();
+            Expect("No implicit stage edits", !plainC.HasStageEdit() && !plainT.HasStageEdit(), true);
+            plainC.StageHub[0] = .6; plainT.StageHub[1] = .7;
+            Expect("Per-stage hub overrides recognized", plainC.HasStageEdit() && plainT.HasStageEdit(), true);
+            var d = Presets.Build("RD-33");
+            var c = d.Hpc;
+            var t = d.Lpt;
+            c.Stages = t.Stages = 5;
+            c.SyncStages();
+            t.SyncStages();
+            foreach (AnnulusMode mode in Enum.GetValues(typeof(AnnulusMode)))
+            {
+                bool fit = true;
+                foreach (double factor in new[] { .72 * .72, 1.12 * 1.12 })
+                {
+                    c.TipDiameter = 1;
+                    c.HubTipRatio = .7;
+                    StageAnnulus.Generate(c.StageTip, c.StageHub, 1, .7, factor, mode);
+                    for (int i = 0; i < 5; i++)
+                    {
+                        double od = c.TipOf(i), id = od * c.HubOf(i);
+                        if (mode == AnnulusMode.Outer) fit &= Math.Abs(od - 1) < 1e-9;
+                        if (mode == AnnulusMode.Mean) fit &= Math.Abs(od + id - 1.7) < 1e-9;
+                        if (mode == AnnulusMode.Inner) fit &= Math.Abs(id - .7) < 1e-9;
+                        fit &= Math.Abs(Ports.CompressorPort(c, i, "").Area -
+                            Math.PI * .25 * .51 * (1 + (factor - 1) * i / 4)) < 1e-9;
+                    }
+                }
+                Expect("Annulus " + mode, fit, true);
+            }
+            c.StageHub[1] = .63;
+            t.StageHub[2] = .81;
+            var clone = d.Clone();
+            clone.Hpc.StageHub[1] = .45;
+            Expect("Independent stage hub", c.HubOf(1) == .63, true);
+            var node = new ConfigNode(EngineDesignData.NodeName);
+            d.Save(node);
+            var loaded = EngineDesignData.Load(node);
+            Expect("Stage hub persistence", loaded.Hpc.HubOf(1) == .63 && loaded.Lpt.HubOf(2) == .81, true);
+            Expect("Turbine area", Math.Abs(Ports.TurbinePort(t,2,"").Area -
+                OffDesign.AnnulusArea(t.TipOf(2), .81)) < 1e-9, true);
+        }
+
     }
 }

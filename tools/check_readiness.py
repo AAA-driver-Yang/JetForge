@@ -128,12 +128,12 @@ def check_pack_counts(text):
 
     这些数以前用中文数字写（"九层""七套"），读着顺但验不了 —— 而验不了的数字
     正是最容易腐烂的那一类（§225.5）。改成阿拉伯数字之后，它们就各自有了裁判：
-    羽流的 FX 条数在 Waterfall.cfg 里，音源层数在 Sounds/ 里，贴图套数在 Textures/ 里。
+    羽流的 FX 条数在 Waterfall.cfg 里，循环音层数在 RSE.cfg 里（启停短声不算循环），贴图套数在 Textures/ 里。
     """
     base = os.path.join(ROOT, "GameData", "JetForge")
     pairs = [
         (r"(\d+)\s*个\s*FX", os.path.join(base, "Waterfall.cfg"), "ModuleWaterfallFX", "羽流 FX 条数", False),
-        (r"(\d+)\s*层", os.path.join(base, "Sounds"), ".wav", "循环音源层数", False),
+        (r"(\d+)\s*层", os.path.join(base, "RSE.cfg"), "loop = true", "循环音源层数", False),
         (r"(\d+)\s*套贴图", os.path.join(base, "Textures"), ".png", "贴图套数", True),
     ]
     for pat, target, marker, what, base_only in pairs:

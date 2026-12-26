@@ -111,13 +111,16 @@ def effect_name(block):
     return m.group(1) if m else "?"
 
 
-def fit_exit(block):
+def fit_exit(block, fan=False):
     """Anchor the plume mouth at the lip and keep the hot core inside the moving sleeve."""
     name = effect_name(block)
     if name in ("core", "edgeCore"):
         z, scale = "-0.25", "0.28,0.21,0.28"
     elif name in ("plume", "edgePlume"):
-        z, scale = "-0.04", "0.35,11,0.35"
+        # Shorter edge and mixed fan plume. Keep the last shock inside
+        # the primary cylinder at full reheat without changing lip radius.
+        length = (4.8 if fan else 5.6) if name == "plume" else (4.1 if fan else 4.6)
+        z, scale = "-0.04", f"0.35,{length},0.35"
     elif name == "exitSmoke":
         z, scale = "-0.04", "0.35,10,0.35"
     elif name == "refraction":
@@ -257,63 +260,53 @@ def tint(block, warm, cool, mix):
                   conv, block)
 
 
-def core_layer(block, mix=0.55, shrink=0.45, shorten=0.88):
-    """从主羽流 EFFECT 复制出"内芯"层。
+def reshape(block, params, curves):
+    """Edit material defaults and the throttle modifiers that override them."""
+    for name, value in params.items():
+        block, n = re.subn(r"(floatName = _" + name + r"\s+value = )\S+",
+                           lambda m: m.group(1) + str(value), block)
+        assert n == 1, name
+    for name, keys in curves.items():
+        pattern = r"\t\tFLOATMODIFIER\n\t\t\{\n\t\t\tname = " + name + r"\n.*?\n\t\t\}"
+        block, n = re.subn(pattern, lambda m: set_float_curve(m.group(0), keys), block, flags=re.S)
+        assert n == 1, name
+    return block
 
-    为什么要有两层：现实里的加力羽流不是一个均匀的发光圆柱，是**外面一圈淡的、里面一根亮的**。
-    原版模板是单层，看起来像"荧光棒"；AJE_Realistic_JetFX 的做法也是核心 + 外晕。
-    这里不新增素材，直接把同一片 EFFECT 缩小、提亮、并把强度曲线压到高比例段——
-    于是"火芯"只在油门推上去以后才出现，低比例时只有外晕。
-    """
-    out = block
 
-    # 1) 名字加后缀（EFFECT 的 name 在 MODEL 之前，第一次出现就是它）
-    m = re.search(r"(name\s*=\s*)([A-Za-z0-9_]+)", out)
-    if m:
-        out = out[:m.start(2)] + m.group(2) + "-core" + out[m.end(2):]
+def core_layer(block, fan):
+    # A recessed and tapering inner flame. Fade before the cylinder cap;
+    # tBright, not tStrength, controls this shader.
+    block = block.replace("name = plume\n", "name = plume-core\n", 1)
+    length = 1.68 if fan else 1.95
+    block = re.sub(r"scaleOffset = \S+", f"scaleOffset = 0.236,{length},0.236", block)
+    block = block.replace("positionOffset = 0,0,-0.04", "positionOffset = 0,0,-0.048")
+    return reshape(block, dict(ExpandLinear=-.06, ExpandSquare=-.15, ExpandBounded=.08,
+                   TintFalloff=1.1, TileY=1.24, TileX=2, SpeedY=62, SpeedX=-8,
+                   Fresnel=1.45, FadeIn=.018, FalloffStart=-.035),
+                   dict(tBright=[(0, 0), (.18, .18), (.54, .35), (1, .55)],
+                        tNoise=[(0, .8), (1, 3.6)], tFadeout=[(0, 1), (1, .91)],
+                        tFalloff=[(0, 3.6), (1, 1.1)]))
 
-    # 2) 直径缩，长度略缩（内芯比外晕短一截）
-    def shrink_scale(mm):
-        vals = [float(x) for x in re.findall(r"-?\d+\.?\d*", mm.group(2))]
-        if len(vals) < 3:
-            return mm.group(0)
-        a = vals[0] * shrink
-        b = vals[1] * shorten
-        c = vals[2] * shrink
-        return "%s%.4g,%.4g,%.4g" % (mm.group(1), a, b, c)
 
-    out = re.sub(r"(scaleOffset\s*=\s*)([-\d.eE.,\s]+)", shrink_scale, out)
-
-    # 3) 强度曲线压到高比例段：0.35 以下不亮，满比例才最亮
-    def core_strength(seg):
-        m2 = re.search(r"floatCurve\s*\n(\t+)\{", seg)
-        if not m2:
-            return seg
-        ind = m2.group(1)
-        peaks = [float(x) for x in re.findall(r"key = [\d.]+ ([\d.\-]+)", seg)]
-        peak = max(peaks) if peaks else 1.0
-        if peak <= 0.0:
-            peak = 1.0
-        keys = [(0.0, 0.0), (0.35, 0.0), (0.70, peak * 0.55), (1.0, peak * 0.80)]
-        new = "".join("%skey = %g %.4f 0 0\n" % (ind, k, v) for k, v in keys)
-        return re.sub(r"(floatCurve\s*\n" + ind + r"\{\n)(.*?)(" + ind + r"\})",
-                      lambda mm: mm.group(1) + new + mm.group(3), seg, flags=re.S)
-
-    out = re.sub(r"(\t+FLOATMODIFIER\s*\n\t+\{[^\x00]*?name\s*=\s*tStrength[^\x00]*?\n\t+\})",
-                 lambda mm: core_strength(mm.group(1)), out)
-
-    # 4) 颜色往白里拉（火芯应该是白热的，不是橙的）
-    def whiten(mm):
-        vals = [float(x) for x in re.findall(r"-?\d+\.?\d*", mm.group(3))]
-        if len(vals) < 3:
-            return mm.group(0)
-        rgb = [min(1.0, vals[i] * (1 - mix) + 1.0 * mix) for i in range(3)]
-        return "colorName = %s\n%scolorValue = %.4f,%.4f,%.4f,1" % (
-            mm.group(1), mm.group(2), rgb[0], rgb[1], rgb[2])
-
-    out = re.sub(r"colorName = (_StartTint|_EndTint)\s*\n(\t+)colorValue = ([0-9.,\s\-]+)",
-                 whiten, out)
-    return out
+def outer_layer(block):
+    if effect_name(block) == "edgePlume":
+        # 0.400 / 0.35 * 0.84 = 0.96 of clear diameter. Expansion starts at
+        # the exit plane, never inside the converging section of the petals.
+        block = block.replace("positionOffset = 0,0,-0.04", "positionOffset = 0,0,0")
+        block = re.sub(r"scaleOffset = 0.35,([\d.]+),0.35", r"scaleOffset = 0.400,\1,0.400", block)
+        block = block.replace("fx-noise-2", "fx-noise-1")
+        return reshape(block, dict(ExpandLinear=.53, ExpandSquare=.48, ExpandBounded=.22,
+                       TileX=2, TileY=1.8, Noise=4.6, TintFalloff=.96, SpeedY=39,
+                       SpeedX=3, Fresnel=.66, FresnelInvert=.12, FadeIn=.004),
+                       dict(tBright=[(0, 0), (.26, .36), (1, .72)],
+                            tFalloff=[(0, 4), (1, 1.14)]))
+    block = block.replace("positionOffset = 0,0,-0.04", "positionOffset = 0,0,0")
+    block = re.sub(r"scaleOffset = 0.35,([0-9.]+),0.35", r"scaleOffset = 0.385,\1,0.385", block)
+    block = block.replace("fx-noise-1", "fx-noise-6")
+    return reshape(block, dict(ExpandLinear=-.18, ExpandSquare=.75, ExpandBounded=.095,
+                   TileX=1, TileY=1.45, TintFalloff=1.35, SpeedY=81, SpeedX=3,
+                   Fresnel=.93), dict(tNoise=[(0, 1.2), (1, 3.35)],
+                   tFalloff=[(0, 5), (.5, 1.95), (1, 1.37)]))
 
 
 def top_level_blocks(text, keyword):
@@ -403,28 +396,29 @@ def build(src_file, out_name, kind, palette, keep_effects=None, level_domain=Tru
     n_shock = 0
     core_done = False
     for b, shock in kept:
-        b = rewrite_curves(fit_exit(b), level_domain, shock, keep_effects or 0)
+        b = rewrite_curves(fit_exit(b, "-Wet-Fan-" in out_name), level_domain, shock, keep_effects or 0)
         b = tint(b, palette.get("warm", (1, 1, 1)), palette.get("cool", (1, 1, 1)),
                  palette.get("mix", 0.0))
         if shock > 0:
+            # Keep the shock cells inside the mixing layer even at full
+            # reheat. The stock high expansion presents as disks from aft.
+            radius = .132 - .006 * (shock - 1)
+            b = re.sub(r"scaleOffset = \S+", f"scaleOffset = {radius:.3f},0.73,{radius:.3f}", b)
+            b = reshape(b, dict(ExpandBounded=.69, ExpandLinear=-.34,
+                        ExpandSquare=.04, FadeIn=.51, FadeOut=.66,
+                        Noise=3.1, Fresnel=1.22), {})
             n_shock += 1
-        out.append("\n")
-        out.append(b)
-        # 内芯层挂在第一片"非激波"的羽流后面。激波片本身已经是一个个亮点，
-        # 再给它们各自加内芯会变成一串白球——那是另一种假。
-        # 内芯只从主羽流升出来：refraction 是最外层的折射壳、exitSmoke 是尾烟，
-        # 拿它们复制内芯会得到"两层壳"而不是"一根亮芯"。
-        is_plume = effect_name(b) == "plume" or (
-            shock == 0 and "tStrength" in b and effect_name(b) not in ("refraction", "exitSmoke"))
-        if with_core and not core_done and is_plume:
-            out.append("\n")
-            out.append(core_layer(b))
-            core_done = True
+        if with_core and effect_name(b) in ("plume", "edgePlume"):
+            if effect_name(b) == "plume":
+                out.extend(["\n", core_layer(b, "-Wet-Fan-" in out_name)])
+                core_done = True
+            b = outer_layer(b)
+        out.extend(["\n", b])
     out.append(suffix)
     body = "".join(out)
     body = body.replace("templateName = " + os.path.basename(src_file)[:-4],
                         "templateName = " + out_name, 1)
-    return body, len(kept)
+    return body, len(kept) + int(core_done)
 
 
 def main():
@@ -444,19 +438,14 @@ def main():
     ]
     chunks = []
     for src, name, pal, keep, lvl in jobs:
-        # 湿态（有加力）双层：外晕 + 白热火芯。干态只有一层——干态羽流本来就薄，
-        # 加一层内芯会让它看起来像在烧加力。
-        # 玩家反馈：加力时出现一圈白环。怀疑是内芯层——它是同一个 fx-cylinder
-        # 缩小后的副本，圆柱端盖在羽流中间露出来就是一道环。先关掉，
-        # 等换成没有端盖的模型（fx-complex-plume-1）再谈分层。
-        want_core = False
+        want_core = "-Wet-" in name
         body, n = build(os.path.join(SRC, src), name, src, pal, keep, lvl, want_core)
         chunks.append("// 派生自 %s，%d 个 EFFECT%s\n%s\n" % (
             src, n, "（含内芯层）" if want_core else "", body))
         print("%-28s <- %-32s %d effects%s" % (name, src, n, " +core" if want_core else ""))
     io.open(OUT, "w", encoding="utf-8", newline="\n").write("\n".join(chunks))
     print("written:", OUT, os.path.getsize(OUT), "bytes")
-    validate(OUT, expect_core=any("Wet" in j[1] for j in jobs) and False)
+    validate(OUT, expect_core=True)
 
 
 if __name__ == "__main__":

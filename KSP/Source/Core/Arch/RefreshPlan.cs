@@ -176,14 +176,14 @@ namespace JetForge.Core
         private static string TurbineOf(TurbineSpec t)
         {
             return t == null ? "-" : string.Join("/", new object[] { t.Stages, t.TipDiameter,
-                t.HubTipRatio, string.Join(",", t.StageTip) });
+                t.HubTipRatio, string.Join(",", t.StageTip) + "/" + string.Join(",", t.StageHub) });
         }
 
         private static string CompOf(CompressorSpec c)
         {
             if (c == null) return "-";
             return string.Format("{0}/{1}/{2:F4}/{3:F4}/{4}", c.Stages, c.Kind, c.TipDiameter,
-                c.HubTipRatio, c.Shaft) + "/" + string.Join(",", c.StageTip);
+                c.HubTipRatio, c.Shaft) + "/" + string.Join(",", c.StageTip) + "/" + string.Join(",", c.StageHub);
         }
 
         /// <summary>发动机性能：改了这些要重算性能网格与尾焰，但不必重建顶点。</summary>

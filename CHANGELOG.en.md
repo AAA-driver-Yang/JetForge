@@ -5,6 +5,13 @@ This file records only what a player can notice. Item-by-item technical detail l
 
 > 中文版见 [CHANGELOG.md](CHANGELOG.md)。
 
+## 1.3.0 — Engine geometry, audio and power extraction
+
+- Stage editing for compressors and turbines includes hub-to-tip ratio and annulus area, with constant outer, mean and inner diameters as alternatives to tapering. The casing, blade clearances and cutaway views are better aligned.
+- Waterfall plumes have distinct core, translucent body and turbulent edge layers that follow the active nozzle. Updated startup, shutdown, fan and compressor audio uses 16 runtime loop roles and 3 event types, with engine-specific, RPM-, load- and view-dependent mixing.
+- A designer page supports electrical generation and a mechanical-energy API; settings are saved with the design. Fixed a false lean-flameout condition affecting high-bypass turbofan presets.
+- **Audio assets:** the distributable package contains original procedurally synthesized JetForge WAV files and references the separately installed RSE Default sound pack. Local reference recordings with unverified redistribution rights are not distributed. The mixing logic is retained; the timbre differs from the local recorded-audio preview.
+
 ## 1.1.2 — Fuel control and surge protection
 
 - When you advance the throttle from idle, the controller meters main fuel according to rotor response. Hydromechanical and later systems adjust variable vanes and open bleed valves ahead of acceleration. FADEC also trims fuel using live compressor margins.

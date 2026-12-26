@@ -11,11 +11,11 @@ JetForge 把"发动机"从一堆写死的数值改成一个能设计的部件：
 | 项 | 值 |
 | --- | --- |
 | KSP 版本 | 1.12.0 – 1.12.99（开发和自检在 1.12.4 上做的） |
-| 必需 | **Waterfall**（尾焰）、**RocketSoundEnhancement**（含 RocketSoundEnhancementDefault 音效包，负责干态、风扇与加力声） |
+| 必需 | **ModuleManager**、**Waterfall**、**RocketSoundEnhancement**、**RocketSoundEnhancement-Config-Default**（RSE 默认音效包） |
 | 可选 | ReStock 之类换贴图的、Real Solar System（基础声让位） |
 | 未验证 | FAR、RO/RP-1（气动与规模都改过，读数会不一样） |
 
-从第五阶段起 Waterfall 与 RSE 是硬依赖：自绘尾焰已经删掉，不会再退回。
+请同时安装上述四项依赖。CKAN 会按依赖配置安装，手动安装尤其不要漏掉 RSE 默认音效包。
 两者装进 `GameData` 就完事，不用配置——本 mod 的 `Waterfall.cfg` / `RSE.cfg` 靠 `NEEDS[...]` 自动挂上。
 缺了不会崩，只是没有尾焰、干态声音只剩本 mod 自己那几层，`KSP.log` 里有一行
 `[JetForge] 缺少必需依赖：…`。
