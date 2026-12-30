@@ -340,7 +340,7 @@ namespace JetForge.UI
                 if (_metric != PerformanceMetric.Thrust && r.Valid)
                     text += string.Format("\\nNc {0:P1}   Wc {1:F2} kg/s", r.Point.Nc, r.Point.Wc);
                 if (_samples[k].TwinAttempted && !_samples[k].TwinBalanced)
-                    text += Loc.T("\\n双轴受限或未收敛，仅供估算", "\\nTwin-spool estimate only");
+                    text += Loc.T("\\n分轴受限或未收敛，仅供估算", "\\nSpool estimate only");
                 float bw = 252f, bh = 104f;
                 float bx = e.mousePosition.x + 14f;
                 if (bx + bw > map.xMax) bx = e.mousePosition.x - bw - 14f;

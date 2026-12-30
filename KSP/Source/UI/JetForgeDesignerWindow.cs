@@ -33,6 +33,7 @@ namespace JetForge.UI
         private readonly DesignUndo _undo = new DesignUndo();
         private readonly SimpleUndo _simpleUndo = new SimpleUndo();
         private CycleResult _preview;
+        private IntakeInstall _previewSource;
         private CheckReport _report;
 
         /// <summary>
@@ -142,6 +143,9 @@ namespace JetForge.UI
         private void Recompute()
         {
             _sweep = null;
+            _previewSource = _target != null ? _target.Install : null;
+            IntakeInstall intake = null;
+            DesignConstants dc = null;
             _status = "";
             _compare = null;
             _confirmSync = false;
@@ -149,13 +153,14 @@ namespace JetForge.UI
             {
                 if (_simpleEdit == null) _simpleEdit = new SimpleDesign();
                 _simpleEdit.Normalize();
-                _simplePreview = Simple.DesignPoint(_simpleEdit);
+                _simplePreview = Simple.DesignPoint(_simpleEdit, _previewSource?.ForSampling(_simpleEdit.Tech));
                 _report = Criteria.EvaluateSimple(_simpleEdit, _simplePreview.AsView(), 0.0);
             }
             else
             {
                 if (_edit == null) return;
-                _preview = Cycle.SolveDesignPoint(_edit);
+                intake = _previewSource?.ForSampling(_edit.Tech);
+                dc = OffDesign.DeriveDesignConstants(_edit, intake, out _preview);
                 ResultView v = Criteria.ViewOf(_preview);
                 _report = Criteria.Evaluate(_edit, v, _edit.Tech, Gas.P0, 0.0);
 
@@ -167,7 +172,7 @@ namespace JetForge.UI
                 {
                     if (_edit.Afterburner.Enabled && !NozzleSchedule.CanVary(_edit.Nozzle))
                     {
-                        OffDesignResult abr = OffDesign.Solve(_edit, _edit.DesignAlt, _edit.DesignMach, 1.0, 1.0);
+                        OffDesignResult abr = OffDesign.Solve(_edit, _edit.DesignAlt, _edit.DesignMach, 1.0, 1.0, dc, install: intake);
                         if (abr != null && abr.Ok && abr.NozzleCapped)
                             _cappedNote = string.Format(
                                 Loc.T("固定喉道限制加力流量。预计净推力 {0:F2} kN，进气量 {1:F1} kg/s。", "The fixed throat limits afterburner flow. Estimated net thrust is {0:F2} kN at {1:F1} kg/s."),
@@ -184,7 +189,7 @@ namespace JetForge.UI
                 if (!_useSimple)
                 {
                     OffDesignResult vp = OffDesign.Solve(_edit, _edit.DesignAlt, _edit.DesignMach,
-                        1.0, 0.0, null, 60, -1.0, 0.0, 1.0, 0, null);
+                        1.0, 0.0, dc, 60, install: intake);
                     _verdict = DesignVerdict.Of(_edit, vp, _report, _preview != null ? _preview.Thrust : double.NaN);
                 }
                 else _verdict = null;
@@ -204,7 +209,6 @@ namespace JetForge.UI
             // 失败了就留 0，面板不显示那一行——不显示比显示一个假数好。
             try
             {
-                DesignConstants dc = OffDesign.DeriveDesignConstants(_edit);
                 _idleFuel = dc != null && dc.Ok ? dc.IdleFuelFlow : 0.0;
                 _idleFrac = dc != null && dc.Ok ? dc.IdleThrustFrac : 0.0;
                 _idleFar = dc != null && dc.Ok ? dc.IdleFar : 0.0;
@@ -220,6 +224,7 @@ namespace JetForge.UI
             // 窗口在机库里开着的时候直接起飞？那就自己关掉。飞行中改设计不会重建外形，
             // 让玩家对着一个改不动的窗口点按钮，比直接关掉更糟。
             if (!HighLogic.LoadedSceneIsEditor) { _visible = false; return; }
+            if (!ReferenceEquals(_previewSource, _target.Install)) Recompute();
             // 别处换了零件上的设计（向导 / 对称件同步 / 从库里载入）就先重读草稿，
             // 否则这一帧玩家拖的任何一根滑杆都会把那份设计写回去。
             if (_target != null

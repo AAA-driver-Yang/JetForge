@@ -130,7 +130,9 @@ namespace JetForge.Core
             SpoolDynamics.Law spoolLaw = null)
         {
             FlightStepResult r = new FlightStepResult();
-            r.Command = StockBridge.FloorInput(inputThrottle);
+            // Zero selects calibrated idle. Stock's minimum is applied only at the resource bridge.
+            double target = double.IsNaN(inputThrottle) ? 0 : Math.Max(0, Math.Min(1, inputThrottle));
+            r.Command = StockBridge.FloorInput(target);
 
             // ② 熄火/未点火：风车。转子的起点是"被气流吹着转的那几成转速"，
             // 不是 0——这就是真机空中点火的 N2 为什么不是 0。地面上 v=0，风车转速也就接近 0。
@@ -197,14 +199,14 @@ namespace JetForge.Core
             // 别让玩家在起飞前白等一次"爬升"。
             if (!spoolInit)
             {
-                spool = r.Command;
+                spool = target;
                 spoolInit = true;
             }
             // 有功率律就按功率积分（加速慢是"剩余功率不够"，不是"时间常数大"）；
             // 没解算器（旧网格/简单模式）时退回指数滞后，那条路本来就给不出压气机功。
             spool = spoolLaw != null && spoolLaw.Valid
-                ? spoolLaw.Step(spool, r.Command, dt)
-                : Spool.Step(spool, r.Command, dt, tauUp, tauDown);
+                ? spoolLaw.Step(spool, target, dt)
+                : Spool.Step(spool, target, dt, tauUp, tauDown);
             r.Throttle = spool;
             r.Spool = spool;
 

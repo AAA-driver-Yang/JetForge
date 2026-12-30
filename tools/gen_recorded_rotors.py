@@ -72,12 +72,19 @@ if __name__ == '__main__':
     row = take('GE404_Running_Low', .24, 3.87, 1200, 5550, 4200/3269)
     row += .72*stationary(take('RR_Olympus_Running_Low', .08, 1.95, 700, 5400, 4200/3874))[:len(row)]
     save('jf_row', loop(row))
-    motor = loop(take('RR_Olympus_Startup', 3.3, 5, 178, 2450))
-    air = stationary(take('GE90_Startup', 3.5, 3.5, 700, 5200))
-    # Match both loop periods without a hard cut across the air texture.
-    save('jf_starter', .86*motor + .52*loop(air[:len(motor)+round(.24*rate)]))
-    coast = stationary(take('GE90_Shutdown', 1, 4, 230, 4200))
-    coast += .71*stationary(take('GE404_Shutdown', 3, 3, 400, 5200))
+    # Separate shaft-synchronous layers. Avoid a recorded pitch ramp sweeping
+    # against the simulated shaft. Add low fan orders only to the inlet bed.
+    motor = loop(take('RR_Olympus_Startup', 3.3, 5, 178, 2650))
+    air = stationary(take('GE404_Startup', 1.4, 3.9, 900, 5300))
+    save('jf_starter', .82*motor + .62*loop(air[:len(motor)+round(.24*rate)]))
+    intake = loop(take('GE90_Startup', 1.45, 3.1, 80, 930))
+    rush = stationary(take('CFM56_Startup', 1, 5.1, 130, 1750))
+    save('jf_fanstart', intake + .67*loop(rush[:len(intake)+round(.24*rate)]))
+    coast = stationary(take('GE404_Shutdown', 3, 3, 360, 5200))
+    coast += .52*stationary(take('CFM56_Shutdown', .4, 1.6, 620, 3400))
     save('jf_rundown', coast)
+    fan_coast = stationary(take('GE90_Shutdown', 2.3, 5.2, 85, 990))
+    fan_coast += .43*stationary(take('GE90_Shutdown', 6, 3, 900, 3100))
+    save('jf_fancoast', fan_coast)
     transient('jf_valve', take('GE404_Startup', .76, .62, 630, 7700), .22, .135)
     transient('Events/jf_cutoff', take('CFM56_Shutdown', .02, .92, 135, 5600), .38, .11)

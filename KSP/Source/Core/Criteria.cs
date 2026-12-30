@@ -195,14 +195,10 @@ namespace JetForge.Core
             v.Set("W_fan", r.WFan);
             v.Set("W_turb_hpt", r.WTurbHpt); v.Set("W_turb_ipt", r.WTurbIpt); v.Set("W_turb_lpt", r.WTurbLpt);
             foreach (KeyValuePair<int, double> kv in r.Rpm) v.Npct[kv.Key] = 100.0;
-            double n1 = 100.0, n2 = 100.0;
-            if (r.Spool != null)
-            {
-                double x;
-                if (r.Spool.TryGetValue("N1", out x)) n1 = x;
-                if (r.Spool.TryGetValue("N2", out x)) n2 = x;
-            }
-            v.Set("n1_pct", n1); v.Set("n2_pct", n2);
+            double speed;
+            foreach (string shaft in new[] { "N1", "N2", "N3" })
+                if (r.Spool != null && r.Spool.TryGetValue(shaft + "%", out speed))
+                    v.Set(shaft.ToLowerInvariant() + "_pct", speed);
             v.Set("self_sustaining", r.SelfSustaining ? 1.0 : 0.0);
             v.Set("hpc_surge", r.HpcSurgeMargin); v.Set("lpc_surge", r.LpcSurgeMargin);
             // 只留下面这两个键：hpc_surge / lpc_surge 由 CheckStageMargin 用 "pre + _surge" 组合读取，
@@ -240,10 +236,29 @@ namespace JetForge.Core
             v.Set("far", r.Far); v.Set("far_ab", r.FarAb);
             // 净推力优先：总推力扣完冲压阻力才是飞起来那份
             v.Set("thrust_gross", r.Thrust);
-            v.Set("thrust", r.NetThrust != 0.0 ? r.NetThrust : r.Thrust);
+            v.Set("thrust", r.NetThrust);
             v.Set("sfc", r.Sfc); v.Set("fuel_flow", r.FuelFlow);
             v.Set("W_comp", r.WComp); v.Set("W_fan", r.WFan);
-            v.Set("n1_pct", r.N1Pct); v.Set("n2_pct", r.N2Pct);
+            v.Set("n1_pct", r.N1Pct); v.Set("n2_pct", r.N2Pct); v.Set("n3_pct", r.N3Pct);
+            foreach (var pair in r.SpeedPct) v.Npct[pair.Key] = pair.Value;
+            if (r.Twin.Converged)
+            {
+                v.HasTurbineSplit = true;
+                v.Set("W_lpc", r.Twin.LpcPower); v.Set("W_hpc", r.Twin.HpcPower);
+                v.Set("W_accessory", r.Twin.AccessoryPower);
+                v.Set("W_turb_hpt", r.Twin.HptPower); v.Set("W_turb_ipt", r.Twin.IptPower);
+                v.Set("W_turb_lpt", r.Twin.LptPower);
+            }
+            if (r.Lpc.Valid)
+            {
+                v.Set("lpc_surge", r.Lpc.Surge); v.Set("lpc_choke", r.Lpc.Choke);
+                v.Set("lpc_choked", r.Lpc.Choke < -1e-6 ? 1 : 0);
+            }
+            if (r.Hpc.Valid)
+            {
+                v.Set("hpc_surge", r.Hpc.Surge); v.Set("hpc_choke", r.Hpc.Choke);
+                v.Set("hpc_choked", r.Hpc.Choke < -1e-6 ? 1 : 0);
+            }
             v.Set("alt", r.Alt); v.Set("mach", r.Mach);
             v.Set("throttle", r.Throttle);
             v.Set("self_sustaining", r.SelfSustaining ? 1.0 : 0.0);

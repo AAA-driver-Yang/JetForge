@@ -44,14 +44,15 @@ namespace JetForge.Core
 
             if (kind == "turb" || kind == "radial") return o;
 
-            double phi = FlowCoefficient(mdot, t, p, tipDiameter, hubTipRatio, u);            double phiStall = kind == "fan" ? tech.StallPhiFan : tech.StallPhi;
+            double phi = FlowCoefficient(mdot, t, p, tipDiameter, hubTipRatio, u);
+            double phiStall = kind == "fan" ? tech.StallPhiFan : tech.StallPhi;
             double sm = phi / phiStall - 1.0;
             double need = tech.SurgeMarginReq;
             string lvl3, note;
             if (sm < 0.0) { lvl3 = Level.Fail; note = Loc.T("已进失速区", "into the stall region"); }
             else if (sm < need) { lvl3 = Level.Warn; note = Loc.T("裕度不足", "margin too thin"); }
             else { lvl3 = Level.Ok; note = ""; }
-            o.Add(new Finding(string.Format("{0}.surge", name), lvl3,
+            if (kind != "mapped") o.Add(new Finding(string.Format("{0}.surge", name), lvl3,
                 string.Format(Loc.T("{0} 喘振裕度 {1:+0;-0}%（φ={2:F2}，失速 φ≈{3:F2}，要求 ≥{4:F0}%）{5}", "{0} surge margin {1:+0;-0}% (phi={2:F2}, stall phi about {3:F2}, need at least {4:F0}%){5}"),
                     name, sm * 100.0, phi, phiStall, need * 100.0, note),
                 sm * 100.0, need * 100.0, "%", name));
@@ -155,7 +156,7 @@ namespace JetForge.Core
                 if (cap <= 1.0 || w <= 1.0) continue;
                 double load = w / cap;
                 Finding f = new Finding("shaft." + names[i].ToLowerInvariant(),
-                    load > 1.01 ? Level.Warn : Level.Ok,
+                    load > OffDesign.CapacityTolerance ? Level.Warn : Level.Ok,
                     string.Format(Loc.T("{0}（轴 {1}）需 {2:F2} MW / 可提供 {3:F2} MW（负荷 {4:P0}）", "{0} (shaft {1}) needs {2:F2} MW, supply is {3:F2} MW (load {4:P0})"),
                         names[i], shafts[i], w / 1e6, cap / 1e6, load),
                     load, 1.0, "", names[i]);
@@ -197,7 +198,7 @@ namespace JetForge.Core
         {
             if (!v.Num.ContainsKey(pre + "_choke")) return false;
             double cm = v.Get(pre + "_choke");
-            if (Math.Abs(cm + 1.0) < 1e-9) return false;
+            if (Math.Abs(cm + 1.0) < 1e-9 && v.Get(pre + "_choked") < .5) return false;
             bool over = v.Get(pre + "_choked") > 0.5;
             if (over)
                 o.Add(new Finding("comp.choke." + pre, Level.Warn,

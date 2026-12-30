@@ -80,6 +80,7 @@ namespace JetForge.KSP
             _healTimer -= TimeWarp.deltaTime;
             if (_healTimer > 0.0) return;
             _healTimer = 0.5;
+            if (CheckIntakeStamp()) EnsureReady();
 
             Transform vis = part.FindModelTransform(JetForgeMeshBuilder.VisualObjectName);
             if (vis != null && _meshSig != null && JetForgeMeshBuilder.OwnsVisual(part, vis, JetForgeMeshBuilder.VisualObjectName)) return;
@@ -273,7 +274,7 @@ namespace JetForge.KSP
         private double _lastThrustN;
         private Defects.Risk _risk;
         private string _riskSig = "";
-        private bool _riskReady;
+        private CheckReport _riskReport;
         /// <summary>判据不成立时的推力降额（1 = 无惩罚）。缺陷有后果，但不把推力写成 0。</summary>
         private double _designDerate = 1.0;
 
@@ -775,6 +776,9 @@ namespace JetForge.KSP
             base.UpdateThrottle();
             if (_powerTime != Time.fixedTime || !PowerLive) ResetPower();
 
+            // Reopening an intake must also recover a solver lost on total shutoff.
+            if (CheckIntakeStamp()) EnsureReady();
+
             // 判"有没有解算器"，不是判"有没有网格"：实时解算下 Grid 永远是 null。
             if (Sampler == null)
             {
@@ -815,10 +819,6 @@ namespace JetForge.KSP
 
             // 时间步先算出来：抹平层要用它，转子滞后也要用它。
             double spoolDt = TimeWarp.fixedDeltaTime;
-            // 装/拆/改了进气道零件 → 性能网格与设计常数都得重算（每 30 帧查一次指纹）。
-            // 以前这里只置 GridDirty、没人来重建：装了原版进气道也不喂气，飞行里用的还是
-            // 上飞船那一刻的旧 install，读数自然跟热力图对不上。现在当场重来一遍。
-            if (CheckIntakeStamp()) EnsureReady();
             if (spoolDt <= 0.0 || spoolDt > 1.0) spoolDt = Time.fixedDeltaTime;
 
             // 输入先抹平：高度与马赫是刚体物理解出来的，帧与帧之间有微小振荡，
@@ -827,6 +827,8 @@ namespace JetForge.KSP
             (Sampler as RealtimeSampler)?.BeginFlightStep(Time.frameCount, Time.fixedTime);
             double alt = _lagAlt.Step(FlightAltitude(), spoolDt, InputTau);
             double mach = _lagMach.Step(FlightMach(), spoolDt, InputTau);
+            double inletDistortion = _install != null ? _install.DistortionAt(mach)
+                : IntakeSolver.DistortionOf(Design, mach);
 
             // 加力亮着就查加力表。两张表结构完全一样，只有单点求解的加力档不同，
             // 所以内插代码不用分叉——这也是为什么它值得单独建一张表而不是改公式。
@@ -881,8 +883,9 @@ namespace JetForge.KSP
             double tauUpNow = JetForge.Core.SpoolDynamics.TauUp(spoolD, _surplusW);
             double tauDownNow = JetForge.Core.SpoolDynamics.TauDown(tauUpNow);
 
-            bool idleStarvedNow = false;
             if (!EngineIgnited) _idleStarved = false;
+            else if (!UseSimple && EngineGuard.IdleStarves(Consts, currentThrottle)) _idleStarved = true;
+            bool idleStarvedNow = _idleStarved;
             // ---- 没有进气道就不吸气 ----
             // 以前 `_install` 只影响预解网格（可用流量封顶），飞行时进气道不在场也照样按设计流量解出推力，
             // 于是"什么都不装也能飞"。物理上没有进气就没有质量流，烧不出推力——这条不是判据，是边界条件。
@@ -948,7 +951,7 @@ namespace JetForge.KSP
                 else
                 {
                     thrCtl = _controller.Step(spoolD, schedule, _compression, currentThrottle, _spoolThr,
-                        _lastNPct, _lastT4, _lastThrustN, _designDerate, spoolDt);
+                        _lastNPct, _lastT4, _lastThrustN, _designDerate, spoolDt, inletDistortion);
                     readControl = _controller.Readout(spoolD);
                 }
             }
@@ -987,30 +990,8 @@ namespace JetForge.KSP
             _abFrac = r.AbFrac;
             UpdateVectoring(spoolDt, r.Running ? r.Throttle : 0, r.AbAreaFrac, r.Running && r.Sample != null ? r.Sample.NozzleAreaRatio : 0);
 
-            // 慢车喷油过低 → 真的熄火（Flyout 的手感）。
-            //
-            // 物理上只有一条：**慢车供的那点油留不住火**。表现分两种——
-            // ① 玩家设的推力占比低于这台机器能稳住的最低档（`IdleClamped`）：
-            //    求解器会把 T4 停在最低可维持的那个温度（J-1 是 816 K / 12.8% 推力）。
-            //    玩家以为"设 2% 就是 2%"，其实是我们偷偷多给了油。真机不是这样：
-            //    你给 2% 的油，火就灭给你看。
-            // ② 反解出来的慢车油气比低于贫油下限：直接吹熄。
-            //
-            // 旧版这一段带 `&& r.Running`——它要求"这一帧还烧得着"，而油门到底烧不着
-            // 正是我们要抓的现象，条件自相矛盾，于是永远不成立，玩家什么都没看到。
-            //
-            // 还要记住自己（`_idleStarved`）：原版每帧都有机会把 `flameout` 清掉，
-            // 而状态栏会被后面的"正常"分支覆盖——不锁存就等于没做。
-            // 熄火原因记在锁存上：解算已经按"灭了"走过一遍，这里只负责说清为什么。
-            if (idleStarvedNow && r.Coasting)
-            {
-                _idleNote = Consts != null && Consts.IdleClamped
-                    ? string.Format(Loc.T("慢车熄火：设定 {0:P0} 这一档这台机器烧不住（能稳住的最低档比它高）", "idle flameout: this engine cannot hold {0:P0} (the lowest stable notch is higher)"),
-                                    Design.IdleThrustFrac)
-                    : string.Format(Loc.T("慢车熄火：慢车油气比 {0:F4} 低于贫油下限 {1:F4}｜把慢车推力占比调高", "idle flameout: idle FAR {0:F4} is below the lean limit {1:F4} | raise the idle thrust fraction"),
-                                    Consts != null ? Consts.IdleFar : 0.0,
-                                    Consts != null ? Consts.LeanFar : 0.0);
-            }
+            if (idleStarvedNow)
+                _idleNote = Loc.T("慢车无法自持", "Idle unsustainable");
 
             // 音效跟物理量走：油门定"有没有气"、N2 定啸叫音调、加力比例多加一层轰鸣。
             // 这里不再直接出声——出声的那一下挪到读数之后，用抹平过的值（见下面 UpdateSound 那段）。
@@ -1150,7 +1131,13 @@ namespace JetForge.KSP
             _compression.Step(Design, Consts, s, r.Command, thr, _surge, spoolDt, _controller);
             (Sampler as RealtimeSampler)?.SetRestriction(_compression.NextFlowScale *
                 (1 - _controller.Low.Restriction) * (1 - _controller.High.Restriction));
-            Defects.Step(riskNow, _defect, spoolDt, thr, s.Egt, t4Lim, far, alt, gNow, _surge.Active, _compression.Mapped);
+            // One event source for thrust, damage and the readout, even when the map is unavailable.
+            double surgeRate = _lastThrottleSurge < 0 ? 0 : Surge.Rate(_lastThrottleSurge, r.Command, spoolDt);
+            _lastThrottleSurge = r.Command;
+            Surge.Step(_surge, r.Command, surgeRate, thr, mach, riskNow.Surge, spoolDt,
+                inletDistortion, _compression.MapRisk);
+            Defects.Step(riskNow, _defect, spoolDt, thr, s.T4 > 0 ? s.T4 : s.Egt, t4Lim, far, alt,
+                gNow, _surge.Active, mapped: true, leanFar: Consts != null ? Consts.LeanFar : TechLevel.DefaultLeanFar);
 
             // 同一个缺陷只罚一次：设计期判据 FAIL 已经给了 ×0.78 的降额，
             // 运行期同一个缺陷又被记成"风险"再罚一遍，玩家算不出推力为什么只剩四成。
@@ -1174,7 +1161,7 @@ namespace JetForge.KSP
             {
                 readMix = string.Format(Loc.T("{0:F4}｜贫油 {1:F4} 富油 {2:F3}", "{0:F4} | lean {1:F4} rich {2:F3}"),
                                         far, Consts.LeanFar, Consts.RichFar);
-                bool idleBand = currentThrottle < 0.05f;
+                bool idleBand = EngineGuard.AtBottom(currentThrottle);
                 if (!_defect.Failed && !flameout && EngineIgnited
                     && far > 0.0 && far < Consts.LeanFar && !idleBand)
                 {
@@ -1230,14 +1217,6 @@ namespace JetForge.KSP
             readDamage = (float)(_defect.Damage * 100.0);
             if (_defect.State != Loc.T("正常", "OK")) SetState(_defect.State);
 
-            // 喘振：与上面那层分工不同——上面是"设计里带着的病"，这里是"这一手油门逼出来的"。
-            // 猛推油门时命令跑在转速前面（r.Command - thr），压比先上去流量没跟上，就是喘振的入口；
-            // 超音速再来一笔进气畸变——这个数现在由进气道自己给（含管道弯曲），不再按马赫估。
-            // 设计裕度不够的机器，同一手油门余量更少。
-            double surgeRate = _lastThrottleSurge < 0.0 ? 0.0 : Surge.Rate(_lastThrottleSurge, r.Command, spoolDt);
-            _lastThrottleSurge = r.Command;
-            Surge.Step(_surge, r.Command, surgeRate, thr, mach, _risk != null ? _risk.Surge : 0.0, spoolDt,
-                       IntakeSolver.DistortionOf(Design, mach), _compression.Risk);
             double compressionFactor = _surge.ThrustFactor * (1 - .22 * _compression.Choke)
                 * Math.Sqrt(_compression.Flow);
             if (compressionFactor < 1.0)
@@ -1256,8 +1235,12 @@ namespace JetForge.KSP
             // 把这一帧的温度与转速留给下一帧的控制器。传感器的读数永远比指令慢一拍，
             // 所以控制律读到的必须是"上一帧解出来的结果"，不能拿这一帧的去控制这一帧——那是作弊。
             _lastT4 = s.T4;
-            _lastNPct = Math.Max(s.N3, Math.Max(_compression.LowSpeed > 0 ? 100 * _compression.LowSpeed : s.N1,
-                _compression.HighSpeed > 0 ? 100 * _compression.HighSpeed : s.N2));
+            double n1 = _compression.LowSpeed > 0 ? 100 * _compression.LowSpeed : s.N1;
+            double hp = 100 * _compression.HighSpeed;
+            double n2 = _compression.IntermediateSpeed > 0 ? 100 * _compression.IntermediateSpeed :
+                (hp > 0 && !s.Twin.ThreeSpool ? hp : s.N2);
+            double n3 = s.Twin.ThreeSpool && hp > 0 ? hp : s.N3;
+            _lastNPct = Math.Max(n3, Math.Max(n1, n2));
 
             // 输出抹平。放在缺陷与喘振之后、写进原版之前：
             // 玩家看见的、听见的、飞机拿到的，都必须是同一个"抹平过"的数。
@@ -1265,14 +1248,14 @@ namespace JetForge.KSP
             // N1~N3/EGT/流量同理——它们本来就是同一时刻的同一批读数。
             bool burning = r.Running && EngineIgnited && !flameout;
             StepShafts(spoolDt, burning,
-                _lagN1.Step(_compression.LowSpeed > 0 ? 100 * _compression.LowSpeed : s.N1, spoolDt, OutputTau),
-                _lagN2.Step(_compression.HighSpeed > 0 ? 100 * _compression.HighSpeed : s.N2, spoolDt, OutputTau));
+                _lagN1.Step(n1, spoolDt, OutputTau),
+                _lagN2.Step(n2, spoolDt, OutputTau));
             double delivery = _shafts.Delivery;
             double thrustOut = _lagThrust.Step(thrustN, spoolDt, OutputTau) * delivery;
 
             double fuelOutTps = _lagFuel.Step(r.FuelTps * 1000.0, spoolDt, OutputTau) * delivery / 1000.0;
             if (burning) thrustOut = SupplyPower(thrustOut, s.MassFlow * _compression.Flow * Math.Sqrt(delivery),
-                fuelOutTps, spoolDt, s.N3 * delivery);
+                fuelOutTps, spoolDt, n3 * delivery);
             _lastThrustN = thrustOut;
             double sfcOut = thrustOut > 1.0 ? fuelOutTps * 1000.0 * 3600.0 / thrustOut : 0.0;
             double thrOut = _lagThr.Step(thr, spoolDt, 0.12);
@@ -1320,7 +1303,7 @@ namespace JetForge.KSP
             readSfc = (float)sfcOut;
             readMassFlow = (float)_lagMdot.Step(s.MassFlow * _compression.Flow * Math.Sqrt(delivery), spoolDt, OutputTau);
             readFuelFlow = (float)(sfcOut > 0.0 ? thrustOut * sfcOut / 3600.0 : 0.0);
-            readN3 = (float)(_lagN3.Step(s.N3, spoolDt, OutputTau) * delivery);
+            readN3 = (float)(_lagN3.Step(n3, spoolDt, OutputTau) * delivery);
             readEgt = (float)_lagEgt.Step(indicatedEgt * Math.Sqrt(delivery), spoolDt, OutputTau);
 
             UpdateSound(spoolDt, burning,

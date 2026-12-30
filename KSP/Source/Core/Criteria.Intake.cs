@@ -105,7 +105,6 @@ namespace JetForge.Core
         public static List<Finding> CheckFlowPath(EngineDesignData design, ResultView v, TechLevel tech)
         {
             List<Finding> o = new List<Finding>();
-            Dictionary<int, double> rpm = new Dictionary<int, double>();
             double mdotCore = v.Get("mdot_core"), mdotAir = v.Get("mdot_air");
             double fpr = v.Get("fpr") > 0.0 ? v.Get("fpr") : 1.0;
             double opr = v.Get("opr") > 0.0 ? v.Get("opr") : 1.0;
@@ -164,6 +163,18 @@ namespace JetForge.Core
                 }
                 double rpmSpec = DesignRpm(design, spec.Shaft) * (nOf(spec.Shaft) / 100.0);
                 double u = Math.PI * spec.TipDiameter * rpmSpec / 60.0;
+                string group = k == 0 ? "lpc" : "hpc";
+                double margin;
+                bool mapped = v.Num.TryGetValue(group + "_surge", out margin) &&
+                              (margin != -1 || v.Get(group + "_choke") != -1);
+                if (mapped)
+                {
+                    double limit = 100 * tech.SurgeMarginReq;
+                    o.Add(new Finding(part + ".surge", margin < 0 ? Level.Fail : margin < limit ? Level.Warn : Level.Ok,
+                        string.Format(Loc.T("{0} 特性图喘振裕度 {1:F1}%（要求 ≥{2:F0}%）",
+                                            "{0} map surge margin {1:F1}% (minimum {2:F0}%)"),
+                                      part, margin, limit), margin, limit, "%", part));
+                }
                 if (spec.Radial)
                 {
                     double rim = 0;
@@ -173,7 +184,7 @@ namespace JetForge.Core
                     continue;
                 }
                 o.AddRange(CheckRotor(part, mdotCore, tIn, pIn, spec.TipDiameter,
-                    spec.EquivalentHub(), u, nOf(spec.Shaft), tech));
+                    spec.EquivalentHub(), u, nOf(spec.Shaft), tech, mapped ? "mapped" : "comp"));
             }
             return o;
         }

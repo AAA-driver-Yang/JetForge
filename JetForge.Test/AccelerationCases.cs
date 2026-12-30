@@ -12,15 +12,17 @@ namespace JetForge.Test
             foreach (double alt in sweep ? new[] { 0d, 3000, 6000, 9000, 12000, 15000 } : new[] { 0d, 9000, 12000 })
             foreach (double mach in sweep ? new[] { 0d, .3, .6, .85, 1.2, 1.6, 2 } : new[] { 0d, .3, 2 })
             foreach (double dt in new[] { .02, .04 })
-            foreach (string key in new[] { "J79", "J57", "J85", "RD-33", "GTF1100" })
+            foreach (string key in new[] { "J79", "J57", "J85", "RD-33", "GTF1100", "JF-1", "Fan+HPC", "Three" })
             {
                 if (sweep && Environment.GetEnvironmentVariable("JF_ENGINE") is string filter && key != filter) continue;
                 bool seaLevel = alt == 0 && mach == 0;
                 bool critical = (alt == 9000 && key == "GTF1100" && mach <= .3)
                     || (key == "J79" && ((alt == 12000 && mach == 0) || (alt == 9000 && mach == 2)));
                 if (!sweep && !seaLevel && !critical) continue;
-                var d = Presets.Build(key);
-                if (!sweep) Expect(key + " 预设控制器", d.Control == ControlSystem.Allowed(d.Tech), true);
+                var d = key == "JF-1" ? new EngineDesignData() : key == "Fan+HPC" ? MultiShaft(2) :
+                    key == "Three" ? MultiShaft(3) : Presets.Build(key);
+                if (!sweep && key != "JF-1" && key != "Fan+HPC" && key != "Three")
+                    Expect(key + " 预设控制器", d.Control == ControlSystem.Allowed(d.Tech), true);
                 var c = OffDesign.DeriveDesignConstants(d);
                 var report = Criteria.Evaluate(d, Criteria.ViewOf(Cycle.SolveDesignPoint(d)), d.Tech, 101325, 0);
                 double design = Defects.Read(report.Findings).Surge;
@@ -49,10 +51,11 @@ namespace JetForge.Test
                     comp.Step(d, c, s, r.Command, spool, surge, dt, ctl);
                     sampler.SetRestriction(comp.NextFlowScale * (1 - ctl.Low.Restriction) * (1 - ctl.High.Restriction));
                     double rate = Surge.Rate(prev, r.Command, dt);
-                    Surge.Step(surge, r.Command, rate, spool, mach, design, dt, IntakeSolver.DistortionOf(d, mach), comp.Risk);
+                    Surge.Step(surge, r.Command, rate, spool, mach, design, dt, IntakeSolver.DistortionOf(d, mach), comp.MapRisk);
                     prev = r.Command;
                     thrust = output.Step(r.ThrustN * surge.ThrustFactor * (1 - .22 * comp.Choke) * Math.Sqrt(comp.Flow) * Defects.DesignDerate(report), dt, .08);
-                    rpm = Math.Max(s.N3, Math.Max(comp.LowSpeed > 0 ? 100 * comp.LowSpeed : s.N1, comp.HighSpeed > 0 ? 100 * comp.HighSpeed : s.N2));
+                    rpm = s.Twin.Converged ? 100 * Math.Max(comp.IntermediateSpeed, Math.Max(comp.LowSpeed, comp.HighSpeed))
+                        : Math.Max(s.N3, Math.Max(s.N1, s.N2));
                     t4 = s.T4;
                     if (i < 0) { idle = spool; idleEvents = surge.Events; continue; }
                     if (comp.High.Valid) sm = Math.Min(sm, comp.High.Surge);

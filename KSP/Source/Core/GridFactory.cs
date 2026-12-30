@@ -64,9 +64,10 @@ namespace JetForge.Core
             g.Egt = new double[n]; g.T7 = new double[n]; g.Valid = new bool[n];
 
             Stopwatch sw = Stopwatch.StartNew();
-            for (int t = 0; t < ths.Length; t++)
-                for (int a = 0; a < als.Length; a++)
-                    for (int m = 0; m < mcs.Length; m++)
+            // All throttle settings at the same flight condition share the inlet solve.
+            for (int a = 0; a < als.Length; a++)
+                for (int m = 0; m < mcs.Length; m++)
+                    for (int t = 0; t < ths.Length; t++)
                     {
                         OffDesignResult o = OffDesign.Solve(d, als[a], mcs[m], ths[t], abFrac, c, 40, -1.0, 0.0, 1.0, 0, install);
                         int i = g.Index(t, a, m);
@@ -104,7 +105,7 @@ namespace JetForge.Core
         /// 单点耗时约 0.02 ms，270 点的表基本是瞬时的。
         /// </summary>
         public static PerformanceGrid BuildSimple(SimpleDesign sd, SimpleConstants c,
-            double[] throttles = null, double[] alts = null, double[] machs = null, double abScale = -1.0)
+            double[] throttles = null, double[] alts = null, double[] machs = null, double abScale = -1.0, IntakeInstall install = null)
         {
             double[] ths = throttles ?? DefaultThrottles;
             double[] als = alts ?? DefaultAlts;
@@ -117,11 +118,12 @@ namespace JetForge.Core
             g.Egt = new double[n]; g.T7 = new double[n]; g.Valid = new bool[n];
 
             Stopwatch sw = Stopwatch.StartNew();
-            for (int t = 0; t < ths.Length; t++)
-                for (int a = 0; a < als.Length; a++)
-                    for (int m = 0; m < mcs.Length; m++)
+            // All throttle settings at the same flight condition share the inlet solve.
+            for (int a = 0; a < als.Length; a++)
+                for (int m = 0; m < mcs.Length; m++)
+                    for (int t = 0; t < ths.Length; t++)
                     {
-                        SimpleResult o = Simple.Solve(sd, als[a], mcs[m], ths[t], abScale, c);
+                        SimpleResult o = Simple.Solve(sd, als[a], mcs[m], ths[t], abScale, c, install);
                         int i = g.Index(t, a, m);
                         g.Thrust[i] = o.Ok ? o.NetThrust : 0.0;
                         g.Sfc[i] = o.Ok ? o.Sfc : 0.0;
@@ -215,15 +217,17 @@ namespace JetForge.Core
         {
             // 进气道零件的几何也要进缓存键：同一台发动机接两件大进气道与不接进气道，
             // 是两张不同的表（捕获面积、恢复系数都不一样）。
+            if (install != null && !install.CanShare) return Build(d, c, abFrac: abFrac, install: install);
             string key = KeyOf("D", d, c, abFrac, install != null ? install.Signature : "");
             return Cached(key, delegate { return Build(d, c, null, null, null, abFrac, install); });
         }
 
         /// <summary>带缓存的简单模式构表。</summary>
-        public static PerformanceGrid BuildSimpleCached(SimpleDesign sd, SimpleConstants c, double abScale = -1.0)
+        public static PerformanceGrid BuildSimpleCached(SimpleDesign sd, SimpleConstants c, double abScale = -1.0, IntakeInstall install = null)
         {
-            string key = KeyOf("S", sd, c, abScale);
-            return Cached(key, delegate { return BuildSimple(sd, c, null, null, null, abScale); });
+            if (install != null && !install.CanShare) return BuildSimple(sd, c, abScale: abScale, install: install);
+            string key = KeyOf("S", sd, c, abScale, install?.Signature);
+            return Cached(key, delegate { return BuildSimple(sd, c, null, null, null, abScale, install); });
         }
     }
 }

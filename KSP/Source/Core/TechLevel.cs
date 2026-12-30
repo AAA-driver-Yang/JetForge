@@ -92,7 +92,8 @@ namespace JetForge.Core
         public double OverspeedLimit = 1.05;
         public double T3Limit = 900.0;
         public double EgtRatio = 0.68;
-        public double FarLbo = 0.0045;
+        public const double DefaultLeanFar = 0.0045;
+        public double FarLbo = DefaultLeanFar;
         public double FarRich = 0.070;
         // 这里曾经有一个 `T4UncooledLimit = 1250`——"没有冷却叶片的涡轮不能超过这个温度"。
         // 全仓没有一处读它，所以 1960s 的机器照样按 T4Limit = 1390 算，那 1250 只是一行字。

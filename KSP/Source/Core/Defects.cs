@@ -282,7 +282,8 @@ namespace JetForge.Core
         public static void Step(Risk risk, DefectRuntime rt, double dt,
                                 double throttle, double t4, double t4Limit,
                                 double far, double alt,
-                                double gLoad = 0.0, bool surging = false, bool mapped = false)
+                                double gLoad = 0.0, bool surging = false, bool mapped = false,
+                                double leanFar = TechLevel.DefaultLeanFar)
         {
             if (rt == null) return;
             rt.JustBlownOut = false;
@@ -311,7 +312,7 @@ namespace JetForge.Core
 
             // ① 喘振：只在高功率区间犯病。真机慢车不会喘（低压比、大裕度），
             //    所以这里用一个"功率门槛"而不是全程概率——否则玩家慢车也在抖，没法开。
-            bool highPower = throttle > 0.55;
+            bool highPower = throttle > Surge.MinThrottle;
             bool hotEnough = t4 > t4Limit * 0.80;
             if (!mapped && risk.Surge > 0.05 && highPower && hotEnough)
             {
@@ -397,7 +398,7 @@ namespace JetForge.Core
 
             // ④ 贫油熄火：只有"燃烧室太短"或"设计点贫油"这类缺陷才会在高空犯。
             //    不用随机数——用"高度 + 贫油度"算一个确定性判据，玩家能学会避开。
-            bool leanEnough = far > 0.0 && far < 0.0055;
+            bool leanEnough = far > 0.0 && far < leanFar;
             bool thinAir = alt > 9000.0;
             if (risk.Blowout > 0.05 && leanEnough && thinAir && throttle < 0.75)
             {
@@ -407,7 +408,7 @@ namespace JetForge.Core
                 rt.Cause = risk.BlowCause;
                 if (book != null)
                     book.Raise(CauseCode(risk.BlowCause, Loc.T("贫油熄火", "lean blowout")), FaultTier.Risk, FaultSeverity.Major,
-                               Loc.T("余气系数", "excess air ratio"), far, 0.0055, "",
+                               Loc.T("主燃油气比", "Core fuel/air"), far, leanFar, "",
                                Loc.T("推力间断、要重新点火", "thrust stumbles; relight needed"),
                                Loc.T("推油门到 75% 以上或下降高度", "push the throttle past 75% or descend"));
             }

@@ -58,9 +58,9 @@ namespace JetForge.KSP
             // 供气与需求分开写：玩家报过"面板写着供气 120、发动机要 70，可推力就是上不去"，
             // 那时这两个数根本不同源（一个来自上一帧刷新、一个来自这次求解）。
             // 现在两个数都取自同一份解，封顶了就直说多出来的去哪了。
-            if (_install != null && _install.Present && _install.Last.Valid && _install.Last.LegacyMassFlow > 0.0)
+            if (_install != null && _install.Present && _install.Last != null && _install.Last.Valid && _install.Last.LegacyMassFlow > 0.0)
                 sb.AppendFormat(Loc.T("进气道供 {0:F1} kg/s｜这台机器的进口面最多收 {1:F1} kg/s{2}\n", "intake supplies {0:F1} kg/s | this engine's face takes at most {1:F1} kg/s{2}\n"),
-                    _install.Last.LegacyMassFlow, _install.Last.DemandMassFlow,
+                    _install.Last.AvailableMassFlow, _install.Last.EngineFaceCapMassFlow,
                     _install.Last.FlowCappedByEngineFace ? Loc.T("（多出来的在唇口溢流）", " (the rest spills at the lip)") : "");
             sb.AppendFormat("N1 {0:F0}%　N2 {1:F0}%　EGT {2:F0} K\n", DpN1(), DpN2(), DpT5());
             if (HasAfterburner())
@@ -88,9 +88,6 @@ namespace JetForge.KSP
                 // 读数缺一段要留痕：以前这里静默吞，结果"零件信息栏少一行"被当成没实现。
                 catch (Exception e) { sb.AppendFormat(Loc.T("（逐轴转矩没算成：{0}）\n", "(per-shaft torque failed: {0})\n"), e.GetType().Name); }
             }
-            // 压气机特性图：判据说的"喘振裕度"是个比值代理，这里给的是图上的真数。
-            // 两个数不一致时先看图——图上算的是"工作点到喘振线多远"，
-            // 判据算的是"流道对这么多流量宽不宽"，不是同一把尺（见 §120）。
             if (!UseSimple && DesignPoint != null && DesignPoint.Chart != null)
             {
                 try
@@ -116,10 +113,10 @@ namespace JetForge.KSP
         {
             if (UseSimple)
             {
-                if (SimplePoint == null) SimplePoint = Simple.DesignPoint(SimpleCfg);
+                if (SimplePoint == null) SimplePoint = Simple.DesignPoint(SimpleCfg, _install);
                 return Criteria.EvaluateSimple(SimpleCfg, SimplePoint.AsView(), FlightAltitude());
             }
-            if (DesignPoint == null) DesignPoint = Cycle.SolveDesignPoint(Design);
+            if (DesignPoint == null) DesignPoint = Cycle.SolveDesignPoint(Design, _install);
             ResultView v = Criteria.ViewOf(DesignPoint);
             return Criteria.Evaluate(Design, v, Design.Tech, Gas.P0, 0.0);
         }
@@ -130,18 +127,18 @@ namespace JetForge.KSP
         /// </summary>
         private Defects.Risk CurrentRisk()
         {
+            if (ReferenceEquals(_riskReport, LastReport) && _risk != null) return _risk;
             string sig;
             try { sig = DesignSignature.Of(Design); }
             catch { sig = ""; }
-            if (_riskReady && sig == _riskSig && _risk != null) return _risk;
             // 设计变了就是"换了一台机器"：累计热损伤归零，否则改个滑块就带着上一台的烧蚀痕迹。
             // 喘振同理：叶片磨损不该跨机器继承。
             if (sig != _riskSig) { _defect.Reset(); _surge.Reset(); _lastThrottleSurge = -1.0; }
             _riskSig = sig;
-            _riskReady = true;
+            _riskReport = LastReport;
             try
             {
-                CheckReport rep = EvaluateReport();
+                CheckReport rep = LastReport ?? EvaluateReport();
                 _risk = Defects.Read(rep != null ? rep.Findings : null);
             }
             catch { _risk = new Defects.Risk(); }
@@ -186,10 +183,9 @@ namespace JetForge.KSP
             GridDirty = true;
             Consts = null;
             _idleStarved = false;   // 换了一台机器，上一台的"烧不住"不该带过来
-            DesignPoint = Cycle.SolveDesignPoint(Design);
-            Consts = OffDesign.DeriveDesignConstants(Design);
+            RefreshIntake();
+            Consts = OffDesign.DeriveDesignConstants(Design, _install, out DesignPoint);
             if (rebuildGrid) RebuildGrid();
-            LastReport = EvaluateReport();
             // 设计里的 AutoLight 现在是"默认档位"：换设计时把飞行中的档位重置成设计说的那样，
             // 之后玩家按按钮改的是运行时状态。以前它是运行时的第二道闸，两处各说各话。
             abAuto = Design.Afterburner.AutoLight && HasAfterburner();
@@ -309,7 +305,8 @@ namespace JetForge.KSP
             Consts = null;
             SimpleConsts = null;
             SimpleCfg.Normalize();
-            SimplePoint = Simple.DesignPoint(SimpleCfg);
+            RefreshIntake();
+            SimplePoint = Simple.DesignPoint(SimpleCfg, _install);
             SimpleConsts = Simple.DesignConstants(SimpleCfg);
             if (rebuildGrid) RebuildGrid();
             LastReport = EvaluateReport();

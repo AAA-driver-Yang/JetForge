@@ -5,7 +5,7 @@ using JetForge.Core;
 namespace JetForge.FX
 {
     // Per design, built only on attach. All dimensional frequencies are in Hz.
-    // Reference tones match tools/gen_recorded_rotors.py and tools/gen_rotor_sounds.py.
+    // Reference tones are calibrated in tools/gen_recorded_rotors.py.
     internal sealed class EngineAcoustics
     {
         public readonly float FanHz, BladeHz, TipMach, RowHz, Cold;
@@ -77,10 +77,10 @@ namespace JetForge.FX
             int spool;
             switch (role)
             {
-                case "rundown": return n1 > n2 ? n1 : n2;
+                case "fanstart": case "fancoast": return n1;
                 case "blade": case "buzz": case "fan": case "res50": return n1;
                 case "res250": case "whine": spool = frontShaft; break;
-                case "starter": case "row": spool = coreShaft; break;
+                case "rundown": case "starter": case "row": spool = coreShaft; break;
                 default: return n2;
             }
             return spool == 1 ? n1 : spool == 3 && n3 > 0 ? n3 : n2;
@@ -91,17 +91,21 @@ namespace JetForge.FX
             switch (role)
             {
                 // Mechanical tones emerge during run-up. Broadband inlet noise takes over at load.
-                case "starter": return (1.20f + .21f * Cold) * (1.12f - .32f * n);
-                case "rundown": return (.97f + .35f * Cold) * (1.32f - .40f * n);
+                // Crossfade a pneumatic core drive and an independent inlet rotor.
+                // Keep the core audible on small fans and geared designs distinct at idle.
+                case "starter": return (1.26f - .58f * Cold) * (1.14f - .42f * n);
+                case "fanstart": return fanWeight * (.58f + .69f * Cold) * (.64f + .75f * n);
+                case "rundown": return (1.11f - .63f * Cold) * (1.31f - .45f * n);
+                case "fancoast": return fanWeight * (.66f + .59f * Cold) * (1.26f - .38f * n);
                 case "blade": return BladeHz > 0 ? fanWeight * (1.19f - .29f * load) : 0;
                 case "buzz": return fanWeight * Limit((n * TipMach - .92) / .29, 0, 1);
                 case "row": return RowHz > 0 ? stageWeight * (radial ? 1.3f : 1f) *
                     (1.19f-.91f*Cold) * (1-.31f*load) * (1-.48f*ab) * Limit(7500 / Math.Max(1, RowHz*n), .2, 1) : 0;
                 case "shear": return shearWeight * (.29f + .71f*load);
-                case "fan": return BladeHz > 0 ? (.40f + .28f * Cold) * (.83f + .34f * load) : 0;
+                case "fan": return BladeHz > 0 ? (.32f + .49f * Cold) * (.82f + .38f * load) : 0;
                 case "res50": return .57f - .26f*Cold;
-                case "res250": return (.5f - .29f*Cold) * (radial ? .6f : 1f);
-                case "whine": return (.56f - .44f*Cold) * (radial ? .45f : 1f);
+                case "res250": return (.54f - .40f*Cold) * (radial ? .6f : 1f);
+                case "whine": return (.68f - .56f*Cold) * (radial ? .45f : 1f);
                 case "air": return 1f - .49f*Cold;
                 case "air2": return .83f - .44f*Cold;
                 case "big180": return .74f - .32f*Cold;
@@ -115,8 +119,10 @@ namespace JetForge.FX
             double p;
             switch (role)
             {
+                case "fanstart": p = (.24 + 1.65*n) * Limit(FanHz/55, .60, 1.58); break;
+                case "fancoast": p = (.14 + 1.14*n) * Limit(FanHz/55, .60, 1.58); break;
                 case "starter": p = (.23 + 1.46*n) * Limit(Math.Sqrt(RowHz/5400),.72,1.22); break;
-                case "rundown": p = (.12 + 1.05*n) * Limit(Math.Sqrt(.72/size),.60,1.42); break;
+                case "rundown": p = (.13 + 1.04*n) * Limit(Math.Sqrt(.64/rowWidth),.58,1.45); break;
                 case "blade": p = BladeHz * n / 1200; break;
                 case "buzz": p = FanHz * n / 80; break;
                 case "row": p = RowHz * n / 4200; break;

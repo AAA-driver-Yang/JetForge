@@ -54,7 +54,7 @@ namespace JetForge.Core
         public PerformanceSweep(EngineDesignData design, IntakeInstall install)
         {
             _design = design.Clone();
-            _install = install != null ? install.ForSampling() : null;
+            _install = install != null ? install.ForSampling(_design.Tech) : null;
             _constants = OffDesign.DeriveDesignConstants(_design, _install);
         }
 

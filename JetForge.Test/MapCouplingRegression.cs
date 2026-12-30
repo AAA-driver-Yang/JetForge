@@ -9,7 +9,7 @@ namespace JetForge.Test
         {
             int count = 0, roots = 0, valid = 0, limited = 0, separated = 0;
             double powerError = 0, flowError = 0;
-            bool consistent = true, bounded = true, fallback = true;
+            bool consistent = true, bounded = true, fallback = true, stableMatched = true;
             var watch = new System.Diagnostics.Stopwatch();
             long[] timing = new long[4 * 7 * 8 * 21];
             foreach (string name in new[] { "JF-1", "RD-33", "J57", "GTF1100" })
@@ -30,6 +30,8 @@ namespace JetForge.Test
                     var b = r.Twin;
                     if (!b.Converged)
                     {
+                        Console.WriteLine($"spool04 fallback {name} {alt}m M{mach} cmd={i / 20.0:F2} T4={r.T4:F0} FAR={r.Far:F5}");
+                        if (r.Far >= dc.LeanFar && r.Far <= dc.RichFar) stableMatched = false;
                         fallback &= b.Attempted && !b.Balanced && r.Warnings.Count > 0;
                         continue;
                     }
@@ -57,6 +59,7 @@ namespace JetForge.Test
                 count, roots, valid, limited, powerError, flowError);
             Console.WriteLine("spool04 mean {0:F3} ms p95 {1:F3} ms", ticks / count * ms, timing[(int)(count * .95)] * ms);
             Expect("spool04 双轴扫点及回退标记", roots >= count * .995 && fallback && valid > count / 2, true);
+            Expect("spool04 燃烧范围内的扫点均完成分轴匹配", stableMatched, true);
             Expect("spool04 功率与串联流量残差", powerError <= .0001 && flowError <= .0001, true);
             Expect("spool04 分轴转速及站位闭合", consistent && separated > count / 3, true);
             Expect("spool04 受限点不标为平衡", limited > 0 && bounded, true);

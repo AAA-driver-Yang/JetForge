@@ -30,8 +30,10 @@ namespace JetForge.Core
         private string PowerLine()
         {
             if (!Twin.Attempted) return "";
-            if (!Twin.Converged) return Loc.T("\n双轴匹配未收敛，显示原循环估算值。", "\nTwin-spool matching failed. Showing the baseline estimate.");
-            string status = Twin.Balanced ? Loc.T("双轴平衡", "Balanced") : Loc.T("超出限制，仅供估算", "Limit exceeded, estimate only");
+            if (!Twin.Converged) return Loc.T("\n分轴匹配未收敛，显示原循环估算值。", "\nSpool matching failed. Showing the baseline estimate.");
+            string status = Twin.Balanced ? Loc.T("轴功率平衡", "Balanced") : Loc.T("超出限制，仅供估算", "Limit exceeded, estimate only");
+            if (Twin.ThreeSpool) status += string.Format(Loc.T("   ·   中压轴 {0:F2} MW（残差 {1:F3}%）",
+                "   ·   IP load {0:F2} MW (error {1:F3}%)"), Twin.IntermediateLoad / 1e6, Twin.IntermediateResidual * 100);
             return "\n" + status + string.Format(Loc.T("   ·   低压轴 {0:F2} MW（残差 {1:F3}%）   ·   高压轴 {2:F2} MW（残差 {3:F3}%）",
                 "   ·   LP load {0:F2} MW (error {1:F3}%)   ·   HP load {2:F2} MW (error {3:F3}%)"),
                 Twin.LowLoad / 1e6, Twin.LowResidual * 100, Twin.HighLoad / 1e6, Twin.HighResidual * 100);
@@ -56,7 +58,7 @@ namespace JetForge.Core
             BenchRow row = new BenchRow { Alt = alt, Mach = mach, Throttle = throttle };
             if (d == null) { row.Note = Loc.T("未选择设计", "No design selected"); return row; }
 
-            IntakeInstall snapshot = install != null ? install.ForSampling() : null;
+            IntakeInstall snapshot = install != null ? install.ForSampling(d.Tech) : null;
             DesignConstants consts = OffDesign.DeriveDesignConstants(d, snapshot);
             if (consts == null || !consts.Ok)
             {

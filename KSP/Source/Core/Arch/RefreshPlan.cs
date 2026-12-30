@@ -200,6 +200,7 @@ namespace JetForge.Core
                 d.Hpc != null && d.Hpc.Vigv ? 1 : 0,
                 d.Tech != null ? d.Tech.Year.ToString("F0") : "-",
                 d.Fan != null ? d.Fan.GearEta : 0.0)
+                + "|" + (d.Lpc != null && d.Lpc.Vigv ? 1 : 0)
                 + "|" + (d.Lpc != null ? d.Lpc.VigvClosure : 0)
                 + "|" + (d.Hpc != null ? d.Hpc.VigvClosure : 0)
                 + (d.Lpc != null && d.Lpc.Radial ? DesignSignature.Of(d.Lpc) : "")

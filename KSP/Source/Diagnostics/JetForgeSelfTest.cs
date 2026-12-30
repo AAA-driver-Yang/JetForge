@@ -925,7 +925,7 @@ namespace JetForge.Diagnostics
                     }
                     catch (Exception e) { Log("  热力图异常: " + e.Message); }
 
-                    // ---- 音效：十六条音层都在不在，曲线是不是跟着物理量走 ----
+                    // ---- 音效：十八条音层都在不在，曲线是不是跟着物理量走 ----
                     //
                     // 上一版只有三层、每层一条线性公式，实飞听着是一层噪声。
                     // 现在按 RSE 的结构改成"一层一音源，各自音量/音高曲线 + 各自滞后"，
@@ -967,7 +967,7 @@ namespace JetForge.Diagnostics
                             ? "装在本机" + (rseHere ? "，且给这个零件挂了 RSE_Engines" : "，但没给这个零件挂 RSE_Engines")
                               + "｜状态：" + rseState + " → " + (rseDuck ? "RSE 接管，本地音源静音" : "它没声，我们满音量（不让位）")
                               + "｜声音组：" + rseGroups
-                            : "不在 → 十六层都我们放"));
+                            : "不在 → 十八层都我们放"));
                         if (rseHere && ap0 != null && ap0.partPrefab != null)
                         {
                             // 主菜单里 Start() 不跑，所以"在放声"永远测不到；
@@ -1004,8 +1004,8 @@ namespace JetForge.Diagnostics
                         JetForgeSound.LayerAt(ifa, 1.0f, 0f, 1.0, out fanV, out v);
                         Log(string.Format("  曲线：啸叫音高 {0:F2}→{1:F2}→{2:F2}（转速升，音调升）｜共振层 0 转速时 {3:F2}、25% 时 {4:F2}｜加力层关 {5:F2} 开 {6:F2}",
                             pLo, pMd, pHi, vLo, vMd, abOff, abOn));
-                        Log(string.Format("  断言：十六条音层 {0}｜转速升高啸叫变高 {1}｜静止时共振层静音 {2}｜加力层只随加力开 {3}",
-                            specN == 16 ? "对" : "不对",
+                        Log(string.Format("  断言：十八条音层 {0}｜转速升高啸叫变高 {1}｜静止时共振层静音 {2}｜加力层只随加力开 {3}",
+                            specN == 18 ? "对" : "不对",
                             (pLo < pMd && pMd < pHi) ? "对" : "不对",
                             vLo <= 0.001f ? "对" : "不对",
                             (abOff <= 0.001f && abOn > 0.05f) ? "对" : "不对"));
@@ -1405,12 +1405,12 @@ namespace JetForge.Diagnostics
                         double raw = f < 30 ? 0.20 : 1.00;
                         double rate = Surge.Rate(prevRaw, raw, dt);
                         prevRaw = raw;
-                        double risk = Surge.RiskOf(rt.Command, rate, spool, 0.0, 0.45);
+                        double risk = Surge.RiskOf(rt.Command, rate, spool, 0.0, 0.50);
                         double cmd = ControlSystem.Step(rt, ks[i], raw, spool, 50 + 55 * spool, t4, t4Lim, risk, dt);
                         spool = Spool.Step(spool, cmd, dt, 1.8, 1.0);
                         t4 = 820.0 + 780.0 * cmd;
                         if (t4 > peak) peak = t4;
-                        Surge.Step(sg, cmd, rate, spool, 0.0, 0.45, dt);
+                        Surge.Step(sg, cmd, rate, spool, 0.0, 0.50, dt);
                         if (sg.Active) surgeS += dt;
                         if (t4 > t4Lim) over += dt;
                     }
@@ -1440,7 +1440,7 @@ namespace JetForge.Diagnostics
                     }
                     if (i == 1) spill = slew;
                 }
-                Log("  断言：无控猛推必喘且不管超温 " + (noSurge && noOver ? "对" : "不对")
+                Log("  断言：高风险无控猛推触发喘振且不限制超温 " + (noSurge && noOver ? "对" : "不对")
                     + "｜无控立刻跟上指令 " + (slewOk ? "对" : "不对")
                     + "｜数字比液压快 " + (spill > 0.0 ? "对" : "不对"));
                 // 行首机构也跟着界面语言走：英文界面里这行是「Checks (1940s with digital control): …」。
@@ -2788,7 +2788,7 @@ namespace JetForge.Diagnostics
                 // 换算出来的捕获面积是不是人话。这一条比字段列表有用——字段在、语义错，照样是坏的。
                 try
                 {
-                    string[] probes = { "CircularIntake", "ramAirIntake", "shockConeIntake", "airIntakeRadial" };
+                    string[] probes = { "CircularIntake", "ramAirIntake", "shockConeIntake", "airScoop", "IntakeRadialLong", "miniIntake" };
                     for (int q = 0; q < probes.Length; q++)
                     {
                         AvailablePart sap = PartLoader.getPartInfoByName(probes[q]);
@@ -2833,9 +2833,11 @@ namespace JetForge.Diagnostics
                                 if (mri3 != null) { cfgArea = mri3.area; break; }
                             }
                             if (cfgArea > 0.0)
-                                Log(string.Format("    ↳ 对照：cfg area = {0:F4}（×64 折算 Ø{1:F2} m）｜量外形 Ø{2:F2} m｜面积比值 {3:F1}×",
-                                    cfgArea, Math.Sqrt(4.0 * cfgArea * 64.0 / Math.PI), mouth,
-                                    mouth > 0.0 ? (Math.PI * 0.25 * mouth * mouth) / (cfgArea * 64.0) : -1.0));
+                            {
+                                var install = IntakeInstall.Aggregate(got, TechLevel.Get("1970s"), 0, 0);
+                                Log(string.Format("    ↳ cfg area {0:F4}｜{1}｜有效面积 {2:F3} m²｜地面供气上限 {3:F1} kg/s",
+                                    cfgArea, got[0].Spec.Kind, install.CaptureArea, install.AvailableMassFlow));
+                            }
                         }
                         Log(string.Format("  原版件 {0}：量到口径 {1:F3} m｜折进气道 {2} 个｜{3}｜M2.5 供气 {4:P0}｜捕获直径 {5:F3} m{6}",
                             probes[q], mouth, n, curve, sup25, got.Count > 0 ? got[0].Spec.CaptureDiameter : 0.0, dbg));

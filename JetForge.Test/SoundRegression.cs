@@ -114,6 +114,17 @@ namespace JetForge.Test
             for (int i = 0; i < changedHub.Hpc.Stages; ++i) changedHub.Hpc.StageHub[i] = .55;
             Expect("Stage annulus affects compressor tone",
                 Math.Abs(new EngineAcoustics(changedHub).RowHz - fan.RowHz) > .01, true);
+            foreach (string role in new[] { "fanstart", "fancoast" })
+            {
+                Expect(role + " absent on turbojets", small.Gain(role,.45f,0,0)==0, true);
+                Expect(role + " geared fan stronger than fighter", fan.Gain(role,.45f,0,0) >
+                    2*military.Gain(role,.45f,0,0), true);
+                Expect(role + " follows low spool", fan.Speed(role,.27f,.61f,0)==.27f, true);
+            }
+            Expect("Core rundown follows core even if fan remains fast",
+                fan.Speed("rundown",.65f,.31f,0)==.31f,true);
+            Expect("Light jet has stronger core start", small.Gain("starter",.4f,0,0) >
+                fan.Gain("starter",.4f,0,0),true);
             g.Fan.BladeCount *= 2;
             Expect("Double blades double tone", Math.Abs(new EngineAcoustics(g).BladeHz-2*fan.BladeHz)<.01,true);
             g.Fan.Diameter *= .8;

@@ -7,6 +7,14 @@ pressure ratio and every spool speed. You do not type in performance and get a c
 Installing, first flight and common questions are in `INSTALL.md` at the package root
 (`INSTALL.en.md` is the English version).
 
+## 1.3.1 — Startup/shutdown audio and multi-spool fixes
+
+- Expanded RSE mixing to 18 loop roles. Fan and core startup, shutdown and coast-down layers are independently mixed, retaining engine-type, RPM and observer-direction coupling.
+- Fixed symmetric intakes contributing flow from only one side; updated in-game stock intake airflow calibration while preserving the engine inlet limit.
+- Corrected idle fuel scheduling, self-sustaining operating points and compressor surge criteria to reduce anomalous in-game thrust and false triggers.
+- Improved twin- and three-spool operating-point matching and rotor state solving; added operating-point and audio regression coverage.
+- Audio retains RSE Default and JetSoundsUpdated recorded derivatives and existing original effects, with per-file licenses in `GameData/JetForge/Sounds/AUDIO_LICENSE.md`.
+
 ## 1.3.0 — Engine geometry, audio and power extraction
 
 - Stage editing for compressors and turbines includes hub-to-tip ratio and annulus area, with constant outer, mean and inner diameters as alternatives to tapering. The casing, blade clearances and cutaway views are better aligned.
@@ -44,7 +52,7 @@ GameData/JetForge/
   Localization/{zh-cn,en-us}.cfg  part names and descriptions in two languages
   Waterfall.cfg / WaterfallTemplates.cfg   plume (9 FX: dry/afterburner × cold/mid/hot)
   RSE.cfg                         RSE sound group (group name = engineID = JetForge)
-  Sounds/                         16 loops (RSE Default and JetSounds derivatives plus original effects; separate CC licenses)
+  Sounds/                         18 loops (RSE Default and JetSounds derivatives plus original effects; separate CC licenses)
   Sounds/Events/                  Pressure release on shutdown. The rotor loops continue to wind down.
   Textures/                       8 texture sets (cold/hot/inner/casing/lip/nozzle petals/intake in+out) + normals
   UserDesigns/                    your saved designs (appears once you run the game)
@@ -79,7 +87,7 @@ Attach a standalone intake, open its designer from the part menu and choose **Ed
 
 ## Known trade-offs
 
-- Conventional twin-spool engines solve for independent steady speeds. The compressor map shows N1 and N2. The test bench reports shaft loads and relative residuals. Results beyond turbine or flow limits are estimates. Failed matches, single-spool, three-spool and nonstandard layouts use the baseline cycle. Synthetic map margins indicate trends only. Centrifugal speed lines span 35% to 105% corrected speed. The twin-spool readout flags estimates outside the map or above the rim speed limit.
+- Conventional twin-spool engines solve for independent steady speeds. The compressor map shows N1 and N2. The test bench reports shaft loads and relative residuals. Results beyond turbine or flow limits are estimates. Failed matches, single-spool and nonstandard layouts can use the baseline cycle; three-spool matching has been improved. Synthetic map margins indicate trends only. Centrifugal speed lines span 35% to 105% corrected speed. The twin-spool readout flags estimates outside the map or above the rim speed limit.
 - Design point and rated point are not separated: lighting the afterburner recomputes the design
   point as an "afterburner rating" (+29% thrust, +91% SFC).
 - The turbofan's best SFC sits at lower throttle than a real engine (real ones: 85–95%).
@@ -89,8 +97,7 @@ Attach a standalone intake, open its designer from the part menu and choose **Ed
 - GTF1100 computes a bypass ratio of 6.8 against 12.5 on the real engine: this model cannot squeeze
   the core flow area that small.
 - The gearbox models mass, 1/η loss and inertia only — **no compliance (torsional vibration)**.
-- Three-spool engines do not decouple spool speeds (under-determined without real maps); turbine
-  supply/demand is checked per stage instead.
+- Three-spool matching uses gameplay-oriented approximations; results without real maps indicate trends only.
 ## Audio licenses
 
 See [Sounds/AUDIO_LICENSE.md](Sounds/AUDIO_LICENSE.md) for file-by-file credits, source clips and full license texts. MIT does not cover the audio.

@@ -41,35 +41,36 @@ namespace JetForge.KSP
         }
 
         /// <summary>
+        /// Editor craft have no vessel yet. Preserve each symmetry counterpart as a physical part.
+        /// </summary>
+        private static List<Part> PartsFor(Part engine)
+        {
+            if (engine == null) return null;
+            if (HighLogic.LoadedSceneIsEditor && EditorLogic.fetch != null && EditorLogic.fetch.ship != null)
+            {
+                var parts = EditorLogic.fetch.ship.Parts;
+                return parts != null && parts.Contains(engine) ? parts : null;
+            }
+            return engine.vessel != null ? engine.vessel.parts : null;
+        }
+
+        /// <summary>
         /// 附近所有算得上进气道的零件：我们自己的 + 原版（含被缩放 mod 改过尺寸的）。
-        /// 顺序按距离由近到远——加权平均不看顺序，但告警列表读起来是这个顺序。
+        /// 保留飞船零件的稳定顺序，避免周期检查时按浮点距离排序。
         /// </summary>
         public static List<IntakeUnit> UnitsOf(Part enginePart, double maxDistance = MaxDistance)
         {
-            List<IntakeUnit> units = new List<IntakeUnit>();
-            if (enginePart == null || enginePart.vessel == null) return units;
+            var units = new List<IntakeUnit>();
+            var parts = PartsFor(enginePart);
+            if (parts == null) return units;
 
             double max2 = maxDistance * maxDistance;
             bool unlimited = double.IsInfinity(maxDistance);
-            List<Part> near = new List<Part>();
-            List<Part> parts = enginePart.vessel.parts;
             for (int i = 0; i < parts.Count; i++)
             {
                 Part p = parts[i];
                 if (p == null || p == enginePart) continue;
                 if (!unlimited && (p.transform.position - enginePart.transform.position).sqrMagnitude > max2) continue;
-                near.Add(p);
-            }
-            near.Sort(delegate (Part a, Part b)
-            {
-                double da = (a.transform.position - enginePart.transform.position).sqrMagnitude;
-                double db = (b.transform.position - enginePart.transform.position).sqrMagnitude;
-                return da.CompareTo(db);
-            });
-
-            for (int i = 0; i < near.Count; i++)
-            {
-                Part p = near[i];
                 ModuleJetForgeIntake m = p.FindModuleImplementing<ModuleJetForgeIntake>();
                 if (m != null) { units.Add(UnitOf(m)); continue; }
                 AppendStockUnits(p, enginePart, units);
@@ -101,7 +102,7 @@ namespace JetForge.KSP
 
         /// <summary>
         /// 一件原版进气道 → 我们的口径。不是进气道、或者面积读不出来就返回 false。
-        /// 面积/曲线都用反射读，字段名在版本之间改过也无所谓。
+        /// 常用原版字段直接读取，仅对扩展的速度限制字段使用反射。
         /// </summary>
         public static bool TryStockUnit(Part p, ModuleResourceIntake mri, Part enginePart, out IntakeUnit unit)
         {
@@ -109,15 +110,16 @@ namespace JetForge.KSP
             if (p == null || mri == null) return false;
 
             // 只认吸空气的：原版还有吸 IntakeAtm / 其他资源的，那些不喂喷气发动机。
-            string res = StringField(mri, "resourceName");
+            string res = mri.resourceName;
             if (!string.IsNullOrEmpty(res) && res != "IntakeAir" && res != "IntakeAtm") return false;
 
-            double area = FloatField(mri, "area", 0.0);
-            if (area <= 0.0) area = FloatField(mri, "unitScalar", 0.0);
-
-            double scale = PartScaleOf(p);
-            double mouth = MouthDiameterOf(p);
-            if (area <= 0.0 && mouth <= StockIntakeBridge.MinMouthDiameter) return false;
+            double area = mri.area;
+            string id = p.partInfo != null ? p.partInfo.name : p.partName;
+            IntakeKind kind;
+            bool stock = StockIntakeBridge.StockKind(id, out kind) && GasState.IsFinite(area) && area > 0;
+            double mouth = stock ? 0 : MouthDiameterOf(p);
+            if (!GasState.IsFinite(area) || area < 0) area = 0;
+            if (area <= 0 && mouth <= StockIntakeBridge.MinMouthDiameter) return false;
 
             // 速度上限：**只有修过 cfg 的 mod 才有**，字段名 machLimit（马赫）/ maxIntakeSpeed（m/s）。
             // 原生 cfg 这两个字段都不存在。特别注意：绝不能把 intakeSpeed 当上限——
@@ -125,15 +127,12 @@ namespace JetForge.KSP
             double machLimit = FloatField(mri, "machLimit", 0.0);
             if (machLimit <= 0.0) machLimit = StockIntakeBridge.SpeedToMach(FloatField(mri, "maxIntakeSpeed", 0.0));
 
-            // 性能曲线：cfg 里的 machCurve（节点 → 乘子）。没有这一项的是"全马赫等熵"的那种零件。
-            List<double> km, kv;
-            Func<double, double> curve = null;
-            string stamp = "";
-            if (ReadCurve(mri, "machCurve", out km, out kv))
-            {
-                curve = StockIntakeBridge.CurveOf(km, kv);
-                stamp = StockIntakeBridge.CurveStamp(km, kv);
-            }
+            // Keep a closed intake in the installation. Removing the last one
+            // would make the engine switch back to its internal intake.
+            Func<double, double> curve;
+            string stamp;
+            if (!mri.intakeEnabled) { curve = ClosedIntake; stamp = "closed"; }
+            else curve = SnapshotCurve(mri.machCurve, out stamp);
 
             string name = p.partInfo != null && !string.IsNullOrEmpty(p.partInfo.title) ? p.partInfo.title : p.partName;
 
@@ -142,7 +141,9 @@ namespace JetForge.KSP
             ModuleJetForgeEngine eng = enginePart != null ? enginePart.FindModuleImplementing<ModuleJetForgeEngine>() : null;
             if (eng != null && eng.Design != null) face = eng.Design.EngineFaceDiameter();
 
-            unit = StockIntakeBridge.UnitOf(area, scale, name, face, mouth, curve, stamp, machLimit);
+            unit = stock
+                ? StockIntakeBridge.StockUnit(kind, area, name, face, curve, stamp, machLimit)
+                : StockIntakeBridge.UnitOf(area, PartScaleOf(p), name, face, mouth, curve, stamp, machLimit);
             return unit.Spec != null && unit.Spec.CaptureDiameter > 0.0;
         }
 
@@ -207,6 +208,40 @@ namespace JetForge.KSP
             double d = Math.Min(b.size.x, b.size.z);
             if (double.IsNaN(d) || d <= StockIntakeBridge.MinMouthDiameter || d > 8.0) return 0.0;
             return d;
+        }
+
+        private static double ClosedIntake(double mach) { return 0; }
+
+        private static Func<double, double> SnapshotCurve(FloatCurve curve, out string stamp)
+        {
+            stamp = "";
+            if (curve == null || curve.Curve == null) return null;
+            var keys = curve.Curve.keys;
+            if (keys == null || keys.Length == 0) return null;
+            var sig = new System.Text.StringBuilder("hermite");
+            for (int i = 0; i < keys.Length; i++)
+            {
+                var k = keys[i];
+                if (!GasState.IsFinite(k.time) || !GasState.IsFinite(k.value) ||
+                    (i > 0 && k.time <= keys[i - 1].time)) return null;
+                sig.Append(':').Append(k.time.ToString("R")).Append('=').Append(k.value.ToString("R"))
+                   .Append('/').Append(k.inTangent.ToString("R")).Append('/').Append(k.outTangent.ToString("R"));
+            }
+            stamp = sig.ToString();
+            return delegate(double mach)
+            {
+                if (double.IsNaN(mach) || mach <= keys[0].time) return keys[0].value;
+                for (int i = 1; i < keys.Length; i++)
+                {
+                    var b = keys[i];
+                    if (mach > b.time) continue;
+                    var a = keys[i - 1];
+                    double width = (double)b.time - a.time;
+                    return StockIntakeBridge.CurveSegment((mach - a.time) / width, width,
+                        a.value, b.value, a.outTangent, b.inTangent);
+                }
+                return keys[keys.Length - 1].value;
+            };
         }
 
         /// <summary>
@@ -282,8 +317,11 @@ namespace JetForge.KSP
         /// </summary>
         public static string Stamp(Part enginePart, double maxDistance = MaxDistance)
         {
-            if (enginePart == null || enginePart.vessel == null) return "";
-            List<IntakeUnit> units = UnitsOf(enginePart, maxDistance);
+            return StampOf(UnitsOf(enginePart, maxDistance));
+        }
+
+        internal static string StampOf(List<IntakeUnit> units)
+        {
             if (units.Count == 0) return "";
             System.Text.StringBuilder sb = new System.Text.StringBuilder();
             for (int i = 0; i < units.Count; i++)
@@ -296,6 +334,10 @@ namespace JetForge.KSP
                   .Append(sp.FaceMachDesign.ToString("R")).Append('|')
                   .Append(sp.LipRadius.ToString("R")).Append('|')
                   .Append(sp.DuctBendDeg.ToString("R")).Append('|')
+                  .Append(sp.ConeTipShift.ToString("R")).Append('|')
+                  .Append(sp.VariableGeometry).Append('|').Append(sp.Model).Append('|')
+                  .Append(IntakeSpecCodec.ProfileToString(sp.Shape)).Append('|')
+                  .Append(u.Length.ToString("R")).Append('|')
                   .Append(u.FaceDiameter.ToString("R")).Append('|')
                   .Append(u.MaxMach.ToString("R")).Append('|')
                   .Append(u.SupplyStamp ?? "").Append(';');
@@ -306,11 +348,11 @@ namespace JetForge.KSP
         /// <summary>这件进气道在喂几台发动机（给进气道面板显示"我到底接没接上"）。</summary>
         public static int EnginesFedBy(Part intakePart, double maxDistance = MaxDistance)
         {
-            if (intakePart == null || intakePart.vessel == null) return 0;
+            var parts = PartsFor(intakePart);
+            if (parts == null) return 0;
             int n = 0;
             double max2 = maxDistance * maxDistance;
             bool unlimited = double.IsInfinity(maxDistance);
-            List<Part> parts = intakePart.vessel.parts;
             for (int i = 0; i < parts.Count; i++)
             {
                 Part p = parts[i];
@@ -391,13 +433,5 @@ namespace JetForge.KSP
             return v > 0.0 ? v : fallback;
         }
 
-        private static string StringField(object o, string name)
-        {
-            if (o == null) return null;
-            FieldInfo f = o.GetType().GetField(name, BindingFlags.Public | BindingFlags.Instance);
-            if (f == null) return null;
-            object v = f.GetValue(o);
-            return v as string;
-        }
     }
 }

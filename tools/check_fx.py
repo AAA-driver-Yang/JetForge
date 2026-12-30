@@ -80,7 +80,7 @@ def check(text, game=None, template_text=None):
     layers = list(nodes(group, "SOUNDLAYER"))
     source = read(root / "KSP/Source/FX/JetForgeSound.cs")
     roles = set(re.findall(r'\{ "([^"]+)", "[a-z0-9_]+" \}', source))
-    assert len(layers) == len(roles) == 16
+    assert len(layers) == len(roles) == 18
     assert {values(l, "name")[0] for l in layers} == roles
     for layer in layers:
         clip, = values(layer, "audioClip")
@@ -89,7 +89,7 @@ def check(text, game=None, template_text=None):
         path = game / clip if game else root / "GameData" / clip
         if game or clip.startswith("JetForge/"):
             assert any(Path(str(path) + ext).exists() for ext in (".wav", ".ogg")), clip
-    print("PASS 9 Waterfall templates, 16 RSE loops and 3 RSE events", game or "source")
+    print("PASS 9 Waterfall templates, 18 RSE loops and 3 RSE events", game or "source")
 
 
 if __name__ == "__main__":
