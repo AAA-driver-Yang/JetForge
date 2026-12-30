@@ -191,6 +191,13 @@ namespace JetForge.Core
         {
             if (r.Twin.Converged)
             {
+                if (r.Twin.ThreeSpool && def.Id == d.Ipt.Shaft)
+                {
+                    t.TurbinePower = Math.Min(r.Twin.IptPower, r.CapIpt);
+                    t.LoadPower = r.Twin.IntermediateLoad;
+                    t.AccessoryPower = 0;
+                    return;
+                }
                 bool hp = def.Id == d.Hpt.Shaft;
                 t.TurbinePower = hp ? Math.Min(r.Twin.HptPower, r.CapHpt) : Math.Min(r.Twin.LptPower, r.CapLpt);
                 t.LoadPower = hp ? r.Twin.HpcPower : r.Twin.LowLoad;

@@ -50,6 +50,8 @@ namespace JetForge.Core
             return best;
         }
 
+        internal const double CapacityTolerance = 1.002;
+
         private static void CheckSpoolBalance(EngineDesignData d, OffDesignResult res, TechLevel tech,
             DesignConstants consts, double mTurb, double t4)
         {
@@ -59,15 +61,16 @@ namespace JetForge.Core
             if (wTotal <= 0.0) return;
 
             double wHpt = res.Twin.Converged ? res.Twin.HighLoad : wTotal * consts.ShareHpt;
-            double wIpt = wTotal * consts.ShareIpt;
+            double wIpt = res.Twin.Converged ? res.Twin.IntermediateLoad : wTotal * consts.ShareIpt;
             double wLpt = res.Twin.Converged ? res.Twin.LowLoad : wTotal * consts.ShareLpt;
 
             double tIn = t4;
             double capHpt = CapDemand("HPT", d.Hpt, wHpt, tech.HptEtaPol, tech.TurbinePsi * d.Hpt.PsiScale,
                                       consts, res, mTurb, tech, ref tIn);
+            if (res.Twin.Converged) tIn = res.Twin.T45;
             double capIpt = CapDemand("IPT", d.Ipt, wIpt, tech.HptEtaPol, tech.TurbinePsi * d.Ipt.PsiScale,
                                       consts, res, mTurb, tech, ref tIn);
-            if (res.Twin.Converged) tIn = res.Twin.T45;
+            if (res.Twin.Converged) tIn = res.Twin.T46;
             double capLpt = CapDemand("LPT", d.Lpt, wLpt, tech.LptEtaPol, tech.TurbinePsi * d.Lpt.PsiScale,
                                       consts, res, mTurb, tech, ref tIn);
 
@@ -81,7 +84,6 @@ namespace JetForge.Core
             AddShaftLoad(demByShaft, capByShaft, d.Hpt, wHpt, capHpt);
             AddShaftLoad(demByShaft, capByShaft, d.Ipt, wIpt, capIpt);
             AddShaftLoad(demByShaft, capByShaft, d.Lpt, wLpt, capLpt);
-            res.SpoolShortfall = new Dictionary<int, double>();
             bool anyShort = false;
             foreach (KeyValuePair<int, double> kv in demByShaft)
             {
@@ -92,7 +94,13 @@ namespace JetForge.Core
                 res.SpoolShortfall[kv.Key] = Math.Max(f, 0.40);
                 anyShort = true;
             }
-            if (anyShort && !res.Twin.Converged)
+            if (anyShort && res.Twin.Converged)
+            {
+                foreach (var kv in res.SpoolShortfall)
+                    res.Warnings.Add(string.Format(Loc.T("轴 {0} 功率受限，掉转系数估计为 {1:P1}，匹配转速仅供参考",
+                        "Shaft {0} power limited, estimated speed factor {1:P1}. Matched RPM is approximate."), kv.Key, kv.Value));
+            }
+            else if (anyShort)
             {
                 foreach (KeyValuePair<int, double> kv in res.SpoolShortfall)
                     res.Warnings.Add(string.Format(
@@ -107,7 +115,7 @@ namespace JetForge.Core
             double worst = Math.Max(rHpt, Math.Max(rIpt, rLpt));
             res.LimitSpool = 0;
 
-            if (worst > 1.01)
+            if (worst > CapacityTolerance)
             {
                 string name;
                 int shaft;

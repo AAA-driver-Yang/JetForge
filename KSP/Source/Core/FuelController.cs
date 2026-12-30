@@ -14,7 +14,7 @@ namespace JetForge.Core
             {
                 double nc = reading.Valid ? reading.Point.Nc : speed;
                 bool axial = spec != null && spec.Kind == CompressorKind.Axial;
-                bool vane = axial && spec.Vigv && (spec.Stages >= 4 || (spec.Stages == 3 && spec.VigvClosure > 0));
+                bool vane = spec != null && spec.HasVariableVanes;
                 bool valve = axial && spec.Bleed && spec.Stages >= 4;
                 // Digital trim backs off near choke. Earlier governors use speed cams only.
                 double surge = rank == 4 && reading.Valid ? Unit(((modern ? 11 : 9) - reading.Surge) / 10) : 0;
@@ -62,6 +62,13 @@ namespace JetForge.Core
         public double Step(EngineDesignData d, FuelSchedule table, FlightCompression sensors,
             double lever, double spool, double rpm, double t4, double thrust, double derate, double dt)
         {
+            return Step(d, table, sensors, lever, spool, rpm, t4, thrust, derate, dt, double.NaN);
+        }
+
+        public double Step(EngineDesignData d, FuelSchedule table, FlightCompression sensors,
+            double lever, double spool, double rpm, double t4, double thrust, double derate, double dt,
+            double inletDistortion)
+        {
             var kind = ControlSystem.Effective(d);
             int rank = ControlSystem.Rank(kind);
             bool modern = rank == 4 && d.Tech != null && d.Tech.Name == "2010s";
@@ -97,12 +104,17 @@ namespace JetForge.Core
             Loop.Step(lever, dt, table, demand, thrust, table.FullThrust * derate);
             double span = table.MaxFuel - table.MinFuel;
             double request = Unit((Loop.Fuel - table.MinFuel) / span);
+            // At the idle stop do not let PI trim counteract the minimum-fuel schedule.
+            if (lever <= 0 && Loop.ThrottleRamp <= 0)
+            {
+                Loop.Integral = 0;
+                request = 0;
+            }
             double original = request;
             double risk = sensors.Mapped ? sensors.Risk : 0;
             if (rank == 4 && sensors.Mapped)
             {
-                double sm = Math.Min(sensors.Low.Valid ? sensors.Low.Surge : 100,
-                                     sensors.High.Valid ? sensors.High.Surge : 100);
+                double sm = sensors.MinimumMargin;
                 risk = Math.Max(risk, 1 - sm / (modern ? 24 : 18));
                 risk = Math.Max(risk, 1.15 * sensors.Choke);
                 // Holding the valve still lets a lagging rotor accelerate. Bring
@@ -126,7 +138,8 @@ namespace JetForge.Core
                 double rise = (.60 + .04 * rank) - .16 * low;
                 // Reduce fuel rise under inlet distortion, leaving extra headroom
                 // for the transient pressure rise during supersonic acceleration.
-                double distortion = IntakeSolver.DistortionOf(d, table.Mach);
+                double distortion = double.IsNaN(inletDistortion)
+                    ? IntakeSolver.DistortionOf(d, table.Mach) : inletDistortion;
                 if (distortion > Surge.DistortionBaseline)
                     rise *= 1 - .45 * Unit((distortion - Surge.DistortionBaseline) / .35);
                 double ceiling = Math.Min(previous + rise * dt, Math.Max(previous, spool + lead));

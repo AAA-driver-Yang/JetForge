@@ -90,10 +90,7 @@ namespace JetForge.Core
     /// · 畸变取最差那件（流场不匀不会因为并联就变匀）；
     /// · 溢流与进气阻力相加（两件都溢就是两份阻力）。
     ///
-    /// **解是按工况现算的**：几何（面积、型式）不随高度马赫变，但恢复系数、面马赫、
-    /// 溢流、畸变都变。所以这里存的是"零件清单 + 技术代"，每次 <see cref="ToSolution"/>
-    /// 都按传进来的 (alt, mach) 重算一遍——一张 0.2 s 建完的性能网格跨 18 个高度、
-    /// 14 个马赫，拿单一工况的解去填全表会错得很离谱。
+    /// 按高度和马赫数缓存支路合计。发动机进口面的限制在每次取解时单独计算。
     /// </summary>
     public sealed class IntakeInstall
     {
@@ -115,11 +112,7 @@ namespace JetForge.Core
         public readonly List<string> Warnings = new List<string>();
 
         /// <summary>
-        /// 发动机这一刻需要多少空气（按发动机面面积 × 面马赫算）。
-        ///
-        /// **这是多件进气道那笔账的关键**：以前每件进气道都按"我要喂饱整台发动机"算，
-        /// 于是装三件就有三份满流量的进气道，加起来三倍——推力跟着乘三。
-        /// 物理上发动机面就那么一块，三件进气道是**分着供**这一份需求，多出来的溢流掉。
+        /// 各支路出口需求合计。指定发动机进口面后，使用 Last.DemandMassFlow 读取整机需求。
         /// </summary>
         public double DemandMassFlow;
         /// <summary>最近一次 <see cref="ToSolution(double,double,double,double)"/> 交出去的那份解。
@@ -130,14 +123,12 @@ namespace JetForge.Core
         /// </summary>
         public IntakeSolution Last;
 
-        private double _sumThroatCap;      // Σ 各件喉道的壅塞能力（kg/s）
-        private double _sumCaptured;       // Σ 各件的摄取量（单件时就是解本身）
-        private double _sumSpill;          // Σ 各件溢流
-        private double _sumDrag;           // Σ 各件进气阻力
-        private double _maxRequired;       // 各件"喂饱这台发动机"的需求里最大的那份（多件时的上限）
+        private double _sumThroatCap, _sumLegacy, _tubeFlow, _captureCap;
+        private bool _refreshed;
 
         private readonly List<IntakeUnit> _units = new List<IntakeUnit>();
         private readonly List<string> _names = new List<string>();
+        private IntakeSpec[] _distortionSpecs;
         private TechLevel _tech;
         private string _signature = "";
         internal bool CanShare { get; private set; } = true;
@@ -156,6 +147,7 @@ namespace JetForge.Core
             IntakeInstall ins = new IntakeInstall();
             ins.Present = true;
             ins.Count = units.Count;
+            ins._distortionSpecs = new IntakeSpec[units.Count];
             ins._tech = tech;
 
             bool firstKind = true;
@@ -171,6 +163,7 @@ namespace JetForge.Core
                 if (copy.Supply != null && string.IsNullOrEmpty(copy.SupplyStamp))
                     ins.CanShare = false;
                 ins._units.Add(copy);
+                ins._distortionSpecs[i] = copy.Spec.Shape == null ? copy.Spec : copy.Spec.Resolved();
                 ins._names.Add(copy.Name);
 
                 if (firstKind) { ins.UniformKind = copy.Spec.Kind; firstKind = false; }
@@ -206,9 +199,9 @@ namespace JetForge.Core
         public string Signature { get { return Present ? _signature : ""; } }
 
         // 调度和参考求解也会写 Last、Warnings 等运行状态，不能覆盖飞行仪表。
-        internal IntakeInstall ForSampling()
+        internal IntakeInstall ForSampling(TechLevel tech = null)
         {
-            return Present ? Aggregate(_units, _tech, Altitude, Mach) : None;
+            return Present ? Aggregate(_units, tech ?? _tech, Altitude, Mach) : None;
         }
 
         /// <summary>按给定工况重算这一组进气道的合计解。</summary>
@@ -224,7 +217,8 @@ namespace JetForge.Core
             Distortion = 0.02;
             ThroatChoked = false; Spilling = false; Started = true;
             Warnings.Clear();
-            _sumThroatCap = 0.0; _sumCaptured = 0.0; _sumSpill = 0.0; _sumDrag = 0.0; _maxRequired = 0.0; DemandMassFlow = 0.0;
+            _refreshed = false;
+            _sumThroatCap = _sumLegacy = _tubeFlow = _captureCap = DemandMassFlow = 0;
 
             double wsum = 0.0;
             for (int i = 0; i < _units.Count; i++)
@@ -265,14 +259,16 @@ namespace JetForge.Core
 
                 CaptureArea += s.CaptureArea;
                 ThroatArea += s.ThroatArea;
-                // 发动机面面积**不能相加**：装三件进气道，发动机面还是那一块。
-                // 以前这里 +=，于是三件进气道各按"整机需求"算摄取量、再求和，推力乘三。
-                if (s.FaceArea > FaceArea) FaceArea = s.FaceArea;
+                // Here FaceArea is the duct outlet. The common engine face is supplied separately.
+                FaceArea += s.FaceArea;
                 _sumThroatCap += Gas.ChokedFlow(s.ThroatArea, s.Pt2, s.Tt2);
-                _sumCaptured += s.CapturedMassFlow;
-                if (s.RequiredMassFlow > _maxRequired) _maxRequired = s.RequiredMassFlow;
-                _sumSpill += s.SpillageMassFlow;
-                _sumDrag += s.InletDrag;
+                _sumLegacy += s.LegacyMassFlow;
+                _tubeFlow += s.TubeMassFlow;
+                _captureCap += s.CaptureCapMassFlow;
+                DemandMassFlow += s.RequiredMassFlow;
+                CapturedMassFlow += s.CapturedMassFlow;
+                SpillageMassFlow += s.SpillageMassFlow;
+                InletDrag += s.InletDrag;
                 AvailableMassFlow += s.AvailableMassFlow;
 
                 double w = Math.Max(s.CapturedMassFlow, 1e-6);
@@ -303,44 +299,7 @@ namespace JetForge.Core
 
             Valid = ThroatArea > 1e-9 && CaptureArea > 1e-9 && FaceArea > 1e-9 && wsum > 1e-9;
             if (!Valid) Warnings.Add(Loc.T("装上的进气道一件都没解出流量（面积非法或高度/马赫超范围）", "None of the fitted intakes produced any flow (bad areas, or altitude/Mach out of range)"));
-            else
-            {
-                // ---- 把"N 件进气道"合成"一台发动机真正吃到的流量" ----
-                // 需求由发动机面定一次：面就这么大，装十件进气道也不会让它变大。
-                // 摄取 = min(各自能吞的合计, 需求)——多了就溢流。
-                //
-                // **只在多件时生效**：单件是"整机自带口径"那条老路径，逐位不能动
-                //（老存档、五台真机预设、所有回归的对账数都钉在那条口径上）。
-                DemandMassFlow = IntakeSolver.MassFlowAt(FaceArea, Pt2, Tt2, FaceMach);
-                if (!GasState.IsFinite(DemandMassFlow) || DemandMassFlow <= 0.0) DemandMassFlow = _sumCaptured;
-
-                if (Count > 1)
-                {
-                    // 发动机这一面吃多少，是**一台发动机的需求**，不是"每件进气道各吃一份再相加"。
-                    // 每件进气道算出来的 `RequiredMassFlow` 都是"喂饱这台发动机"的量，
-                    // 取其中最大的一份当上限：两件同款不会变成两倍，三件也不会变成三倍，
-                    // 而两件小进气道仍然能各自加（它们各自的需求大于自己能吞的量，于是按各自能力相加）。
-                    double cap = _maxRequired > 1e-6 ? _maxRequired : _sumCaptured;
-                    double before = _sumCaptured;
-                    CapturedMassFlow = Math.Min(cap, _sumCaptured);
-                    SpillageMassFlow = Math.Max(0.0, _sumSpill + before - CapturedMassFlow);
-                    Spilling = SpillageMassFlow > 1e-6;
-                    double v = mach * Gas.SoundSpeed(Tt2 > 0.0 ? Tt2 / (1.0 + 0.2 * mach * mach) : 288.15);
-                    InletDrag = SpillageMassFlow * v;
-                    if (CapturedMassFlow < before * 0.99999)
-                    {
-                        Warnings.Add(string.Format(Loc.T("多件进气道：这几件合起来能吞 {0:F2} kg/s，发动机只要 {1:F2} kg/s，多出来的 {2:F2} 溢流掉（溢流阻力已计入）", "Several intakes: together they swallow {0:F2} kg/s but the engine needs only {1:F2} kg/s; the extra {2:F2} is spilled (spill drag is included)"),
-                            before, CapturedMassFlow, before - CapturedMassFlow));
-                    }
-                }
-                else
-                {
-                    // 单件：原样搬解的四个数（逐位不变）
-                    CapturedMassFlow = _sumCaptured;
-                    SpillageMassFlow = _sumSpill;
-                    InletDrag = _sumDrag;
-                }
-            }
+            _refreshed = true;
         }
 
         /// <summary>
@@ -364,7 +323,9 @@ namespace JetForge.Core
         public IntakeSolution ToSolution(double alt, double mach, double engineFaceArea,
                                          double engineFaceMach)
         {
-            Refresh(alt, mach);
+            // Identical inlet conditions recur in the nozzle retries and map iterations.
+            // Reuse the aggregate only. Each caller still owns an independent face solution.
+            EnsureCondition(alt, mach);
 
             IntakeSolution s = new IntakeSolution();
             // 这两个是"这一次求解"的结论，不能沿用上一次的：同一个零件在飞行中会被问很多次，
@@ -402,32 +363,12 @@ namespace JetForge.Core
             else { pt0 = p0; tt0 = t0; }
             s.Pt0 = pt0; s.Tt0 = tt0;
 
-            s.ThroatMargin = 0.0;
-            s.RequiredMassFlow = CapturedMassFlow;
-            // 需求与供气要能同时看到：界面/日志说"进气道供 120、发动机要 70"时，
-            // 这两个数必须在同一份解上，否则读的是上一次刷新的残留。
-            s.DemandMassFlow = DemandMassFlow;
-            s.LegacyMassFlow = IntakeSolver.MassFlowAt(ThroatArea, pt0, tt0, FaceMach);
-            // ── 多件：流量是各件之和，上限只由**发动机进口面**定 ──────────────
-            // 以前这里写的是 `if (Count > 1 && s.LegacyMassFlow > _maxLegacy) s.LegacyMassFlow = _maxLegacy;`
-            // ——把合计压回"最大那一件"的量。它当时是为了治"装几件推力乘几"，
-            // 代价却是：四件各能吞 30 kg/s、发动机要 70 kg/s 时，发动机只拿到 30，
-            // 推力明显上不去（玩家报的「供气 120、需要 70、达不到最大出力」就是这个）。
-            //
-            // 那个担心由下面的发动机面上限接手：发动机能吃多少由它自己那张面定，
-            // 与装了几件无关。所以这里不做任何本地上限——多件就是相加，
-            // 多出来的在唇口溢流（溢流量与阻力在 `Refresh` 里已经算过）。
-            // 注意：`Refresh` 里的 `DemandMassFlow` 是"这一面能吃多少"，量的是需求，不是供给。
-            // ── §284 发动机进口面才是硬上限 ────────────────────────────────────
-            // 上面那条只管"装了好几件"，一件超大进气道仍然按自己的喉道算流量：
-            // 玩家把进气道做到 Ø7 m，`LegacyMassFlow` 就跟着变成七千多 kg/s，
-            // 于是这台机器"吃"进七千多 kg/s、推力跟着涨几倍——发动机本身一个数没改。
-            //
-            // 物理上发动机能吞多少由它自己那张面定：面就那么大，面马赫就那么高，
-            // 多出来的空气只能在唇口溢流（溢流阻力已经在上面算过）。
-            // 所以这里拿发动机自带进气道的面面积与面马赫算一个上限，超了就压回去。
-            // 面马赫取发动机自己那份（`IntakeSolver.FaceMachOf`），与零件解出来的面马赫无关：
-            // 同一个零件装在两台不同发动机上，能吃多少是发动机说了算。
+            s.TubeMassFlow = _tubeFlow;
+            s.CaptureCapMassFlow = _captureCap;
+            s.RequiredMassFlow = s.DemandMassFlow = DemandMassFlow;
+            s.LegacyMassFlow = _sumLegacy;
+            if (!Valid) s.FailureCode = "NO_INTAKE_FLOW";
+
             if (GasState.IsFinite(engineFaceArea) && engineFaceArea > 1e-9)
             {
                 double fm = GasState.IsFinite(engineFaceMach) && engineFaceMach > 0.0
@@ -435,6 +376,18 @@ namespace JetForge.Core
                     : IntakeSolver.FaceMachOf(null);
                 double cap = IntakeSolver.MassFlowAt(engineFaceArea, pt0, tt0, fm);
                 s.EngineFaceCapMassFlow = cap;
+                s.FaceArea = engineFaceArea;
+                s.FaceMach = fm;
+                s.AreaRatioThroatFace = ThroatArea / engineFaceArea;
+                s.DemandMassFlow = s.RequiredMassFlow = cap;
+                if (s.CapturedMassFlow > cap)
+                {
+                    s.CapturedMassFlow = cap;
+                    s.SpillageMassFlow = Math.Max(0, _tubeFlow - cap);
+                    s.Spilling = s.SpillageMassFlow > 1e-6;
+                    s.InletDrag = s.SpillageMassFlow * s.FlightVelocity;
+                }
+                s.ThroatChoked = cap > _sumThroatCap * 1.001;
                 if (cap > 1e-9 && s.LegacyMassFlow > cap)
                 {
                     double extra = s.LegacyMassFlow - cap;
@@ -447,9 +400,33 @@ namespace JetForge.Core
                             fm, cap, extra));
                 }
             }
+            s.MassFlowRatio = _tubeFlow > 1e-9 ? s.CapturedMassFlow / _tubeFlow : 0;
+            s.ThroatMargin = _sumThroatCap > 1e-9 ? 1 - s.RequiredMassFlow / _sumThroatCap : 0;
+            s.CaptureLimited = s.RequiredMassFlow > _captureCap * 1.001;
             for (int i = 0; i < Warnings.Count; i++) s.Warn(Warnings[i]);
             Last = s;
             return s;
+        }
+
+        // Grid lookups need the current flight condition, not the last cell built.
+        // Only inspect supplying ducts. Keep the full flow solution and grid cache intact.
+        public double DistortionAt(double mach)
+        {
+            if (_refreshed && CanShare && Mach == mach) return Distortion;
+            double worst = 0.02;
+            for (int i = 0; i < _units.Count; i++)
+            {
+                IntakeUnit u = _units[i];
+                if ((u.MaxMach > 0 && !StockIntakeBridge.SuppliesAt(u.MaxMach, mach)) ||
+                    u.SupplyAt(mach) <= 1e-6) continue;
+                worst = Math.Max(worst, IntakeSolver.DistortionOf(_distortionSpecs[i], mach));
+            }
+            return worst;
+        }
+
+        internal void EnsureCondition(double alt, double mach)
+        {
+            if (!_refreshed || Altitude != alt || Mach != mach || !CanShare) Refresh(alt, mach);
         }
 
         public string Describe()

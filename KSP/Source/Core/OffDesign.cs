@@ -125,12 +125,12 @@ namespace JetForge.Core
         /// </summary>
         public double IdleFar = 0.02;
         /// <summary>贫油熄火下限（油气比）。真机燃烧室在 0.004~0.005 附近就吹熄了。</summary>
-        public double LeanFar = 0.0050;
+        public double LeanFar = TechLevel.DefaultLeanFar;
         /// <summary>
         /// 富油上限（油气比）。超过它火焰会拖到涡轮里继续烧——不是立刻熄火，
         /// 而是把热损伤往上推。设计点正常运行时离这条线还远得很，它专门抓"玩家把喷油调疯了"。
         /// </summary>
-        public double RichFar = 0.040;
+        public double RichFar = OffDesign.FarRichLimit;
         /// <summary>慢车这一档到底烧不烧得住。</summary>
         public bool IdleSustainable = true;
         /// <summary>
@@ -147,9 +147,9 @@ namespace JetForge.Core
         public double IdleThrustFrac = 0.0;
         /// <summary>
         /// 慢车油气比相对贫油下限的余量。真机慢车离吹熄不会贴着红线停，
-        /// 1.6 倍是"再收一点油门还烧得住、但已经不能再少"的位置。
+        /// 采用 15% 的模型余量，实际工作点还必须收敛且能产生正推力。
         /// </summary>
-        public const double IdleLeanMargin = 1.60;
+        public const double IdleLeanMargin = 1.15;
         /// <summary>
         /// 玩家要的慢车比这台机器能给的最低档还低——校准只好停在能自持的下沿。
         ///
@@ -188,7 +188,7 @@ namespace JetForge.Core
         public double EtaCoreDesign = 0.0;
         // Frozen design references, including the installed intake when supplied.
         public CompressorChart LpcMap, HpcMap;
-        internal double TurbineConductanceRatio, LowEta, HighEta;
+        internal double TurbineConductanceRatio, IntermediateConductanceRatio, LowEta, HighEta;
         internal double[] RadialPredictor;
         /// <summary>同上，风扇的等效效率。</summary>
         public double EtaFanDesign = 0.0;
@@ -242,11 +242,16 @@ namespace JetForge.Core
 
         public static DesignConstants DeriveDesignConstants(EngineDesignData d, IntakeInstall install = null)
         {
+            return DeriveDesignConstants(d, install, out _);
+        }
+
+        internal static DesignConstants DeriveDesignConstants(EngineDesignData d, IntakeInstall install, out CycleResult designPoint)
+        {
             DesignConstants c = new DesignConstants();
             // 要站表（设计点的进气道出口总压），所以直接拿 NetworkSolution；
             // Result 与 Cycle.SolveDesignPoint(d, install) 是同一个对象，数值不变。
             NetworkSolution solD = EngineNetwork.SolveDesign(d, install);
-            CycleResult r = solD.Result;
+            CycleResult r = designPoint = solD.Result;
             c.Errors.AddRange(r.Errors);
             c.Warnings.AddRange(r.Warnings);
             c.Ok = r.Ok;
@@ -400,13 +405,15 @@ namespace JetForge.Core
             // 求解器就得把 T4 推到能烧出 20% 推力的地方——于是"慢车"变成一个旋钮，
             // 而真机上慢车只有一个位置。填 2% 更糟：那团火维不住，模型只好替玩家兜底
             // （IdleClamped 一类的静默夹取），读数于是永远说"都挺好"。
+            c.LeanFar = d.Tech.FarLbo > 0 ? d.Tech.FarLbo : TechLevel.DefaultLeanFar;
+            c.RichFar = d.Tech.FarRich > 0 ? Math.Min(FarRichLimit, d.Tech.FarRich) : FarRichLimit;
             PrepareTwin(d, c, r);
-            c.T4Idle = CalibrateIdleAuto(d, c);
+            c.T4Idle = CalibrateIdleAuto(d, c, install);
 
             // 慢车烧不烧得住：拿反解出来的那一点 T4 真跑一遍，看油气比。
             // 这一步不能省——T4 是"温度目标"，油气比才是"这团火有没有得烧"。
             {
-                OffDesignResult idle = Solve(d, 0.0, 0.0, 0.0, 0.0, c, 30, c.T4Idle, 0.0);
+                OffDesignResult idle = Solve(d, 0.0, 0.0, 0.0, 0.0, c, 30, c.T4Idle, 0.0, install: install);
                 // 慢车时核心机流量才是分母：FuelFlow 是整台（含涵道）的油，别拿总流量去除。
                 // 单位别乘 1000：FuelFlow 已经是 kg/s（SFC = FuelFlow*3600/N 的写法就是这么定的），
                 // 第一版乘了个 1000，慢车油气比算成 10.7，富油线跟着飞到 42。
@@ -420,27 +427,18 @@ namespace JetForge.Core
                 // 存在这里而不是每次现算，是因为它要出现在编辑器读数里（面板每帧都会读），
                 // 而反解一次要跑一遍非设计点求解。
                 c.IdleFuelFlow = idle.Ok ? Math.Max(idle.FuelFlow, 0.0) : 0.0;
-                c.IdleSustainable = !(idle.Ok && c.IdleFar > 0.0 && c.IdleFar < c.LeanFar);
+                c.IdleSustainable = idle.SelfSustaining && c.IdleFar >= c.LeanFar && c.IdleFar <= c.RichFar;
 
-                // 玩家要的比能给的低：校准停在"能自持的下沿"，那不是他要的那一档。
-                // 真到那一档火留不住——如实标出来，模块据此在油门到底时熄火。
                 // 分母要拿**满油门净推力**，而 `r` 是设计点的循环解（CycleResult，没有净推力），
                 // 所以这里多跑一次满油门——设计期一次 0.2 ms，换来"到底能不能给到"这件事有据可依。
                 // t4Override 必须给 -1（"用求解器的"），给 0 会被当成"目标温度 0 K"。
-                OffDesignResult full = Solve(d, 0.0, 0.0, 1.0, 0.0, c, 30, -1.0, 0.0);
+                OffDesignResult full = Solve(d, 0.0, 0.0, 1.0, 0.0, c, 30, -1.0, 0.0, install: install);
                 double got = full.Ok && full.NetThrust > 1.0 ? idle.NetThrust / full.NetThrust : 0.0;
                 c.IdleThrustFrac = got;
                 c.IdleClamped = false;   // 慢车档不再由玩家指定，也就不存在"要不起"这回事
             }
 
-            // 富油上限按设计点油气比拉开 1.9 倍（真机富油吹熄也在正常工作点之上一个身位），
-            // 但地板 0.040：设计点烧得很稀的机器不该因此"一推油门就富油"。
-            {
-                double designFar = r.MdotCore > 1e-6 ? r.FuelFlow / r.MdotCore : 0.0;
-                c.RichFar = Math.Max(0.040, designFar * 1.9);
-            }
-
-            if (d.ShaftCount >= 3 || d.Ipt.Stages > 0)
+            if ((d.ShaftCount >= 3 || d.Ipt.Stages > 0) && !(c.IntermediateConductanceRatio > 0))
                 c.Warnings.Add(Loc.T("三轴模型按共用转速比例估算，分别检查各轴功率。", "The three-spool model uses a shared speed ratio and checks each shaft’s power separately."));
             return c;
         }
@@ -454,36 +452,24 @@ namespace JetForge.Core
         /// <summary>
         /// 反解"这台机器自己转着、火还留得住"的最低慢车点（T4）。
         ///
-        /// 判据不是推力、也不是 N2，而是**油气比**：T4 是温度目标，油气比才是这团火
-        /// 有没有得烧。油气比随 T4 单调升，所以在 [t3*1.02, T4Max*0.98] 上二分找
-        /// "刚够烧住"的那一点，留 <see cref="IdleLeanMargin"/> 倍余量。
-        ///
-        /// 为什么不再问玩家要"慢车推力占几成"：那是把结果当输入。玩家填的数一旦
-        /// 不是这台机器自己撑得住的那一点，模型就只能二选一——要么静默夹取（于是读数
-        /// 骗人），要么照填的数烧一个维不住的 T4（于是慢车变成"随时会熄火"的旋钮）。
-        /// 两者都不是慢车。
+        /// 在海平面静止条件下反求最低稳定燃烧点，并保留贫油余量。
         /// </summary>
-        public static double CalibrateIdleAuto(EngineDesignData d, DesignConstants c)
+        public static double CalibrateIdleAuto(EngineDesignData d, DesignConstants c, IntakeInstall install = null)
         {
-            CycleResult r = Cycle.SolveDesignPoint(d);
-            double t3Design = r.T3 > 0.0 ? r.T3 : 400.0;
-            double lo = t3Design * 1.02;
-            double hi = c.T4Max * 0.98;
-            if (hi <= lo) return c.T4Max * 0.75;
+            // Idle T3 is solved at each trial. Design T3 is not a lower bound on idle T4.
+            double lo = T0Sl, hi = c.T4Max;
 
-            double lean = c.LeanFar > 1e-6 ? c.LeanFar : 0.0050;
+            double lean = c.LeanFar > 1e-6 ? c.LeanFar : TechLevel.DefaultLeanFar;
             double floor = lean * DesignConstants.IdleLeanMargin;
             double best = -1.0;
-            for (int i = 0; i < 24; i++)
+            for (int i = 0; i < 12 && hi - lo > 1; i++)
             {
                 double mid = 0.5 * (lo + hi);
-                OffDesignResult res = Solve(d, 0.0, 0.0, 0.0, 0.0, c, 30, mid, 0.0);
-                double far = res.Ok
-                    ? (res.MdotCore > 1e-6 ? res.FuelFlow / res.MdotCore : res.Far)
-                    : 0.0;
-                if (res.Ok && far >= floor) { best = mid; hi = mid; }
+                var res = Solve(d, 0, 0, 0, 0, c, 30, mid, 0, install: install);
+                if (res.SelfSustaining && res.Far >= floor && res.Far <= c.RichFar && res.MdotCore > 1e-6 &&
+                    (d.HasFan || res.P5 > P0Sl * 1.001))
+                { best = mid; hi = mid; }
                 else lo = mid;
-                if (hi - lo < 2.0) break;
             }
             if (best > 0.0) return best;
             // 连"刚够烧住"都找不到：宁可把慢车放高一点，也不能报一个烧不住的点。
@@ -716,7 +702,7 @@ namespace JetForge.Core
             // 装了独立进气道零件：总压恢复与可用流量都由零件合计给，不再看发动机自带的那份 IntakeSpec。
             // 没装（install 为 null / 没解出来）时这一行不改任何数，老存档逐位相同。
             bool fromPart = install != null && install.Present;
-            // 零件求一次，恢复/流量全用这一份；没装或没解出来就退回发动机自带口径。
+            // 已安装时由零件解给出恢复和流量，只有未安装时才用发动机自带口径。
             // 同时把发动机自己那张面的面积与面马赫传进去：装在超大零件上时流量在这里封顶（§284），
             // 否则"进气道做多大就吃多少"，推力会随着外形一路涨上去。
             IntakeSolution partSol = fromPart
@@ -728,9 +714,12 @@ namespace JetForge.Core
                 inl.Ok = true;
                 res.IntakeFromPart = true;
             }
-            else
+            else if (fromPart)
             {
-                fromPart = false;
+                res.Ok = false;
+                res.IntakeFromPart = res.IntakeLimited = true;
+                res.Errors.Add(Loc.T("已安装的进气道无法供气", "No air from the installed intakes"));
+                return res;
             }
             double pt0, tt0;
             double tpr = inl.Tpr;
@@ -769,8 +758,13 @@ namespace JetForge.Core
                 return Math.Pow(1.0 + dTFan / tt1, gf * etaF / (gf - 1.0));
             };
 
+            // A fixed design expansion overdrives the core at lean idle on pure jets.
+            // Approximate the fall in turbine loading as the hot stream unloads.
+            // Anchor both value and slope at rated T4.
             Func<double, double, int, Sol> balance = (t4In, prat3Guess, iters) =>
             {
+                double unload = d.HasFan ? 0 : Math.Max(0, 1 - t4In / (consts.T4Max * Math.Min(1, tt1 / T0Sl)));
+                double expansion = consts.Ttr + (1 - consts.Ttr) * Math.Min(1, 1.3 * unload * unload);
                 double prat3 = Math.Max(prat3Guess, 1.001);
                 Sol s = new Sol { T3 = tt1, T4 = t4In, WT = 0.0, PiT = 1.0 };
                 for (int it = 1; it <= iters; it++)
@@ -795,7 +789,7 @@ namespace JetForge.Core
                     }
                     double t5v, piTv;
                     bool lim;
-                    TurbineExit(t4v, pt4v, p0, consts.Ttr, tech.HptEtaPol, out t5v, out piTv, out lim);
+                    TurbineExit(t4v, pt4v, p0, expansion, tech.HptEtaPol, out t5v, out piTv, out lim);
                     double wt = Gas.Cp(t4v) * (t4v - t5v);
                     // 固定开销：油泵、发电机、液压、滑油、抽气、叶尖间隙与风阻。
                     // 设计点约占涡轮功的百分之几，但它不随油门缩——慢车时核心机功只剩两成，
@@ -858,31 +852,18 @@ namespace JetForge.Core
                 sol = s2;
             }
 
-            // ---- 风扇效率也跟着转速掉（和压气机同一个道理，但回路是反的）----
-            // 风扇的转速不是独立变量：它由"低压涡轮给了多少功"反推出来（欧拉功 u=√(ΔT·cp/ψ)），
-            // 而效率又是转速的函数。所以只能定点迭代：当前压比 → 转速 → 效率 → 压比。
-            // 方向是先验的：效率掉 → 同样轴功给出更低的压比 → 外涵速度低 → 部分功率更费油。
-            // 设计点 n1=1 时 OffDesignEta 严格返回设计值，所以设计点一分不动。
-            if (bpr > 0.0 && fc > 0.0 && d.Fan.Diameter > 0.0)
+            // At fixed fan work, the PR exponent cancels out when recovering tip speed.
+            // The core balance does not use etaF, so it need not be solved again here.
+            if (bpr > 0 && fc > 0 && d.Fan.Diameter > 0)
             {
-                double fanRpmD; consts.RpmDesign.TryGetValue(d.Fan.Shaft, out fanRpmD);
-                for (int pass = 0; pass < 5; pass++)
+                double fanRpmD;
+                if (consts.RpmDesign.TryGetValue(d.Fan.Shaft, out fanRpmD) && fanRpmD > 0)
                 {
-                    double gfv = Gas.Gamma(tt1);
-                    double fprNow = fprOf(sol.Prat3, sol.WT);
-                    double uFan = Math.Sqrt(Math.Max(
-                        (Math.Pow(fprNow, (gfv - 1.0) / (gfv * etaF)) - 1.0)
-                        * Gas.Cp(tt1) * tt1 / (tech.FanPsi * Math.Max(d.Fan.Stages, 1)), 0.0));
-                    double nFanNow = uFan * 60.0 * Math.Max(1, d.Fan.GearRatio) / (Math.PI * d.Fan.Diameter);
-                    double n1Frac = fanRpmD > 0.0 ? nFanNow / fanRpmD : 1.0;
-                    double etaFanBase = consts.EtaFanDesign > 0.0 ? consts.EtaFanDesign : tech.FanEtaPol;
-                    double etaFanNew = CompressorPhysics.OffDesignEta(etaFanBase, n1Frac);
-                    double stepF = etaFanNew - etaF;
-                    if (Math.Abs(stepF) < 0.0003) break;
-                    etaF += 0.6 * stepF;
-                    Sol s3 = balance(t4Cmd, sol.Prat3, maxIter);
-                    if (s3 == null) break;
-                    sol = s3;
+                    double acc = consts.AccessoryFrac * Math.Max(0, consts.WTurbDesign - sol.WT);
+                    double fanWork = Math.Max(0, sol.WT - acc) * fc / ((1 + fc) * (1 + bpr));
+                    double tip = Math.Sqrt(fanWork / (tech.FanPsi * Math.Max(d.Fan.Stages, 1)));
+                    double rpm = tip * 60 * Math.Max(1, d.Fan.GearRatio) / (Math.PI * d.Fan.Diameter);
+                    etaF = CompressorPhysics.OffDesignEta(etaF, rpm / fanRpmD);
                 }
             }
 
@@ -1057,14 +1038,15 @@ namespace JetForge.Core
                 res.WComp = twin.B.LpcPower + twin.B.HpcPower;
                 res.WFan = twin.B.FanPower;
                 nc = twin.B.NcHigh * consts.NcDesign;
-                double lf = MapFactor(consts.LpcMap, twin.B.NcLow, twin.LowWc, twin.Lpr, out res.Lpc);
+                double lf = consts.LpcMap == null ? 1 :
+                    MapFactor(consts.LpcMap, twin.B.NcLow, twin.LowWc, twin.Lpr, out res.Lpc);
                 double hf = MapFactor(consts.HpcMap, twin.B.NcHigh, twin.HighWc, twin.Hpr, out res.Hpc);
                 res.MapEfficiencyFactor = (lf * twin.B.LpcPower + hf * twin.B.HpcPower) / res.WComp;
             }
             else
             {
                 if (res.Twin.Attempted)
-                    res.Warnings.Add(Loc.T("双轴匹配未收敛，使用原循环估算。", "Twin-spool matching failed. Using the baseline cycle estimate."));
+                    res.Warnings.Add(Loc.T("分轴匹配未收敛，使用原循环估算。", "Spool matching failed. Using the baseline cycle estimate."));
                 double bprUse = bpr;
                 if (bpr > 0.0)
                 {
@@ -1292,13 +1274,14 @@ namespace JetForge.Core
             // ---- 转速（解完再反推）----
             double nphys = nc * Math.Sqrt(Math.Max(tt2Of(sol) / T0Sl, 1e-3));
             res.NCorrected = nc;
-            res.Rpm = new Dictionary<int, double>();
             foreach (KeyValuePair<int, double> kv in consts.RpmDesign)
                 res.Rpm[kv.Key] = kv.Value * nphys;
             if (res.Twin.Converged)
             {
                 res.Rpm[d.Hpt.Shaft] = consts.RpmDesign[d.Hpt.Shaft] * res.Twin.NHigh;
                 res.Rpm[d.Lpt.Shaft] = consts.RpmDesign[d.Lpt.Shaft] * res.Twin.NLow;
+                if (res.Twin.ThreeSpool)
+                    res.Rpm[d.Ipt.Shaft] = consts.RpmDesign[d.Ipt.Shaft] * res.Twin.NIntermediate;
             }
             else if (bpr > 0.0 && d.Fan.Diameter > 0.0)
             {
@@ -1316,23 +1299,25 @@ namespace JetForge.Core
             CheckSpoolBalance(d, res, tech, consts, mdotCore * (1.0 + farv), t4v2);
             if (res.Twin.Converged)
             {
-                res.Twin.CapacityLimited = res.WHpt > res.CapHpt * 1.002 || res.WLpt > res.CapLpt * 1.002 ||
-                    res.Twin.PiHpt > Math.Pow(tech.TurbStagePrMax, d.Hpt.Stages) * 1.002 ||
-                    res.Twin.PiLpt > Math.Pow(tech.TurbStagePrMax, d.Lpt.Stages) * 1.002;
+                res.Twin.CapacityLimited = res.WHpt > res.CapHpt * CapacityTolerance || res.WLpt > res.CapLpt * CapacityTolerance ||
+                    (res.Twin.ThreeSpool && (res.WIpt > res.CapIpt * CapacityTolerance ||
+                        res.Twin.PiIpt > Math.Pow(tech.TurbStagePrMax, d.Ipt.Stages) * CapacityTolerance)) ||
+                    res.Twin.PiHpt > Math.Pow(tech.TurbStagePrMax, d.Hpt.Stages) * CapacityTolerance ||
+                    res.Twin.PiLpt > Math.Pow(tech.TurbStagePrMax, d.Lpt.Stages) * CapacityTolerance;
                 if (consts.RadialPredictor != null)
                 {
                     double maxRim = Centrifugal.RimLimit(tech);
                     res.Twin.RadialLimited =
                         (consts.LpcMap != null && consts.LpcMap.IsCentrifugal &&
-                            (!res.Lpc.OnMap || consts.LpcMap.Radial.RimSpeed * res.Twin.NLow > maxRim * 1.002)) ||
+                            (!res.Lpc.OnMap || consts.LpcMap.Radial.RimSpeed * (res.Twin.ThreeSpool ? res.Twin.NIntermediate : res.Twin.NLow) > maxRim * 1.002)) ||
                         (consts.HpcMap.IsCentrifugal &&
                             (!res.Hpc.OnMap || consts.HpcMap.Radial.RimSpeed * res.Twin.NHigh > maxRim * 1.002));
                     if (res.Twin.RadialLimited)
-                        res.Warnings.Add(Loc.T("离心级超出特性图或轮缘速度限制，双轴读数仅供估算。",
+                        res.Warnings.Add(Loc.T("离心级超出特性图或轮缘速度限制，分轴读数仅供估算。",
                             "Centrifugal map or rim speed limit exceeded. Spool values are estimates."));
                 }
                 if (res.Twin.FlowLimited || res.Twin.CapacityLimited)
-                    res.Warnings.Add(Loc.T("双轴解超出涡轮或流量限制，仅供估算。", "Turbine or flow limit exceeded. Twin-spool values are estimates."));
+                    res.Warnings.Add(Loc.T("分轴解超出涡轮或流量限制，仅供估算。", "Turbine or flow limit exceeded. Spool values are estimates."));
             }
 
             // ---- 逐轴转速读数：N1/N2/N3 ----
@@ -1342,13 +1327,10 @@ namespace JetForge.Core
             // 本来就是从风扇欧拉功反推的，LPT 供不上已经体现在 fpr 里了，再乘一次是重复扣。
             if (res.Rpm == null) res.Rpm = new Dictionary<int, double>();
             if (res.SpoolShortfall == null) res.SpoolShortfall = new Dictionary<int, double>();
-            res.SpeedPct = new Dictionary<int, double>();
-            res.TipSpeed = new Dictionary<int, double>();
             int fanShaftNow = d.HasFan ? d.Fan.Shaft : -1;
             // 先取键的快照再回写：Dictionary 的枚举器盯着 version，边枚举边给已有键赋值
             // 会当场抛 InvalidOperationException（"Collection was modified"）。
-            List<int> shaftKeys = new List<int>(res.Rpm.Keys);
-            foreach (int sh in shaftKeys)
+            foreach (int sh in consts.RpmDesign.Keys)
             {
                 double rpmD; consts.RpmDesign.TryGetValue(sh, out rpmD);
                 double rpm = res.Rpm[sh];
@@ -1369,7 +1351,7 @@ namespace JetForge.Core
             // 物理超转限油，本模型没有——所以要明确告诉玩家"这不是限住了"。
             foreach (KeyValuePair<int, double> kv in res.SpeedPct)
             {
-                if (kv.Value > 105.0 && GasState.IsFinite(kv.Value))
+                if (kv.Value > tech.OverspeedLimit * 100 && GasState.IsFinite(kv.Value))
                     res.Warnings.Add(string.Format(
                         Loc.T("轴 {0} 物理转速 {1:F1}%（设计点 100%）：模型限的是换算转速 N/√θ，真机会限油；长时间这样飞等于超转", "Shaft {0} physical speed {1:F1}% (100% at the design point): what this model limits is corrected speed N/sqrt(theta); a real engine cuts fuel instead. Flying like this for long is overspeeding."),
                         kv.Key, kv.Value));

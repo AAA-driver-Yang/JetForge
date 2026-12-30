@@ -36,7 +36,7 @@ namespace JetForge.Core
                 double need = 0.0, have = 0.0;
                 if (design.HasFan && design.Fan.Shaft == s) need += v.Get("W_fan");
                 if (design.Lpc.Stages > 0 && design.Lpc.Shaft == s) need += Share(design, v, "lpc");
-                if (design.Hpc.Stages > 0 && design.Hpc.Shaft == s) need += Share(design, v, "hpc");
+                if (design.Hpc.Stages > 0 && design.Hpc.Shaft == s) need += Share(design, v, "hpc") + v.Get("W_accessory");
                 if (design.Hpt.Stages > 0 && design.Hpt.Shaft == s) have += v.Get("W_turb_hpt");
                 if (design.Ipt.Stages > 0 && design.Ipt.Shaft == s) have += v.Get("W_turb_ipt");
                 if (design.Lpt.Stages > 0 && design.Lpt.Shaft == s) have += v.Get("W_turb_lpt");

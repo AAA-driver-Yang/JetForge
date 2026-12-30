@@ -34,13 +34,16 @@ namespace JetForge.KSP
         public void EnsureReady()
         {
             RefreshIntake();
+            // A closed installation can fail design-point matching. Do not keep
+            // the last valid grid or live solver in that case.
+            if (GridDirty) { Grid = GridAb = null; Sampler = null; }
             if (UseSimple)
             {
                 if (SimpleCfg == null) SimpleCfg = new SimpleDesign();
                 SimpleCfg.Normalize();
                 if (SimpleConsts == null || GridDirty)
                 {
-                    SimplePoint = Simple.DesignPoint(SimpleCfg);
+                    SimplePoint = Simple.DesignPoint(SimpleCfg, _install);
                     SimpleConsts = Simple.DesignConstants(SimpleCfg);
                     Grid = null;
                     GridDirty = SimpleConsts == null || !SimpleConsts.Ok;
@@ -50,9 +53,7 @@ namespace JetForge.KSP
             {
                 if (Consts == null || GridDirty)
                 {
-                    RefreshIntake();
-                    DesignPoint = Cycle.SolveDesignPoint(Design, _install);
-                    Consts = OffDesign.DeriveDesignConstants(Design, _install);
+                    Consts = OffDesign.DeriveDesignConstants(Design, _install, out DesignPoint);
                     Grid = null;
                     GridDirty = Consts == null || !Consts.Ok;
                 }

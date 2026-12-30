@@ -50,7 +50,7 @@ namespace JetForge.FX
             {
                 case "starter": return .46f + .68f * whine;
                 case "rundown": return .44f + .42f * fan + .20f * air;
-                case "blade": return fan;
+                case "fanstart": case "fancoast": case "blade": return fan;
                 case "buzz": return fan * fan * .83f;
                 case "row": return whine;
                 case "shear": return .67f * air + .33f * air2;

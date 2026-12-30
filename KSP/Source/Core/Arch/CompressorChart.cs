@@ -460,7 +460,10 @@ namespace JetForge.Core
             if (op.Pr <= 1.0 || op.Wc <= 0.0) return -1.0;
             MapPoint s = SurgeAt(op.Nc);
             if (s.Pr <= 1.0 || s.Wc <= 0.0) return -1.0;
-            return ((s.Pr / op.Pr) * (op.Wc / s.Wc) - 1.0) * 100.0;
+            double flow = op.Wc / s.Wc;
+            double margin = (s.Pr / op.Pr * flow - 1) * 100;
+            // A loss of pressure during stall must not turn a point left of the line green.
+            return flow < 1 ? Math.Min(margin, (flow - 1) * 100) : margin;
         }
 
         /// <summary>
@@ -486,11 +489,7 @@ namespace JetForge.Core
         /// <summary>这个工作点是不是已经越过堵塞线（横向越界，不是"快到了"）。</summary>
         public bool Choked(MapPoint op)
         {
-            double cm = ChokeMargin(op);
-            // -1 是"读数不可用"的记号（没有图、流量非正）。必须排掉，
-            // 否则"没有读数"会被当成"越界"——审计里那条 65 条假警报就是这么来的。
-            if (Math.Abs(cm + 1.0) < 1e-9) return false;
-            return cm < -1e-6;
+            return op.Wc > 0 && Lines.Count > 0 && ChokeAt(op.Nc).Wc > 0 && ChokeMargin(op) < -1e-6;
         }
 
         /// <summary>
@@ -729,7 +728,7 @@ namespace JetForge.Core
             m.Slope = m.SlopeForSurgePrRatio();
             // 可调静子：只有轴流、级数 ≥ 4 的机器才算数。离心级与两级小压气机没有这套作动机构，
             // 给它们开这个口子等于凭空多出喘振裕度，比不给更糟。
-            m.Vigv = spec.Vigv && (spec.Stages >= 4 || (spec.Stages >= 3 && spec.VigvClosure > 0)) && spec.Kind == CompressorKind.Axial;
+            m.Vigv = spec.HasVariableVanes;
             if (m.Vigv && spec.VigvClosure > 0) m.closure = Math.Min(.65, spec.VigvClosure);
 
             m.BuildLines();

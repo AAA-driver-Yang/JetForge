@@ -149,7 +149,7 @@ namespace JetForge.Core
             }
             o.Add(N("Hpc.PsiScale", Loc.T("压气机", "Compressor"), Loc.T("载荷系数倍率", "Loading factor"), 0.4, 1.6, 0.01, "×", Loc.T("1.0 = 按技术代缺省。它决定每级能干多少活", "1.0 = technology-era default. It sets how much work each stage can do.")));
             o.Add(T("Hpc.Vigv", Loc.T("压气机", "Compressor"), Loc.T("可调静子（VIGV/VSV）", "Variable stators"),
-                Loc.T("低转速时把前几级叶片转个角度，喘振线往左退。真机几乎都有；关掉它，低转速会诚实地报「已越过喘振线」。只在轴流、级数 ≥ 4 时生效", "At low speed the front stages are rotated, moving the surge line left. Almost every real engine has it; turn it off and low speed will honestly report 'surge line crossed'. Only active on axial compressors with 4 or more stages.")));
+                Loc.T("低转速时把前几级叶片转个角度，喘振线往左退。真机几乎都有；关掉它，低转速会诚实地报「已越过喘振线」。适用于两级及以上的轴流压气机", "At low speed the front stages are rotated, moving the surge line left. Almost every real engine has it; turn it off and low speed will honestly report 'surge line crossed'. Active on axial compressors with two or more stages.")));
             o.Add(T("Hpc.Bleed", Loc.T("压气机", "Compressor"), Loc.T("中间级放气", "Interstage bleed"),
                 Loc.T("低转速时从流道中段抽走一截气（从旁路排掉，不进核心），让前几级不先失速。它改的是流量，可调静子改的是边界，两回事。抽走的越多推力越少", "At low speed a slice of air is taken from the middle of the duct (dumped overboard, not into the core) so the front stages stall later. It changes flow; variable stators change the boundary - two different things. More bleed, less thrust.")));
             o.Add(N("Hpc.BleedFrac", Loc.T("压气机", "Compressor"), Loc.T("放气比例", "Bleed fraction"), 0.0, 0.25, 0.005, "",

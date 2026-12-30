@@ -229,7 +229,7 @@ namespace JetForge.Core
         static SimpleResult Cycle(SimpleDesign sd, double alt, double mach, double t4Cmd,
                                   SimpleConstants consts, double mdotScale = 1.0,
                                   double abScale = 1.0, double speedFrac = 1.0,
-                                  double ttrOverride = double.NaN)
+                                  double ttrOverride = double.NaN, IntakeInstall install = null)
         {
             var res = new SimpleResult { Alt = alt, Mach = mach };
             var tech = sd.Tech;
@@ -241,13 +241,21 @@ namespace JetForge.Core
             double pt0 = p0, tt0 = t0;
             // 进气道型式在简单模式里也生效（只有型式，没有几何）：皮托在超声速吃亏、
             // 斜板/锥体在 M1.5 以上回血。缺省轴对称 = tech.IntakeTpr()，与老代码一致。
-            double tprSimple = Intake.Recovery(sd.ToIntakeSpec(), tech, mach)
-                               * IntakeSolver.BendLoss(sd.IntakeDuctBendDeg);
-            if (mach > 0.0)
+            if (mach > 0) Gas.Total(p0, t0, mach, out pt0, out tt0);
+            bool installed = install != null && install.Present;
+            if (installed)
             {
-                Gas.Total(p0, t0, mach, out pt0, out tt0);
-                pt0 *= tprSimple;
+                install.EnsureCondition(alt, mach);
+                if (!install.Valid)
+                {
+                    res.Ok = false;
+                    res.Errors.Add(Loc.T("已安装的进气道无法供气", "No air from the installed intakes"));
+                    return res;
+                }
+                pt0 *= install.Tpr;
             }
+            else if (mach > 0)
+                pt0 *= Intake.Recovery(sd.ToIntakeSpec(), tech, mach) * IntakeSolver.BendLoss(sd.IntakeDuctBendDeg);
             res.T1 = tt0;   // 站 1 记总温，与残酷模式同口径
 
             // 换算流量 ṁ√θ/δ 在等转速下守恒。旧写法按面马赫积分，
@@ -258,7 +266,8 @@ namespace JetForge.Core
 
             // 喉道壅塞：这条是简单模式唯一能表达"进气道被憋住"的机制。
             // 0 = 玩家没填 = 不限流（老存档一个数都不动）；填了才按最小截面卡流量。
-            if (sd.IntakeThroatRatio > 0.0)
+            if (installed) mdotAir = Math.Min(mdotAir, install.AvailableMassFlow);
+            else if (sd.IntakeThroatRatio > 0.0)
             {
                 double throatArea = Math.PI * Math.Pow(sd.Diameter / 2.0, 2.0)
                                     * Clamp(sd.IntakeThroatRatio, 0.2, 1.2);
@@ -456,7 +465,7 @@ namespace JetForge.Core
             n2 = dCore > 0 ? 60.0 * uC / (Math.PI * dCore) : 0.0;
         }
 
-        public static SimpleResult DesignPoint(SimpleDesign sd)
+        public static SimpleResult DesignPoint(SimpleDesign sd, IntakeInstall install = null)
         {
             var c = DesignConstants(sd);
             if (!c.Ok)
@@ -466,7 +475,7 @@ namespace JetForge.Core
                 bad.Errors.AddRange(c.Errors);
                 return bad;
             }
-            var r = Cycle(sd, sd.DesignAlt, sd.DesignMach, sd.T4, c, 1.0, 1.0, 1.0, double.NaN);
+            var r = Cycle(sd, sd.DesignAlt, sd.DesignMach, sd.T4, c, 1.0, 1.0, 1.0, double.NaN, install);
             r.Throttle = 1.0;
             return r;
         }
@@ -476,7 +485,7 @@ namespace JetForge.Core
         /// 总增压比不是调度出来的——它由能量平衡涌现。
         /// </summary>
         public static SimpleResult Solve(SimpleDesign sd, double alt, double mach, double throttle,
-                                         double abFuelRatio = -1.0, SimpleConstants consts = null)
+                                         double abFuelRatio = -1.0, SimpleConstants consts = null, IntakeInstall install = null)
         {
             sd.Normalize();
             var tech = sd.Tech;
@@ -524,7 +533,7 @@ namespace JetForge.Core
                 // 推力会精确掉到 0。物理上慢车的膨胀比只有设计值的 1/3~1/2。
                 double ttrCmd = consts.Ttr + (TtrIdle - consts.Ttr) * Math.Pow(1.0 - thr, TtrIdleExp);
                 ttrCmd = Math.Max(ttrCmd, consts.Ttr);
-                r = Cycle(sd, alt, mach, t4Cmd, consts, nFrac, abScale, nFrac, ttrCmd);
+                r = Cycle(sd, alt, mach, t4Cmd, consts, nFrac, abScale, nFrac, ttrCmd, install);
             }
             finally
             {

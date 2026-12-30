@@ -6,20 +6,9 @@ namespace JetForge.Core
     /// <summary>
     /// 原版进气道（<c>ModuleResourceIntake</c>）与缩放 mod 的换算。
     ///
-    /// 原版那套和我们的进气道模型不是同一个口径，而且**不是差一点，是三种单位都不一样**：
-    /// · <c>area</c> 不是物理面积。原版某件零件的 cfg 里自己写着注释
-    ///   「frontal area is only .39m^2 but there's a conic ram effect」而它的 <c>area = 0.0061</c>——
-    ///   0.39 / 0.0061 ≈ 64。也就是说 cfg 里的数是 Squad 的**游戏口径**，
-    ///   和零件看上去多大没有固定关系。<see cref="KspAreaToPhysical"/> 就是那个 64，
-    ///   只在量不到零件外形时兜底用。
-    /// · <c>intakeSpeed</c> **不是速度上限**。原版环形进气道是 15、冲压是 10、激波锥是 5，
-    ///   这些数当上限用的话飞机 15 m/s 就该断气了——它实际是低速时的吸气流速
-    ///   （原版按 area × max(速度, intakeSpeed) 算进气量）。
-    ///   早先这里把它当马赫上限读（15 m/s → M0.044），装机表现是**一离地就断气**，
-    ///   这才是「原版进气道适配没做对」的根子。
-    /// · <c>machCurve</c> 才是原版真正的性能曲线（乘子，不是上限）：
-    ///   环形进气道 M1→1.0、M1.5→0.9、M2.5→0.45、M3.5→0.1。以前这条曲线被完全无视，
-    ///   现在按曲线折算捕获面积（见 <see cref="IntakeUnit.SupplyAt"/>）。
+    /// 已知的 Squad 零件按内部名称和运行时 area 换算，保留原版 machCurve。
+    /// intakeSpeed 表示低速吸气速度，不是飞行速度上限。
+    /// 未知零件仍按外形和配置取小值，避免误把整段机身当作开口。
     ///
     /// 这个文件只做算术，不碰 Unity / KSP 类型，所以能在回归里直接验。
     /// </summary>
@@ -35,9 +24,7 @@ namespace JetForge.Core
         public const double SeaLevelSoundSpeed = 340.29;
 
         /// <summary>
-        /// 量不到零件外形时，cfg <c>area</c> 还原成物理面积的经验系数。
-        /// 由原版零件自己 cfg 里的对照算出：物理迎风面 0.39 m² ↔ 声明 area 0.0061。
-        /// 只当兜底——正常路径是 <see cref="PhysicalCaptureArea"/> 量出的真实口径。
+        /// 通用换算基准来自 Mk1 进气机身的 0.39 m² 与声明 area 0.0061。
         /// </summary>
         public const double KspAreaToPhysical = 64.0;
 
@@ -70,22 +57,10 @@ namespace JetForge.Core
             double fromCfg = 0.0;
             if (!double.IsNaN(areaKps) && areaKps > 0.0)
             {
-                // **不再乘缩放系数的平方**。`area` 是 cfg 里对"这个零件在游戏里的尺寸"写的数，
-                // 零件的 rescaleFactor（原版件普遍 1.25）已经含在它对应的那个尺寸里了；
-                // 再乘一遍 s² 就是重复计入：实测 ramAirIntake 会被算成 Ø0.97 m，
-                // 而它自己的 cfg 折算只有 Ø0.78 m。真接了缩放 mod 的件，量出来的口径
-                // 会跟着变大，那时取 min 会选 cfg 那侧——偏保守，不会凭空空出一截推力。
+                // area 是运行时读数，缩放模组可能已经改过，不再乘缩放平方。
                 fromCfg = areaKps * KspAreaToPhysical;
             }
 
-            // 两边都有的时候取**小的那个**。
-            //
-            // 量外形本来是更可信的路子（cfg 的 area 是游戏口径），但它有个已知的坑：
-            // 某些原版件的网格包围盒带着 prefab 缩放，量出来会大一圈——实测 `ramAirIntake`
-            // 与 `shockConeIntake` 都量成 Ø1.25 m（面积比 cfg 折算值大 2.6 倍），
-            // 而 CircularIntake 只差 0.9 倍。按量出来的算，那两件就成了"小件给大流量"：
-            // 玩家装上原版进气道，推力比不装还离谱。取小值即"谁也不许比本体声明的能力更大"，
-            // 偏保守——保守的进气道只会让推力低一点，不会让飞机凭空多出氧气。
             if (fromMouth > 0.0 && fromCfg > 0.0) return Math.Min(fromMouth, fromCfg);
             if (fromMouth > 0.0) return fromMouth;
             return fromCfg;
@@ -124,6 +99,57 @@ namespace JetForge.Core
                                   machLimit > 0.0 ? machLimit : 0.0, 0.0, supply, supplyStamp);
         }
 
+        // Calibrate a size-1 circular intake to 0.48 m² of effective capture.
+        // Stock area ratios and Mach curves still distinguish the other parts.
+        // Mesh bounds include the fuselage on some parts and only the thin side
+        // of the opening on others. Use the live area once, including mod edits.
+        private const double StockAreaFactor = 0.48 / 0.006;
+        internal static bool StockKind(string id, out IntakeKind kind)
+        {
+            kind = IntakeKind.Axial;
+            switch (id)
+            {
+                case "shockConeIntake":
+                    kind = IntakeKind.Cone; return true;
+                case "ramAirIntake":
+                case "IntakeRadialLong":
+                case "radialEngineBody":
+                case "MK1IntakeFuselage":
+                    kind = IntakeKind.Ramp; return true;
+                case "CircularIntake":
+                case "miniIntake":
+                case "airScoop":
+                case "nacelleBody":
+                case "turboFanSize2":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        internal static IntakeUnit StockUnit(IntakeKind kind, double area, string name, double faceDiameter,
+            Func<double, double> supply, string supplyStamp, double machLimit)
+        {
+            var spec = new IntakeSpec {
+                Kind = kind,
+                CaptureDiameter = Math.Sqrt(4.0 * area * StockAreaFactor / Math.PI),
+                ThroatRatio = kind == IntakeKind.Axial ? 0.95 : DefaultThroatRatio,
+                FaceMachDesign = IntakeSpec.DefaultFaceMach(kind)
+            };
+            double face = faceDiameter > 0 ? faceDiameter : spec.CaptureDiameter * Math.Sqrt(spec.ThroatRatio);
+            return new IntakeUnit(spec, face, name, machLimit, 0.0, supply, supplyStamp);
+        }
+
+        // KSP FloatCurve uses tangents in units per Mach. Keep the sampled keys
+        // independent of Unity objects so grid workers never touch the live curve.
+        internal static double CurveSegment(double t, double width, double a, double b,
+            double outSlope, double inSlope)
+        {
+            if (!GasState.IsFinite(outSlope) || !GasState.IsFinite(inSlope)) return t < 1 ? a : b;
+            double u = 1 - t;
+            return a + (b - a) * t * t * (3 - 2 * t) + t * u * width * (u * outSlope - t * inSlope);
+        }
+
         /// <summary>这件原版进气道在这个马赫下还算不算在供气。</summary>
         public static bool SuppliesAt(double machLimit, double mach)
         {
@@ -133,11 +159,7 @@ namespace JetForge.Core
         }
 
         /// <summary>
-        /// 把 cfg 里 <c>machCurve</c> 的节点做成一个纯算术函数（线性插值）。
-        ///
-        /// 不直接用 Unity 的 <c>FloatCurve</c> 有两个原因：一是回归工程不引用 UnityEngine，
-        /// 二是这条曲线是 Squad 手填的节点，节点之间本来接近直线；用同一个插值口径
-        /// 也能让"cfg 里写了什么"和"我们算了什么"对得上。范围外按端点值取。
+        /// 只有横纵坐标时按直线插值，范围外取端点值。游戏内有切线时使用 CurveSegment。
         /// </summary>
         public static Func<double, double> CurveOf(IList<double> machs, IList<double> values)
         {

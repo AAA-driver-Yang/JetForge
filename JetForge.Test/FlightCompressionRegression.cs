@@ -18,7 +18,7 @@ namespace JetForge.Test
             Expect("dyn09 twin map sample", rt.Mapped && rt.High.Valid && rt.Low.Valid, true);
             var lag = new SurgeRuntime();
             Surge.Step(lag, 1, Surge.Rate(.1, 1, .02), .1, 0, 0, .02, 0);
-            Expect("dyn09 slam and rotor lag", lag.Active && Surge.RiskOf(1, 0, 1, 0, 0) == 0, true);
+            Expect("dyn09 slam and rotor lag", !lag.Active && lag.PeakRisk > 1 && Surge.RiskOf(1, 0, 1, 0, 0) == 0, true);
             var map = c.HpcMap;
             double nc = s.High.Point.Nc;
             var original = s.High;

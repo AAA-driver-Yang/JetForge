@@ -1,4 +1,4 @@
-# JetForge 1.3.0
+# JetForge 1.3.1
 
 **参数化喷气发动机与进气道设计器 · Parametric jet engine & intake designer for Kerbal Space Program 1**
 
@@ -10,10 +10,11 @@
 
 JetForge 把发动机从预设性能零件变为可编辑的工程系统。在机库中设计风扇、压气机、燃烧室、涡轮、喷管与独立进气道，通过几何和部件网络获得模拟性能，而非直接填写推力曲线。适用于 KSP 1.12.x（开发和自检采用 1.12.4 系列）。
 
-### 1.3.0 亮点
+### 1.3.1 亮点
 
 - **逐级几何编辑**：压气机与涡轮的轮毂比、环形通流面积和多种流道形态；三维外形与剖视同步改进。
-- **声音与视觉**：分层 Waterfall 羽流，按发动机类型、转速、工况、观察方位联动的 16 层循环音效与 3 类事件，启动与停车独立表现。
+- **声音与视觉**：分层 Waterfall 羽流，按发动机类型、转速、工况、观察方位联动的 18 层循环音效与 3 类事件，风扇与核心机的启动、停车及滑转独立表现。
+- **工作点修复**：改善慢车与喘振判据、双轴及三轴匹配，并修复对称进气道流量统计。
 - **取功与发电**：设计器管理电量与机械供能，提供游戏 API 供其他模组接入，设置随飞机设计保存。
 - **工程工作流**：独立可视化进气道、设计向导、预设与版本化设计库、压气机特性图、性能热力图和测试台。所有结果是游戏工程近似，不是真实发动机认证数据。
 
@@ -21,10 +22,11 @@ JetForge 把发动机从预设性能零件变为可编辑的工程系统。在�
 
 JetForge turns a jet engine into an editable engineering system rather than a fixed performance curve. Design its components and a separate intake in the editor, inspect the generated geometry, and explore the simulated behaviour in KSP. Supports KSP 1.12.x (development and self-tests use the 1.12.4 series).
 
-**What's new in 1.3.0**
+**What's new in 1.3.1**
 
 - Stage-by-stage hub ratios and annulus-based profiles, with constant outer, mean and inner diameter options; improved casing and cutaway consistency.
-- Layered Waterfall plumes and engine-specific, RPM-, workload- and view-dependent audio, including startup and shutdown effects.
+- Layered Waterfall plumes and engine-specific, RPM-, workload- and view-dependent audio, including 18 loop roles and independent fan/core startup, shutdown and coast-down.
+- Improved in-game idle and surge handling, twin-/three-spool matching and symmetric intake flow accounting.
 - Electrical generation and a mechanical-energy interface for other game mods, configured in the designer and saved with the design.
 - Visual intake editing, design library, wizard, compressor maps, heatmaps and test bench. Simulation values are gameplay-oriented engineering approximations, not certified real-engine data.
 

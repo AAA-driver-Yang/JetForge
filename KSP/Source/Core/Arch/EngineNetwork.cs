@@ -171,7 +171,7 @@ namespace JetForge.Core
 
             // 独立进气道：有就整段换掉，没有就 null（IntakeComponent 自己走老路）
             // 传发动机自己那张面的面积与面马赫进去：零件做得比进口还大时，流量在这里被封顶（§284）。
-            IntakeSolution intakePreset = (install != null && install.Present && install.Valid)
+            IntakeSolution intakePreset = (install != null && install.Present)
                 ? install.ToSolution(altUse, machUse, d.EngineFaceArea(), d.EngineFaceMach())
                 : null;
             res.Rpm = ctx.RpmDesign;
@@ -388,7 +388,11 @@ namespace JetForge.Core
                                 // 图必须来自**设计点**（缓存），不能拿这一刻的进/出口现建：
                                 // 现建等于每次都宣布"此刻就是设计点"，φ 恒为 1/nc，
                                 // 50% 转速就报出 −29.5% 的假堵塞（§174）。
-                                CompressorChart chart = CompressorChart.DesignChart(d, low, ctx.Tech);
+                                CompressorChart chart = intakePreset != null && fracUse == 1 &&
+                                    altUse == d.DesignAlt && machUse == d.DesignMach
+                                    ? (low ? CompressorChart.ForLowPressureCompressor(d, before, cur, ctx.Tech)
+                                           : CompressorChart.ForHighPressureCompressor(d, before, cur, ctx.Tech))
+                                    : CompressorChart.DesignChart(d, low, ctx.Tech);
                                 if (chart != null && chart.DesignWc > 0.0 && cur.MassFlow > 0.0)
                                 {
                                     double th = before.TotalTemperature / CompressorChart.T0Ref;
@@ -433,6 +437,7 @@ namespace JetForge.Core
                                     MapPoint said = chart.Query(nc, wc, out qf);
                                     if (!low)
                                     {
+                                        sol.Chart = chart;
                                         res.HpcChartPr = said.Pr;
                                         res.HpcChartEta = said.Eta;
                                         res.HpcChartFlags = (int)qf;
@@ -449,7 +454,7 @@ namespace JetForge.Core
                                     // 逐级：整机余量说的是"这台压气机离喘振多远"，
                                     // 但真机先喘的是前级。级间负荷斜面（前级 φ 低、后级 φ 高）
                                     // 随转速下降变陡，可调静子把它压掉约 2/3（§212）。
-                                    double[] stageSm = chart.StageSurgeMargins(op, spec.Stages, spec.Vigv);
+                                    double[] stageSm = chart.StageSurgeMargins(op, spec.Stages, spec.HasVariableVanes);
                                     if (stageSm.Length > 0)
                                     {
                                         int worst = 0;
@@ -485,10 +490,7 @@ namespace JetForge.Core
                                         // wc 与 Nc 同比例走，图上位置一动不动。两条不矛盾，问的不是
                                         // 同一件事。
                                     }
-                                    // 判据只管"离喘振线够不够远"，负裕度是**已经越过**，
-                                    // 那比"快到了"更该报。`-1` 是"读数不可用"的记号（图没建起来），
-                                    // 用它当"越过喘振线"会把没读数说成有读数，所以先把它排掉。
-                                    if (Math.Abs(sm + 1.0) > 1e-6 && sm < 15.0)
+                                    if (prAct > 1 && sm < 100 * d.Tech.SurgeMarginReq)
                                     {
                                         if (low) res.LpcSurgeRisk = true; else res.HpcSurgeRisk = true;
                                         sol.Warn(string.Format(
@@ -760,7 +762,7 @@ namespace JetForge.Core
             // 但**不要**拿它跟判据里的 φ/φ_失速 混比：那两个问题不是同一把尺。
             try
             {
-                sol.Chart = CompressorChart.DesignChart(d, false, tech);
+                if (sol.Chart == null) sol.Chart = CompressorChart.DesignChart(d, false, tech);
                 // 顺手挂到总账上：模块侧只拿得到 CycleResult（它没有站表），
                 // 面板要显示"裕度多少"就得靠这个引用，而不是在 UI 里重算一遍图。
                 if (sol.Result != null) sol.Result.Chart = sol.Chart;

@@ -137,11 +137,17 @@ namespace JetForge.KSP
                 mach = Design != null ? Design.DesignMach : 0.0;
             }
 
-            _installStamp = IntakeLink.Stamp(part);
-            IntakeInstall ins = IntakeLink.For(part, Design != null ? Design.Tech : TechLevel.Get("1970s"), alt, mach);
+            var units = IntakeLink.UnitsOf(part);
+            string stamp = IntakeLink.StampOf(units);
+            if (_installStamp != stamp) GridDirty = true;
+            _installStamp = stamp;
+            IntakeInstall ins = IntakeInstall.Aggregate(units, UseSimple && SimpleCfg != null ? SimpleCfg.Tech :
+                Design != null ? Design.Tech : TechLevel.Get("1970s"), alt, mach);
             _install = ins != null && ins.Present ? ins : null;
             return _install;
         }
+
+        private int _lastIntakeCheck = -30;
 
         /// <summary>
         /// 装/拆/改进气道之后要让网格重算。用指纹比而不是每帧重建：
@@ -149,12 +155,13 @@ namespace JetForge.KSP
         /// </summary>
         private bool CheckIntakeStamp()
         {
-            if (part == null || part.vessel == null) return false;
-            if (Time.frameCount % 30 != 0) return false;
+            if (part == null) return false;
+            if (!HighLogic.LoadedSceneIsEditor && (part.vessel == null || Time.frameCount - _lastIntakeCheck < 30)) return false;
+            _lastIntakeCheck = Time.frameCount;
             string now = IntakeLink.Stamp(part);
             if (now != _installStamp)
             {
-                _installStamp = now;
+                _editorIntake = null;
                 GridDirty = true;
                 return true;
             }
@@ -169,9 +176,9 @@ namespace JetForge.KSP
                 // 简单模式仍用预解网格：它只有一个"填参数出曲线"的循环，
                 // 没有喘振边缘、没有叶尖过音速这些"格点之间"的东西要看。
                 // 走缓存：一艘船上 4 台同型号发动机载入时只该建一张表（0.2 s，不是 0.8 s）。
-                Grid = GridFactory.BuildSimpleCached(SimpleCfg, SimpleConsts, 0.0);
+                Grid = GridFactory.BuildSimpleCached(SimpleCfg, SimpleConsts, 0.0, _install);
                 GridAb = HasAfterburner()
-                    ? GridFactory.BuildSimpleCached(SimpleCfg, SimpleConsts, 1.0)
+                    ? GridFactory.BuildSimpleCached(SimpleCfg, SimpleConsts, 1.0, _install)
                     : null;
                 Sampler = new GridSampler(Grid, GridAb);
             }

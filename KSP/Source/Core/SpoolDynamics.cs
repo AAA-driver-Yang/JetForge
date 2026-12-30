@@ -24,11 +24,9 @@ namespace JetForge.Core
     {
         /// <summary>
         /// 标定系数。它吸收的都是我们没建模的东西：引气、附件功率、效率随转速的掉落、叶尖间隙。
-        /// 取值 1.66 是把五个真机预设（J85/J79/J57/RD-33/JF-1）的 0.2→0.95 加速时间一起拟合出来的，
-        /// 拟合后最大偏差 19%（原来按直径拍时间常数，五个预设里有两个偏一倍）。
-        /// 单看一个数它没有物理意义；跟五个真机放一起才说明"量级对了"。
+        /// 按含慢车转速的转子模型、预设的 0.2→0.95 加速时间估算。
         /// </summary>
-        public const double Calibration = 1.66;
+        public const double Calibration = 1.44;
 
         /// <summary>剩余功率为零时的兜底下限（秒）。没有剩余功率不等于永远不动——真机靠燃油计划硬推。</summary>
         public static readonly double TauCeiling = 6.0;
@@ -104,17 +102,8 @@ namespace JetForge.Core
 
 
         /// <summary>
-        /// 按功率积分推进转子。指数滞后只是近似——它假设"越接近目标越慢"是因为时间常数，
-        /// 而真机上是因为剩余功率本身随转速下降（`P ∝ x²(1−x)`）。
-        /// 两者在开环时长得像，但在"半油门推到底"和"大机器/小机器"上差得很多。
-        ///
-        /// 功率差：`P = W0 · x² · (target − x)`
-        ///   · x² 来自涡轮/压气机功率对转速的二次依赖；
-        ///   · (target − x) 来自"燃油已经压到目标的水平了，而转速还差这么多"；
-        ///   · target &gt; x 时是加速，target &lt; x 时是减速（收油不需要额外功率，减得快）。
-        /// 积分用 `dω/dt = P/(J·ω)`，所以转速分数每秒的增量是 `P/(J·x·ω_design²)`——
-        /// 少除一个 ω_design 会让加速快几千倍（我第一版就是这么错的，一帧就冲到头）。
-        /// W0 取当前解算点压气机吃的功，所以它是个真实量级，不是随手写的数。
+        /// 按压气机功率与转子惯量积分。x 是慢车到额定的调节行程，转速估值为 0.45 + 0.55x。
+        /// 功率随转速平方缩放，换算为转速变化率后保留一次转速项。
         /// </summary>
         public sealed class Law
         {
@@ -140,15 +129,13 @@ namespace JetForge.Core
                 if (steps < 1) steps = 1;
                 if (steps > 400) steps = 400;
                 double h = dt / steps;
-                double x = Clamp(current, 0.02, 1.06);
+                double x = Clamp01(current);
+                // x is travel from idle to full power. The core is already turning at idle.
+                double gain = Calibration * W0 / (Inertia * OmegaDesign * OmegaDesign);
                 for (int i = 0; i < steps; i++)
                 {
-                    double p = W0 * x * x * (target - x);
-                    // dω/dt = P/(J·ω)，而 ω = x·ω_design ⇒ 转速分数对时间的导数要再除一个 ω_design。
-                    double rate = Calibration * p / (Inertia * x * OmegaDesign * OmegaDesign);
-                    x += rate * h;
-                    if (x < 0.02) x = 0.02;
-                    if (x > 1.06) x = 1.06;
+                    double rotor = .45 + .55 * x;
+                    x += Math.Min(1, gain * rotor * h) * (target - x);
                     if (Math.Abs(target - x) < 1.5e-4) { x = target; break; }
                 }
                 return Clamp01(x);

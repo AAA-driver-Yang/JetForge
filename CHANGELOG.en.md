@@ -1,9 +1,17 @@
-﻿# Changelog
+# Changelog
 
 This file records only what a player can notice. Item-by-item technical detail lives in
 `docs/phase2-mod.md` (not shipped in the release package).
 
 > 中文版见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 1.3.1 — Startup/shutdown audio and multi-spool fixes
+
+- Expanded RSE mixing to 18 loop roles. Fan and core startup, shutdown and coast-down layers are independently mixed, retaining engine-type, RPM and observer-direction coupling.
+- Fixed symmetric intakes contributing flow from only one side; updated in-game stock intake airflow calibration while preserving the engine inlet limit.
+- Corrected idle fuel scheduling, self-sustaining operating points and compressor surge criteria to reduce anomalous in-game thrust and false triggers.
+- Improved twin- and three-spool operating-point matching and rotor state solving; added operating-point and audio regression coverage.
+- Audio retains RSE Default and JetSoundsUpdated recorded derivatives and existing original effects, with per-file licenses in `GameData/JetForge/Sounds/AUDIO_LICENSE.md`.
 
 ## 1.3.0 — Engine geometry, audio and power extraction
 

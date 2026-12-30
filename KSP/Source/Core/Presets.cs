@@ -138,7 +138,7 @@ namespace JetForge.Core
             // 那按流量算的等效捕获面积，不是拿尺子能量到的数。
             j79.NacelleDiameter = 0.99;
             j79.Lpc.Stages = 0;
-            j79.Hpc = new CompressorSpec { Name = "HPC", Stages = 17, TipDiameter = 0.76, PsiScale = 0.662, VigvClosure = .30, Shaft = 1 };
+            j79.Hpc = new CompressorSpec { Name = "HPC", Stages = 17, TipDiameter = 0.76, PsiScale = 0.662, VigvClosure = .46, Shaft = 1 };
             j79.Hpt = new TurbineSpec { Name = "HPT", Stages = 3, TipDiameter = 0.70, Shaft = 1 };
             j79.Lpt = new TurbineSpec { Name = "LPT", Stages = 0, Shaft = 1 };
             j79.Ipt = new TurbineSpec { Name = "IPT", Stages = 0, Shaft = 1 };
@@ -202,7 +202,7 @@ namespace JetForge.Core
             j85.InletDiameter = .376; j85.Length = 2.9; j85.LengthAuto = false;
             j85.NacelleDiameter = 0.45;   // 17.7 in，L/D 6.4（本机最细长的一台，真实如此）
             j85.Lpc.Stages = 0;
-            j85.Hpc = new CompressorSpec { Name = "HPC", Stages = 8, TipDiameter = 0.400, PsiScale = 0.9835, Shaft = 1 };
+            j85.Hpc = new CompressorSpec { Name = "HPC", Stages = 8, TipDiameter = 0.400, PsiScale = 0.9835, VigvClosure = .24, Shaft = 1 };
             j85.Hpt = new TurbineSpec { Name = "HPT", Stages = 2, TipDiameter = 0.375, Shaft = 1 };
             j85.Lpt = new TurbineSpec { Name = "LPT", Stages = 0, Shaft = 1 };
             j85.Ipt = new TurbineSpec { Name = "IPT", Stages = 0, Shaft = 1 };

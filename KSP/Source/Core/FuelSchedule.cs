@@ -22,7 +22,7 @@ namespace JetForge.Core
         /// <summary>扫多少个转速点。9 个够把曲线形状抓住，再多就只是让建表变慢。</summary>
         public const int Points = 9;
 
-        public const double LoSpool = 0.15;
+        public const double LoSpool = 0.0;
         public const double HiSpool = 1.00;
 
         public double Alt, Mach, AbFrac;
@@ -123,6 +123,7 @@ namespace JetForge.Core
         {
             if (!Valid || double.IsNaN(fuelKgPerSec) || double.IsInfinity(fuelKgPerSec) || fuelKgPerSec < MinFuel)
                 return 0.0;
+            if (fuelKgPerSec == MinFuel) return Spool[FirstValid];
             if (fuelKgPerSec >= MaxFuel) return HiSpool;
             for (int i = FirstValid; i < Points - 1; i++)
             {

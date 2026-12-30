@@ -32,6 +32,7 @@ namespace JetForge.Core
         public double Risk;
         /// <summary>这一趟里最高的一次风险。</summary>
         public double PeakRisk;
+        internal double Exposure;
         /// <summary>喘了几次。</summary>
         public int Events;
         /// <summary>本帧推力乘子（1 = 不喘）。</summary>
@@ -46,7 +47,7 @@ namespace JetForge.Core
         public void Reset()
         {
             Active = false; Timer = 0.0; Phase = 0.0; Cooldown = 0.0;
-            Risk = 0.0; PeakRisk = 0.0; Events = 0;
+            Risk = 0.0; PeakRisk = Exposure = 0.0; Events = 0;
             ThrustFactor = 1.0; EgtKick = 0.0; Wear = 0.0; Note = "";
         }
     }
@@ -148,14 +149,18 @@ namespace JetForge.Core
 
         /// <summary>推进一帧，畸变由进气道给（distortion 传 NaN = 旧行为）。</summary>
         public static void Step(SurgeRuntime rt, double throttle, double rate, double spoolFrac,
-                                double mach, double designRisk, double dt, double distortion, double mapRisk = 0)
+                                double mach, double designRisk, double dt, double distortion, double mapRisk = double.NaN)
         {
             if (rt == null) return;
             double h = dt > 0.0 ? dt : 0.0;
 
             rt.ThrustFactor = 1.0;
             rt.EgtKick = 0.0;
-            rt.Risk = Math.Max(mapRisk, RiskOf(throttle, rate, spoolFrac, mach, designRisk, distortion));
+            // A mapped operating point already contains spool lag and vane/bleed action.
+            // Use the empirical throttle model only when the map is unavailable.
+            bool mapped = GasState.IsFinite(mapRisk);
+            rt.Risk = mapped ? mapRisk + PoorTerm(mach, distortion)
+                             : RiskOf(throttle, rate, spoolFrac, mach, designRisk, distortion);
             if (rt.Risk > rt.PeakRisk) rt.PeakRisk = rt.Risk;
 
             if (rt.Cooldown > 0.0) rt.Cooldown -= h;
@@ -163,8 +168,12 @@ namespace JetForge.Core
             if (!rt.Active)
             {
                 bool canLight = throttle > MinThrottle && rt.Cooldown <= 0.0;
-                if (canLight && rt.Risk >= TriggerRisk)
+                // Ignore momentary line crossings. A deep stall still trips at once.
+                rt.Exposure = canLight && rt.Risk >= TriggerRisk ? rt.Exposure + h : 0;
+                if (canLight && rt.Risk >= TriggerRisk && h > 0 &&
+                    (rt.Exposure >= .10 - 1e-9 || rt.Risk >= 1.5))
                 {
+                    rt.Exposure = 0;
                     rt.Active = true;
                     rt.Events++;
                     rt.Phase = 0.0;
@@ -256,17 +265,19 @@ namespace JetForge.Core
     // about the current matched point; a stall removes drive power.
     public sealed class FlightCompression
     {
-        public double LowSpeed, HighSpeed, Choke, Risk, Flow = 1;
+        public double LowSpeed, IntermediateSpeed, HighSpeed, Choke, Risk, Flow = 1;
         public CompressorReading Low, High;
         public double NextFlowScale { get; private set; } = 1;
         public bool Mapped => Low.Valid || High.Valid;
-        private double _jl, _jh;
+        public double MapRisk => Mapped ? Risk : double.NaN;
+        public double MinimumMargin => Math.Min(Low.Valid ? Low.Surge : 100, High.Valid ? High.Surge : 100);
+        private double _jl, _ji, _jh;
         private DesignConstants _base;
         private bool _lowStall;
 
         public void Reset()
         {
-            LowSpeed = HighSpeed = Risk = Choke = 0;
+            LowSpeed = IntermediateSpeed = HighSpeed = Risk = Choke = 0;
             Flow = NextFlowScale = 1;
             Low = High = default(CompressorReading);
             _lowStall = false;
@@ -300,9 +311,6 @@ namespace JetForge.Core
                 ? (steady.Point.Pr - 1) * (q.Pr - 1) / (reference.Pr - 1) : q.Pr - 1;
             var op = new MapPoint(nc, wc, 1 + head * (1 - collapse), q.Eta);
             double sm = chart.SurgeMargin(op), cm = chart.ChokeMargin(op);
-            // A collapsed pressure ratio can hide a low-flow crossing in SM.
-            double left = (wc / chart.SurgeAt(nc).Wc - 1) * 100;
-            if (left < 0) sm = Math.Min(sm, left);
             return new CompressorReading { Point = op, Valid = true, Flags = flags, Surge = sm, Choke = cm };
         }
 
@@ -320,6 +328,7 @@ namespace JetForge.Core
                     double j = def.Inertia * def.OmegaDesign * def.OmegaDesign;
                     if (def.Id == design.Lpt.Shaft) _jl = j;
                     if (def.Id == design.Hpt.Shaft) _jh = j;
+                    if (def.Id == design.Ipt.Shaft) _ji = j;
                 }
             }
             dt = Math.Max(0, Math.Min(.2, dt));
@@ -333,17 +342,24 @@ namespace JetForge.Core
                 LowSpeed = Speed(LowSpeed, b.NLow, b.LowLoad, b.LptPower, _jl, lowLoss + Choke * .15, dt);
                 HighSpeed = Speed(HighSpeed, b.NHigh, b.HighLoad, b.HptPower, _jh, highLoss + Choke * .15, dt);
                 l = LowSpeed / b.NLow;
+                if (b.ThreeSpool)
+                {
+                    IntermediateSpeed = Speed(IntermediateSpeed, b.NIntermediate, b.IntermediateLoad,
+                        b.IptPower, _ji, lowLoss + Choke * .15, dt);
+                    l = IntermediateSpeed / b.NIntermediate;
+                }
+                else IntermediateSpeed = 0;
                 h = HighSpeed / b.NHigh;
             }
-            else LowSpeed = HighSpeed = 0;
+            else LowSpeed = IntermediateSpeed = HighSpeed = 0;
             double lag = Math.Max(0, command - spool);
-            double demand = Math.Max(.45, Math.Min(1.1, .5 * (l + h) - .15 * lag - .38 * bang));
+            // Speed ratios already account for rotor lag. Limit the additional transient flow
+            // deficit to 8% across the lever travel, including a direct ungoverned step.
+            double demand = Math.Max(.45, Math.Min(1.1, .5 * (l + h) - .08 * lag - .38 * bang));
             Low = Read(c.LpcMap, sample.Low, l, demand + (control?.Low.FlowShift ?? 0), lowLoss);
             High = Read(c.HpcMap, sample.High, h, demand + (control?.High.FlowShift ?? 0), highLoss);
-            double smL = Low.Valid ? Low.Surge : 100, smH = High.Valid ? High.Surge : 100;
-            if (!surge.Active) _lowStall = smL < smH;
-            double sm = Math.Min(smL, smH);
-            Risk = Math.Max(0, Math.Min(1.6, 1 - sm / 12 + .45 * lag));
+            if (!surge.Active) _lowStall = Low.Valid && (!High.Valid || Low.Surge < High.Surge);
+            Risk = Math.Max(0, Math.Min(1.6, 1 - MinimumMargin / 12));
             double cm = Math.Min(Low.Valid ? Low.Choke : 100, High.Valid ? High.Choke : 100);
             double severity = Math.Min(1, Math.Max(0, -cm / 15));
             Choke += (severity - Choke) * dt / (.12 + dt);

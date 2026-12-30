@@ -375,7 +375,8 @@ namespace JetForge.Core
         /// <summary>按整机设计取畸变（型式和弯曲都从 `IntakeSpec` 来）。</summary>
         public static double DistortionOf(EngineDesignData d, double mach)
         {
-            IntakeSpec spec = d != null && d.Intake != null ? d.Intake.Resolved() : new IntakeSpec().Resolved();
+            IntakeSpec spec = d != null ? d.Intake : null;
+            if (spec != null && spec.Shape != null) spec = spec.Resolved();
             return DistortionOf(spec, mach);
         }
 

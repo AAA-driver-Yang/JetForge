@@ -80,6 +80,8 @@ namespace JetForge.FX
             list.Add(RotorLayer("shear", false, .64f));
             list.Add(RotorLayer("starter", false, .35f));
             list.Add(RotorLayer("rundown", false, .32f));
+            list.Add(RotorLayer("fanstart", true, .30f));
+            list.Add(RotorLayer("fancoast", true, .31f));
             return list.ToArray();
         }
 
@@ -574,7 +576,8 @@ namespace JetForge.FX
             { "Turbofan_Fan", "fan" }, { "AB_Roar", "ab_roar" }, { "AB_Screech", "ab_screech" },
             { "Jet_Crackle", "crackle" }, { "Fan_BPF", "blade" }, { "Fan_Orders", "buzz" },
             { "Compressor_Row", "row" }, { "Jet_Shear", "shear" },
-            { "JF_Starter", "starter" }, { "JF_Rundown", "rundown" }
+            { "JF_Starter", "starter" }, { "JF_Rundown", "rundown" },
+            { "JF_FanStart", "fanstart" }, { "JF_FanCoast", "fancoast" }
         };
 
         // RSE samples both curves at thrust/maxThrust. A single movable key makes the
@@ -747,7 +750,7 @@ namespace JetForge.FX
                 if (!wet) gain *= _state.DryGain(role, x);
                 if (role == "fan") gain *= _hasFan ? _voice.Fan : 0f;
                 if (wet && (!_hasAb || ab <= 0.02f)) gain = 0f;
-                layer.Volume.Sample(role == "starter" || role == "rundown" ? 1f : x, Weight(role, ab) * gain * (1f + (shock - 1f) * ShockShare(role)));
+                layer.Volume.Sample(EngineSoundState.IsTransition(role) ? 1f : x, Weight(role, ab) * gain * (1f + (shock - 1f) * ShockShare(role)));
                 layer.Pitch.Write(PitchOf(role, layer.Pitch.Read(x), shockN));
             }
             if (_sources == null || Time.time < _nextReport) return;
@@ -1026,7 +1029,7 @@ namespace JetForge.FX
                     float k = 1f - Mathf.Exp(-dt / tau);
                     L.X += (inX - L.X) * k;
                     float v, p;
-                    LayerAt(L.Index, s.Name == "starter" || s.Name == "rundown" ? 1f : L.X, ab, sp, out v, out p);
+                    LayerAt(L.Index, EngineSoundState.IsTransition(s.Name) ? 1f : L.X, ab, sp, out v, out p);
                     L.Src.pitch = PitchOf(s.Name, p, shockN);
                     float sh = 1f + (shock - 1f) * ShockShare(s.Name);
                     target = Weight(s.Name, ab) * v * _gain * _size * _voice.Gain * RoleGain(s.Name, _voice) * sh
@@ -1038,7 +1041,7 @@ namespace JetForge.FX
                 else if (s.OnlyAfterburner)
                 {
                     float v, p;
-                    LayerAt(L.Index, s.Name == "starter" || s.Name == "rundown" ? 1f : L.X, ab, sp, out v, out p);
+                    LayerAt(L.Index, EngineSoundState.IsTransition(s.Name) ? 1f : L.X, ab, sp, out v, out p);
                     L.Src.pitch = PitchOf(s.Name, p, shockN);
                 }
 
